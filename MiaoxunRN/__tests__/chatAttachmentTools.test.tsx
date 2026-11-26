@@ -372,6 +372,45 @@ describe('ordinary chat camera send', () => {
     jest.restoreAllMocks();
   });
 
+  it('retains the same group draft while the composer is hidden by mute', async () => {
+    const groupThread = {
+      ...props.thread,
+      kind: 'group' as const,
+      groupId: 'my-group',
+      groupMembershipStatus: 'active' as const,
+      groupRole: 'member' as const,
+    };
+    await act(async () =>
+      renderer.update(<ChatScreen {...props} thread={groupThread} />),
+    );
+    await act(async () => composer().props.onChangeDraft('保留禁言前草稿'));
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...props}
+          thread={{
+            ...groupThread,
+            groupMutedUntil: new Date(Date.now() + 60_000).toISOString(),
+          }}
+        />,
+      ),
+    );
+    expect(renderer.root.findAllByType(ChatComposer)).toHaveLength(0);
+    expect(
+      renderer.root.findByProps({ testID: 'group-muted-notice' }),
+    ).toBeDefined();
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...props}
+          thread={{ ...groupThread, groupMutedUntil: null }}
+        />,
+      ),
+    );
+    expect(composer().props.draft).toBe('保留禁言前草稿');
+  });
+
   it('confirms location before sending, reuses the upload key on retry, and preserves the text draft', async () => {
     const location = {
       latitude: 31.2304,
@@ -624,6 +663,154 @@ describe('ordinary chat camera send', () => {
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
     expect(props.onSend).toHaveBeenCalledTimes(1);
     expect(uploadChatImage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Agent composer attachment preparation', () => {
+  const draft = '保留文字草稿，使用已选照片';
+  const photo = {
+    kind: 'station-photo' as const,
+    id: 'photo-1',
+    title: '选中的照片',
+  };
+  const quote = {
+    id: 'previous-reply',
+    threadId: 'agent-chat',
+    senderType: 'agent' as const,
+    senderName: 'Agent',
+    content: '上一条消息',
+  };
+  let renderer: ReactTestRenderer;
+  const composer = () => renderer.root.findByType(ChatComposer);
+
+  async function mountAgentChat(
+    onPrepareComposerTool: NonNullable<
+      React.ComponentProps<typeof ChatScreen>['onPrepareComposerTool']
+    >,
+  ) {
+    const props = {
+      token: 'agent-token',
+      currentUserId: 'agent-account',
+      currentUserName: 'A',
+      palette: palettes.light,
+      language: 'zh' as const,
+      thread: {
+        id: quote.threadId,
+        title: '妙讯管家',
+        kind: 'agent',
+        agentId: 'miaoxun-butler',
+        avatarText: '管',
+        pinned: false,
+        lastContent: '',
+        unreadCount: 0,
+        messages: [quote],
+      } satisfies ChatThread,
+      initialReplyToMessageId: quote.id,
+      agents: [],
+      renderUserAvatar: () => <View />,
+      onBack: jest.fn(),
+      onSend: jest.fn(async () => true),
+      onDeleteMessage: jest.fn(),
+      onRecallMessage: jest.fn(),
+      onSetMuted: jest.fn(async () => undefined),
+      onActionError: jest.fn(),
+      onPreserveDraftForAccess: jest.fn(),
+      onPrepareComposerTool,
+    };
+    await act(async () => {
+      renderer = create(<ChatScreen {...props} />);
+    });
+    await act(async () => composer().props.onChangeDraft(draft));
+    return props;
+  }
+
+  afterEach(async () => {
+    if (renderer) await act(async () => renderer.unmount());
+  });
+
+  it('waits for the selected photo before letting the draft and quote send', async () => {
+    let resolve!: (reference: typeof photo) => void;
+    const prepare = jest.fn(
+      () =>
+        new Promise<typeof photo>(done => {
+          resolve = done;
+        }),
+    );
+    const props = await mountAgentChat(prepare);
+    await act(async () => {
+      composer().props.onComposerTool('相册');
+      composer().props.onComposerTool('拍摄');
+      composer().props.onSend();
+    });
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(composer().props.isSending).toBe(true);
+    expect(
+      renderer.root.findByProps({ testID: 'chat-agent-source-progress' }),
+    ).toBeDefined();
+
+    await act(async () => resolve(photo));
+    expect(composer().props.isSending).toBe(false);
+    expect(composer().props.contextRefs).toEqual([photo]);
+    await act(async () => composer().props.onSend());
+    expect(props.onSend).toHaveBeenCalledWith(
+      draft,
+      undefined,
+      quote.id,
+      [photo],
+      ...Array(7).fill(undefined),
+    );
+  });
+
+  it('keeps the draft after cancellation and accepts a location-only result on retry', async () => {
+    const prepare = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('暂时无法定位'))
+      .mockResolvedValueOnce({ draftText: '位置：测试地区' });
+    const props = await mountAgentChat(prepare);
+    await act(async () => composer().props.onComposerTool('位置'));
+    expect(composer().props.draft).toBe(draft);
+    expect(props.onActionError).not.toHaveBeenCalled();
+    expect(composer().props.isSending).toBe(false);
+    await act(async () => composer().props.onComposerTool('位置'));
+    expect(props.onActionError).toHaveBeenCalledWith('暂时无法定位');
+    expect(composer().props.draft).toBe(draft);
+    await act(async () => composer().props.onComposerTool('位置'));
+    expect(composer().props.draft).toBe(`${draft}\n位置：测试地区`);
+    expect(composer().props.contextRefs).toEqual([]);
+    expect(composer().props.replyTarget?.id).toBe(quote.id);
+    expect(props.onActionError).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('preserves the ready draft and ignores a pending source after leaving the chat', async () => {
+    let resolve!: (reference: typeof photo) => void;
+    const prepare = jest
+      .fn()
+      .mockResolvedValueOnce(photo)
+      .mockImplementationOnce(
+        () =>
+          new Promise<typeof photo>(done => {
+            resolve = done;
+          }),
+      );
+    const props = await mountAgentChat(prepare);
+    await act(async () => composer().props.onComposerTool('相册'));
+    await act(async () => composer().props.onComposerTool('拍摄'));
+    const back = renderer.root
+      .findAllByProps({ accessibilityLabel: '返回' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    await act(async () => back.props.onPress());
+    expect(props.onBack).toHaveBeenCalledTimes(1);
+    expect(props.onPreserveDraftForAccess).toHaveBeenCalledWith({
+      text: draft,
+      references: [photo],
+      replyTarget: expect.objectContaining({ id: quote.id }),
+    });
+    await act(async () => resolve({ ...photo, id: 'late' }));
+    expect(composer().props.contextRefs).toEqual([photo]);
+    expect(props.onActionError).not.toHaveBeenCalled();
   });
 });
 

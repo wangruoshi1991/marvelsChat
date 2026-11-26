@@ -1,9 +1,12 @@
 import React, { useMemo, useRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { textFor } from '../../shared/i18n';
-import { SettingGroup, SettingsSwitchRow } from '../../shared/settingsUi';
+import {
+  SettingsLinkRow,
+  SettingsSection,
+  SettingsSwitchRow,
+} from '../../shared/settingsUi';
 import { Palette } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -41,6 +44,8 @@ export function ThreadSettingsSheet({
   groupManagementEnabled = false,
   groupJoinApprovalEnabled = false,
   groupMentionsEnabled = false,
+  groupMemberMuteEnabled = false,
+  groupReadReceipts,
   groupAnnouncementReadEnabled = false,
   groupAnnouncementVersion,
   groupAnnouncementSyncVersion,
@@ -72,6 +77,15 @@ export function ThreadSettingsSheet({
   groupManagementEnabled?: boolean;
   groupJoinApprovalEnabled?: boolean;
   groupMentionsEnabled?: boolean;
+  groupMemberMuteEnabled?: boolean;
+  groupReadReceipts?: {
+    value?: boolean;
+    saving: boolean;
+    loading: boolean;
+    error: boolean;
+    onChange: (value: boolean) => void;
+    onRetry: () => void;
+  };
   groupAnnouncementReadEnabled?: boolean;
   groupAnnouncementVersion?: number;
   groupAnnouncementSyncVersion?: number;
@@ -232,6 +246,7 @@ export function ThreadSettingsSheet({
           groupRevision={groupManagementRevision}
           groupJoinApprovalEnabled={groupJoinApprovalEnabled}
           groupMentionsEnabled={groupMentionsEnabled}
+          groupMemberMuteEnabled={groupMemberMuteEnabled}
           groupAnnouncementReadEnabled={groupAnnouncementReadEnabled}
           groupAnnouncementVersion={groupAnnouncementVersion}
           groupAnnouncementSyncVersion={groupAnnouncementSyncVersion}
@@ -302,26 +317,20 @@ export function ThreadSettingsSheet({
             keyboardShouldPersistTaps="handled"
           >
             {onOpenProfile ? (
-              <SettingGroup
-                title={textFor(language, '联系人', 'Contact')}
-                palette={palette}
-              >
-                <SettingsLink
+              <SettingsSection palette={palette}>
+                <SettingsLinkRow
                   title={textFor(language, '查看主页', 'View profile')}
                   palette={palette}
                   onPress={openProfile}
                 />
-              </SettingGroup>
+              </SettingsSection>
             ) : null}
             {groupId && token && onGroupLeft && groupManagementEnabled ? (
-              <SettingGroup
-                title={textFor(language, '群聊', 'Group')}
-                palette={palette}
-              >
+              <SettingsSection palette={palette}>
                 {groupReadOnly ? (
                   <Text
                     testID="group-history-retained"
-                    style={{ color: palette.secondaryText }}
+                    style={[s.retainedNotice, { color: palette.secondaryText }]}
                   >
                     {groupMembershipStatus === 'removed'
                       ? textFor(
@@ -336,14 +345,14 @@ export function ThreadSettingsSheet({
                         )}
                   </Text>
                 ) : (
-                  <SettingsLink
+                  <SettingsLinkRow
                     title={textFor(language, '群聊资料', 'Group info')}
                     palette={palette}
                     disabled={!canOpenGroup}
                     onPress={() => navigate({ kind: 'group' })}
                   />
                 )}
-              </SettingGroup>
+              </SettingsSection>
             ) : groupId && token && onGroupLeft ? (
               <GroupChatMembersSection
                 groupId={groupId}
@@ -356,19 +365,87 @@ export function ThreadSettingsSheet({
                 onActionError={onActionError}
               />
             ) : null}
-            <SettingGroup
-              title={textFor(language, '通知', 'Notifications')}
-              palette={palette}
-            >
+            <SettingsSection palette={palette}>
               <SettingsSwitchRow
                 title={textFor(language, '消息免打扰', 'Mute notifications')}
                 value={muted}
                 palette={palette}
                 onChange={updateMuted}
               />
-            </SettingGroup>
+            </SettingsSection>
+            {groupId && !groupReadOnly && groupReadReceipts ? (
+              <View testID="chat-group-read-receipts-setting">
+                <SettingsSection
+                  title={textFor(
+                    language,
+                    '群回执隐私',
+                    'Group receipt privacy',
+                  )}
+                  palette={palette}
+                >
+                  {groupReadReceipts.value !== undefined ? (
+                    <SettingsSwitchRow
+                      testID="chat-group-read-receipts-switch"
+                      title={textFor(
+                        language,
+                        '本群共享已读状态',
+                        'Share read status in this group',
+                      )}
+                      value={groupReadReceipts.value}
+                      palette={palette}
+                      disabled={
+                        groupReadReceipts.saving || groupReadReceipts.loading
+                      }
+                      onChange={groupReadReceipts.onChange}
+                    />
+                  ) : null}
+                  {groupReadReceipts.error ? (
+                    <SettingsLinkRow
+                      palette={palette}
+                      title={textFor(
+                        language,
+                        '回执设置同步失败，点击重试',
+                        'Could not sync receipt settings. Retry',
+                      )}
+                      onPress={groupReadReceipts.onRetry}
+                    />
+                  ) : groupReadReceipts.saving ||
+                    groupReadReceipts.loading ||
+                    groupReadReceipts.value === undefined ? (
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={[
+                        s.retainedNotice,
+                        { color: palette.secondaryText },
+                      ]}
+                    >
+                      {groupReadReceipts.saving
+                        ? textFor(
+                            language,
+                            '正在保存已读设置…',
+                            'Saving read receipt settings…',
+                          )
+                        : textFor(
+                            language,
+                            '正在加载已读设置…',
+                            'Loading read receipt settings…',
+                          )}
+                    </Text>
+                  ) : null}
+                  <Text
+                    style={[s.retainedNotice, { color: palette.secondaryText }]}
+                  >
+                    {textFor(
+                      language,
+                      '开启后，仅消息发送者能看到共享已读人数。小群中可能据此推断成员阅读情况。关闭会撤回你的已读共享；已送达回执仍会正常记录。',
+                      'Only the sender sees the total shared read count. It may reveal who read a message in a small group. Turning sharing off withdraws your reads. Delivery receipts continue.',
+                    )}
+                  </Text>
+                </SettingsSection>
+              </View>
+            ) : null}
             {canOpenSearch ? (
-              <SettingGroup
+              <SettingsSection
                 title={textFor(
                   language,
                   '查找与共享内容',
@@ -376,7 +453,7 @@ export function ThreadSettingsSheet({
                 )}
                 palette={palette}
               >
-                <SettingsLink
+                <SettingsLinkRow
                   title={textFor(
                     language,
                     '查找聊天记录',
@@ -387,33 +464,30 @@ export function ThreadSettingsSheet({
                   onPress={() => navigate({ kind: 'search' })}
                 />
                 {searchFiltersEnabled ? (
-                  <>
-                    <SettingsLink
-                      title={textFor(language, '聊天图片', 'Chat photos')}
-                      testID="chat-settings-shared-photos"
-                      palette={palette}
-                      onPress={() =>
-                        navigate({ kind: 'search', attachmentKind: 'image' })
-                      }
-                    />
-                    <SettingsLink
-                      title={textFor(language, '聊天文件', 'Chat files')}
-                      testID="chat-settings-shared-files"
-                      palette={palette}
-                      onPress={() =>
-                        navigate({ kind: 'search', attachmentKind: 'file' })
-                      }
-                    />
-                  </>
+                  <SettingsLinkRow
+                    title={textFor(language, '聊天图片', 'Chat photos')}
+                    testID="chat-settings-shared-photos"
+                    palette={palette}
+                    onPress={() =>
+                      navigate({ kind: 'search', attachmentKind: 'image' })
+                    }
+                  />
                 ) : null}
-              </SettingGroup>
+                {searchFiltersEnabled ? (
+                  <SettingsLinkRow
+                    title={textFor(language, '聊天文件', 'Chat files')}
+                    testID="chat-settings-shared-files"
+                    palette={palette}
+                    onPress={() =>
+                      navigate({ kind: 'search', attachmentKind: 'file' })
+                    }
+                  />
+                ) : null}
+              </SettingsSection>
             ) : null}
             {onClearHistory ? (
-              <SettingGroup
-                title={textFor(language, '聊天记录管理', 'History management')}
-                palette={palette}
-              >
-                <SettingsLink
+              <SettingsSection palette={palette}>
+                <SettingsLinkRow
                   title={textFor(
                     language,
                     '清空聊天记录',
@@ -424,7 +498,7 @@ export function ThreadSettingsSheet({
                   destructive
                   onPress={() => navigate({ kind: 'clear' })}
                 />
-              </SettingGroup>
+              </SettingsSection>
             ) : null}
           </ScrollView>
         </View>
@@ -433,63 +507,9 @@ export function ThreadSettingsSheet({
   );
 }
 
-function SettingsLink({
-  title,
-  testID,
-  palette,
-  onPress,
-  disabled,
-  destructive,
-}: {
-  title: string;
-  testID?: string;
-  palette: Palette;
-  onPress: () => void;
-  disabled?: boolean;
-  destructive?: boolean;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        s.row,
-        pressed && { backgroundColor: palette.soft },
-      ]}
-    >
-      <Text
-        style={[
-          s.label,
-          {
-            color: disabled
-              ? palette.secondaryText
-              : destructive
-              ? palette.rose
-              : palette.text,
-          },
-        ]}
-      >
-        {title}
-      </Text>
-      <ChevronRight size={17} color={palette.secondaryText} />
-    </Pressable>
-  );
-}
-
 const s = StyleSheet.create({
   screen: { flex: 1 },
   content: { gap: 14, paddingVertical: 12 },
   confirmation: { gap: 8, padding: 16 },
-  row: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 6,
-  },
-  label: { flex: 1, fontSize: 15, fontWeight: '600' },
+  retainedNotice: { paddingHorizontal: 16, paddingVertical: 12, fontSize: 14 },
 });

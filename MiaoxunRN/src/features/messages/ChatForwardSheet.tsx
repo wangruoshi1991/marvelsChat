@@ -17,6 +17,8 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
 import { ChatPageModal } from './ChatPageModal';
+import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
+import { groupMuteStateFromError } from '../../services/api/groupChatApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { UserAvatar } from '../avatar/AvatarBadges';
 import type {
@@ -50,6 +52,7 @@ type Props = {
   language: Language;
   onClose: (didForward: boolean, remainingMessageIds?: string[]) => void;
   onSuccess?: () => void;
+  onGroupMuteRejection?: (threadId: string, issue: unknown) => void;
   onForward: (
     message: ChatMessage,
     destination: ChatThread,
@@ -75,6 +78,7 @@ export function ChatForwardSheet({
   language,
   onClose,
   onSuccess,
+  onGroupMuteRejection,
   onForward,
   onForwardMerged,
 }: Props) {
@@ -93,6 +97,7 @@ export function ChatForwardSheet({
   const locked = useRef(false);
   const dismissed = useRef(false);
   const destination = threads.find(thread => thread.id === destinationId);
+  const mutedUntil = useActiveGroupMute(destination?.groupMutedUntil);
   const canMerge = messages.length > 1 && Boolean(onForwardMerged);
   const eligible =
     sourcesAvailable &&
@@ -168,14 +173,18 @@ export function ChatForwardSheet({
           setRow(current, row, { status: 'sent' });
         } catch (error) {
           if (!isCurrent()) return;
+          const mute = groupMuteStateFromError(error);
+          if (mute) onGroupMuteRejection?.(current.destination.id, error);
           setRow(current, row, {
             status: 'failed',
-            error: appErrorText(
-              language,
-              error,
-              '未确认转发成功，可重试。',
-              'Could not forward the message. Try again.',
-            ),
+            error: mute
+              ? groupMuteNotice(language, mute.groupMutedUntil)
+              : appErrorText(
+                  language,
+                  error,
+                  '未确认转发成功，可重试。',
+                  'Could not forward the message. Try again.',
+                ),
           });
         }
       }
@@ -191,6 +200,7 @@ export function ChatForwardSheet({
   const confirm = () => {
     if (
       !destination ||
+      mutedUntil ||
       !eligible ||
       locked.current ||
       submission.current ||
@@ -238,7 +248,9 @@ export function ChatForwardSheet({
     : mode === 'merged' && canMerge
     ? t('确认合并转发', 'Forward as a chat record')
     : t('确认转发', 'Confirm forwarding');
-  const disabled = busy || (!pendingResults && (!destination || !eligible));
+  const disabled =
+    busy ||
+    (!pendingResults && (!destination || !eligible || Boolean(mutedUntil)));
   const foreground = { color: palette.text };
   const secondary = { color: palette.secondaryText };
 
@@ -340,73 +352,6 @@ export function ChatForwardSheet({
         ) : (
           <>
             <View style={s.controls}>
-              {messages.length ? (
-                <View style={[s.source, { backgroundColor: palette.soft }]}>
-                  {messages.length > 1 ? (
-                    <Text style={[s.choiceTitle, foreground]}>
-                      {t(
-                        `已选 ${messages.length} 条消息`,
-                        `${messages.length} messages selected`,
-                      )}
-                    </Text>
-                  ) : null}
-                  {sourcesAvailable
-                    ? messages.slice(0, 2).map(message => (
-                        <Text
-                          key={message.id}
-                          numberOfLines={1}
-                          style={secondary}
-                        >
-                          {forwardMessageLabel(message, language)}
-                        </Text>
-                      ))
-                    : null}
-                </View>
-              ) : null}
-              {!sourcesAvailable ? (
-                <Text accessibilityRole="alert" style={secondary}>
-                  {t(
-                    '所选消息已删除或撤回，请返回聊天重新选择。',
-                    'A selected message was deleted or recalled. Return to the chat to choose again.',
-                  )}
-                </Text>
-              ) : null}
-              {canMerge ? (
-                <View style={s.modes}>
-                  {(['individual', 'merged'] as const).map(value => {
-                    const checked = mode === value;
-                    return (
-                      <Pressable
-                        key={value}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked }}
-                        style={[
-                          s.mode,
-                          {
-                            backgroundColor: checked
-                              ? palette.soft
-                              : palette.surface,
-                            borderColor: checked
-                              ? palette.mint
-                              : palette.border,
-                          },
-                        ]}
-                        testID={`chat-forward-mode-${value}`}
-                        onPress={() => setMode(value)}
-                      >
-                        {checked ? (
-                          <Check color={palette.text} size={16} />
-                        ) : null}
-                        <Text style={[s.modeLabel, foreground]}>
-                          {value === 'individual'
-                            ? t('逐条转发', 'Send individually')
-                            : t('合并转发', 'Send as a record')}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
               <View
                 style={[
                   s.search,
@@ -446,12 +391,82 @@ export function ChatForwardSheet({
               keyExtractor={thread => thread.id}
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={s.list}
+              style={s.destinationList}
               ListHeaderComponent={
-                !search && choices.length ? (
-                  <Text accessibilityRole="header" style={secondary}>
-                    {t('最近会话', 'Recent chats')}
-                  </Text>
-                ) : null
+                <View style={s.options}>
+                  {messages.length ? (
+                    <View style={[s.source, { backgroundColor: palette.soft }]}>
+                      {messages.length > 1 ? (
+                        <Text style={[s.choiceTitle, foreground]}>
+                          {t(
+                            `已选 ${messages.length} 条消息`,
+                            `${messages.length} messages selected`,
+                          )}
+                        </Text>
+                      ) : null}
+                      {sourcesAvailable
+                        ? messages.slice(0, 2).map(message => (
+                            <Text
+                              key={message.id}
+                              numberOfLines={1}
+                              style={secondary}
+                            >
+                              {forwardMessageLabel(message, language)}
+                            </Text>
+                          ))
+                        : null}
+                    </View>
+                  ) : null}
+                  {!sourcesAvailable ? (
+                    <Text accessibilityRole="alert" style={secondary}>
+                      {t(
+                        '所选消息已删除或撤回，请返回聊天重新选择。',
+                        'A selected message was deleted or recalled. Return to the chat to choose again.',
+                      )}
+                    </Text>
+                  ) : null}
+                  {canMerge ? (
+                    <View style={s.modes}>
+                      {(['individual', 'merged'] as const).map(value => {
+                        const checked = mode === value;
+                        return (
+                          <Pressable
+                            key={value}
+                            accessibilityRole="radio"
+                            accessibilityState={{ checked }}
+                            style={[
+                              s.mode,
+                              {
+                                backgroundColor: checked
+                                  ? palette.soft
+                                  : palette.surface,
+                                borderColor: checked
+                                  ? palette.mint
+                                  : palette.border,
+                              },
+                            ]}
+                            testID={`chat-forward-mode-${value}`}
+                            onPress={() => setMode(value)}
+                          >
+                            {checked ? (
+                              <Check color={palette.text} size={16} />
+                            ) : null}
+                            <Text style={[s.modeLabel, foreground]}>
+                              {value === 'individual'
+                                ? t('逐条转发', 'Send individually')
+                                : t('合并转发', 'Send as a record')}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+                  {!search && choices.length ? (
+                    <Text accessibilityRole="header" style={secondary}>
+                      {t('最近会话', 'Recent chats')}
+                    </Text>
+                  ) : null}
+                </View>
               }
               ListEmptyComponent={
                 <Text style={secondary}>
@@ -516,6 +531,11 @@ export function ChatForwardSheet({
               {t(`转发给 ${targetTitle}`, `Forward to ${targetTitle}`)}
             </Text>
           ) : null}
+          {!pendingResults && mutedUntil ? (
+            <Text accessibilityRole="alert" style={secondary}>
+              {groupMuteNotice(language, mutedUntil)}
+            </Text>
+          ) : null}
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={label}
@@ -562,7 +582,9 @@ const s = StyleSheet.create({
     width: 48,
   },
   title: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
-  controls: { gap: 10, paddingHorizontal: 16, paddingTop: 12 },
+  controls: { paddingHorizontal: 16, paddingTop: 12 },
+  destinationList: { flex: 1, minHeight: 0 },
+  options: { gap: 10 },
   list: { gap: 8, padding: 16 },
   source: { borderRadius: 12, padding: 12, gap: 4 },
   modes: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

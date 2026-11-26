@@ -250,6 +250,10 @@ test('privacy switches serialize, recover via GET on failure and discard an old 
   const view = (token: string, active = true) => (
     <Account key={token} token={token} active={active} />
   );
+  const expand = () =>
+    renderer.root
+      .findByProps({ accessibilityLabel: 'Profile visibility' })
+      .props.onPress();
   const row = (title: string) =>
     renderer.root
       .findAllByType(SettingsSwitchRow)
@@ -257,6 +261,7 @@ test('privacy switches serialize, recover via GET on failure and discard an old 
   await act(async () => {
     renderer = TestRenderer.create(view('first'));
   });
+  await act(async () => expand());
   await act(async () => {
     row('Show albums').props.onChange(false);
     row('Show posts').props.onChange(false);
@@ -272,6 +277,7 @@ test('privacy switches serialize, recover via GET on failure and discard an old 
   expect(report).not.toHaveBeenCalled();
   await act(async () => row('Show albums').props.onChange(false));
   await act(async () => renderer.update(view('second')));
+  await act(async () => expand());
   await act(async () => oldAccount.resolve({ ...original, showAlbum: false }));
   expect(row('Show albums').props.value).toBe(true);
   expect(row('Show posts').props.value).toBe(true);

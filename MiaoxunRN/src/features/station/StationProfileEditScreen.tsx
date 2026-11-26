@@ -184,22 +184,15 @@ export function StationProfileEditScreen({
             text={profile.avatarText}
             config={profile.avatarConfig}
             palette={palette}
-            size={60}
+            size={52}
           />
-          <View style={styles.introCopy}>
-            <Text style={[styles.introTitle, { color: colors.text }]}>
-              {textFor(language, '让大家认识你', 'Introduce yourself')}
-            </Text>
-            <Text style={[styles.helper, { color: colors.secondaryText }]}>
-              {textFor(
-                language,
-                '一句签名，也可以是你的第一面',
-                'A short bio is a good place to start',
-              )}
-            </Text>
-          </View>
         </View>
-        <View style={[styles.card, { backgroundColor: colors.surface }]}>
+        <View
+          style={[
+            styles.fields,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
           <Field
             label={textFor(language, '昵称', 'Name')}
             value={nickname}

@@ -540,6 +540,10 @@ export function mergeThreadState(
           groupMembershipStatus: hasLaterGroupManagement
             ? current.groupMembershipStatus
             : incoming.groupMembershipStatus ?? current.groupMembershipStatus,
+          groupMutedUntil:
+            hasLaterGroupManagement || incoming.groupMutedUntil === undefined
+              ? current.groupMutedUntil
+              : incoming.groupMutedUntil,
           groupRole: hasLaterGroupManagement
             ? current.groupRole
             : incoming.groupMembershipStatus === 'left' ||

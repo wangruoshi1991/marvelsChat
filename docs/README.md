@@ -12,6 +12,7 @@
 - [会话内查找聊天记录](api/chat-message-search.md)与[普通聊天消息转发](api/chat-message-forward.md)记录权限、分页、发送回执及回归命令。
 - [一对一语音通话前台版](../backend/VOICE_CALLS.md)记录隔离配置、信令、会话归属与验证。
 - [普通私聊送达回执](api/chat-message-receipts.md)记录真实 ACK、发送状态与隐私边界。
+- [群聊消息送达与已读](api/chat-group-message-receipts.md)记录按账号确认、仅发送者可见的人数、已读共享和退出后的行为。
 - [聊天正在输入](api/chat-typing.md)记录私聊、群聊的实时事件、权限与过期规则。
 - [普通聊天历史分页](api/chat-message-history.md)记录有界历史读取、搜索结果定位与跨端同步。
 - [群聊资料与管理权限](api/chat-group-management.md)记录群资料、成员角色、加入和离开的权限及同步。

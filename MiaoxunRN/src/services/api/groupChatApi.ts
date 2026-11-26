@@ -1,5 +1,5 @@
 import type { GroupChatRole, MessageDTO, ThreadDTO } from '../../models/api';
-import { request } from './http';
+import { MiaoxunApiError, request } from './http';
 
 export type { GroupChatRole } from '../../models/api';
 
@@ -10,6 +10,7 @@ export type GroupChatMemberDTO = {
   nickname?: string | null;
   profileName?: string;
   mentionable?: boolean;
+  mutedUntil?: string | null;
   aiId?: string;
 };
 
@@ -27,6 +28,8 @@ export type GroupChatDetailsDTO = {
 
 type GroupChatChange = { baseRevision: number };
 
+export type GroupMuteDuration = '10m' | '1h' | '24h' | '7d' | 'clear';
+
 export type GroupChatLeaveResult = {
   ok: true;
   groupManagementRevision?: number;
@@ -42,6 +45,24 @@ export type CreateGroupChatResult = {
   thread: ThreadDTO;
   messages: MessageDTO[];
 };
+
+export function groupMuteStateFromError(error: unknown) {
+  if (
+    !(error instanceof MiaoxunApiError) ||
+    error.code !== 'GROUP_MEMBER_MUTED'
+  )
+    return undefined;
+  const { mutedUntil, groupManagementRevision } = error.details ?? {};
+  if (
+    typeof mutedUntil !== 'string' ||
+    !Number.isFinite(Date.parse(mutedUntil)) ||
+    typeof groupManagementRevision !== 'number' ||
+    !Number.isSafeInteger(groupManagementRevision) ||
+    groupManagementRevision < 0
+  )
+    return undefined;
+  return { groupMutedUntil: mutedUntil, groupManagementRevision };
+}
 
 const groupPath = (groupId: string) =>
   `/api/chat-groups/${encodeURIComponent(groupId)}`;
@@ -131,6 +152,19 @@ export const groupChatApi = {
     token: string,
   ) {
     return request<GroupChatDetailsDTO>(memberPath(groupId, userId), {
+      method: 'PATCH',
+      token,
+      body: input,
+    });
+  },
+
+  setMemberMute(
+    groupId: string,
+    userId: string,
+    input: GroupChatChange & { duration: GroupMuteDuration },
+    token: string,
+  ) {
+    return request<GroupChatDetailsDTO>(`${memberPath(groupId, userId)}/mute`, {
       method: 'PATCH',
       token,
       body: input,

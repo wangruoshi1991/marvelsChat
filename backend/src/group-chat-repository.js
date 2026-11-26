@@ -1,12 +1,14 @@
 import crypto from "node:crypto";
 import { historyCreatedAtColumn } from "./chat-message-history.js";
 import { query, withTransaction } from "./db.js";
+import { activeGroupMemberMute, assertGroupMemberCanSend } from "./group-member-mute.js";
 import { HttpError } from "./http-error.js";
 import { getThreadWithMessagesForUser, insertHumanMessageCopy } from "./message-repository.js";
 import { mapMessage } from "./repository-mappers.js";
 
 const fingerprint = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const maxMembers = 50;
+const muteDurationSeconds = { "10m": 600, "1h": 3600, "24h": 86400, "7d": 604800, clear: null };
 export const groupNotFound = () => new HttpError(404, "群聊不存在或你已不在群聊中。", { code: "GROUP_NOT_FOUND" });
 const permissionRequired = () => new HttpError(403, "你没有执行此群聊操作的权限。", { code: "GROUP_PERMISSION_REQUIRED" });
 
@@ -26,7 +28,7 @@ async function assertGroupFriends(connection, userId, peers) {
 export async function joinGroup(connection, { id, title, revision }, userId, memberCount) {
   await connection.query(`INSERT INTO chat_group_members(group_id, user_id) VALUES (?, ?)
     ON CONFLICT (group_id, user_id) DO UPDATE
-    SET joined_at = clock_timestamp(), left_at = NULL, role = 'member', departure_reason = 'left'`,
+    SET joined_at = clock_timestamp(), left_at = NULL, role = 'member', departure_reason = 'left', muted_until = NULL`,
   [id, userId]);
   await connection.query(`INSERT INTO chat_threads(id, user_id, title, status_text, avatar_text, kind, group_id, group_management_revision)
     VALUES (?, ?, ?, ?, '群', 'group', ?, ?)
@@ -85,7 +87,12 @@ async function readGroupDetails(runQuery, userId, groupId) {
         'mentionable', u.status = 'active',
         'avatarText', COALESCE(NULLIF(p.avatar_text, ''), left(u.display_name, 1)),
         'role', CASE WHEN g.owner_user_id = m.user_id THEN 'owner' ELSE m.role END
-      ) ORDER BY m.joined_at, m.user_id) AS members
+      ) || CASE WHEN m.user_id = requester.user_id OR (
+        m.user_id IS DISTINCT FROM g.owner_user_id
+        AND (requester.user_id = g.owner_user_id OR (requester.role = 'admin' AND m.role = 'member'))
+      ) THEN jsonb_build_object(
+        'mutedUntil', to_char((${activeGroupMemberMute("m.muted_until")}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      ) ELSE '{}'::jsonb END ORDER BY m.joined_at, m.user_id) AS members
       FROM chat_group_members m
       JOIN users u ON u.id = m.user_id
       LEFT JOIN user_profiles p ON p.user_id = m.user_id
@@ -205,18 +212,36 @@ function requireGroupMember(group, userId) {
   return member;
 }
 
+function assertCanManageGroupMember(group, userId, target) {
+  if (target.id === userId || target.role === 'owner' || (group.role === 'admin' && target.role === 'admin'))
+    throw permissionRequired();
+}
+
 async function departGroup(connection, groupId, userId, reason) {
-  await connection.query(`UPDATE chat_group_members SET left_at = clock_timestamp(), departure_reason = ?, role = 'member'
+  await connection.query(`UPDATE chat_group_members
+    SET left_at = clock_timestamp(), departure_reason = ?, role = 'member', muted_until = NULL
     WHERE group_id = ? AND user_id = ?`, [reason, groupId, userId]);
 }
 
 export function removeGroupMember(input) {
   return mutateGroup(input, assertGroupManager, async (connection, group) => {
     const target = requireGroupMember(group, input.memberUserId);
-    if (target.id === input.userId || target.role === 'owner' || (group.role === 'admin' && target.role === 'admin'))
-      throw permissionRequired();
+    assertCanManageGroupMember(group, input.userId, target);
     await departGroup(connection, group.id, target.id, 'removed');
     return { changed: true, departedUserId: target.id };
+  });
+}
+
+export function updateGroupMemberMute(input) {
+  return mutateGroup(input, assertGroupManager, async (connection, group) => {
+    const target = requireGroupMember(group, input.memberUserId);
+    assertCanManageGroupMember(group, input.userId, target);
+    const seconds = muteDurationSeconds[input.duration];
+    const [change] = await connection.query(`UPDATE chat_group_members
+      SET muted_until = clock_timestamp() + (?::integer * INTERVAL '1 second')
+      WHERE group_id = ? AND user_id = ? AND (?::integer IS NOT NULL OR muted_until IS NOT NULL)
+      RETURNING user_id`, [seconds, group.id, target.id, seconds]);
+    return { changed: Boolean(change) };
   });
 }
 
@@ -243,8 +268,11 @@ export function transferGroupOwnership(input) {
 }
 
 export function listActiveGroupMessageRecipients(connection, groupId) {
-  return connection.query(`SELECT t.id, t.user_id, m.role, COALESCE(m.group_nickname, NULLIF(p.nickname, ''), u.display_name) AS display_name
+  return connection.query(`SELECT t.id, t.user_id, m.role, g.management_revision,
+      ${activeGroupMemberMute("m.muted_until")} AS muted_until,
+      COALESCE(m.group_nickname, NULLIF(p.nickname, ''), u.display_name) AS display_name
     FROM chat_group_members m
+    JOIN chat_groups g ON g.id = m.group_id
     JOIN chat_threads t ON t.group_id = m.group_id AND t.user_id = m.user_id
     JOIN users u ON u.id = m.user_id AND u.status = 'active'
     LEFT JOIN user_profiles p ON p.user_id = m.user_id
@@ -300,6 +328,7 @@ export async function sendGroupMessage({ userId, threadId, content, clientMessag
       if (existing.deleted_at) throw new HttpError(409, "这条消息已删除，不能重发。");
       return { message: mapMessage(existing), deliveries: [], reused: true };
     }
+    assertGroupMemberCanSend(sender);
     const canMentionAll = group.owner_user_id === userId || sender.role === "admin";
     const mentionedUsers = validateGroupMentions(mentions, content, userId, members, canMentionAll);
     await lockGroupRecipientThreads(connection, members);
@@ -333,6 +362,7 @@ export async function sendGroupMessage({ userId, threadId, content, clientMessag
         },
         clientMessageId,
         countUnread: !own,
+        groupReceiptRecipientCount: own ? members.length - 1 : null,
       });
       if (own) message = copy;
       else deliveries.push({ userId: member.user_id, message: copy });

@@ -32,6 +32,7 @@ import { isChatLocationAttachment } from '../../services/chatLocation';
 import {
   messageMenuHeight,
   messageMenuMinimumTargetSize,
+  scaledMessageMenuHeight,
 } from './messageMenuGeometry';
 
 type MenuAction = {
@@ -268,9 +269,22 @@ export function ChatMessageMenu({
       onPress: () => run(onShare),
     });
   const menuWidth = position.menuWidth ?? 320;
-  const menuHeight = position.height ?? messageMenuHeight;
   const fontScale = position.fontScale ?? 1;
-  const minimumActionWidth = Math.ceil(56 + (fontScale - 1) * 28);
+  const menuHeight = position.height ?? scaledMessageMenuHeight(fontScale);
+  const verticalInset = Math.max(
+    0,
+    (menuHeight - messageMenuMinimumTargetSize - 2) / 2,
+  );
+  const verticalPadding = Math.min(actionPadding, verticalInset);
+  const overflowMargin = Math.min(6, verticalInset);
+  const rowSpace =
+    menuHeight - 2 - Math.max(verticalPadding, overflowMargin) * 2;
+  const twoLines = Math.ceil(15 * fontScale) * 2;
+  const compactRow = rowSpace < twoLines + 27;
+  const rowLabelLines = rowSpace < twoLines + 8 ? 1 : 2;
+  const minimumActionWidth = Math.ceil(
+    compactRow ? 72 + (fontScale - 1) * 40 : 56 + (fontScale - 1) * 28,
+  );
   const overflowWidth = Math.min(
     minimumActionWidth,
     Math.max(
@@ -329,10 +343,6 @@ export function ChatMessageMenu({
   const usableActionWidth = Math.max(
     messageMenuMinimumTargetSize,
     actionsWidth,
-  );
-  const verticalInset = Math.max(
-    0,
-    (menuHeight - messageMenuMinimumTargetSize - 2) / 2,
   );
   const actionStyle = {
     minWidth: Math.min(usableActionWidth, minimumActionWidth),
@@ -411,15 +421,17 @@ export function ChatMessageMenu({
           contentContainerStyle={[
             menuStyles.actions,
             useGrid && menuStyles.grid,
-            { paddingVertical: Math.min(actionPadding, verticalInset) },
+            { paddingVertical: verticalPadding },
           ]}
           keyboardShouldPersistTaps="always"
         >
-          {menuActions.map(action => (
+          {menuActions.map(({ icon, ...action }) => (
             <MessageInlineAction
               key={action.title}
               palette={actionPalette}
               style={useGrid ? gridActionStyle : actionStyle}
+              icon={useGrid || !compactRow ? icon : undefined}
+              labelLines={useGrid ? 2 : rowLabelLines}
               {...action}
             />
           ))}
@@ -430,12 +442,19 @@ export function ChatMessageMenu({
               menuStyles.overflow,
               {
                 borderColor: palette.border,
-                marginVertical: Math.min(6, verticalInset),
+                marginVertical: overflowMargin,
               },
             ]}
           >
             <MessageInlineAction
-              icon={expanded ? ChevronLeft : Ellipsis}
+              icon={
+                useGrid || !compactRow
+                  ? expanded
+                    ? ChevronLeft
+                    : Ellipsis
+                  : undefined
+              }
+              labelLines={useGrid ? 2 : rowLabelLines}
               title={expanded ? t('返回', 'Back') : t('其他', 'Other')}
               accessibilityLabel={
                 expanded

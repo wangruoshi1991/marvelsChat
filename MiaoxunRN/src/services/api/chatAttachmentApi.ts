@@ -82,7 +82,12 @@ function apiError(
   requestId?: string,
 ): MiaoxunApiError {
   let envelope: {
-    error?: { message?: string; code?: string; requestId?: string };
+    error?: {
+      message?: string;
+      code?: string;
+      details?: Record<string, unknown>;
+      requestId?: string;
+    };
   } = {};
   try {
     const parsed: unknown = JSON.parse(raw.slice(0, 8192));
@@ -91,11 +96,15 @@ function apiError(
   } catch {
     // Error bodies are bounded and never logged.
   }
+  const detailsCode = envelope.error?.details?.code;
   return new MiaoxunApiError(
     envelope.error?.message || `附件请求失败：${status}`,
     {
       status,
-      code: envelope.error?.code,
+      code:
+        envelope.error?.code ??
+        (typeof detailsCode === 'string' ? detailsCode : undefined),
+      details: envelope.error?.details,
       requestId: envelope.error?.requestId || requestId,
     },
   );

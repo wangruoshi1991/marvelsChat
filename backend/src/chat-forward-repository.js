@@ -3,6 +3,7 @@ import { historyCreatedAtColumn } from "./chat-message-history.js";
 import { copyForwardedChatAttachments } from "./chat-attachment-service.js";
 import { withTransaction } from "./db.js";
 import { listActiveGroupMessageRecipients, lockGroupRecipientThreads } from "./group-chat-repository.js";
+import { assertGroupMemberCanSend } from "./group-member-mute.js";
 import { HttpError } from "./http-error.js";
 import {
   directConversationLockKey,
@@ -84,6 +85,7 @@ async function forwardInTransaction(connection, { user, threadId, messageIds, ta
   const sender = recipients.find(recipient => recipient.user_id === user.id);
   if (!sender)
     throw new HttpError(403, "你已退出群聊，无法转发。", { code: "CHAT_FORWARD_GROUP_LEFT" });
+  if (target.group_id) assertGroupMemberCanSend(sender);
 
   const sources = await connection.query(`SELECT id, sender_name, content, metadata, created_at FROM chat_messages
     WHERE id = ANY(?::bpchar[]) AND thread_id = ? AND user_id = ? AND sender_type = 'user'
@@ -122,6 +124,7 @@ async function forwardInTransaction(connection, { user, threadId, messageIds, ta
       content,
       clientMessageId,
       countUnread: !own,
+      groupReceiptRecipientCount: own && target.group_id ? recipients.length - 1 : null,
       metadata: {
         source: own ? "app" : target.kind,
         senderUserId: user.id,

@@ -149,6 +149,8 @@ export function useMiaoxunSession() {
   ] = useState(false);
   const [chatGroupMentionAllEnabled, setChatGroupMentionAllEnabled] =
     useState(false);
+  const [chatGroupMemberMuteEnabled, setChatGroupMemberMuteEnabled] =
+    useState(false);
   const [chatGroupModeratedRecallEnabled, setChatGroupModeratedRecallEnabled] =
     useState(false);
   const [groupMessagePinSync, setGroupMessagePinSync] = useState({
@@ -169,6 +171,8 @@ export function useMiaoxunSession() {
     useState<BootstrapDTO['chatVoiceCalls']>();
   const [chatMessageReceipts, setChatMessageReceipts] =
     useState<BootstrapDTO['chatMessageReceipts']>();
+  const [chatGroupMessageReceipts, setChatGroupMessageReceipts] =
+    useState<BootstrapDTO['chatGroupMessageReceipts']>();
   const [modules, setModules] = useState<Record<string, ModuleDTO>>({});
   const [agents, setAgents] = useState<AgentDTO[]>([]);
   const [agentReadiness, setAgentReadiness] = useState<
@@ -520,6 +524,7 @@ export function useMiaoxunSession() {
     setChatGroupUnreadMentionNavigationEnabled(false);
     setChatGroupMentionAllEnabled(false);
     setChatGroupModeratedRecallEnabled(false);
+    setChatGroupMemberMuteEnabled(false);
     applyGroupMessagePinCapability(false);
     applyGroupAnnouncementCapability(false);
     setChatTypingEnabled(false);
@@ -527,6 +532,7 @@ export function useMiaoxunSession() {
     setChatHistoryFiltersEnabled(false);
     setChatVoiceCalls(undefined);
     setChatMessageReceipts(undefined);
+    setChatGroupMessageReceipts(undefined);
     setModules({});
     setAgents([]);
     setAgentReadiness({});
@@ -643,6 +649,9 @@ export function useMiaoxunSession() {
       setChatGroupModeratedRecallEnabled(
         bootstrap.chatGroupModeratedRecallEnabled === true,
       );
+      setChatGroupMemberMuteEnabled(
+        bootstrap.chatGroupMemberMuteEnabled === true,
+      );
       setChatTypingEnabled(bootstrap.chatTypingEnabled === true);
       setChatHistoryPaginationEnabled(
         bootstrap.chatHistoryPaginationEnabled === true,
@@ -652,6 +661,7 @@ export function useMiaoxunSession() {
       );
       setChatVoiceCalls(bootstrap.chatVoiceCalls);
       setChatMessageReceipts(bootstrap.chatMessageReceipts);
+      setChatGroupMessageReceipts(bootstrap.chatGroupMessageReceipts);
       // A bootstrap started before a confirmed save must not restore its older profile snapshot.
       const profileChanged =
         requestedProfileRevision !== profileRevisionRef.current;
@@ -868,6 +878,10 @@ export function useMiaoxunSession() {
             return applyThreadState(thread, {
               groupManagementRevision: revision,
               groupMembershipStatus: details ? 'active' : 'left',
+              groupMutedUntil: details
+                ? details.members.find(member => member.id === user?.id)
+                    ?.mutedUntil
+                : null,
               groupRole: details?.role ?? null,
               ...(details && { title: details.title }),
               ...(details?.announcementVersion !== undefined &&
@@ -891,7 +905,7 @@ export function useMiaoxunSession() {
       if (tokenRef.current === token && isCurrentSession())
         await refreshBootstrap(token, false);
     },
-    [isCurrentSession, refreshBootstrap, setSessionThreads, token],
+    [isCurrentSession, refreshBootstrap, setSessionThreads, token, user?.id],
   );
 
   const applyGroupAnnouncementState = useCallback(
@@ -1169,6 +1183,9 @@ export function useMiaoxunSession() {
           setChatGroupModeratedRecallEnabled(
             sync.chatGroupModeratedRecallEnabled === true,
           );
+          setChatGroupMemberMuteEnabled(
+            sync.chatGroupMemberMuteEnabled === true,
+          );
           setChatTypingEnabled(sync.chatTypingEnabled === true);
           setChatHistoryPaginationEnabled(
             sync.chatHistoryPaginationEnabled === true,
@@ -1176,6 +1193,7 @@ export function useMiaoxunSession() {
           setChatHistoryFiltersEnabled(sync.chatHistoryFiltersEnabled === true);
           setChatVoiceCalls(sync.chatVoiceCalls);
           setChatMessageReceipts(sync.chatMessageReceipts);
+          setChatGroupMessageReceipts(sync.chatGroupMessageReceipts);
           lastSyncAtRef.current = sync.serverTime;
           applyGroupMessagePinCapability(
             sync.chatGroupMessagePinEnabled === true,
@@ -1548,6 +1566,7 @@ export function useMiaoxunSession() {
   });
 
   const {
+    applyGroupMuteRejection,
     sendMessage,
     isMessageSendInFlight,
     applyForwardReceipt,
@@ -1816,6 +1835,7 @@ export function useMiaoxunSession() {
     chatGroupMentionsEnabled,
     chatGroupMentionAllEnabled,
     chatGroupModeratedRecallEnabled,
+    chatGroupMemberMuteEnabled,
     chatGroupMessagePinEnabled: groupMessagePinSync.enabled,
     chatGroupAnnouncementReadEnabled: groupAnnouncementSync.enabled,
     groupAnnouncementSyncVersion: groupAnnouncementSync.version,
@@ -1829,6 +1849,7 @@ export function useMiaoxunSession() {
     canPublishTyping,
     chatVoiceCalls,
     chatMessageReceipts,
+    chatGroupMessageReceipts,
     modules,
     agents,
     agentReadiness,
@@ -1870,6 +1891,7 @@ export function useMiaoxunSession() {
     refreshGroupChat,
     loadApprovedGroupThread,
     incrementalSync,
+    applyGroupMuteRejection,
     sendMessage,
     isMessageSendInFlight,
     applyForwardReceipt,

@@ -37,12 +37,14 @@ export function useChatAttachments({
   token,
   enabled,
   onCleanupError,
+  onUploadError,
 }: {
   userId: string;
   threadId: string;
   token: string;
   enabled: boolean;
   onCleanupError?: (message: string) => void;
+  onUploadError?: (issue: unknown) => void;
 }) {
   const scope = `${userId}:${threadId}:${token}:${enabled}`;
   const scopeRef = React.useRef(scope);
@@ -54,6 +56,8 @@ export function useChatAttachments({
   const mounted = React.useRef(true);
   const cleanupErrorHandler = React.useRef(onCleanupError);
   cleanupErrorHandler.current = onCleanupError;
+  const uploadErrorHandler = React.useRef(onUploadError);
+  uploadErrorHandler.current = onUploadError;
   const update = React.useCallback((next: ChatAttachmentDraft[]) => {
     itemsRef.current = next;
     itemsScopeRef.current = scopeRef.current;
@@ -147,7 +151,8 @@ export function useChatAttachments({
           nativeFile: released ? undefined : draft.nativeFile,
         });
       } catch (error) {
-        if (scopeRef.current !== requestScope) return;
+        if (!mounted.current || scopeRef.current !== requestScope) return;
+        uploadErrorHandler.current?.(error);
         return setDraft({
           ...draft,
           status: 'failed',

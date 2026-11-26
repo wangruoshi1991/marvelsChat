@@ -401,19 +401,21 @@ test('native layout sizes wrapped text within the editor limits without pinning 
   expect(input().props.scrollEnabled).toBe(true);
   expect(input().props.selection).toBeUndefined();
   const viewportStyle = StyleSheet.flatten(input().props.style);
-  const editorStyle = StyleSheet.flatten(input().parent!.props.style);
+  const frameStyle = StyleSheet.flatten(input().parent!.props.style);
   expect(viewportStyle).toEqual(
-    expect.objectContaining({ minHeight: 22, maxHeight: 110, padding: 0 }),
+    expect.objectContaining({
+      minHeight: 24,
+      maxHeight: 112,
+      fontSize: 16,
+      lineHeight: 22,
+      padding: 0,
+    }),
   );
   expect(viewportStyle.borderWidth).toBeUndefined();
   expect(viewportStyle.borderRadius).toBeUndefined();
-  expect(editorStyle).toEqual(
-    expect.objectContaining({ paddingVertical: 10, borderWidth: 1 }),
-  );
-  const decorationHeight =
-    2 * (editorStyle.paddingVertical + editorStyle.borderWidth);
-  expect(viewportStyle.minHeight + decorationHeight).toBe(44);
-  expect(viewportStyle.maxHeight + decorationHeight).toBe(132);
+  expect(frameStyle.paddingVertical).toBe(10);
+  expect(viewportStyle.minHeight + 2 * frameStyle.paddingVertical).toBe(44);
+  expect(viewportStyle.maxHeight + 2 * frameStyle.paddingVertical).toBe(132);
   expect(input().props.onContentSizeChange).toBeUndefined();
   expect(StyleSheet.flatten(input().props.style).height).toBeUndefined();
   act(() => input().props.onChangeText('两行\n文字'));
@@ -432,13 +434,30 @@ test.each([
   'the %s main row reserves text width and every visible action has a 44pt target',
   async (_theme, palette) => {
     await mount('待编辑内容', palette);
-    expect(
-      StyleSheet.flatten(input().parent!.props.style).flexDirection,
-    ).not.toBe('row');
+    const editor = tree!.root.findByProps({ testID: 'chat-composer-editor' });
+    expect(StyleSheet.flatten(editor.props.style)).toEqual(
+      expect.objectContaining({
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'flex-end',
+        minWidth: 0,
+        backgroundColor: palette.soft,
+      }),
+    );
     expect(StyleSheet.flatten(input().parent!.props.style)).toEqual(
       expect.objectContaining({ flex: 1, minWidth: 0 }),
     );
     expect(StyleSheet.flatten(input().props.style).flex).not.toBe(1);
+    expect(editor.findByType(TextInput)).toBe(input());
+    expect(
+      editor.findByProps({ accessibilityLabel: '添加表情' }),
+    ).toBeDefined();
+    expect(
+      editor.findAllByProps({ accessibilityLabel: '更多功能' }),
+    ).toHaveLength(0);
+    expect(
+      editor.findAllByProps({ accessibilityLabel: '切换语音输入' }),
+    ).toHaveLength(0);
     const actions = ['切换语音输入', '添加表情', '更多功能'];
     for (const label of actions) {
       const style = StyleSheet.flatten(button(label).props.style);
@@ -480,6 +499,10 @@ test('switches between text and hold-to-talk modes without losing the draft', as
   ).toHaveLength(0);
   expect(button('按住转文字')).toBeDefined();
   expect(button('切换键盘输入')).toBeDefined();
+  expect(button('添加表情')).toBeDefined();
+  expect(
+    tree!.root.findAllByProps({ testID: 'chat-composer-editor' }),
+  ).toHaveLength(0);
   expect(
     tree!.root.findAllByProps({ accessibilityLabel: '切换语音输入' }),
   ).toHaveLength(0);
@@ -853,9 +876,9 @@ test('spaces the integrated action row around the editor', async () => {
   expect(StyleSheet.flatten(actionsRow.props.style)).toEqual(
     expect.objectContaining({
       alignItems: 'flex-end',
-      gap: 2,
-      paddingHorizontal: 8,
-      paddingTop: 10,
+      gap: 3,
+      paddingHorizontal: 6,
+      paddingTop: 6,
     }),
   );
 });

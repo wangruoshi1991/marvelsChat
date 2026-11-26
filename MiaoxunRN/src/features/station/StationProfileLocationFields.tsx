@@ -133,7 +133,6 @@ export function StationProfileLocationFields({
       }
       palette={palette}
       disabled={disabled}
-      initiallyExpanded
     >
       <Text style={[styles.hint, { color: colors.secondaryText }]}>
         {textFor(

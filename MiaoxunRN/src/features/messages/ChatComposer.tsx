@@ -586,6 +586,45 @@ export function ChatComposer({
     : speechFinishing
     ? textFor(language, '正在完成转写', 'Finishing transcription')
     : textFor(language, '正在准备语音转写', 'Preparing transcription');
+  const accessoryDisabled = isSending || voiceBusy || isRecognizingSpeech;
+  const emojiButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={textFor(
+        language,
+        emojiPickerOpen ? '切换键盘输入' : '添加表情',
+        emojiPickerOpen ? 'Switch to keyboard input' : 'Add emoji',
+      )}
+      accessibilityState={{
+        expanded: emojiPickerOpen,
+        disabled: accessoryDisabled,
+      }}
+      disabled={accessoryDisabled}
+      onPress={() => {
+        cancelInputFocus();
+        if (emojiPickerOpen) {
+          setComposerPanel(null);
+          requestInputFocus();
+        } else {
+          onTypingStop?.();
+          if (speechInput.current === 'accessibility') finishSpeech();
+          setVoiceInputMode(false);
+          Keyboard.dismiss();
+          setComposerPanel('emoji');
+        }
+      }}
+      style={[
+        chatLayoutStyles.composerButton,
+        accessoryDisabled && styles.disabledButton,
+      ]}
+    >
+      {emojiPickerOpen ? (
+        <KeyboardIcon color={palette.text} size={21} strokeWidth={1.8} />
+      ) : (
+        <Smile color={palette.secondaryText} size={21} strokeWidth={1.8} />
+      )}
+    </Pressable>
+  );
   const sendButton = (
     <Pressable
       accessibilityRole="button"
@@ -798,18 +837,14 @@ export function ChatComposer({
           onPress={toggleVoiceInputMode}
           style={[
             chatLayoutStyles.composerButton,
-            accessStyles.rowAction,
-            (isRecognizingSpeech || voiceBusy || isSending || voiceReview) &&
-              styles.disabledButton,
+            (accessoryDisabled || voiceReview) && styles.disabledButton,
           ]}
         >
-          <View>
-            {showVoiceInput ? (
-              <KeyboardIcon color={palette.text} size={23} strokeWidth={1.8} />
-            ) : (
-              <Mic color={palette.text} size={23} strokeWidth={1.8} />
-            )}
-          </View>
+          {showVoiceInput ? (
+            <KeyboardIcon color={palette.text} size={21} strokeWidth={1.8} />
+          ) : (
+            <Mic color={palette.text} size={21} strokeWidth={1.8} />
+          )}
         </Pressable>
         {showVoiceInput && voiceControls ? (
           <ChatVoiceInput
@@ -858,7 +893,7 @@ export function ChatComposer({
             style={[
               accessStyles.voiceInput,
               {
-                backgroundColor: palette.input,
+                backgroundColor: palette.soft,
                 borderColor: inputBorder,
               },
             ]}
@@ -883,125 +918,87 @@ export function ChatComposer({
           </Pressable>
         ) : (
           <View
-            style={[
-              accessStyles.editor,
-              {
-                backgroundColor: palette.input,
-                borderColor: inputBorder,
-              },
-            ]}
+            testID="chat-composer-editor"
+            style={[accessStyles.editor, { backgroundColor: palette.soft }]}
           >
-            <TextInput
-              ref={inputRef}
-              accessibilityLabel={textFor(
-                language,
-                '消息输入框',
-                'Message input',
-              )}
-              value={draft}
-              placeholder={
-                ordinaryChat
-                  ? textFor(language, '输入消息', 'Message')
-                  : textFor(
-                      language,
-                      `发给${threadTitle}`,
-                      `Message ${displayText(language, threadTitle)}`,
-                    )
-              }
-              placeholderTextColor={palette.secondaryText}
-              multiline
-              returnKeyType="send"
-              submitBehavior="submit"
-              onSubmitEditing={event => submitDraft(event.nativeEvent.text)}
-              // Keep decoration and spacing outside the native scrolling text
-              // viewport so its last line and caret have an unobstructed edge.
-              scrollEnabled
-              onChangeText={value => {
-                if (speechCapture?.phase === 'completed')
-                  onCancelLongSpeech?.();
-                if (value !== latestDraft.current && !isSending)
-                  onTypingEdit?.(Boolean(value.trim()));
-                if (mentionContext)
-                  setMentionQuery(
-                    groupMentionQuery(
-                      latestDraft.current,
-                      value,
-                      query,
-                      inputSelection.current,
-                    ),
-                  );
-                updateDraft(value);
-                inputSelection.current = null;
-              }}
-              onSelectionChange={event => {
-                inputSelection.current = event.nativeEvent.selection;
-              }}
-              onFocus={() => {
-                setComposerPanel(null);
-                if (voiceReview) {
-                  previousVoiceInputMode.current = false;
-                  setVoiceInputMode(false);
+            <View style={accessStyles.textViewport}>
+              <TextInput
+                ref={inputRef}
+                accessibilityLabel={textFor(
+                  language,
+                  '消息输入框',
+                  'Message input',
+                )}
+                value={draft}
+                placeholder={
+                  ordinaryChat
+                    ? textFor(language, '输入消息', 'Message')
+                    : textFor(
+                        language,
+                        `发给${threadTitle}`,
+                        `Message ${displayText(language, threadTitle)}`,
+                      )
                 }
-                onFocusInput();
-              }}
-              onBlur={() => {
-                setMentionQuery(undefined);
-                onTypingStop?.();
-              }}
-              style={[
-                chatLayoutStyles.input,
-                {
-                  color: palette.text,
-                },
-              ]}
-            />
+                placeholderTextColor={palette.secondaryText}
+                multiline
+                returnKeyType="send"
+                submitBehavior="submit"
+                onSubmitEditing={event => submitDraft(event.nativeEvent.text)}
+                // Keep decoration and spacing outside the native scrolling text
+                // viewport so its last line and caret have an unobstructed edge.
+                scrollEnabled
+                onChangeText={value => {
+                  if (speechCapture?.phase === 'completed')
+                    onCancelLongSpeech?.();
+                  if (value !== latestDraft.current && !isSending)
+                    onTypingEdit?.(Boolean(value.trim()));
+                  if (mentionContext)
+                    setMentionQuery(
+                      groupMentionQuery(
+                        latestDraft.current,
+                        value,
+                        query,
+                        inputSelection.current,
+                      ),
+                    );
+                  updateDraft(value);
+                  inputSelection.current = null;
+                }}
+                onSelectionChange={event => {
+                  inputSelection.current = event.nativeEvent.selection;
+                }}
+                onFocus={() => {
+                  setComposerPanel(null);
+                  if (voiceReview) {
+                    previousVoiceInputMode.current = false;
+                    setVoiceInputMode(false);
+                  }
+                  onFocusInput();
+                }}
+                onBlur={() => {
+                  setMentionQuery(undefined);
+                  onTypingStop?.();
+                }}
+                style={[
+                  chatLayoutStyles.input,
+                  {
+                    color: palette.text,
+                  },
+                ]}
+              />
+            </View>
+            {emojiButton}
           </View>
         )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={textFor(
-            language,
-            emojiPickerOpen ? '切换键盘输入' : '添加表情',
-            emojiPickerOpen ? 'Switch to keyboard input' : 'Add emoji',
-          )}
-          accessibilityState={{
-            expanded: emojiPickerOpen,
-            disabled: isSending || voiceBusy || isRecognizingSpeech,
-          }}
-          disabled={isSending || voiceBusy || isRecognizingSpeech}
-          onPress={() => {
-            cancelInputFocus();
-            if (emojiPickerOpen) {
-              setComposerPanel(null);
-              requestInputFocus();
-            } else {
-              onTypingStop?.();
-              if (speechInput.current === 'accessibility') finishSpeech();
-              setVoiceInputMode(false);
-              Keyboard.dismiss();
-              setComposerPanel('emoji');
-            }
-          }}
-          style={[
-            chatLayoutStyles.composerButton,
-            accessStyles.rowAction,
-            isSending && styles.disabledButton,
-          ]}
-        >
-          {emojiPickerOpen ? (
-            <KeyboardIcon color={palette.text} size={24} strokeWidth={1.7} />
-          ) : (
-            <Smile color={palette.text} size={24} strokeWidth={1.7} />
-          )}
-        </Pressable>
+        {showVoiceInput ? emojiButton : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={textFor(language, '更多功能', 'More features')}
           accessibilityState={{
             expanded: composerToolsOpen,
-            disabled: isSending || voiceBusy || isRecognizingSpeech,
+            disabled: accessoryDisabled,
           }}
-          disabled={isSending || voiceBusy || isRecognizingSpeech}
+          disabled={accessoryDisabled}
           onPress={() => {
             if (isSending) return;
             cancelInputFocus();
@@ -1013,12 +1010,16 @@ export function ChatComposer({
             }
             setComposerPanel(composerToolsOpen ? null : 'tools');
           }}
-          style={[chatLayoutStyles.composerButton, accessStyles.rowAction]}
+          style={[
+            chatLayoutStyles.composerButton,
+            composerToolsOpen && { backgroundColor: palette.soft },
+            accessoryDisabled && styles.disabledButton,
+          ]}
         >
           {composerToolsOpen ? (
-            <X color={palette.text} size={24} strokeWidth={1.7} />
+            <X color={palette.text} size={23} strokeWidth={1.8} />
           ) : (
-            <Plus color={palette.text} size={24} strokeWidth={1.7} />
+            <Plus color={palette.text} size={23} strokeWidth={1.8} />
           )}
         </Pressable>
       </View>
@@ -1085,11 +1086,16 @@ export function ChatComposer({
 
 const accessStyles = StyleSheet.create({
   editor: {
+    alignItems: 'flex-end',
+    flex: 1,
+    flexDirection: 'row',
+    minWidth: 0,
+    borderRadius: 16,
+  },
+  textViewport: {
     flex: 1,
     minWidth: 0,
-    borderRadius: 22,
-    borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingLeft: 11,
     paddingVertical: 10,
   },
   xunComposer: {
@@ -1097,26 +1103,16 @@ const accessStyles = StyleSheet.create({
     gap: 0,
     paddingHorizontal: 0,
     paddingTop: 0,
-    paddingBottom: 8,
+    paddingBottom: 6,
   },
   xunComposerRow: {
-    alignItems: 'flex-end',
-    gap: 2,
-    paddingHorizontal: 8,
-    paddingTop: 10,
-    paddingBottom: 0,
-  },
-  rowAction: {
-    width: 44,
-    minWidth: 44,
-    height: 44,
-    minHeight: 44,
-    paddingHorizontal: 0,
+    paddingHorizontal: 6,
+    paddingTop: 6,
   },
   voiceInput: {
     alignItems: 'center',
-    borderRadius: 22,
-    borderWidth: 1,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     flex: 1,
     flexDirection: 'row',
     gap: 6,

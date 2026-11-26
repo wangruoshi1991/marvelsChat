@@ -225,6 +225,7 @@ export type ThreadDTO = {
   groupAnnouncementVersion?: number;
   groupAnnouncementUnread?: boolean;
   groupMembershipStatus?: GroupMembershipStatus;
+  groupMutedUntil?: string | null;
   groupRole?: GroupChatRole | null;
   pinned: boolean;
   muted?: boolean;
@@ -873,6 +874,7 @@ export type BootstrapDTO = {
   chatGroupUnreadMentionNavigationEnabled?: boolean;
   chatGroupMentionAllEnabled?: boolean;
   chatGroupModeratedRecallEnabled?: boolean;
+  chatGroupMemberMuteEnabled?: boolean;
   chatGroupMessagePinEnabled?: boolean;
   chatGroupAnnouncementReadEnabled?: boolean;
   chatHistoryPaginationEnabled?: boolean;
@@ -880,6 +882,7 @@ export type BootstrapDTO = {
   chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
+  chatGroupMessageReceipts?: import('../services/api/groupMessageReceiptApi').GroupMessageReceiptAvailability;
   products: ProductCatalogProductDTO[];
   entitlements: ProductEntitlementDTO[];
   catalogRevision: string;
@@ -921,6 +924,7 @@ export type AppSyncDTO = {
   chatGroupUnreadMentionNavigationEnabled?: boolean;
   chatGroupMentionAllEnabled?: boolean;
   chatGroupModeratedRecallEnabled?: boolean;
+  chatGroupMemberMuteEnabled?: boolean;
   chatGroupMessagePinEnabled?: boolean;
   chatGroupAnnouncementReadEnabled?: boolean;
   chatHistoryPaginationEnabled?: boolean;
@@ -928,6 +932,7 @@ export type AppSyncDTO = {
   chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
+  chatGroupMessageReceipts?: import('../services/api/groupMessageReceiptApi').GroupMessageReceiptAvailability;
   threads: ThreadDTO[];
   messagesByThread: Record<string, MessageDTO[]>;
   deletedMessageIdsByThread?: Record<string, string[]>;

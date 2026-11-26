@@ -18,7 +18,10 @@ import {
 import type { ChatBatchDeleteResult } from '../../services/api/messageApi';
 import type { GroupChatDetailsDTO } from '../../services/api/groupChatApi';
 import { useDirectMessageReceipts } from './useDirectMessageReceipts';
+import { useGroupMessageReceipts } from './useGroupMessageReceipts';
+import type { GroupMessageReceiptAvailability } from '../../services/api/groupMessageReceiptApi';
 import { useChatTyping } from './useChatTyping';
+import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
 import type { ChatMessageReceiptAvailability } from '../../services/api/messageReceiptApi';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
 import {
@@ -248,12 +251,15 @@ export function ChatScreen({
   onStartVoiceCall,
   voiceCallOpen = false,
   chatMessageReceipts,
+  chatGroupMessageReceipts,
   chatHistoryFiltersEnabled = false,
   chatGroupManagementEnabled = false,
   groupJoinApprovalEnabled = false,
   groupMentionsEnabled = false,
   groupMentionAllEnabled = false,
   groupModeratedRecallEnabled = false,
+  groupMemberMuteEnabled = false,
+  onGroupMuteRejection,
   groupMessagePinEnabled = false,
   groupMessagePinSyncVersion,
   groupAnnouncementReadEnabled = false,
@@ -324,12 +330,15 @@ export function ChatScreen({
   onStartVoiceCall?: () => void;
   voiceCallOpen?: boolean;
   chatMessageReceipts?: ChatMessageReceiptAvailability;
+  chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
   chatHistoryFiltersEnabled?: boolean;
   chatGroupManagementEnabled?: boolean;
   groupJoinApprovalEnabled?: boolean;
   groupMentionsEnabled?: boolean;
   groupMentionAllEnabled?: boolean;
   groupModeratedRecallEnabled?: boolean;
+  groupMemberMuteEnabled?: boolean;
+  onGroupMuteRejection?: (threadId: string, issue: unknown) => void;
   groupMessagePinEnabled?: boolean;
   groupMessagePinSyncVersion?: number;
   groupAnnouncementReadEnabled?: boolean;
@@ -568,6 +577,14 @@ export function ChatScreen({
       : groupMembershipForThread(thread);
   const hasLeftGroup =
     groupMembership === 'left' || groupMembership === 'removed';
+  const mutedUntil = useActiveGroupMute(
+    groupMembership === 'active' ? thread.groupMutedUntil : undefined,
+  );
+  const groupMuteBlockReason = mutedUntil
+    ? groupMuteNotice(language, mutedUntil)
+    : undefined;
+  const reportGroupMuteRejection = (error: unknown) =>
+    onGroupMuteRejection?.(thread.id, error);
   const announcementGroupId =
     groupAnnouncementReadEnabled &&
     groupMembership === 'active' &&
@@ -595,7 +612,8 @@ export function ChatScreen({
     !thread.agentId &&
     thread.kind === 'group' &&
     thread.groupId &&
-    !hasLeftGroup
+    !hasLeftGroup &&
+    !mutedUntil
       ? {
           groupId: thread.groupId,
           currentUserId,
@@ -603,8 +621,9 @@ export function ChatScreen({
           allEnabled: groupMentionAllEnabled,
         }
       : undefined;
-  const ordinaryAttachmentsEnabled =
+  const canUseOrdinaryAttachments =
     ordinaryAttachmentTarget && !hasLeftGroup && Boolean(token);
+  const ordinaryAttachmentsEnabled = canUseOrdinaryAttachments && !mutedUntil;
   const { editTyping, stopTyping } = useChatTyping(
     chatScope,
     typingActive && ordinaryAttachmentsEnabled && !thread.agentId
@@ -617,8 +636,9 @@ export function ChatScreen({
     userId: currentUserId,
     threadId: thread.id,
     token: token || '',
-    enabled: ordinaryAttachmentsEnabled,
+    enabled: canUseOrdinaryAttachments,
     onCleanupError: onActionError,
+    onUploadError: reportGroupMuteRejection,
   });
   const attachmentMessage = messageWithAttachments(
     thread.messages,
@@ -740,10 +760,12 @@ export function ChatScreen({
   });
   const [isSending, setIsSending] = useState(false);
   const chatVoice = useChatVoice({
-    scope: `${chatScope}:${ordinaryAttachmentsEnabled}`,
+    scope: `${chatScope}:${canUseOrdinaryAttachments}`,
     threadId: thread.id,
     token,
+    blocked: Boolean(mutedUntil),
     onError: onActionError,
+    onUploadError: reportGroupMuteRejection,
   });
   const discardChatVoice = chatVoice.discard;
   const {
@@ -981,7 +1003,7 @@ export function ChatScreen({
     replyTarget,
     attachmentReviewScope,
     previewAttachments,
-    available: groupMentionAllEnabled && !hasLeftGroup,
+    available: groupMentionAllEnabled && !hasLeftGroup && !mutedUntil,
   });
   broadcastState.current = {
     historyScope,
@@ -989,7 +1011,7 @@ export function ChatScreen({
     replyTarget,
     attachmentReviewScope,
     previewAttachments,
-    available: groupMentionAllEnabled && !hasLeftGroup,
+    available: groupMentionAllEnabled && !hasLeftGroup && !mutedUntil,
   };
   const confirmMentionEveryone = (action: () => void) => {
     if (broadcastConfirmation.current) return;
@@ -1097,6 +1119,9 @@ export function ChatScreen({
     ],
   );
   const closeChat = useCallback(() => {
+    pickerEpoch.current += 1;
+    mediaPicker.current = null;
+    setMediaPickerScope(undefined);
     stopTyping();
     Keyboard.dismiss();
     cancelChatSpeech();
@@ -1104,7 +1129,10 @@ export function ChatScreen({
     if (
       workspaceContext ||
       contextReset.current ||
-      (ordinaryAttachmentTarget && !hasLeftGroup && (draft || replyTarget))
+      (ordinaryAttachmentTarget && !hasLeftGroup && (draft || replyTarget)) ||
+      (thread.kind === 'agent' &&
+        !workspaceContribution &&
+        (draft || replyTarget || contextRefs.length || contentContext))
     )
       preserveDraftForAccess();
     onBack();
@@ -1113,11 +1141,15 @@ export function ChatScreen({
     preserveDraftForAccess,
     cancelChatSpeech,
     discardChatVoice,
+    contentContext,
+    contextRefs.length,
     draft,
     hasLeftGroup,
     ordinaryAttachmentTarget,
     replyTarget,
     stopTyping,
+    thread.kind,
+    workspaceContribution,
     workspaceContext,
   ]);
   const requestCloseChat = () => {
@@ -1183,6 +1215,13 @@ export function ChatScreen({
     : undefined;
   const [isThreadSettingsOpen, setIsThreadSettingsOpen] = useState(false);
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
+  useEffect(() => {
+    if (mutedUntil) {
+      setComposerFocusRequest(0);
+      Keyboard.dismiss();
+      cancelChatSpeech();
+    }
+  }, [cancelChatSpeech, mutedUntil]);
   const [historyFocus, setHistoryFocus] = useState<{
     scope: string;
     messageId: string;
@@ -1260,6 +1299,13 @@ export function ChatScreen({
   const reportChatPageVisibility = useCallback((change: 1 | -1) => {
     setOpenChatPages(current => current + change);
   }, []);
+  const groupViewportScope = useMemo(() => ({ listScope }), [listScope]);
+  const reportGroupViewport = useRef<(ids: string[], scope: object) => void>(
+    () => undefined,
+  );
+  const reportUnreadViewport = useRef<
+    (info: { viewableItems: Array<{ item: ChatTimelineItem }> }) => void
+  >(() => undefined);
   const viewability = useCallback(
     ({
       viewableItems,
@@ -1285,6 +1331,7 @@ export function ChatScreen({
     },
     [isComic, listScope, visibleMentionWindow],
   );
+  reportUnreadViewport.current = viewability;
   const timelineRef = useRef(timeline);
   timelineRef.current = timeline;
   const captureHistoryAnchor = () =>
@@ -1346,10 +1393,38 @@ export function ChatScreen({
     minimumViewTime: 120,
     itemVisiblePercentThreshold: 1,
   }).current;
+  const groupViewability = useMemo(
+    () => [
+      {
+        viewabilityConfig: visibleReadConfig,
+        onViewableItemsChanged: (info: {
+          viewableItems: Array<{ item: ChatTimelineItem }>;
+        }) => reportUnreadViewport.current(info),
+      },
+      {
+        // Report entries and exits immediately. The receipt hook times dwell
+        // after consent. Entire short messages and half-viewport tall ones qualify.
+        viewabilityConfig: { viewAreaCoveragePercentThreshold: 50 },
+        onViewableItemsChanged: ({
+          viewableItems,
+        }: {
+          viewableItems: Array<{ item: ChatTimelineItem }>;
+        }) =>
+          reportGroupViewport.current(
+            viewableItems.flatMap(({ item }) =>
+              item.kind === 'message' ? [item.message.id] : [],
+            ),
+            groupViewportScope,
+          ),
+      },
+    ],
+    [groupViewportScope, visibleReadConfig],
+  );
   const [readForeground, setReadForeground] = useState(
     AppState.currentState === 'active',
   );
-  const tracksVisibleRead = Boolean(onReadVisibleMessages);
+  const tracksVisibleRead =
+    Boolean(onReadVisibleMessages) || chatGroupMessageReceipts?.version === 1;
   useEffect(() => {
     if (!tracksVisibleRead) return;
     setReadForeground(AppState.currentState === 'active');
@@ -1373,7 +1448,10 @@ export function ChatScreen({
     !referencePreview &&
     !attachmentReviewScope &&
     !forwardSelection &&
-    !deleteSelection;
+    !deleteSelection &&
+    !attachmentMessage &&
+    !libraryOpen &&
+    !sourcesOpen;
   reportVisibleRead.current = () => {
     const visible = visibleRead.current;
     if (
@@ -1387,6 +1465,18 @@ export function ChatScreen({
   useEffect(() => {
     if (readLiveChat) reportVisibleRead.current();
   }, [readLiveChat, listScope]);
+  const groupReceipts = useGroupMessageReceipts({
+    thread,
+    messages: history.visibleMessages,
+    token,
+    currentUserId,
+    availability: chatGroupMessageReceipts,
+    active: receiptActive,
+    timelineActive: readLiveChat,
+    viewportScope: groupViewportScope,
+    activeMembership: groupMembership === 'active',
+  });
+  reportGroupViewport.current = groupReceipts.reportVisible;
   const userPulledForHistory = useRef(false);
   const requestOlderHistory = () => {
     if (
@@ -1586,7 +1676,7 @@ export function ChatScreen({
   let typingSubtitle: string | undefined;
   if (
     typingActive &&
-    ordinaryAttachmentsEnabled &&
+    canUseOrdinaryAttachments &&
     !thread.agentId &&
     typingParticipants.length
   ) {
@@ -2062,6 +2152,7 @@ export function ChatScreen({
           ) : undefined
         }
         deliveryStatus={deliveryReceipts.statuses[timelineMessage.id]}
+        groupReceipt={groupReceipts.receipts[timelineMessage.id]}
         previousMessage={previous?.kind === 'message' ? previous.message : null}
         palette={messagePalette}
         language={language}
@@ -2159,8 +2250,8 @@ export function ChatScreen({
             : undefined
         }
         onRetrySend={message => {
-          if (hasLeftGroup) {
-            onActionError(groupCannotSend);
+          if (hasLeftGroup || groupMuteBlockReason) {
+            onActionError(groupMuteBlockReason ?? groupCannotSend);
             return;
           }
           if (
@@ -2565,8 +2656,8 @@ export function ChatScreen({
     ) {
       return;
     }
-    if (hasLeftGroup) {
-      onActionError(groupCannotSend);
+    if (hasLeftGroup || groupMuteBlockReason) {
+      onActionError(groupMuteBlockReason ?? groupCannotSend);
       return;
     }
     if (
@@ -2989,7 +3080,6 @@ export function ChatScreen({
     const attempt = ++sendAttempt.current;
     const isCurrent = () =>
       chatScopeActive.current &&
-      ordinaryAttachmentsEnabledRef.current &&
       chatScopeRef.current === chatScope &&
       sendAttempt.current === attempt;
     stopTyping();
@@ -3012,6 +3102,10 @@ export function ChatScreen({
     try {
       const uploads = await chatAttachments.uploadSelectedAttachments(keys);
       if (!isCurrent()) return;
+      if (!ordinaryAttachmentsEnabledRef.current) {
+        if (galleryKeys) setAttachmentReviewScope(chatScope);
+        return;
+      }
       const ids = uploads.flatMap(item =>
         item.status === 'ready' && item.id ? [item.id] : [],
       );
@@ -3193,6 +3287,13 @@ export function ChatScreen({
 
   const handleComposerTool = useCallback(
     (tool: ComposerTool) => {
+      if (
+        !chatScopeActive.current ||
+        chatScopeRef.current !== chatScope ||
+        submitting.current ||
+        mediaPicker.current?.scope === chatScope
+      )
+        return;
       if (tool === '妙猜猜') {
         openConversationAssistant();
         return;
@@ -3211,8 +3312,6 @@ export function ChatScreen({
           tool === '视频' ||
           (tool === '位置' && chatLocationEnabled))
       ) {
-        if (submitting.current || mediaPicker.current?.scope === chatScope)
-          return;
         if (previewAttachments.length) setAttachmentReviewScope(chatScope);
         else pickChatAttachment(tool);
         return;
@@ -3227,26 +3326,30 @@ export function ChatScreen({
         );
         return;
       }
-      const origin = chatScopeRef.current;
-      const epoch = ++pickerEpoch.current;
-      onPrepareComposerTool(tool, target)
-        .then(result => {
-          if (chatScopeRef.current !== origin || pickerEpoch.current !== epoch)
-            return;
-          if (!result) return;
-          const reference = 'reference' in result ? result.reference : result;
-          if (result && 'draftText' in result && result.draftText?.trim()) {
+      const request = { scope: chatScope, epoch: ++pickerEpoch.current };
+      const isCurrent = () =>
+        chatScopeActive.current &&
+        chatScopeRef.current === request.scope &&
+        mediaPicker.current === request &&
+        pickerEpoch.current === request.epoch;
+      mediaPicker.current = request;
+      setMediaPickerScope(chatScope);
+      const prepare = async () => {
+        try {
+          const result = await onPrepareComposerTool(tool, target);
+          if (!isCurrent() || !result) return;
+          const reference = 'kind' in result ? result : result.reference;
+          if (reference && !isContextReference(reference)) {
+            throw new Error('附件引用无效，请重试。');
+          }
+          if ('draftText' in result && result.draftText?.trim()) {
             draftEdited.current = true;
+            const addition = result.draftText.trim();
             setDraft(current =>
-              current.trim()
-                ? `${current.trim()}\n${result.draftText!.trim()}`
-                : result.draftText!.trim(),
+              current.trim() ? `${current.trim()}\n${addition}` : addition,
             );
           }
           if (!reference) return;
-          if (!isContextReference(reference)) {
-            throw new Error('附件引用无效，请重试。');
-          }
           draftEdited.current = true;
           const current = contextRefsRef.current;
           if (
@@ -3267,10 +3370,8 @@ export function ChatScreen({
           }
           contextRefsRef.current = [...current, { ...reference }];
           setContextRefs(contextRefsRef.current);
-        })
-        .catch(error => {
-          if (chatScopeRef.current !== origin || pickerEpoch.current !== epoch)
-            return;
+        } catch (error) {
+          if (!isCurrent()) return;
           onActionError(
             error instanceof Error
               ? error.message
@@ -3280,7 +3381,18 @@ export function ChatScreen({
                   'Attachment failed. Try again.',
                 ),
           );
-        });
+        } finally {
+          if (mediaPicker.current === request) {
+            mediaPicker.current = null;
+            if (
+              chatScopeActive.current &&
+              chatScopeRef.current === request.scope
+            )
+              setMediaPickerScope(undefined);
+          }
+        }
+      };
+      prepare();
     },
     [
       language,
@@ -3525,18 +3637,32 @@ export function ChatScreen({
                 >
                   <FlatList
                     ref={listRef}
-                    key={onLoadHistory ? listScope : undefined}
+                    key={
+                      groupReceipts.supported
+                        ? `group-receipts:${listScope}`
+                        : onLoadHistory
+                        ? listScope
+                        : undefined
+                    }
                     CellRendererComponent={
                       onLoadHistory ? ChatHistoryCell : undefined
                     }
                     testID={onLoadHistory ? 'chat-history-list' : undefined}
                     style={styles.chatMessageList}
                     data={timeline}
+                    extraData={groupReceipts.receipts}
                     keyExtractor={item => item.key}
                     contentContainerStyle={styles.messages}
                     initialNumToRender={visibleMentionWindow ? 17 : 12}
-                    onViewableItemsChanged={viewability}
-                    viewabilityConfig={visibleReadConfig}
+                    onViewableItemsChanged={
+                      groupReceipts.supported ? undefined : viewability
+                    }
+                    viewabilityConfig={
+                      groupReceipts.supported ? undefined : visibleReadConfig
+                    }
+                    viewabilityConfigCallbackPairs={
+                      groupReceipts.supported ? groupViewability : undefined
+                    }
                     maintainVisibleContentPosition={
                       onLoadHistory
                         ? { minIndexForVisible: 0 }
@@ -3851,6 +3977,10 @@ export function ChatScreen({
                     }
                     onClose={closeMessageMenu}
                     onReply={message => {
+                      if (groupMuteBlockReason) {
+                        onActionError(groupMuteBlockReason);
+                        return;
+                      }
                       if (workspaceContext) {
                         onActionError(
                           textFor(
@@ -3922,6 +4052,34 @@ export function ChatScreen({
                 {textFor(language, '正在发送照片…', 'Sending photos…')}
               </Text>
             ) : null}
+            {thread.kind === 'agent' && mediaPickerScope === chatScope ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                testID="chat-agent-source-progress"
+                style={[
+                  taskStyles.gallerySendProgress,
+                  { color: messagePalette.secondaryText },
+                ]}
+              >
+                {textFor(language, '正在准备素材…', 'Preparing attachment…')}
+              </Text>
+            ) : null}
+            {groupReceipts.syncError ? (
+              <Text
+                accessibilityLiveRegion="polite"
+                testID="chat-group-receipt-sync-error"
+                style={[
+                  taskStyles.gallerySendProgress,
+                  { color: messagePalette.secondaryText },
+                ]}
+              >
+                {textFor(
+                  language,
+                  '回执暂未同步，正在重试。',
+                  'Receipts are unavailable. Retrying.',
+                )}
+              </Text>
+            ) : null}
             {selection ? (
               <ChatSelectionBar
                 palette={messagePalette}
@@ -3963,6 +4121,18 @@ export function ChatScreen({
                     `${groupDepartureLabel}。已有聊天记录仍保留，无法发送新消息或查看当前群资料。`,
                     `${groupDepartureLabel}. Existing chat history is retained. You cannot send messages or view current group details.`,
                   )}
+                </Text>
+              </View>
+            ) : groupMuteBlockReason ? (
+              <View
+                testID="group-muted-notice"
+                style={taskStyles.groupReadonlyNotice}
+              >
+                <Text
+                  accessibilityLiveRegion="polite"
+                  style={{ color: messagePalette.secondaryText }}
+                >
+                  {groupMuteBlockReason}
                 </Text>
               </View>
             ) : (
@@ -4220,7 +4390,7 @@ export function ChatScreen({
             ) : null}
           </Animated.View>
         </Animated.View>
-        {ordinaryAttachmentsEnabled &&
+        {canUseOrdinaryAttachments &&
         attachmentReviewScope === chatScope &&
         !attachmentMessage &&
         previewAttachments.length ? (
@@ -4249,24 +4419,28 @@ export function ChatScreen({
             busy={isSending}
             choosing={mediaPickerScope === chatScope}
             sendBlockReason={
+              groupMuteBlockReason ||
               attachmentSendBlockReason ||
               (photoSelection || locationSelection
                 ? ''
                 : contextAccessWarning || '')
             }
-            sendError={attachmentSendError}
+            sendError={groupMuteBlockReason ? undefined : attachmentSendError}
             chooseMoreLabel={
               imageSource === '拍摄'
                 ? textFor(language, '继续拍照', 'Take another photo')
                 : textFor(language, '继续选择', 'Choose more')
             }
             onChooseMore={
-              photoSelection && imageSource && chatAttachments.remainingSlots
+              ordinaryAttachmentsEnabled &&
+              photoSelection &&
+              imageSource &&
+              chatAttachments.remainingSlots
                 ? () => pickChatAttachment(imageSource)
                 : undefined
             }
             onRetakePhoto={
-              photoSelection
+              ordinaryAttachmentsEnabled && photoSelection
                 ? key => pickChatAttachment('拍摄', key)
                 : undefined
             }
@@ -4417,6 +4591,19 @@ export function ChatScreen({
           groupManagementEnabled={chatGroupManagementEnabled}
           groupJoinApprovalEnabled={groupJoinApprovalEnabled}
           groupMentionsEnabled={groupMentionsEnabled}
+          groupMemberMuteEnabled={groupMemberMuteEnabled}
+          groupReadReceipts={
+            groupReceipts.supported
+              ? {
+                  value: groupReceipts.preference?.shareReadReceipts,
+                  saving: groupReceipts.preferenceSaving,
+                  loading: groupReceipts.preferenceLoading,
+                  error: groupReceipts.preferenceError,
+                  onChange: groupReceipts.setSharing,
+                  onRetry: groupReceipts.retryPreference,
+                }
+              : undefined
+          }
           groupAnnouncementReadEnabled={groupAnnouncementReadEnabled}
           groupAnnouncementVersion={thread.groupAnnouncementVersion}
           groupAnnouncementSyncVersion={groupAnnouncementSyncVersion}
@@ -4517,6 +4704,7 @@ export function ChatScreen({
               } else closeSelection();
             }}
             onSuccess={onForwardSuccess}
+            onGroupMuteRejection={onGroupMuteRejection}
             onForward={async (source, destination, clientMessageId) => {
               const result = await messageApi.forwardMessage(
                 thread.id,

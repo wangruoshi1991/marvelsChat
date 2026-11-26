@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test, { before, beforeEach, after } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
 import sharp from "sharp";
-import { query, closeDatabase } from "../src/db.js";
+import { query, closeDatabase, getPool } from "../src/db.js";
 import { authenticate, hashPassword, hashToken } from "../src/auth.js";
 import { config } from "../src/config.js";
 import { createGroupChat } from "../src/group-chat-repository.js";
@@ -53,6 +54,10 @@ const groupPath = group => `/api/chat-groups/${group.groupId}`;
 const groupInfo = (group, person = owner) => request(groupPath(group), { person });
 const changeGroup = (group, suffix, method, body, person = owner) =>
   request(groupPath(group) + suffix, { person, method, body });
+const changeMemberMute = (group, target, baseRevision, duration, person = owner) =>
+  changeGroup(group, `/members/${target.id}/mute`, "PATCH", { baseRevision, duration }, person);
+const rosterMember = (groupDetails, person) => groupDetails.members.find(({ id }) => id === person.id);
+
 function expectGroupStatus(result, status, code) {
   assert.equal(result.status, status, JSON.stringify(result));
   if (code) assert.equal(result.error?.details?.code, code, JSON.stringify(result));
@@ -638,6 +643,7 @@ integration("group management authorizes active participants and limits profile,
     members: people.slice(0, 3).map((person, index) => ({
       id: person.id, aiId: person.aiId, name: `Group fixture ${index}`, nickname: null,
       profileName: `Group fixture ${index}`, mentionable: true, avatarText: "群", role: index === 0 ? "owner" : "member",
+      mutedUntil: null,
     })).sort(byId),
   });
   expectGroupStatus(await groupInfo(group, null), 401);
@@ -1115,6 +1121,9 @@ integration("owner account deletion promotes an admin, preserves peer history an
     group = await groupWithThreads(created.thread);
     expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: 1, role: "admin" }, creator), 200);
     expectGroupEvents(creator, first, second, outsider);
+    const muted = expectGroupStatus(await changeMemberMute(group, first, 2, "10m", creator), 200);
+    assert.ok(rosterMember(muted, first).mutedUntil);
+    expectGroupEvents(creator, first, second, outsider);
     const oldMessage = expectGroupStatus(await send(group, creator, { content: "原群主的已接收消息" }), 201).messages[0];
     realtime = [];
     expectGroupStatus(await changeGroup(group, "/membership", "DELETE", undefined, outsider), 200);
@@ -1129,7 +1138,8 @@ integration("owner account deletion promotes an admin, preserves peer history an
     expectGroupStatus(await groupInfo(group, creator), 401);
     const current = expectGroupStatus(await groupInfo(group, first), 200);
     assert.equal(current.role, "owner");
-    assert.equal(current.revision, 4);
+    assert.equal(current.revision, 5);
+    assert.equal(rosterMember(current, first).mutedUntil, null);
     assert.deepEqual(current.members.map(({ id }) => id).sort(), [first.id, second.id].sort());
     const oldCopy = expectGroupStatus(await request(`/api/threads/${group.threads.get(second.id)}/messages`, { person: second }), 200);
     assert.ok(oldCopy.some(({ clientMessageId, content }) => clientMessageId === oldMessage.clientMessageId && content === oldMessage.content));
@@ -2435,4 +2445,315 @@ integration("group announcement publication and confirmation rolled back at comm
   }
   announcementState(await readGroupAnnouncement(group, second, 1), 1, "已经发布的群公告", { confirmed: true });
   expectGroupEvents(owner, second);
+});
+
+integration("group member mute enforces manager scope, group revision and private state", async () => {
+  const group = await createManagedGroup();
+  const read = (person, path = "sync?history=windowed") => request(`/api/app/${path}`, { person });
+  const threadIn = (payload, person) => payload.threads.find(({ id }) => id === group.threads.get(person.id));
+  const { thread: direct } = await ensureFriendThreadForUser(second.id, owner.id);
+  const initial = expectGroupStatus(await read(second), 200);
+  assert.equal(initial.chatGroupMemberMuteEnabled, true);
+  assert.equal(threadIn(initial, second).groupMutedUntil, null);
+  assert.equal(Object.hasOwn(initial.threads.find(({ id }) => id === direct.id), "groupMutedUntil"), false);
+
+  expectGroupStatus(await changeMemberMute(group, second, 1, "10m", null), 401);
+  expectGroupStatus(await changeMemberMute(group, second, 1, "10m", outsider), 404, "GROUP_NOT_FOUND");
+  expectGroupStatus(await changeMemberMute(group, second, 1, "10m", first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await changeMemberMute(group, owner, 1, "10m"), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await changeMemberMute(group, outsider, 1, "10m"), 404, "GROUP_MEMBER_NOT_FOUND");
+  expectGroupStatus(await changeMemberMute(group, second, 1, "15m"), 400);
+  assert.equal(expectGroupStatus(await groupInfo(group), 200).revision, 1);
+  expectGroupEvents();
+
+  const promoted = expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", {
+    baseRevision: 1, role: "admin",
+  }), 200);
+  expectGroupEvents(owner, first, second);
+  expectGroupStatus(await changeMemberMute(group, first, promoted.revision, "10m", first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await changeMemberMute(group, owner, promoted.revision, "10m", first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await changeMemberMute(group, second, 1, "10m", first), 409, "GROUP_STATE_CHANGED");
+  expectGroupEvents();
+
+  const [{ now: beforeMute }] = await query("SELECT clock_timestamp() AS now");
+  const muted = expectGroupStatus(await changeMemberMute(group, second, promoted.revision, "10m", first), 200);
+  const [{ now: afterMute }] = await query("SELECT clock_timestamp() AS now");
+  assert.equal(muted.revision, promoted.revision + 1);
+  const mutedUntil = rosterMember(muted, second).mutedUntil;
+  assert.ok(Date.parse(mutedUntil) >= Number(beforeMute) + 600_000);
+  assert.ok(Date.parse(mutedUntil) <= Number(afterMute) + 600_000);
+  expectGroupEvents(owner, first, second);
+
+  const mutedAdmin = expectGroupStatus(await changeMemberMute(group, first, muted.revision, "1h"), 200);
+  assert.ok(rosterMember(mutedAdmin, first).mutedUntil);
+  expectGroupEvents(owner, first, second);
+  const managerView = expectGroupStatus(await groupInfo(group, first), 200);
+  const memberView = expectGroupStatus(await groupInfo(group, second), 200);
+  assert.equal(rosterMember(managerView, second).mutedUntil, mutedUntil);
+  assert.equal(rosterMember(memberView, second).mutedUntil, mutedUntil);
+  assert.equal(Object.hasOwn(rosterMember(memberView, first), "mutedUntil"), false);
+  assert.equal(Object.hasOwn(rosterMember(memberView, owner), "mutedUntil"), false);
+  assert.equal(Object.hasOwn(expectGroupStatus(await changeGroup(group, "/members", "GET", undefined, second), 200)
+    .find(({ id }) => id === first.id), "mutedUntil"), false);
+
+  const boot = expectGroupStatus(await read(second, "bootstrap?history=windowed"), 200);
+  const sync = expectGroupStatus(await read(second, `sync?history=windowed&updatedAfter=${encodeURIComponent(initial.serverTime)}`), 200);
+  assert.equal(boot.chatGroupMemberMuteEnabled, true);
+  assert.equal(sync.chatGroupMemberMuteEnabled, true);
+  for (const payload of [boot, sync]) {
+    assert.equal(threadIn(payload, second).groupMutedUntil, mutedUntil);
+    assert.equal(threadIn(payload, second).groupManagementRevision, mutedAdmin.revision);
+  }
+  const ownerView = expectGroupStatus(await read(owner), 200);
+  assert.equal(threadIn(ownerView, owner).groupMutedUntil, null);
+
+  const elevated = expectGroupStatus(await changeGroup(group, `/members/${second.id}`, "PATCH", {
+    baseRevision: mutedAdmin.revision, role: "admin",
+  }), 200);
+  assert.equal(rosterMember(elevated, second).mutedUntil, mutedUntil);
+  expectGroupEvents(owner, first, second);
+  expectGroupStatus(await changeMemberMute(group, second, elevated.revision, "clear", first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupEvents();
+
+  const transferred = expectGroupStatus(await changeGroup(group, "/ownership", "POST", {
+    baseRevision: elevated.revision, userId: second.id,
+  }), 200);
+  assert.equal(transferred.revision, elevated.revision + 1);
+  assert.equal(Object.hasOwn(rosterMember(transferred, second), "mutedUntil"), false);
+  expectGroupEvents(owner, first, second);
+  const newOwner = expectGroupStatus(await groupInfo(group, second), 200);
+  assert.equal(rosterMember(newOwner, second).mutedUntil, null);
+  assert.equal(threadIn(expectGroupStatus(await read(second), 200), second).groupMutedUntil, null);
+  expectGroupStatus(await send(group, second, {}), 201);
+});
+
+integration("a muted member keeps history and committed receipts while new group writes are rejected", async () => {
+  const group = await createManagedGroup();
+  const source = await createManagedGroup();
+  const targetThread = group.threads.get(first.id);
+  const sourceThread = source.threads.get(first.id);
+  const sourceOne = expectGroupStatus(await send(source, first, { content: "第一条转发来源" }), 201).messages[0];
+  const sourceTwo = expectGroupStatus(await send(source, first, { content: "第二条转发来源" }), 201).messages[0];
+
+  const media = Buffer.from("隔离禁言前已发送的资料");
+  const uploadMedia = (key = crypto.randomUUID()) => request(`/api/threads/${targetThread}/attachments/upload`, {
+    person: first, body: media,
+    headers: {
+      "Content-Type": "application/octet-stream",
+      "Idempotency-Key": key,
+      "X-Miaoxun-Filename": "shared.txt",
+      "X-Miaoxun-Attachment-Kind": "file",
+      "X-Miaoxun-Attachment-Mime": "text/plain",
+    },
+  });
+  const uploadKey = crypto.randomUUID();
+  const attachment = expectGroupStatus(await uploadMedia(uploadKey), 201);
+  const sendBody = { content: "已有文件消息", clientMessageId: crypto.randomUUID(), attachmentIds: [attachment.id] };
+  const sent = expectGroupStatus(await send(group, first, sendBody), 201).messages[0];
+  const single = (clientMessageId = crypto.randomUUID()) =>
+    forward(sourceOne, targetThread, { person: first, clientMessageId });
+  const merged = (clientMessageId = crypto.randomUUID()) =>
+    forwardMerged(sourceThread, [sourceOne.id, sourceTwo.id], targetThread, { person: first, clientMessageId });
+  const singleKey = crypto.randomUUID();
+  const mergedKey = crypto.randomUUID();
+  const forwarded = expectGroupStatus(await single(singleKey), 201).messages[0];
+  const combined = expectGroupStatus(await merged(mergedKey), 201).messages[0];
+  realtime = [];
+
+  const mute = expectGroupStatus(await changeMemberMute(group, first, 1, "24h"), 200);
+  const mutedUntil = rosterMember(mute, first).mutedUntil;
+  expectGroupEvents(owner, first, second);
+  const snapshot = async () => ({
+    messages: await query(`SELECT m.id, m.client_message_id FROM chat_messages m
+      JOIN chat_threads t ON t.id=m.thread_id WHERE t.group_id=? ORDER BY m.id`, [group.groupId]),
+    threads: await query("SELECT id, unread_count, updated_at FROM chat_threads WHERE group_id=? ORDER BY id", [group.groupId]),
+    attachments: await query("SELECT id FROM chat_attachments WHERE thread_id=? ORDER BY id", [targetThread]),
+  });
+  const before = await snapshot();
+  const structured = () => request(`/api/threads/${targetThread}/attachments`, {
+    person: first, headers: { "Idempotency-Key": crypto.randomUUID() },
+    body: { kind: "location", latitude: 0, longitude: 0 },
+  });
+  const newBody = { content: "解除禁言后重试", clientMessageId: crypto.randomUUID() };
+  const rejected = await Promise.all([send(group, first, newBody), single(), merged(), uploadMedia(), structured()]);
+  for (const result of rejected) {
+    expectGroupStatus(result, 403, "GROUP_MEMBER_MUTED");
+    assert.deepEqual(result.error.details, {
+      code: "GROUP_MEMBER_MUTED", mutedUntil, groupManagementRevision: mute.revision,
+    });
+  }
+  assert.equal(expectGroupStatus(await send(group, first, sendBody), 200).messages[0].id, sent.id);
+  assert.equal(expectGroupStatus(await single(singleKey), 200).messages[0].id, forwarded.id);
+  assert.equal(expectGroupStatus(await merged(mergedKey), 200).messages[0].id, combined.id);
+  assert.equal(expectGroupStatus(await uploadMedia(uploadKey), 201).id, attachment.id);
+  expectGroupStatus(await send(group, first, { ...sendBody, content: "更改已提交标识" }), 409);
+  const history = expectGroupStatus(await request(`/api/threads/${targetThread}/messages`, { person: first }), 200);
+  assert.ok(history.some(({ id, content }) => id === sent.id && content === sent.content));
+  const oldAttachment = await request(attachment.downloadPath, { person: first });
+  assert.equal(oldAttachment.status, 200);
+  assert.deepEqual(oldAttachment.content, media);
+  assert.deepEqual(await snapshot(), before);
+  expectGroupEvents();
+
+  // Sending to another group is independent, even when the source is the muted group.
+  expectGroupStatus(await forward(sent, sourceThread, { person: first }), 201);
+  const received = expectGroupStatus(await send(group, second, { content: "禁言期间依然接收" }), 201).messages[0];
+  assert.ok(expectGroupStatus(await request(`/api/threads/${targetThread}/messages`, { person: first }), 200)
+    .some(({ clientMessageId }) => clientMessageId === received.clientMessageId));
+  realtime = [];
+
+  const cleared = expectGroupStatus(await changeMemberMute(group, first, mute.revision, "clear"), 200);
+  assert.equal(rosterMember(cleared, first).mutedUntil, null);
+  assert.equal(cleared.revision, mute.revision + 1);
+  expectGroupEvents(owner, first, second);
+  const unchanged = expectGroupStatus(await changeMemberMute(group, first, cleared.revision, "clear"), 200);
+  assert.equal(unchanged.revision, cleared.revision);
+  expectGroupEvents();
+  expectGroupStatus(await send(group, first, newBody), 201);
+});
+
+integration("group member mute expires on the database clock and is cleared by leaving and rejoining", async () => {
+  const group = await createManagedGroup();
+  const muted = expectGroupStatus(await changeMemberMute(group, first, 1, "7d"), 200);
+  assert.ok(rosterMember(muted, first).mutedUntil);
+  expectGroupEvents(owner, first, second);
+  expectGroupStatus(await send(group, first, {}), 403, "GROUP_MEMBER_MUTED");
+
+  await query(`UPDATE chat_group_members SET muted_until=clock_timestamp() - INTERVAL '1 second'
+    WHERE group_id=? AND user_id=?`, [group.groupId, first.id]);
+  const expired = expectGroupStatus(await groupInfo(group, first), 200);
+  assert.equal(rosterMember(expired, first).mutedUntil, null);
+  assert.equal(expired.revision, muted.revision);
+  const renewedMessage = expectGroupStatus(await send(group, first, {}), 201).messages[0];
+  assert.ok(renewedMessage.id);
+  realtime = [];
+
+  const remuted = expectGroupStatus(await changeMemberMute(group, first, expired.revision, "10m"), 200);
+  expectGroupEvents(owner, first, second);
+  const left = expectGroupStatus(await changeGroup(group, "/membership", "DELETE", undefined, first), 200);
+  assert.equal(left.groupManagementRevision, remuted.revision + 1);
+  expectGroupEvents(owner, first, second);
+  expectGroupStatus(await changeMemberMute(group, first, left.groupManagementRevision, "clear"), 404, "GROUP_MEMBER_NOT_FOUND");
+  expectGroupStatus(await changeMemberMute(group, second, left.groupManagementRevision, "10m", first), 404, "GROUP_NOT_FOUND");
+  const [{ muted_until: stored }] = await query("SELECT muted_until FROM chat_group_members WHERE group_id=? AND user_id=?", [group.groupId, first.id]);
+  assert.equal(stored, null);
+  await assert.rejects(query(`UPDATE chat_group_members SET muted_until=clock_timestamp() + INTERVAL '1 hour'
+    WHERE group_id=? AND user_id=?`, [group.groupId, first.id]), { constraint: "chat_group_members_mute_active_membership" });
+  expectGroupEvents();
+
+  const rejoined = expectGroupStatus(await changeGroup(group, "/members", "POST", {
+    baseRevision: left.groupManagementRevision, memberUserIds: [first.id],
+  }), 200);
+  assert.equal(rosterMember(rejoined, first).mutedUntil, null);
+  expectGroupEvents(owner, first, second);
+  assert.equal((await groupWithThreads(group.thread)).threads.get(first.id), group.threads.get(first.id));
+  expectGroupStatus(await send(group, first, {}), 201);
+});
+
+async function waitForBlockedTransaction(blocker) {
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const [blocked] = await query(`SELECT pid FROM pg_stat_activity
+      WHERE datname=current_database() AND ?=ANY(pg_blocking_pids(pid))`, [blocker]);
+    if (blocked) return blocked.pid;
+    await delay(10);
+  }
+  assert.fail("expected an API transaction to wait for the test's database lock");
+}
+
+integration("group member mute publishes after commit and serializes a concurrent fresh send", async () => {
+  const group = await createManagedGroup();
+  const trigger = "group_fixture_mute_write";
+  const lockKey = 41938027;
+  await query(`CREATE FUNCTION ${trigger}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF NEW.group_id = '${group.groupId}' AND NEW.muted_until IS DISTINCT FROM OLD.muted_until THEN
+      IF NEW.muted_until > clock_timestamp() + INTERVAL '1 hour' THEN
+        RAISE EXCEPTION 'isolated mute commit fixture';
+      END IF;
+      PERFORM pg_advisory_xact_lock(${lockKey});
+    END IF;
+    RETURN NEW;
+  END $$`);
+  const client = await (await getPool()).connect();
+  const projectedThreads = () => query(`SELECT id, group_management_revision, updated_at
+    FROM chat_threads WHERE group_id=? ORDER BY id`, [group.groupId]);
+  try {
+    await query(`CREATE CONSTRAINT TRIGGER ${trigger}
+      AFTER UPDATE ON chat_group_members DEFERRABLE INITIALLY DEFERRED
+      FOR EACH ROW EXECUTE FUNCTION ${trigger}()`);
+    // A long duration forces a commit-time error. A short duration waits on our advisory lock.
+    const before = await projectedThreads();
+    expectGroupStatus(await changeMemberMute(group, first, 1, "24h"), 500);
+    const unchanged = expectGroupStatus(await groupInfo(group), 200);
+    assert.equal(unchanged.revision, 1);
+    assert.equal(rosterMember(unchanged, first).mutedUntil, null);
+    assert.deepEqual(await projectedThreads(), before);
+    expectGroupEvents();
+
+    const { rows: [{ pid }] } = await client.query("SELECT pg_backend_pid() AS pid");
+    await client.query("SELECT pg_advisory_lock($1)", [lockKey]);
+    const pending = [changeMemberMute(group, first, 1, "10m")];
+    try {
+      const mutating = await waitForBlockedTransaction(pid);
+      pending.push(send(group, first, { content: "正在提交的禁言应事先阻断" }));
+      await waitForBlockedTransaction(mutating);
+      const during = expectGroupStatus(await groupInfo(group), 200);
+      assert.equal(during.revision, 1);
+      assert.equal(rosterMember(during, first).mutedUntil, null);
+      expectGroupEvents();
+    } finally {
+      await client.query("SELECT pg_advisory_unlock($1)", [lockKey]);
+      await Promise.allSettled(pending);
+    }
+    const [mutation, sendResult] = await Promise.all(pending);
+    const updated = expectGroupStatus(mutation, 200);
+    assert.equal(updated.revision, 2);
+    expectGroupStatus(sendResult, 403, "GROUP_MEMBER_MUTED");
+    assert.equal(sendResult.error.details.mutedUntil, rosterMember(updated, first).mutedUntil);
+    assert.deepEqual(await query(`SELECT m.id FROM chat_messages m JOIN chat_threads t ON t.id=m.thread_id
+      WHERE t.group_id=?`, [group.groupId]), []);
+    expectGroupEvents(owner, first, second);
+  } finally {
+    client.release();
+    await query(`DROP TRIGGER IF EXISTS ${trigger} ON chat_group_members`);
+    await query(`DROP FUNCTION ${trigger}()`);
+  }
+});
+
+
+integration("incremental group sync picks up an implicit unmute after a prolonged recipient row lock", async () => {
+  const group = await createManagedGroup();
+  const muted = expectGroupStatus(await changeMemberMute(group, first, 1, "10m"), 200);
+  const threadId = group.threads.get(first.id);
+  const readSync = async updatedAfter => expectGroupStatus(await request(
+    `/api/app/sync?history=windowed${updatedAfter ? `&updatedAfter=${encodeURIComponent(updatedAfter)}` : ""}`,
+    { person: first },
+  ), 200);
+
+  const client = await (await getPool()).connect();
+  const { rows: [{ pid }] } = await client.query("SELECT pg_backend_pid() AS pid");
+  let pending;
+  let cursor;
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT id FROM chat_threads WHERE id=$1 FOR NO KEY UPDATE", [threadId]);
+    pending = changeGroup(group, "/ownership", "POST", { baseRevision: muted.revision, userId: first.id });
+    await waitForBlockedTransaction(pid);
+    // Advance past the existing five-second management timestamp overlap.
+    await delay(5150);
+    const during = await readSync();
+    assert.equal(during.threads.find(({ id }) => id === threadId).groupMutedUntil, rosterMember(muted, first).mutedUntil);
+    cursor = during.serverTime;
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+    if (pending) await Promise.allSettled([pending]);
+  }
+
+  const transferred = expectGroupStatus(await pending, 200);
+  const after = await readSync(cursor);
+  const thread = after.threads.find(({ id }) => id === threadId);
+  assert.ok(thread, "the next incremental sync must include the updated group projection");
+  assert.equal(thread.groupRole, "owner");
+  assert.equal(thread.groupManagementRevision, transferred.revision);
+  assert.equal(thread.groupMutedUntil, null);
 });

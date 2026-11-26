@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ChevronDown, ChevronRight, LogOut, Trash2 } from 'lucide-react-native';
+import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
 import { Language } from '../session/useMiaoxunSession';
 import { ProfileVisibilityDTO } from '../../models/api';
@@ -15,12 +15,13 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { Appearance, Palette } from '../../shared/theme';
 import {
-  SettingGroup,
+  SettingsLinkRow,
+  SettingsSection,
   SettingsRow,
   SettingsSegmentRow,
   SettingsSwitchRow,
 } from '../../shared/settingsUi';
-import { SegmentedControl } from '../../shared/ui';
+import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { isXunPalette } from '../../shared/xunPalette';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
@@ -32,6 +33,25 @@ import {
   describeUIPreferenceChanges,
   formatUIPreferenceValue,
 } from '../ui/uiPreferenceDiff';
+
+const profileVisibilityRows = [
+  ['showBio', '展示职业资料与简介', 'Show professional profile and bio'],
+  ['showAiId', '展示 AI ID', 'Show AI ID'],
+  ['showCounts', '展示关注/粉丝/收藏数', 'Show counts'],
+  ['showFollowingList', '允许别人查看我的关注', 'Show following list'],
+  ['showFollowersList', '允许别人查看我的粉丝', 'Show followers list'],
+  ['showAlbum', '展示相册', 'Show albums'],
+  ['showPosts', '展示动态', 'Show posts'],
+  ['showCommunity', '展示社区', 'Show community'],
+  ['showActivityArea', '展示活动区域', 'Show activity area'],
+] as const satisfies ReadonlyArray<
+  readonly [keyof ProfileVisibilityDTO, string, string]
+>;
+
+function expansionIcon(expanded: boolean, palette: Palette) {
+  const Icon = expanded ? ChevronUp : ChevronDown;
+  return <Icon size={16} color={palette.secondaryText} />;
+}
 
 export function SettingsScreen({
   palette,
@@ -101,6 +121,8 @@ export function SettingsScreen({
     [active, onUpdateProfileVisibility],
   );
   const isCurrentVisibilityScreen = useCurrentScope(visibilityScope);
+  const [visibilityExpanded, setVisibilityExpanded] = React.useState(false);
+  const [uiExpanded, setUIExpanded] = React.useState(false);
   const [uiInstruction, setUIInstruction] = React.useState('');
   const [uiPreview, setUIPreview] =
     React.useState<UIPreferencePreviewDTO | null>(null);
@@ -153,301 +175,32 @@ export function SettingsScreen({
   const content = (
     <>
       {header}
-      {uiPreferences && onPreviewUIPreferences ? (
-        <SettingGroup
-          palette={palette}
-          title={textFor(language, 'AI 界面偏好', 'AI interface preferences')}
-        >
-          <Text style={[s.uiHint, { color: palette.secondaryText }]}>
-            {textFor(
-              language,
-              '告诉 UI Agent 你想调整的按钮、布局或手势；先预览，确认后才会保存。',
-              'Describe a button, layout, or gesture change. Preview first, then confirm to save.',
-            )}
-          </Text>
-          <TextInput
-            value={uiInstruction}
-            onChangeText={setUIInstruction}
-            editable={!uiBusy}
-            placeholder={textFor(
-              language,
-              '例如：把妙页参与 Agent 按钮放到右上角',
-              'For example: move the participating Agents button to the top right',
-            )}
-            placeholderTextColor={palette.secondaryText}
-            multiline
-            style={[
-              s.uiInput,
-              { color: palette.text, borderColor: palette.border },
-            ]}
-            accessibilityLabel={textFor(
-              language,
-              '界面调整描述',
-              'Interface change description',
-            )}
-          />
-          <Pressable
-            disabled={uiBusy || !uiInstruction.trim()}
-            accessibilityState={{
-              disabled: uiBusy || !uiInstruction.trim(),
-              busy: uiBusy,
-            }}
-            accessibilityRole="button"
-            accessibilityLabel={textFor(language, '生成预览', 'Preview change')}
-            onPress={() =>
-              runUIAction(
-                async () => {
-                  setUIPreview(null);
-                  setUIPreview(
-                    await onPreviewUIPreferences(uiInstruction.trim()),
-                  );
-                },
-                '预览失败',
-                'Preview failed',
-              )
-            }
-            style={[
-              s.uiPrimaryButton,
-              { backgroundColor: palette.mint },
-              (uiBusy || !uiInstruction.trim()) && s.uiDisabled,
-            ]}
-          >
-            <Text style={[s.uiPrimaryLabel, { color: palette.background }]}>
-              {uiBusy
-                ? textFor(language, '处理中…', 'Working…')
-                : textFor(language, '生成预览', 'Preview change')}
-            </Text>
-          </Pressable>
-          {uiError ? (
-            <Text
-              accessibilityRole="alert"
-              style={[s.uiHint, { color: palette.rose }]}
-            >
-              {uiError}
-            </Text>
-          ) : null}
-          {uiPreview ? (
-            <View
-              style={[
-                s.uiPreviewCard,
-                {
-                  borderColor: palette.border,
-                  backgroundColor: palette.surface,
-                },
-              ]}
-            >
-              <Text style={[styles.settingsRowTitle, { color: palette.text }]}>
-                {uiPreview.intent}
-              </Text>
-              <Text style={[s.uiHint, { color: palette.secondaryText }]}>
-                {uiPreview.rationale}
-              </Text>
-              <Text style={[s.uiHint, { color: palette.secondaryText }]}>
-                {textFor(
-                  language,
-                  `影响页面：${
-                    uiPreview.affectedSurfaces.join('、') || '当前页面'
-                  }`,
-                  `Affected surfaces: ${
-                    uiPreview.affectedSurfaces.join(', ') || 'current page'
-                  }`,
-                )}
-              </Text>
-              <View
-                accessibilityLabel={textFor(
-                  language,
-                  '界面调整前后对比',
-                  'Interface change comparison',
-                )}
-                style={s.uiPreviewChanges}
-              >
-                <Text style={[s.uiChangeTitle, { color: palette.text }]}>
-                  {textFor(language, '调整前后', 'Before and after')}
-                </Text>
-                {uiPreviewChanges.length ? (
-                  uiPreviewChanges.map(change => (
-                    <Text
-                      key={`${change.path}:${String(change.after)}`}
-                      style={[s.uiHint, { color: palette.secondaryText }]}
-                    >
-                      {`${change.path}: ${formatUIPreferenceValue(
-                        change.before,
-                      )} → ${formatUIPreferenceValue(change.after)}`}
-                    </Text>
-                  ))
-                ) : (
-                  <Text style={[s.uiHint, { color: palette.secondaryText }]}>
-                    {textFor(
-                      language,
-                      '没有检测到可应用的变化。',
-                      'No applicable changes were detected.',
-                    )}
-                  </Text>
-                )}
-              </View>
-              <View style={s.uiPreviewActions}>
-                {onConfirmUIPreferences && uiPreviewChanges.length > 0 ? (
-                  <Pressable
-                    disabled={uiBusy}
-                    accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
-                    accessibilityRole="button"
-                    accessibilityLabel={textFor(language, '应用调整', 'Apply')}
-                    onPress={() =>
-                      runUIAction(
-                        async () => {
-                          await onConfirmUIPreferences(
-                            uiPreview.id,
-                            uiPreview.baseRevision,
-                          );
-                          setUIPreview(null);
-                          setUIInstruction('');
-                        },
-                        '应用失败',
-                        'Apply failed',
-                      )
-                    }
-                    style={[
-                      s.uiPrimaryButton,
-                      { backgroundColor: palette.mint },
-                      uiBusy && s.uiDisabled,
-                    ]}
-                  >
-                    <Text
-                      style={[s.uiPrimaryLabel, { color: palette.background }]}
-                    >
-                      {textFor(language, '应用调整', 'Apply')}
-                    </Text>
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  disabled={uiBusy}
-                  accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
-                  accessibilityRole="button"
-                  onPress={() => setUIPreview(null)}
-                  style={[
-                    s.uiSecondaryButton,
-                    { borderColor: palette.border },
-                    uiBusy && s.uiDisabled,
-                  ]}
-                >
-                  <Text style={[s.uiSecondaryLabel, { color: palette.text }]}>
-                    {textFor(language, '撤销预览', 'Discard preview')}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          ) : null}
-          {onResetUIPreferences ? (
-            <Pressable
-              disabled={uiBusy}
-              accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
-              accessibilityRole="button"
-              accessibilityLabel={textFor(
-                language,
-                '恢复界面默认设置',
-                'Restore interface defaults',
-              )}
-              onPress={() =>
-                runUIAction(
-                  async () => {
-                    await onResetUIPreferences(uiPreferences.revision);
-                    setUIPreview(null);
-                  },
-                  '恢复默认失败',
-                  'Reset failed',
-                )
-              }
-              style={uiBusy && s.uiDisabled}
-            >
-              <Text style={[s.uiHint, { color: palette.mint }]}>
-                {textFor(
-                  language,
-                  '恢复界面默认设置',
-                  'Restore interface defaults',
-                )}
-              </Text>
-            </Pressable>
-          ) : null}
-          {onUndoUIPreferences ? (
-            <Pressable
-              disabled={uiBusy}
-              accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
-              accessibilityRole="button"
-              accessibilityLabel={textFor(
-                language,
-                '撤销上一次已应用调整',
-                'Undo last applied change',
-              )}
-              onPress={() =>
-                runUIAction(
-                  async () => {
-                    await onUndoUIPreferences(uiPreferences.revision);
-                    setUIPreview(null);
-                  },
-                  '撤销调整失败',
-                  'Undo failed',
-                )
-              }
-              style={uiBusy && s.uiDisabled}
-            >
-              <Text style={[s.uiHint, { color: palette.mint }]}>
-                {textFor(
-                  language,
-                  '撤销上一次已应用调整',
-                  'Undo last applied change',
-                )}
-              </Text>
-            </Pressable>
-          ) : null}
-        </SettingGroup>
-      ) : null}
       {embedded ? null : (
-        <View style={styles.settingsHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={textFor(language, '返回', 'Back')}
-            onPress={onBack}
-            style={[
-              styles.settingsDismissButton,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <ChevronDown color={palette.mint} size={22} strokeWidth={3} />
-          </Pressable>
-          <Text style={[styles.settingsLargeTitle, { color: palette.text }]}>
-            {textFor(language, '设置', 'Settings')}
-          </Text>
-        </View>
+        <ChatHeader
+          title={textFor(language, '设置', 'Settings')}
+          palette={palette}
+          language={language}
+          onBack={onBack}
+        />
       )}
-
-      <View
-        style={[
-          styles.settingsAccountCard,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.settingsAccountCopy}>
-          <Text style={[styles.settingsAccountName, { color: palette.text }]}>
-            {userName}
-          </Text>
-          <Text
-            style={[
-              styles.settingsAccountRole,
-              { color: palette.secondaryText },
-            ]}
-          >
-            {userRole === 'admin'
+      <SettingsSection palette={palette}>
+        <SettingsLinkRow
+          title={userName}
+          description={
+            userRole === 'admin'
               ? textFor(language, '管理员', 'Admin')
-              : textFor(language, '普通用户', 'User')}
-          </Text>
-        </View>
-      </View>
+              : textFor(language, '普通用户', 'User')
+          }
+          palette={palette}
+        />
+      </SettingsSection>
 
-      <SettingGroup
+      <SettingsSection
         title={textFor(language, '显示', 'Display')}
         palette={palette}
       >
         <SettingsSegmentRow
+          inline
           title={textFor(language, '小站视觉', 'Station style')}
           palette={palette}
         >
@@ -462,6 +215,7 @@ export function SettingsScreen({
           />
         </SettingsSegmentRow>
         <SettingsSegmentRow
+          inline
           title={textFor(language, '语言', 'Language')}
           palette={palette}
         >
@@ -475,81 +229,30 @@ export function SettingsScreen({
             onChange={onSetLanguage}
           />
         </SettingsSegmentRow>
-      </SettingGroup>
+      </SettingsSection>
 
-      <SettingGroup
-        title={textFor(language, '主页展示', 'Profile Visibility')}
-        palette={palette}
-      >
-        <SettingsSwitchRow
-          title={textFor(
-            language,
-            '展示职业资料与简介',
-            'Show professional profile and bio',
-          )}
-          value={profileVisibility.showBio}
+      <SettingsSection palette={palette}>
+        <SettingsLinkRow
+          title={textFor(language, '主页展示', 'Profile visibility')}
           palette={palette}
-          onChange={value => updateVisibility('showBio', value)}
+          expanded={visibilityExpanded}
+          trailing={expansionIcon(visibilityExpanded, palette)}
+          onPress={() => setVisibilityExpanded(current => !current)}
         />
-        <SettingsSwitchRow
-          title={textFor(language, '展示 AI ID', 'Show AI ID')}
-          value={profileVisibility.showAiId}
-          palette={palette}
-          onChange={value => updateVisibility('showAiId', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(language, '展示关注/粉丝/收藏数', 'Show counts')}
-          value={profileVisibility.showCounts}
-          palette={palette}
-          onChange={value => updateVisibility('showCounts', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(
-            language,
-            '允许别人查看我的关注',
-            'Show following list',
-          )}
-          value={profileVisibility.showFollowingList}
-          palette={palette}
-          onChange={value => updateVisibility('showFollowingList', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(
-            language,
-            '允许别人查看我的粉丝',
-            'Show followers list',
-          )}
-          value={profileVisibility.showFollowersList}
-          palette={palette}
-          onChange={value => updateVisibility('showFollowersList', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(language, '展示相册', 'Show albums')}
-          value={profileVisibility.showAlbum}
-          palette={palette}
-          onChange={value => updateVisibility('showAlbum', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(language, '展示动态', 'Show posts')}
-          value={profileVisibility.showPosts}
-          palette={palette}
-          onChange={value => updateVisibility('showPosts', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(language, '展示社区', 'Show community')}
-          value={profileVisibility.showCommunity}
-          palette={palette}
-          onChange={value => updateVisibility('showCommunity', value)}
-        />
-        <SettingsSwitchRow
-          title={textFor(language, '展示活动区域', 'Show activity area')}
-          value={profileVisibility.showActivityArea}
-          palette={palette}
-          onChange={value => updateVisibility('showActivityArea', value)}
-        />
-      </SettingGroup>
+        {visibilityExpanded &&
+          profileVisibilityRows.map(([key, zh, en]) => (
+            <SettingsSwitchRow
+              key={key}
+              title={textFor(language, zh, en)}
+              value={profileVisibility[key]}
+              disabled={!active}
+              palette={palette}
+              onChange={value => updateVisibility(key, value)}
+            />
+          ))}
+      </SettingsSection>
 
-      <SettingGroup
+      <SettingsSection
         title={textFor(language, '通知', 'Notifications')}
         palette={palette}
       >
@@ -558,81 +261,322 @@ export function SettingsScreen({
           value={textFor(language, '暂未接入', 'Unavailable')}
           palette={palette}
         />
-        <Text style={[styles.settingHint, { color: palette.secondaryText }]}>
+        <Text
+          style={[
+            styles.settingHint,
+            s.sectionNote,
+            { color: palette.secondaryText },
+          ]}
+        >
           {textFor(
             language,
             '站内通知仍可在讯页查看。',
             'In-app notifications are available in Messages.',
           )}
         </Text>
-      </SettingGroup>
+      </SettingsSection>
 
-      <SettingGroup
+      {uiPreferences && onPreviewUIPreferences ? (
+        <SettingsSection palette={palette}>
+          <SettingsLinkRow
+            title={textFor(language, 'AI 界面偏好', 'AI interface preferences')}
+            palette={palette}
+            expanded={uiExpanded}
+            disabled={uiBusy}
+            trailing={expansionIcon(uiExpanded, palette)}
+            onPress={() => setUIExpanded(current => !current)}
+          />
+          {uiExpanded ? (
+            <View style={s.uiEditor}>
+              <Text style={[s.uiHint, { color: palette.secondaryText }]}>
+                {textFor(
+                  language,
+                  '告诉 UI Agent 你想调整的按钮、布局或手势；先预览，确认后才会保存。',
+                  'Describe a button, layout, or gesture change. Preview first, then confirm to save.',
+                )}
+              </Text>
+              <TextInput
+                value={uiInstruction}
+                onChangeText={setUIInstruction}
+                editable={!uiBusy}
+                placeholder={textFor(
+                  language,
+                  '例如：把妙页参与 Agent 按钮放到右上角',
+                  'For example: move the participating Agents button to the top right',
+                )}
+                placeholderTextColor={palette.secondaryText}
+                multiline
+                style={[
+                  s.uiInput,
+                  { color: palette.text, borderColor: palette.border },
+                ]}
+                accessibilityLabel={textFor(
+                  language,
+                  '界面调整描述',
+                  'Interface change description',
+                )}
+              />
+              <Pressable
+                disabled={uiBusy || !uiInstruction.trim()}
+                accessibilityState={{
+                  disabled: uiBusy || !uiInstruction.trim(),
+                  busy: uiBusy,
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={textFor(
+                  language,
+                  '生成预览',
+                  'Preview change',
+                )}
+                onPress={() =>
+                  runUIAction(
+                    async () => {
+                      setUIPreview(null);
+                      setUIPreview(
+                        await onPreviewUIPreferences(uiInstruction.trim()),
+                      );
+                    },
+                    '预览失败',
+                    'Preview failed',
+                  )
+                }
+                style={[
+                  s.uiPrimaryButton,
+                  { backgroundColor: palette.mint },
+                  (uiBusy || !uiInstruction.trim()) && s.uiDisabled,
+                ]}
+              >
+                <Text style={[s.uiPrimaryLabel, { color: palette.background }]}>
+                  {uiBusy
+                    ? textFor(language, '处理中…', 'Working…')
+                    : textFor(language, '生成预览', 'Preview change')}
+                </Text>
+              </Pressable>
+              {uiError ? (
+                <Text
+                  accessibilityRole="alert"
+                  style={[s.uiHint, { color: palette.rose }]}
+                >
+                  {uiError}
+                </Text>
+              ) : null}
+              {uiPreview ? (
+                <View
+                  style={[
+                    s.uiPreviewCard,
+                    {
+                      borderColor: palette.border,
+                      backgroundColor: palette.surface,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.settingsRowTitle, { color: palette.text }]}
+                  >
+                    {uiPreview.intent}
+                  </Text>
+                  <Text style={[s.uiHint, { color: palette.secondaryText }]}>
+                    {uiPreview.rationale}
+                  </Text>
+                  <Text style={[s.uiHint, { color: palette.secondaryText }]}>
+                    {textFor(
+                      language,
+                      `影响页面：${
+                        uiPreview.affectedSurfaces.join('、') || '当前页面'
+                      }`,
+                      `Affected surfaces: ${
+                        uiPreview.affectedSurfaces.join(', ') || 'current page'
+                      }`,
+                    )}
+                  </Text>
+                  <View
+                    accessibilityLabel={textFor(
+                      language,
+                      '界面调整前后对比',
+                      'Interface change comparison',
+                    )}
+                    style={s.uiPreviewChanges}
+                  >
+                    <Text style={[s.uiChangeTitle, { color: palette.text }]}>
+                      {textFor(language, '调整前后', 'Before and after')}
+                    </Text>
+                    {uiPreviewChanges.length ? (
+                      uiPreviewChanges.map(change => (
+                        <Text
+                          key={`${change.path}:${String(change.after)}`}
+                          style={[s.uiHint, { color: palette.secondaryText }]}
+                        >
+                          {`${change.path}: ${formatUIPreferenceValue(
+                            change.before,
+                          )} → ${formatUIPreferenceValue(change.after)}`}
+                        </Text>
+                      ))
+                    ) : (
+                      <Text
+                        style={[s.uiHint, { color: palette.secondaryText }]}
+                      >
+                        {textFor(
+                          language,
+                          '没有检测到可应用的变化。',
+                          'No applicable changes were detected.',
+                        )}
+                      </Text>
+                    )}
+                  </View>
+                  <View style={s.uiPreviewActions}>
+                    {onConfirmUIPreferences && uiPreviewChanges.length > 0 ? (
+                      <Pressable
+                        disabled={uiBusy}
+                        accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
+                        accessibilityRole="button"
+                        accessibilityLabel={textFor(
+                          language,
+                          '应用调整',
+                          'Apply',
+                        )}
+                        onPress={() =>
+                          runUIAction(
+                            async () => {
+                              await onConfirmUIPreferences(
+                                uiPreview.id,
+                                uiPreview.baseRevision,
+                              );
+                              setUIPreview(null);
+                              setUIInstruction('');
+                            },
+                            '应用失败',
+                            'Apply failed',
+                          )
+                        }
+                        style={[
+                          s.uiPrimaryButton,
+                          { backgroundColor: palette.mint },
+                          uiBusy && s.uiDisabled,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            s.uiPrimaryLabel,
+                            { color: palette.background },
+                          ]}
+                        >
+                          {textFor(language, '应用调整', 'Apply')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      disabled={uiBusy}
+                      accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
+                      accessibilityRole="button"
+                      onPress={() => setUIPreview(null)}
+                      style={[
+                        s.uiSecondaryButton,
+                        { borderColor: palette.border },
+                        uiBusy && s.uiDisabled,
+                      ]}
+                    >
+                      <Text
+                        style={[s.uiSecondaryLabel, { color: palette.text }]}
+                      >
+                        {textFor(language, '撤销预览', 'Discard preview')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+              {onResetUIPreferences ? (
+                <Pressable
+                  disabled={uiBusy}
+                  accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
+                  accessibilityRole="button"
+                  accessibilityLabel={textFor(
+                    language,
+                    '恢复界面默认设置',
+                    'Restore interface defaults',
+                  )}
+                  onPress={() =>
+                    runUIAction(
+                      async () => {
+                        await onResetUIPreferences(uiPreferences.revision);
+                        setUIPreview(null);
+                      },
+                      '恢复默认失败',
+                      'Reset failed',
+                    )
+                  }
+                  style={uiBusy && s.uiDisabled}
+                >
+                  <Text style={[s.uiHint, { color: palette.mint }]}>
+                    {textFor(
+                      language,
+                      '恢复界面默认设置',
+                      'Restore interface defaults',
+                    )}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {onUndoUIPreferences ? (
+                <Pressable
+                  disabled={uiBusy}
+                  accessibilityState={{ disabled: uiBusy, busy: uiBusy }}
+                  accessibilityRole="button"
+                  accessibilityLabel={textFor(
+                    language,
+                    '撤销上一次已应用调整',
+                    'Undo last applied change',
+                  )}
+                  onPress={() =>
+                    runUIAction(
+                      async () => {
+                        await onUndoUIPreferences(uiPreferences.revision);
+                        setUIPreview(null);
+                      },
+                      '撤销调整失败',
+                      'Undo failed',
+                    )
+                  }
+                  style={uiBusy && s.uiDisabled}
+                >
+                  <Text style={[s.uiHint, { color: palette.mint }]}>
+                    {textFor(
+                      language,
+                      '撤销上一次已应用调整',
+                      'Undo last applied change',
+                    )}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+        </SettingsSection>
+      ) : null}
+      <SettingsSection
         title={textFor(language, '账户', 'Account')}
         palette={palette}
       >
-        <Pressable
+        <SettingsLinkRow
+          title={textFor(language, '退出登录', 'Log out')}
+          description={textFor(
+            language,
+            '退出会撤销服务端会话并清除本机登录态。',
+            'This revokes the server session and clears this device.',
+          )}
+          destructive
+          palette={palette}
           onPress={onSignOut}
-          style={[styles.logoutRow, { backgroundColor: palette.soft }]}
-        >
-          <View
-            style={[
-              styles.logoutIconBox,
-              { backgroundColor: `${palette.rose}1f` },
-            ]}
-          >
-            <LogOut color={palette.rose} size={17} strokeWidth={2.6} />
-          </View>
-          <View style={styles.logoutCopy}>
-            <Text style={[styles.logoutTitle, { color: palette.rose }]}>
-              {textFor(language, '退出登录', 'Log out')}
-            </Text>
-            <Text style={[styles.logoutHint, { color: palette.secondaryText }]}>
-              {textFor(
-                language,
-                '退出会撤销服务端会话并清除本机登录态。',
-                'This revokes the server session and clears this device.',
-              )}
-            </Text>
-          </View>
-          <ChevronRight
-            color={palette.secondaryText}
-            size={17}
-            strokeWidth={2.6}
-          />
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
+        />
+        <SettingsLinkRow
+          title={textFor(language, '注销账号', 'Delete account')}
+          description={textFor(
+            language,
+            '永久删除账号及相关数据。',
+            'Permanently delete the account and related data.',
+          )}
+          destructive
+          palette={palette}
           onPress={onDeleteAccount}
-          style={[styles.logoutRow, { backgroundColor: palette.soft }]}
-        >
-          <View
-            style={[
-              styles.logoutIconBox,
-              { backgroundColor: `${palette.rose}1f` },
-            ]}
-          >
-            <Trash2 color={palette.rose} size={17} strokeWidth={2.6} />
-          </View>
-          <View style={styles.logoutCopy}>
-            <Text style={[styles.logoutTitle, { color: palette.rose }]}>
-              {textFor(language, '注销账号', 'Delete account')}
-            </Text>
-            <Text style={[styles.logoutHint, { color: palette.secondaryText }]}>
-              {textFor(
-                language,
-                '永久删除账号及相关数据。',
-                'Permanently delete the account and related data.',
-              )}
-            </Text>
-          </View>
-          <ChevronRight
-            color={palette.secondaryText}
-            size={17}
-            strokeWidth={2.6}
-          />
-        </Pressable>
-      </SettingGroup>
+        />
+      </SettingsSection>
       {footer}
     </>
   );
@@ -672,6 +616,8 @@ const s = StyleSheet.create({
     paddingBottom: 24,
     gap: 12,
   },
+  sectionNote: { paddingHorizontal: 16, paddingVertical: 8 },
+  uiEditor: { paddingHorizontal: 16, paddingVertical: 12, gap: 6 },
   uiHint: { fontSize: 12, lineHeight: 18 },
   uiInput: {
     minHeight: 68,

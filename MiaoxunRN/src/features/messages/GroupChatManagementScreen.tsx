@@ -15,23 +15,17 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {
-  ChevronRight,
-  ClipboardCheck,
-  Megaphone,
-  Pencil,
-  QrCode,
-  UserPlus,
-} from 'lucide-react-native';
+import { Check, ChevronRight, Plus } from 'lucide-react-native';
 import {
   groupChatApi,
   type GroupChatDetailsDTO,
   type GroupChatRole,
+  type GroupMuteDuration,
 } from '../../services/api/groupChatApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import type { GroupAnnouncementState } from '../../services/api/groupAnnouncementApi';
 import { textFor } from '../../shared/i18n';
-import { SettingGroup } from '../../shared/settingsUi';
+import { SettingsLinkRow, SettingsSection } from '../../shared/settingsUi';
 import type { Palette } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -39,6 +33,7 @@ import type { Language } from '../session/sessionTypes';
 import { GroupChatInvitePicker } from './GroupChatInvitePicker';
 import { ChatGroupAnnouncementPanel } from './ChatGroupAnnouncementSheet';
 import { GroupJoinManagementScreen } from './GroupJoinManagementScreen';
+import { groupMuteExpiryText, useActiveGroupMute } from './groupMemberMute';
 
 type Member = GroupChatDetailsDTO['members'][number];
 type Intent = 'leave' | 'remove' | 'transfer' | 'promote' | 'demote';
@@ -47,6 +42,7 @@ type Confirmation = {
   action: Intent;
   member?: Member;
   revision: number;
+  fromMemberList: boolean;
 };
 type EditPage = {
   kind: 'edit';
@@ -56,13 +52,31 @@ type EditPage = {
   originalAnnouncement: string;
   revision: number;
 };
+type MutePage = {
+  kind: 'mute';
+  id: string;
+  revision: number;
+  duration?: GroupMuteDuration;
+  fromMemberList: boolean;
+};
+
+const muteDurations = [
+  ['10m', '10 分钟', '10 minutes'],
+  ['1h', '1 小时', '1 hour'],
+  ['24h', '24 小时', '24 hours'],
+  ['7d', '7 天', '7 days'],
+] as const;
+const memberPreviewLimit = 4;
+
 type Page =
   | EditPage
+  | MutePage
   | { kind: 'publish-announcement'; draft: EditPage }
   | { kind: 'announcement' }
   | { kind: 'nickname'; nickname: string; revision: number }
   | { kind: 'invite'; revision: number }
-  | { kind: 'member'; id: string }
+  | { kind: 'members' }
+  | { kind: 'member'; id: string; fromMemberList: boolean }
   | { kind: 'join-code' | 'join-requests' }
   | Confirmation;
 
@@ -73,6 +87,7 @@ type Props = {
   groupRevision?: number;
   groupJoinApprovalEnabled?: boolean;
   groupMentionsEnabled?: boolean;
+  groupMemberMuteEnabled?: boolean;
   groupAnnouncementReadEnabled?: boolean;
   groupAnnouncementVersion?: number;
   groupAnnouncementSyncVersion?: number;
@@ -92,6 +107,7 @@ export function GroupChatManagementScreen({
   groupRevision,
   groupJoinApprovalEnabled,
   groupMentionsEnabled,
+  groupMemberMuteEnabled,
   groupAnnouncementReadEnabled,
   groupAnnouncementVersion,
   groupAnnouncementSyncVersion,
@@ -178,8 +194,20 @@ export function GroupChatManagementScreen({
     setFeedback('');
   };
   const closeNested = () => {
-    if (page?.kind === 'confirm' && page.member)
-      navigate({ kind: 'member', id: page.member.id });
+    if (page?.kind === 'confirm' && page.member) {
+      navigate({
+        kind: 'member',
+        id: page.member.id,
+        fromMemberList: page.fromMemberList,
+      });
+    } else if (page?.kind === 'mute') {
+      navigate({
+        kind: 'member',
+        id: page.id,
+        fromMemberList: page.fromMemberList,
+      });
+    } else if (page?.kind === 'member' && page.fromMemberList)
+      navigate({ kind: 'members' });
     else if (page?.kind === 'publish-announcement' && !write.current)
       setPage(page.draft);
     else navigate();
@@ -199,6 +227,7 @@ export function GroupChatManagementScreen({
   const update = async (
     revision: number,
     run: () => Promise<GroupChatDetailsDTO>,
+    result?: { page: Page; muteFeedback?: string },
   ) => {
     if (write.current || !isCurrent()) return;
     if (
@@ -223,8 +252,8 @@ export function GroupChatManagementScreen({
       const value = await run();
       if (!active()) return;
       project(value);
-      setPage(undefined);
-      setFeedback(t('已保存', 'Saved'));
+      setPage(result?.page);
+      setFeedback(result?.muteFeedback ?? t('已保存', 'Saved'));
       try {
         await groupChanged.current?.(value);
       } catch {
@@ -241,7 +270,10 @@ export function GroupChatManagementScreen({
       setError(groupError(language, issue));
       if (
         issue instanceof MiaoxunApiError &&
-        (issue.status === 403 || issue.status === 404 || issue.status === 409)
+        (issue.status === 403 ||
+          issue.status === 404 ||
+          issue.status === 409 ||
+          (Boolean(result?.muteFeedback) && issue.isNetworkError))
       )
         await load(false);
     } finally {
@@ -283,6 +315,9 @@ export function GroupChatManagementScreen({
   const canManage = details?.role === 'owner' || details?.role === 'admin';
   const ownMember = details?.members.find(entry => entry.id === currentUserId);
   const ownNickname = ownMember?.nickname ?? '';
+  const ownMutedUntil = useActiveGroupMute(
+    groupMemberMuteEnabled ? ownMember?.mutedUntil : undefined,
+  );
   const canEditNickname = groupMentionsEnabled && Boolean(ownMember);
   const isOwner = details?.role === 'owner';
   const slots = details
@@ -296,9 +331,19 @@ export function GroupChatManagementScreen({
   const canActOn = (member: Member) =>
     member.id !== currentUserId &&
     (isOwner || (details?.role === 'admin' && member.role === 'member'));
+  const canMute = (member: Member) =>
+    Boolean(
+      groupMemberMuteEnabled && member.role !== 'owner' && canActOn(member),
+    );
   const confirm = (action: Intent, member?: Member) =>
     details &&
-    navigate({ kind: 'confirm', action, member, revision: details.revision });
+    navigate({
+      kind: 'confirm',
+      action,
+      member,
+      revision: details.revision,
+      fromMemberList: page?.kind === 'member' && page.fromMemberList,
+    });
   const pressConfirmation = (intent: Confirmation) => {
     const { member, action, revision } = intent;
     if (action === 'leave') {
@@ -307,30 +352,37 @@ export function GroupChatManagementScreen({
     }
     if (!member) return;
     const base = { baseRevision: revision };
-    update(revision, () => {
-      if (action === 'transfer')
-        return groupChatApi.transferOwnership(
+    update(
+      revision,
+      () => {
+        if (action === 'transfer')
+          return groupChatApi.transferOwnership(
+            groupId,
+            { ...base, userId: member.id },
+            token,
+          );
+        if (action === 'remove')
+          return groupChatApi.removeMember(groupId, member.id, base, token);
+        return groupChatApi.setMemberRole(
           groupId,
-          { ...base, userId: member.id },
+          member.id,
+          {
+            ...base,
+            role: action === 'promote' ? 'admin' : 'member',
+          },
           token,
         );
-      if (action === 'remove')
-        return groupChatApi.removeMember(groupId, member.id, base, token);
-      return groupChatApi.setMemberRole(
-        groupId,
-        member.id,
-        {
-          ...base,
-          role: action === 'promote' ? 'admin' : 'member',
-        },
-        token,
-      );
-    });
+      },
+      intent.fromMemberList ? { page: { kind: 'members' } } : undefined,
+    );
   };
   const member =
-    page?.kind === 'member'
+    page?.kind === 'member' || page?.kind === 'mute'
       ? details?.members.find(item => item.id === page.id)
       : undefined;
+  const mutedUntil = useActiveGroupMute(
+    groupMemberMuteEnabled ? member?.mutedUntil : undefined,
+  );
   const currentRevision =
     page && 'revision' in page && details?.revision === page.revision;
   const goBack = () => {
@@ -373,6 +425,27 @@ export function GroupChatManagementScreen({
         onBackActionChange={rememberConfirmationBack}
         onChanged={onGroupAnnouncementChanged}
       />
+    );
+  }
+
+  if (page?.kind === 'announcement') {
+    return (
+      <GroupPage
+        {...common}
+        title={t('群公告', 'Group announcement')}
+        onBack={closeNested}
+      >
+        {error ? (
+          <Feedback palette={palette} error>
+            {error}
+          </Feedback>
+        ) : null}
+        {details ? (
+          <Text style={[s.body, { color: palette.text }]}>
+            {details.announcement || t('暂无公告', 'No announcement')}
+          </Text>
+        ) : null}
+      </GroupPage>
     );
   }
 
@@ -512,6 +585,7 @@ export function GroupChatManagementScreen({
           {...common}
           id="group-management-nickname-cancel"
           label={t('取消', 'Cancel')}
+          secondary
           disabled={writing}
           onPress={closeNested}
         />
@@ -579,6 +653,7 @@ export function GroupChatManagementScreen({
           {...common}
           id="group-management-announcement-cancel"
           label={t('返回编辑', 'Back to editing')}
+          secondary
           disabled={writing}
           onPress={closeNested}
         />
@@ -601,42 +676,46 @@ export function GroupChatManagementScreen({
         title={t('编辑群资料', 'Edit group info')}
         onBack={closeNested}
       >
-        <Label {...common}>{t('群名称', 'Group name')}</Label>
-        <TextInput
-          testID="group-management-title"
-          accessibilityLabel={t('群名称', 'Group name')}
-          value={page.title}
-          onChangeText={value => setPage({ ...page, title: value })}
-          editable={!writing}
-          maxLength={80}
-          style={[
-            s.input,
-            {
-              color: palette.text,
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        />
-        <Label {...common}>{t('群公告', 'Group announcement')}</Label>
-        <TextInput
-          testID="group-management-announcement"
-          accessibilityLabel={t('群公告', 'Group announcement')}
-          value={page.announcement}
-          onChangeText={value => setPage({ ...page, announcement: value })}
-          editable={!writing}
-          maxLength={500}
-          multiline
-          style={[
-            s.input,
-            s.announcementInput,
-            {
-              color: palette.text,
-              backgroundColor: palette.surface,
-              borderColor: palette.border,
-            },
-          ]}
-        />
+        <View style={s.field}>
+          <Label {...common}>{t('群名称', 'Group name')}</Label>
+          <TextInput
+            testID="group-management-title"
+            accessibilityLabel={t('群名称', 'Group name')}
+            value={page.title}
+            onChangeText={value => setPage({ ...page, title: value })}
+            editable={!writing}
+            maxLength={80}
+            style={[
+              s.input,
+              {
+                color: palette.text,
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          />
+        </View>
+        <View style={s.field}>
+          <Label {...common}>{t('群公告', 'Group announcement')}</Label>
+          <TextInput
+            testID="group-management-announcement"
+            accessibilityLabel={t('群公告', 'Group announcement')}
+            value={page.announcement}
+            onChangeText={value => setPage({ ...page, announcement: value })}
+            editable={!writing}
+            maxLength={500}
+            multiline
+            style={[
+              s.input,
+              s.announcementInput,
+              {
+                color: palette.text,
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+              },
+            ]}
+          />
+        </View>
         {error || !currentRevision ? (
           <Feedback palette={palette} error>
             {error ||
@@ -672,6 +751,7 @@ export function GroupChatManagementScreen({
             <Action
               {...common}
               id="group-management-edit-review"
+              secondary
               label={t(
                 '按最新资料继续编辑',
                 'Review against the latest group info',
@@ -763,9 +843,172 @@ export function GroupChatManagementScreen({
           {...common}
           id="group-management-cancel"
           label={t('取消', 'Cancel')}
+          secondary
           disabled={writing}
           onPress={closeNested}
         />
+      </GroupPage>
+    );
+  }
+
+  if (page?.kind === 'mute') {
+    const clearing = page.duration === 'clear';
+    const allowed = Boolean(
+      member && canMute(member) && (clearing ? mutedUntil : !mutedUntil),
+    );
+    const ready = couldSubmit(currentRevision, profileReady, allowed);
+    const save = () => {
+      if (!ready || !page.duration) return;
+      const duration = page.duration;
+      update(
+        page.revision,
+        () =>
+          groupChatApi.setMemberMute(
+            groupId,
+            page.id,
+            { baseRevision: page.revision, duration },
+            token,
+          ),
+        {
+          page: {
+            kind: 'member',
+            id: page.id,
+            fromMemberList: page.fromMemberList,
+          },
+          muteFeedback: clearing
+            ? t('已解除禁言', 'Mute lifted')
+            : t('已禁言', 'Member muted'),
+        },
+      );
+    };
+    return (
+      <GroupPage
+        {...common}
+        title={
+          clearing ? t('解除禁言', 'Lift mute') : t('成员禁言', 'Mute member')
+        }
+        onBack={closeNested}
+      >
+        {member ? (
+          <Label {...common}>
+            {clearing
+              ? t(
+                  `解除 ${member.name} 的禁言后，该成员可以继续在群内发送消息。`,
+                  `Lift the mute to let ${member.name} send group messages again.`,
+                )
+              : t(
+                  `选择 ${member.name} 的禁言时长。到期后可自动恢复发送。`,
+                  `Choose how long to mute ${member.name}. They can send group messages again when the mute expires.`,
+                )}
+          </Label>
+        ) : null}
+        {!clearing ? (
+          <View accessibilityRole="radiogroup">
+            <SettingsSection palette={palette}>
+              {muteDurations.map(([duration, zh, en]) => {
+                const checked = page.duration === duration;
+                return (
+                  <Pressable
+                    key={duration}
+                    testID={`group-management-mute-duration-${duration}`}
+                    accessibilityRole="radio"
+                    accessibilityState={{
+                      checked,
+                      disabled: writing || !ready,
+                    }}
+                    disabled={writing || !ready}
+                    style={s.member}
+                    onPress={() => setPage({ ...page, duration })}
+                  >
+                    <Text style={[s.grow, { color: palette.text }]}>
+                      {t(zh, en)}
+                    </Text>
+                    {checked ? <Check size={18} color={palette.text} /> : null}
+                  </Pressable>
+                );
+              })}
+            </SettingsSection>
+          </View>
+        ) : null}
+        {error || !currentRevision || !allowed ? (
+          <Feedback palette={palette} error>
+            {error ||
+              t(
+                '群成员状态已更新，请返回核对后重新操作。',
+                'Member state changed. Go back and review it before trying again.',
+              )}
+          </Feedback>
+        ) : null}
+        <Action
+          {...common}
+          id="group-management-mute-confirm"
+          label={
+            clearing
+              ? t('确认解除禁言', 'Lift mute')
+              : t('确认禁言', 'Confirm mute')
+          }
+          destructive={!clearing}
+          disabled={!ready || !page.duration}
+          busy={writing}
+          onPress={save}
+        />
+        <Action
+          {...common}
+          id="group-management-mute-cancel"
+          label={t('取消', 'Cancel')}
+          secondary
+          disabled={writing}
+          onPress={closeNested}
+        />
+      </GroupPage>
+    );
+  }
+
+  if (page?.kind === 'members') {
+    return (
+      <GroupPage
+        {...common}
+        title={t('群成员', 'Group members')}
+        onBack={closeNested}
+      >
+        {loading ? <ActivityIndicator color={palette.text} /> : null}
+        {error ? (
+          <Feedback palette={palette} error>
+            {error}
+          </Feedback>
+        ) : null}
+        {feedback ? <Feedback palette={palette}>{feedback}</Feedback> : null}
+        {details ? (
+          <SettingsSection palette={palette}>
+            {details.members.map(entry => {
+              const actionable = profileReady && canActOn(entry);
+              const name =
+                entry.id === currentUserId
+                  ? entry.name + t('（我）', ' (you)')
+                  : entry.name;
+              const role = roleText(language, entry.role);
+              return (
+                <MemberListRow
+                  key={entry.id}
+                  member={entry}
+                  name={name}
+                  role={role}
+                  palette={palette}
+                  onPress={
+                    actionable
+                      ? () =>
+                          navigate({
+                            kind: 'member',
+                            id: entry.id,
+                            fromMemberList: true,
+                          })
+                      : undefined
+                  }
+                />
+              );
+            })}
+          </SettingsSection>
+        ) : null}
       </GroupPage>
     );
   }
@@ -774,45 +1017,100 @@ export function GroupChatManagementScreen({
     return (
       <GroupPage
         {...common}
-        title={member?.name ?? t('群成员', 'Group member')}
+        title={t('成员资料', 'Member info')}
         onBack={closeNested}
       >
+        {feedback ? <Feedback palette={palette}>{feedback}</Feedback> : null}
+        {error ? (
+          <Feedback palette={palette} error>
+            {error}
+          </Feedback>
+        ) : null}
         {member ? (
           <>
-            <Label {...common}>{roleText(language, member.role)}</Label>
-            {canActOn(member) && profileReady ? (
-              <>
-                {isOwner ? (
-                  <>
-                    <Action
-                      {...common}
-                      id="group-management-change-role"
-                      label={
-                        names[member.role === 'admin' ? 'demote' : 'promote']
-                      }
-                      onPress={() =>
-                        confirm(
-                          member.role === 'admin' ? 'demote' : 'promote',
-                          member,
-                        )
-                      }
-                    />
-                    <Action
-                      {...common}
-                      id="group-management-transfer"
-                      label={names.transfer}
-                      onPress={() => confirm('transfer', member)}
-                    />
-                  </>
+            <View style={s.memberProfile}>
+              <MemberAvatar member={member} palette={palette} />
+              <View style={s.grow}>
+                <Text style={[s.profileName, { color: palette.text }]}>
+                  {member.name}
+                </Text>
+                <Text style={[s.secondary, { color: palette.secondaryText }]}>
+                  {roleText(language, member.role)}
+                </Text>
+                {mutedUntil ? (
+                  <Text
+                    testID="group-management-member-muted-until"
+                    style={[s.secondary, { color: palette.secondaryText }]}
+                  >
+                    {t(
+                      `禁言至 ${groupMuteExpiryText(language, mutedUntil)}`,
+                      `Muted until ${groupMuteExpiryText(
+                        language,
+                        mutedUntil,
+                      )}`,
+                    )}
+                  </Text>
                 ) : null}
-                <Action
-                  {...common}
-                  id="group-management-remove"
-                  label={names.remove}
+              </View>
+            </View>
+            {canActOn(member) && profileReady && details ? (
+              <SettingsSection palette={palette}>
+                {canMute(member) ? (
+                  <SettingsLinkRow
+                    palette={palette}
+                    testID={
+                      mutedUntil
+                        ? 'group-management-unmute-member'
+                        : 'group-management-mute-member'
+                    }
+                    title={
+                      mutedUntil
+                        ? t('解除禁言', 'Lift mute')
+                        : t('禁言', 'Mute member')
+                    }
+                    disabled={writing}
+                    onPress={() =>
+                      navigate({
+                        kind: 'mute',
+                        id: member.id,
+                        revision: details.revision,
+                        duration: mutedUntil ? 'clear' : undefined,
+                        fromMemberList: page.fromMemberList,
+                      })
+                    }
+                  />
+                ) : null}
+                {isOwner ? (
+                  <SettingsLinkRow
+                    palette={palette}
+                    testID="group-management-change-role"
+                    title={
+                      names[member.role === 'admin' ? 'demote' : 'promote']
+                    }
+                    onPress={() =>
+                      confirm(
+                        member.role === 'admin' ? 'demote' : 'promote',
+                        member,
+                      )
+                    }
+                  />
+                ) : null}
+                {isOwner ? (
+                  <SettingsLinkRow
+                    palette={palette}
+                    testID="group-management-transfer"
+                    title={names.transfer}
+                    onPress={() => confirm('transfer', member)}
+                  />
+                ) : null}
+                <SettingsLinkRow
+                  palette={palette}
+                  testID="group-management-remove"
+                  title={names.remove}
                   destructive
                   onPress={() => confirm('remove', member)}
                 />
-              </>
+              </SettingsSection>
             ) : null}
           </>
         ) : (
@@ -841,6 +1139,7 @@ export function GroupChatManagementScreen({
             {...common}
             id="group-management-retry"
             label={t('重试读取群资料', 'Retry loading group info')}
+            secondary
             onPress={() => load()}
           />
         </>
@@ -848,57 +1147,117 @@ export function GroupChatManagementScreen({
       {feedback ? <Feedback palette={palette}>{feedback}</Feedback> : null}
       {details ? (
         <>
-          <SettingGroup title={t('群资料', 'Group details')} palette={palette}>
-            <Text
-              testID="group-management-current-title"
-              style={[s.title, { color: palette.text }]}
-            >
-              {details.title}
-            </Text>
-            <Label {...common}>{t('群公告', 'Group announcement')}</Label>
-            <Text
-              testID="group-management-current-announcement"
-              numberOfLines={groupAnnouncementReadEnabled ? 3 : undefined}
-              style={[s.body, { color: palette.text }]}
-            >
-              {details.announcement || t('暂无公告', 'No announcement')}
-            </Text>
-            {groupAnnouncementReadEnabled ? (
-              <Action
-                {...common}
-                id="group-management-open-announcement"
-                label={t('查看群公告', 'View group announcement')}
-                icon={Megaphone}
-                onPress={() => navigate({ kind: 'announcement' })}
+          <Text
+            testID="group-management-current-title"
+            accessibilityRole="header"
+            style={[s.title, { color: palette.text }]}
+          >
+            {details.title}
+          </Text>
+          {ownMutedUntil ? (
+            <Feedback palette={palette}>
+              {t(
+                `你已被禁言，结束时间为 ${groupMuteExpiryText(
+                  language,
+                  ownMutedUntil,
+                )}。`,
+                `You are muted until ${groupMuteExpiryText(
+                  language,
+                  ownMutedUntil,
+                )}.`,
+              )}
+            </Feedback>
+          ) : null}
+          <SettingsSection
+            title={t(
+              `群成员（${details.members.length}）`,
+              `Members (${details.members.length})`,
+            )}
+            palette={palette}
+          >
+            <View style={s.memberTiles}>
+              {details.members.slice(0, memberPreviewLimit).map(entry => (
+                <MemberTile
+                  key={entry.id}
+                  member={entry}
+                  name={
+                    currentUserId === entry.id
+                      ? entry.name + t('（我）', ' (you)')
+                      : entry.name
+                  }
+                  role={roleText(language, entry.role)}
+                  palette={palette}
+                  onPress={
+                    profileReady && canActOn(entry)
+                      ? () =>
+                          navigate({
+                            kind: 'member',
+                            id: entry.id,
+                            fromMemberList: false,
+                          })
+                      : undefined
+                  }
+                />
+              ))}
+              {canManage ? (
+                <Pressable
+                  testID="group-management-invite"
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: !profileReady || !slots }}
+                  disabled={!profileReady || !slots}
+                  style={[
+                    s.memberTile,
+                    (!profileReady || !slots) && s.disabled,
+                  ]}
+                  onPress={() =>
+                    navigate({ kind: 'invite', revision: details.revision })
+                  }
+                >
+                  <View style={[s.avatar, { backgroundColor: palette.soft }]}>
+                    <Plus color={palette.mint} size={22} strokeWidth={1.8} />
+                  </View>
+                  <Text style={[s.tileText, { color: palette.text }]}>
+                    {slots ? t('邀请', 'Invite') : t('已满', 'Full')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            {details.members.length > memberPreviewLimit ? (
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-members"
+                title={t('查看全部成员', 'View all members')}
+                value={String(details.members.length)}
+                onPress={() => navigate({ kind: 'members' })}
               />
             ) : null}
+          </SettingsSection>
+          <SettingsSection palette={palette}>
+            <SettingsLinkRow
+              palette={palette}
+              testID="group-management-open-announcement"
+              title={t('群公告', 'Group announcement')}
+              value={details.announcement || t('暂无公告', 'No announcement')}
+              valueTestID="group-management-current-announcement"
+              valueNumberOfLines={2}
+              onPress={() => navigate({ kind: 'announcement' })}
+            />
             {canManage ? (
-              <Action
-                {...common}
-                id="group-management-edit"
-                label={t('编辑群资料', 'Edit group info')}
-                icon={Pencil}
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-edit"
+                title={t('编辑群资料', 'Edit group info')}
                 disabled={!profileReady}
                 onPress={() => navigate(edit(details))}
               />
             ) : null}
-          </SettingGroup>
-          {canEditNickname ? (
-            <SettingGroup
-              title={t('我在本群的昵称', 'My name in this group')}
-              palette={palette}
-            >
-              <Text
-                testID="group-management-current-nickname"
-                style={[s.body, { color: palette.text }]}
-              >
-                {ownMember?.name}
-              </Text>
-              <Action
-                {...common}
-                id="group-management-nickname-edit"
-                label={t('编辑我的群昵称', 'Edit my group name')}
-                icon={Pencil}
+            {canEditNickname ? (
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-nickname-edit"
+                title={t('我在本群的昵称', 'My name in this group')}
+                value={ownMember?.name}
+                valueTestID="group-management-current-nickname"
                 disabled={!profileReady}
                 onPress={() =>
                   navigate({
@@ -908,118 +1267,131 @@ export function GroupChatManagementScreen({
                   })
                 }
               />
-            </SettingGroup>
-          ) : null}
+            ) : null}
+          </SettingsSection>
           {canManage && groupJoinApprovalEnabled ? (
-            <SettingGroup
-              title={t('入群管理', 'Join settings')}
-              palette={palette}
-            >
-              <Action
-                {...common}
-                id="group-management-join-code"
-                label={t('群二维码', 'Group QR code')}
-                icon={QrCode}
+            <SettingsSection palette={palette}>
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-join-code"
+                title={t('群二维码', 'Group QR code')}
                 disabled={!profileReady}
                 onPress={() => navigate({ kind: 'join-code' })}
               />
-              <Action
-                {...common}
-                id="group-management-join-requests"
-                label={t('入群审批', 'Join requests')}
-                icon={ClipboardCheck}
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-join-requests"
+                title={t('入群审批', 'Join requests')}
                 disabled={!profileReady}
                 onPress={() => navigate({ kind: 'join-requests' })}
               />
-            </SettingGroup>
+            </SettingsSection>
           ) : null}
-          <SettingGroup
-            title={t(
-              `群成员（${details.members.length}）`,
-              `Members (${details.members.length})`,
-            )}
-            palette={palette}
-          >
-            {canManage ? (
-              <Action
-                {...common}
-                id="group-management-invite"
-                label={
-                  slots
-                    ? t('邀请好友', 'Invite friends')
-                    : t('群人数已满', 'Group is full')
-                }
-                icon={UserPlus}
-                disabled={!profileReady || !slots}
-                onPress={() =>
-                  navigate({ kind: 'invite', revision: details.revision })
-                }
-              />
-            ) : null}
-            {details.members.map(entry => {
-              const role = roleText(language, entry.role);
-              const self = entry.id === currentUserId;
-              const actionable = profileReady && canActOn(entry);
-              const row = (
-                <>
-                  <View style={[s.avatar, { backgroundColor: palette.soft }]}>
-                    <Text style={{ color: palette.text }}>
-                      {entry.avatarText || entry.name.slice(0, 1)}
-                    </Text>
-                  </View>
-                  <Text
-                    numberOfLines={2}
-                    style={[s.grow, { color: palette.text }]}
-                  >
-                    {entry.name}
-                    {self ? t('（我）', ' (you)') : ''}
-                  </Text>
-                  <Text style={{ color: palette.secondaryText }}>{role}</Text>
-                  {actionable ? (
-                    <ChevronRight size={15} color={palette.secondaryText} />
-                  ) : null}
-                </>
-              );
-              return actionable ? (
-                <Pressable
-                  key={entry.id}
-                  testID={`group-management-member-${entry.id}`}
-                  accessibilityRole="button"
-                  style={[s.member, { borderColor: palette.border }]}
-                  onPress={() => navigate({ kind: 'member', id: entry.id })}
-                >
-                  {row}
-                </Pressable>
-              ) : (
-                <View
-                  key={entry.id}
-                  testID={`group-management-member-${entry.id}`}
-                  style={[s.member, { borderColor: palette.border }]}
-                >
-                  {row}
-                </View>
-              );
-            })}
-          </SettingGroup>
-          {mustTransfer ? (
-            <Label {...common}>
-              {t(
-                '群主退出前需先转让群主身份。',
-                'Transfer ownership before leaving the group.',
-              )}
-            </Label>
-          ) : null}
-          <Action
-            {...common}
-            id="group-management-leave"
-            label={names.leave}
-            destructive
-            disabled={!profileReady || mustTransfer}
-            onPress={() => confirm('leave')}
-          />
+          <SettingsSection palette={palette}>
+            <SettingsLinkRow
+              palette={palette}
+              testID="group-management-leave"
+              title={names.leave}
+              description={
+                mustTransfer
+                  ? t('请先转让群主身份', 'Transfer ownership first')
+                  : undefined
+              }
+              destructive
+              disabled={!profileReady || mustTransfer}
+              onPress={() => confirm('leave')}
+            />
+          </SettingsSection>
         </>
       ) : null}
     </GroupPage>
+  );
+}
+
+type MemberDisplay = {
+  member: Member;
+  name: string;
+  role: string;
+  palette: Palette;
+  onPress?: () => void;
+};
+
+function MemberAvatar({
+  member,
+  palette,
+}: Pick<MemberDisplay, 'member' | 'palette'>) {
+  return (
+    <View style={[s.avatar, { backgroundColor: palette.soft }]}>
+      <Text numberOfLines={1} style={[s.avatarText, { color: palette.text }]}>
+        {member.avatarText || member.name.slice(0, 1)}
+      </Text>
+    </View>
+  );
+}
+
+function MemberTile({ member, name, role, palette, onPress }: MemberDisplay) {
+  const content = (
+    <>
+      <MemberAvatar member={member} palette={palette} />
+      <Text numberOfLines={2} style={[s.tileText, { color: palette.text }]}>
+        {name}
+      </Text>
+      {member.role !== 'member' ? (
+        <Text
+          numberOfLines={1}
+          style={[s.tileRole, { color: palette.secondaryText }]}
+        >
+          {role}
+        </Text>
+      ) : null}
+    </>
+  );
+  const props = {
+    accessible: true,
+    accessibilityLabel: `${name}, ${role}`,
+    style: s.memberTile,
+    testID: `group-management-member-${member.id}`,
+  };
+  return onPress ? (
+    <Pressable {...props} accessibilityRole="button" onPress={onPress}>
+      {content}
+    </Pressable>
+  ) : (
+    <View {...props}>{content}</View>
+  );
+}
+
+function MemberListRow({
+  member,
+  name,
+  role,
+  palette,
+  onPress,
+}: MemberDisplay) {
+  const content = (
+    <>
+      <MemberAvatar member={member} palette={palette} />
+      <Text style={[s.grow, { color: palette.text }]}>{name}</Text>
+      <Text style={[s.secondary, { color: palette.secondaryText }]}>
+        {role}
+      </Text>
+      {onPress ? (
+        <ChevronRight size={16} color={palette.secondaryText} />
+      ) : null}
+    </>
+  );
+  const props = {
+    accessible: true,
+    accessibilityLabel: `${name}, ${role}`,
+    style: s.member,
+    testID: `group-management-member-${member.id}`,
+  };
+  return onPress ? (
+    <Pressable {...props} accessibilityRole="button" onPress={onPress}>
+      {content}
+    </Pressable>
+  ) : (
+    <View {...props}>{content}</View>
   );
 }
 
@@ -1075,6 +1447,8 @@ function groupError(language: Language, issue: unknown, loading = false) {
       return t('你的群权限已变化。', 'Your group permissions changed.');
     case 'GROUP_NOT_FOUND':
       return t('群资料已不可用。', 'Group info is unavailable.');
+    case 'GROUP_MEMBER_NOT_FOUND':
+      return t('该成员已不在群中。', 'This person is no longer in the group.');
     default:
       return loading
         ? t('加载群资料失败，请重试。', 'Could not load group info. Try again.')
@@ -1155,9 +1529,9 @@ function Action({
   id,
   disabled,
   destructive,
+  secondary,
   busy,
   onPress,
-  icon: Icon,
 }: {
   palette: Palette;
   language: Language;
@@ -1165,11 +1539,15 @@ function Action({
   id: string;
   disabled?: boolean;
   destructive?: boolean;
+  secondary?: boolean;
   busy?: boolean;
   onPress: () => void;
-  icon?: typeof Pencil;
 }) {
-  const color = destructive ? palette.rose : palette.text;
+  const color = secondary
+    ? palette.text
+    : destructive
+    ? '#ffffff'
+    : palette.surface;
   return (
     <Pressable
       testID={id}
@@ -1177,19 +1555,19 @@ function Action({
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={onPress}
-      style={[
+      style={({ pressed }) => [
         s.action,
-        { backgroundColor: palette.soft, borderColor: palette.border },
+        !secondary && {
+          backgroundColor: destructive ? '#a6253b' : palette.text,
+        },
+        pressed && s.pressed,
         (disabled || busy) && s.disabled,
       ]}
     >
       {busy ? (
         <ActivityIndicator color={color} />
       ) : (
-        <>
-          {Icon ? <Icon size={17} color={color} /> : null}
-          <Text style={[s.strong, { color }]}>{label}</Text>
-        </>
+        <Text style={[s.strong, { color }]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -1197,45 +1575,67 @@ function Action({
 
 const s = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 16 },
-  content: { paddingVertical: 12, gap: 12 },
-  title: { fontSize: 20, fontWeight: '700', paddingHorizontal: 12 },
-  label: { paddingHorizontal: 12, paddingVertical: 6 },
-  body: { paddingHorizontal: 12, paddingBottom: 8, lineHeight: 21 },
-  grow: { flex: 1 },
-  strong: { fontWeight: '700', flexShrink: 1 },
+  content: { paddingTop: 12, paddingBottom: 24, gap: 12 },
+  title: { fontSize: 20, fontWeight: '700', paddingHorizontal: 4 },
+  label: { paddingHorizontal: 4, paddingVertical: 4 },
+  body: { paddingHorizontal: 4, paddingBottom: 8, lineHeight: 21 },
+  grow: { flex: 1, minWidth: 0 },
+  secondary: { fontSize: 13, flexShrink: 1 },
+  strong: { fontSize: 15, fontWeight: '600', textAlign: 'center' },
+  pressed: { opacity: 0.7 },
   disabled: { opacity: 0.55 },
   action: {
-    minHeight: 46,
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 8,
     justifyContent: 'center',
     alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 7,
   },
+  field: { gap: 3 },
   input: {
-    minHeight: 46,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 10,
-    padding: 12,
+    minHeight: 48,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    fontSize: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   announcementInput: { minHeight: 110, textAlignVertical: 'top' },
   member: {
-    minHeight: 52,
+    minHeight: 50,
     gap: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: 6,
     paddingHorizontal: 12,
     alignItems: 'center',
     flexDirection: 'row',
   },
   avatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 11,
+    width: 40,
+    height: 40,
+    borderRadius: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  avatarText: { fontSize: 17, fontWeight: '600' },
+  memberTiles: {
+    flexDirection: 'row',
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
+  memberTile: {
+    flexBasis: '20%',
+    alignItems: 'center',
+    paddingHorizontal: 3,
+    gap: 3,
+  },
+  tileText: { textAlign: 'center', fontSize: 12 },
+  tileRole: { textAlign: 'center', fontSize: 11 },
+  memberProfile: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 12,
+    minHeight: 56,
+    paddingHorizontal: 4,
+  },
+  profileName: { fontSize: 17, fontWeight: '600' },
 });

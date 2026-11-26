@@ -159,6 +159,9 @@ jobs:
           - suite: group-chat
             test: test/group-chat-postgres.test.js
             feature_env: RUN_GROUP_CHAT_POSTGRES
+          - suite: chat-group-message-receipts
+            test: test/chat-group-message-receipts-postgres.test.js
+            feature_env: RUN_CHAT_GROUP_MESSAGE_RECEIPTS_POSTGRES
           - suite: chat-message-search
             test: test/chat-message-search-postgres.test.js
             feature_env: RUN_CHAT_MESSAGE_SEARCH_POSTGRES
@@ -213,8 +216,8 @@ jobs:
       - name: Run migrated isolated regression
         run: |
           run_regression() {
-            if [[ "$FEATURE_ENV" == RUN_AI_TASK_INTEGRATION ]]; then
-              # Publishing fixtures require the server connection itself to use loopback.
+            if [[ "$FEATURE_ENV" == RUN_AI_TASK_INTEGRATION || "$FEATURE_ENV" == RUN_CHAT_GROUP_MESSAGE_RECEIPTS_POSTGRES ]]; then
+              # These fixtures verify that the database server connection uses loopback.
               docker run --rm --network "container:$POSTGRES_SERVICE_ID" \
                 --volume "$GITHUB_WORKSPACE:/workspace:ro" --workdir /workspace/backend \
                 --env DATABASE_URL --env MIAOXUN_DOTENV_ENABLED --env DEFAULT_ADMIN_ENABLED \

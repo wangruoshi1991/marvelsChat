@@ -109,6 +109,7 @@ describe('station profile editing', () => {
         }),
       ),
     });
+    await editor.press('展示地区');
     await editor.press('定位选择地区');
     const visible = JSON.stringify(editor.renderer.toJSON());
     expect(visible).toContain('当前位置没有可用的地区信息');
@@ -121,6 +122,7 @@ describe('station profile editing', () => {
     const editor = await openEditor();
     expect(editor.renderer.root.findAllByType(TextInput)).toHaveLength(2);
     expect(editor.input('职业身份')).toBeUndefined();
+    expect(editor.button('定位选择地区')).toBeUndefined();
     await editor.change(
       '签名 / 个人简介',
       '把模糊的想法，做成清晰、可用、增长的作品',
@@ -150,6 +152,7 @@ describe('station profile editing', () => {
     await editor.change('职业身份', '');
     await editor.change('经验年限', '');
     await editor.press('中文');
+    await editor.press('展示地区');
     await editor.press('不展示地区');
     await ReactTestRenderer.act(async () => {
       await editor.save();
@@ -215,6 +218,7 @@ describe('station profile editing', () => {
 
   it('requires explicit coarse region selection and never applies nearby private places automatically', async () => {
     const editor = await openEditor();
+    await editor.press('展示地区');
     await editor.press('定位选择地区');
     expect(getCurrentLocation).toHaveBeenCalledTimes(1);
     expect(editor.onResolveLocation).toHaveBeenCalledWith({
@@ -254,6 +258,7 @@ describe('station profile editing', () => {
 
   it('keeps community changes independent of display region and saves them in the same draft', async () => {
     const editor = await openEditor();
+    await editor.press('展示地区');
     await editor.press('定位选择地区');
     await editor.press('社区与活动区域');
     await editor.press('所属社区：某小区');
@@ -275,6 +280,7 @@ describe('station profile editing', () => {
       .mocked(getCurrentLocation)
       .mockRejectedValue(new Error('未获得定位权限'));
     const editor = await openEditor();
+    await editor.press('展示地区');
     await editor.press('定位选择地区');
     expect(editor.onResolveLocation).not.toHaveBeenCalled();
     expect(JSON.stringify(editor.renderer.toJSON())).toContain(
@@ -295,6 +301,7 @@ describe('station profile editing', () => {
         activityAreaCandidates: located.activityAreaCandidates.slice(0, 2),
       }),
     });
+    await editor.press('展示地区');
     await editor.press('定位选择地区');
     expect(JSON.stringify(editor.renderer.toJSON())).toContain(
       '当前位置没有可展示的城市或省份',
@@ -321,6 +328,7 @@ describe('station profile editing', () => {
     );
     const editor = await openEditor();
     let first!: Promise<void>;
+    await editor.press('展示地区');
     await ReactTestRenderer.act(async () => {
       first = editor.button('定位选择地区').props.onPress();
       editor.button('定位选择地区').props.onPress();

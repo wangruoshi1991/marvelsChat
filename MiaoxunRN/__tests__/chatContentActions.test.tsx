@@ -1564,6 +1564,27 @@ describe('Chat content actions', () => {
         0,
       );
     });
+    it('preserves the reply and clears the old keyboard focus request after mute and unmute', async () => {
+      const mounted = await renderGroup({ initialDraft: '还未发送的草稿' });
+      const original = mounted.thread.messages[0];
+      const menu = await openMenu(original);
+      await ReactTestRenderer.act(() => menu.props.onReply(original));
+      const composer = () => renderer.root.findByType(ChatComposer);
+      expect(composer().props.inputFocusRequest).toBe(1);
+      expect(composer().props.replyTarget?.id).toBe(original.id);
+
+      await renderGroup(
+        {},
+        { groupMutedUntil: new Date(Date.now() + 600_000).toISOString() },
+        original,
+      );
+      expect(renderer.root.findAllByType(ChatComposer)).toHaveLength(0);
+
+      await renderGroup({}, { groupMutedUntil: null }, original);
+      expect(composer().props.inputFocusRequest).toBe(0);
+      expect(composer().props.replyTarget?.id).toBe(original.id);
+      expect(composer().props.draft).toBe('还未发送的草稿');
+    });
   });
 
   it('does not expose message content actions after recall', async () => {
@@ -1979,7 +2000,7 @@ describe('Chat content actions', () => {
     );
     expect(StyleSheet.flatten(input.props.style).height).toBeUndefined();
     expect(StyleSheet.flatten(input.props.style)).toEqual(
-      expect.objectContaining({ minHeight: 22, maxHeight: 110, padding: 0 }),
+      expect.objectContaining({ minHeight: 24, maxHeight: 112, padding: 0 }),
     );
     await ReactTestRenderer.act(() =>
       input.props.onChangeText('第一行\n第二行\n第三行'),
@@ -2205,11 +2226,12 @@ describe('Chat content actions', () => {
         .props.onPress(),
     );
     expect(renderer.root.findByType(ScrollView).props.horizontal).toBe(true);
-    expect(
-      renderer.root
-        .findAllByType(MessageInlineAction)
-        .map(action => action.props.title),
-    ).toContain('Share');
+    const compactActions = renderer.root.findAllByType(MessageInlineAction);
+    expect(compactActions.map(action => action.props.title)).toContain('Share');
+    for (const action of compactActions) {
+      expect(action.props.icon).toBeUndefined();
+      expect(action.props.labelLines).toBe(1);
+    }
   });
 
   it('uses a scrollable row when the anchor side cannot show the entire grid', async () => {

@@ -292,7 +292,7 @@ export function ChatVoiceInput({
     discard,
     recordingId,
   } = controls;
-  const border = { backgroundColor: palette.input, borderColor };
+  const surface = { backgroundColor: palette.soft, borderColor };
   const recording = status === 'recording';
   const busy =
     status === 'preparing' || status === 'finishing' || status === 'uploading';
@@ -325,7 +325,7 @@ export function ChatVoiceInput({
       : t('开始录音', 'Start recording');
     return (
       <View
-        style={[s.row, border]}
+        style={[s.row, surface]}
         testID={mode === 'locked' ? 'chat-voice-locked' : undefined}
       >
         {recording ? (
@@ -407,7 +407,7 @@ export function ChatVoiceInput({
       }
       accessibilityState={{ busy, disabled }}
       onAccessibilityTap={activate}
-      style={[s.row, border, cancelling && { borderColor: palette.rose }]}
+      style={[s.row, surface, cancelling && { borderColor: palette.rose }]}
       onStartShouldSetResponder={() => !disabled && !busy && !recording}
       onResponderGrant={event => {
         if (disabled || busy || recording) return;
@@ -510,9 +510,10 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     minHeight: 44,
+    minWidth: 0,
     paddingHorizontal: 5,
   },
   draft: { minHeight: 44 },

@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { activeGroupMemberMute } from "./group-member-mute.js";
 import { historyCreatedAtColumn, historyTimestampSql, listWindowedMessagesForThreads, ordinaryHistoryThreadSql } from "./chat-message-history.js";
 import {
   displayInitial,
@@ -99,6 +100,7 @@ END AS group_membership_status,
 CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL THEN
   CASE WHEN thread_group.owner_user_id = t.user_id THEN 'owner' ELSE group_membership.role END
 END AS group_role,
+${activeGroupMemberMute("group_membership.muted_until")} AS group_muted_until,
 CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL
   THEN thread_group.announcement_version END AS group_announcement_version,
 CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL
@@ -676,15 +678,17 @@ async function updateThreadForMessage(connection, threadId, countUnread, canRevi
 
 export async function insertHumanMessageCopy(connection, {
   userId, threadId, senderName, content, metadata, clientMessageId, countUnread,
+  groupReceiptRecipientCount = null,
 }) {
   const delivery = await updateThreadForMessage(connection, threadId, countUnread, true, true);
   const [row] = await connection.query(`INSERT INTO chat_messages
     (id, thread_id, user_id, sender_type, sender_name, content, metadata, client_message_id,
-      unread_sequence, history_revision, thread_preferences_revision, created_at)
-    VALUES (?, ?, ?, 'user', ?, ?, ?::jsonb, ?, ?, ?, ?, clock_timestamp())
+      unread_sequence, history_revision, thread_preferences_revision, group_receipt_recipient_count, created_at)
+    VALUES (?, ?, ?, 'user', ?, ?, ?::jsonb, ?, ?, ?, ?, ?, clock_timestamp())
     RETURNING *, ${historyCreatedAtColumn}`,
   [crypto.randomUUID(), threadId, userId, senderName, content, JSON.stringify(metadata),
-    clientMessageId, countUnread ? delivery.unread_delivered : null, delivery.history_revision, delivery.preferences_revision]);
+    clientMessageId, countUnread ? delivery.unread_delivered : null, delivery.history_revision, delivery.preferences_revision,
+    groupReceiptRecipientCount]);
   return {
     ...mapMessage(row),
     ...(delivery.revived ? { threadManagementState: await threadState(connection.query, userId, threadId) } : {}),

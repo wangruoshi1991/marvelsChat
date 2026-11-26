@@ -67,6 +67,10 @@ async function renderSettings() {
       />,
     );
   });
+  expect(
+    tree.root.findAllByProps({ accessibilityLabel: '界面调整描述' }),
+  ).toHaveLength(0);
+  act(() => actionButton('AI 界面偏好').props.onPress());
   act(() =>
     tree.root
       .findByProps({ accessibilityLabel: '界面调整描述' })

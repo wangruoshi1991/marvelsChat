@@ -58,17 +58,21 @@ export function useChatVoice({
   threadId,
   token,
   onError,
+  onUploadError,
+  blocked = false,
 }: {
   scope: string;
   threadId: string;
   token?: string | null;
   onError: (message: string) => void;
+  onUploadError?: (issue: unknown) => void;
+  blocked?: boolean;
 }) {
   const [state, setState] = useState<State>(idle);
   const active = useRef<Recording | null>(null);
   const mounted = useRef(true);
-  const owner = useRef({ scope, onError });
-  owner.current = { scope, onError };
+  const owner = useRef({ scope, onError, onUploadError, blocked });
+  owner.current = { scope, onError, onUploadError, blocked };
   const current = useCallback(
     (recording: Recording) =>
       mounted.current &&
@@ -109,6 +113,7 @@ export function useChatVoice({
       if (
         !recording?.uri ||
         !token ||
+        owner.current.blocked ||
         !current(recording) ||
         !['ready', 'failed'].includes(recording.status)
       )
@@ -127,11 +132,16 @@ export function useChatVoice({
       } catch (error) {
         if (current(recording)) {
           update(recording, 'failed');
+          owner.current.onUploadError?.(error);
           report(error);
         }
         return;
       }
       if (!current(recording)) return;
+      if (owner.current.blocked) {
+        update(recording, 'ready');
+        return;
+      }
       // Once the message owns the uploaded attachment, its existing exact
       // retry flow owns delivery. Keep upload retries on the original key.
       discard();
@@ -189,7 +199,12 @@ export function useChatVoice({
   }, [current, update]);
   const start = useCallback(
     async (mode: Exclude<Mode, 'locked'>, submit: Recording['submit']) => {
-      if (!token || active.current || AppState.currentState === 'background')
+      if (
+        !token ||
+        owner.current.blocked ||
+        active.current ||
+        AppState.currentState === 'background'
+      )
         return;
       const recording: Recording = {
         id: createIdempotencyKey(),
@@ -247,6 +262,16 @@ export function useChatVoice({
   useEffect(() => {
     discard();
   }, [discard, scope]);
+  useEffect(() => {
+    const status = active.current?.status;
+    if (
+      blocked &&
+      (status === 'preparing' ||
+        status === 'recording' ||
+        status === 'finishing')
+    )
+      discard();
+  }, [blocked, discard]);
   useEffect(() => {
     const listener = AppState.addEventListener('change', next => {
       if (next !== 'background') return;

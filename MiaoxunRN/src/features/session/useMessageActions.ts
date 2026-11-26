@@ -18,6 +18,7 @@ import {
 } from '../../models/api';
 import { apiClient } from '../../services/apiClient';
 import { MiaoxunApiError } from '../../services/api/http';
+import { groupMuteStateFromError } from '../../services/api/groupChatApi';
 import { isConversationState } from '../../services/api/messageApi';
 import {
   assertAgentWorkspaceContract,
@@ -32,6 +33,7 @@ import {
 import { appErrorMessage } from './sessionDefaults';
 import {
   applyThreadState,
+  groupMembershipForThread,
   isOrdinaryConversation,
   mapMessage,
   mergeThreads,
@@ -89,6 +91,22 @@ export function useMessageActions({
               ? mergeThreadMessageActivity(thread, messages.map(mapMessage))
               : thread,
           ),
+        ),
+      );
+    },
+    [isCurrentSession, setThreads],
+  );
+  const applyGroupMuteRejection = useCallback(
+    (threadId: string, issue: unknown) => {
+      const state = groupMuteStateFromError(issue);
+      if (!state || !isCurrentSession()) return;
+      setThreads(current =>
+        current.map(thread =>
+          thread.id === threadId &&
+          groupMembershipForThread(thread) === 'active' &&
+          state.groupManagementRevision >= (thread.groupManagementRevision ?? 0)
+            ? applyThreadState(thread, state)
+            : thread,
         ),
       );
     },
@@ -417,6 +435,7 @@ export function useMessageActions({
         inFlightSends.current.delete(threadId);
         return true;
       } catch (error) {
+        applyGroupMuteRejection(threadId, error);
         setErrorMessage(
           error instanceof Error ? error.message : '消息发送失败。',
         );
@@ -451,6 +470,7 @@ export function useMessageActions({
       }
     },
     [
+      applyGroupMuteRejection,
       chatGroupMentionsEnabled,
       currentUserName,
       makeButlerContext,
@@ -876,6 +896,7 @@ export function useMessageActions({
   );
 
   return {
+    applyGroupMuteRejection,
     applyForwardReceipt,
     isMessageSendInFlight,
     sendMessage,

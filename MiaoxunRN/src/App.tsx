@@ -449,9 +449,17 @@ function App(): React.JSX.Element {
       activeThread
     );
   }, [activeThread, activeThreadOwner, session.threads, session.user?.id]);
+  const openedContribution =
+    workspaceContribution?.owner === workspaceOwner &&
+    workspaceContribution.threadId === openedThread?.id
+      ? workspaceContribution.contribution
+      : undefined;
+  const contributionScope = openedContribution
+    ? `:${openedContribution.workspace.id}:${openedContribution.step.id}`
+    : '';
   const workspaceChatScope = `${workspaceOwner}:${modalRoute || ''}:${
     openedThread?.id || ''
-  }:${agentWorkspace?.id || ''}:${requestComposerOpen}`;
+  }:${agentWorkspace?.id || ''}:${requestComposerOpen}${contributionScope}`;
   const workspaceChatScopeRef = useRef(workspaceChatScope);
   workspaceChatScopeRef.current = workspaceChatScope;
   const miaoVoiceActive =
@@ -477,11 +485,12 @@ function App(): React.JSX.Element {
     [workspaceChatScope],
   );
   const accessDraft =
-    accessDrafts.owner === workspaceOwner && openedThread
+    accessDrafts.owner === workspaceOwner && openedThread && !openedContribution
       ? accessDrafts.threads[openedThread.id]
       : undefined;
   const hasButlerDraft =
     openedThread?.agentId === 'miaoxun-butler' &&
+    !openedContribution &&
     butlerDraftOwner === workspaceOwner &&
     (Boolean(butlerDraft.trim()) ||
       butlerReferences.length > 0 ||
@@ -1159,6 +1168,7 @@ function App(): React.JSX.Element {
     setModalRoute(null);
     setUnreadMentionEntry(null);
     setActiveThread(null);
+    setWorkspaceContribution(null);
     session.setActiveThreadId(null);
     closeSecondFloor();
     setSelectedStationTab('agents');
@@ -1668,6 +1678,9 @@ function App(): React.JSX.Element {
                         }
                         voiceCallOpen={voiceCallOpen}
                         chatMessageReceipts={session.chatMessageReceipts}
+                        chatGroupMessageReceipts={
+                          session.chatGroupMessageReceipts
+                        }
                         chatHistoryFiltersEnabled={
                           session.chatHistoryFiltersEnabled
                         }
@@ -1684,6 +1697,10 @@ function App(): React.JSX.Element {
                         groupModeratedRecallEnabled={
                           session.chatGroupModeratedRecallEnabled
                         }
+                        groupMemberMuteEnabled={
+                          session.chatGroupMemberMuteEnabled
+                        }
+                        onGroupMuteRejection={session.applyGroupMuteRejection}
                         groupMessagePinEnabled={
                           session.chatGroupMessagePinEnabled
                         }
@@ -1726,12 +1743,7 @@ function App(): React.JSX.Element {
                             : undefined
                         }
                         onConfirmUIPreferences={session.confirmUIPreferences}
-                        workspaceContribution={
-                          workspaceContribution?.owner === workspaceOwner &&
-                          workspaceContribution.threadId === openedThread.id
-                            ? workspaceContribution.contribution
-                            : undefined
-                        }
+                        workspaceContribution={openedContribution}
                         onOpenWorkspace={(workspace, continuationDraft) => {
                           if (
                             workspaceChatScopeRef.current !== workspaceChatScope
@@ -1764,9 +1776,13 @@ function App(): React.JSX.Element {
                               agent.enabled,
                           )?.grantedScopes || []
                         }
-                        key={`${workspaceOwner}:${openedThread.id}`}
+                        key={`${workspaceOwner}:${openedThread.id}${contributionScope}`}
                         onPreserveDraftForAccess={draft => {
-                          if (workspaceOwnerRef.current !== workspaceOwner)
+                          if (
+                            openedContribution ||
+                            workspaceOwnerRef.current !== workspaceOwner ||
+                            workspaceChatScopeRef.current !== workspaceChatScope
+                          )
                             return;
                           setAccessDrafts(current => ({
                             owner: workspaceOwner,
@@ -1836,7 +1852,11 @@ function App(): React.JSX.Element {
                             : accessDraft?.butlerContextReset
                         }
                         onInitialDraftConsumed={() => {
-                          if (workspaceOwnerRef.current !== workspaceOwner)
+                          if (
+                            openedContribution ||
+                            workspaceOwnerRef.current !== workspaceOwner ||
+                            workspaceChatScopeRef.current !== workspaceChatScope
+                          )
                             return;
                           setAccessDrafts(current => {
                             if (

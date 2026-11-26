@@ -469,6 +469,7 @@ export function MessageInlineAction({
   onPress,
   accessibilityLabel,
   style,
+  labelLines = 2,
 }: {
   icon?: IconComponent;
   title: string;
@@ -477,6 +478,7 @@ export function MessageInlineAction({
   onPress: () => void;
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
+  labelLines?: 1 | 2;
 }) {
   const color = danger ? palette.rose : palette.text;
   return (
@@ -488,7 +490,7 @@ export function MessageInlineAction({
     >
       {Icon ? <Icon color={color} size={17} strokeWidth={2.4} /> : null}
       <Text
-        numberOfLines={2}
+        numberOfLines={labelLines}
         style={[styles.messageInlineActionText, { color }]}
       >
         {title}

@@ -9,6 +9,7 @@
 | 移出普通成员 | 可以 | 可以 | 无权限 |
 | 移出管理员 | 可以 | 无权限 | 无权限 |
 | 设置或取消管理员、转让群主 | 可以 | 无权限 | 无权限 |
+| 临时禁言和解除禁言 | 可管理管理员、普通成员 | 可管理普通成员 | 无权限 |
 | 撤回其他成员的群消息 | 可以 | 可撤回普通或已离群成员的消息 | 无权限 |
 | 主动退出 | 多人群须先转让 | 可以 | 可以 |
 
@@ -25,10 +26,21 @@
 | `POST /api/chat-groups/:groupId/members` | `{baseRevision,memberUserIds}`。每次 1 至 49 位不同的当前双向好友，每群最多 50 人 |
 | `DELETE /api/chat-groups/:groupId/members/:userId` | `{baseRevision}`，移出指定成员 |
 | `PATCH /api/chat-groups/:groupId/members/:userId` | `{baseRevision,role}`，角色为 `admin` 或 `member` |
+| `PATCH /api/chat-groups/:groupId/members/:userId/mute` | `{baseRevision,duration}`。可选 `10m`、`1h`、`24h`、`7d` 或 `clear` |
 | `POST /api/chat-groups/:groupId/ownership` | `{baseRevision,userId}`。目标为仍在群且账号启用的成员，原群主成为普通成员 |
 | `DELETE /api/chat-groups/:groupId/membership` | 退出当前账号，回执包含 `ok` 及 `groupManagementRevision` |
 
 除退出外，写入成功返回跟群资料读取相同的完整状态。角色为 `owner`、`admin` 或 `member`，名单项包含 `id`、`name`、`avatarText`、`role`。当前成员列表旧接口继续返回原精简格式。前端从已认证的好友关系分页选择邀请对象，后端独立检查双向好友和当前群角色。失败包含无访问权限的 404、角色权限不足的 403、群版本变化的 409 `GROUP_STATE_CHANGED`、超出人数的 409 `GROUP_MEMBER_LIMIT` 和多人群群主不能直接退出的 409 `GROUP_OWNER_TRANSFER_REQUIRED`。
+
+## 群成员禁言
+
+群主和管理员从「聊天设置 → 群聊资料 → 成员」进入，选择禁言时长后确认，也可单独确认解除。取消无请求。群主可以管理管理员和普通成员，管理员可以管理普通成员，所有人均不能禁言自己或群主。操作基于当前 `baseRevision`。版本变化返回 409 `GROUP_STATE_CHANGED`，客户端刷新后由操作者重新确认。旧版本客户端可继续查看原群列表和历史。
+
+bootstrap 和 sync 以 `chatGroupMemberMuteEnabled` 开放入口。本人群会话的 `groupMutedUntil` 返回 ISO 截止时间或 `null`。名单中只有本人和具备操作权限的管理者可见目标的 `mutedUntil`，其他群成员无法查询。到期由 PostgreSQL 时钟判定。离群、重新入群或接任群主清除禁言，晋升管理员保留尚未到期的禁言，群主可以解除。
+
+禁言只影响目标在该群的新发消息、单条及合并转入、附件上传和新的输入提示。收到消息、历史、附件读取和个人删除仍可正常使用。App 保留草稿并展示截止时间。新写入被拒绝时返回 403 `GROUP_MEMBER_MUTED`，`error.details` 带本人 `mutedUntil` 和 `groupManagementRevision`，服务端在原事务锁下校验。之前已提交的同键重放仍沿用原回执。群内正在输入的旧提示会按原规则停止或在六秒内过期。群公告确认、站内通知和免打扰继续使用各自合同。
+
+迁移 `084_chat_group_member_mute.sql` 在成员记录增加可空的截止时间，并在群主变化时清理新群主的禁言。同一群事务锁串行化成员管理、发送和转发。群管理事务先锁定受影响的会话行，再写入同步时间戳。提交后发送 `threads.changed`，离线成员从正常增量同步读取。超时失效在读取和写入时计算，沿用现有 API 与数据库，无新增 Worker。上线先停写及备份，应用 084 后切换所有 API 进程，最后开放客户端入口。084 约束要求离群同时清除禁言，旧程序连接新库会因迁移账本不匹配而无法就绪，回退须依照匹配制品与备份的恢复流程。
 
 ## 管理撤回群消息
 

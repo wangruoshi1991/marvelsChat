@@ -9,6 +9,7 @@ import {
 import { MiaoxunApiError } from '../src/services/api/http';
 import { groupAnnouncementApi } from '../src/services/api/groupAnnouncementApi';
 import { palettes } from '../src/shared/theme';
+import { ChatHeader } from '../src/shared/ui';
 
 jest.mock('../src/services/api/groupChatApi', () => ({
   groupChatApi: {
@@ -18,6 +19,7 @@ jest.mock('../src/services/api/groupChatApi', () => ({
     invite: jest.fn(),
     removeMember: jest.fn(),
     setMemberRole: jest.fn(),
+    setMemberMute: jest.fn(),
     transferOwnership: jest.fn(),
     leave: jest.fn(),
   },
@@ -51,6 +53,7 @@ async function mount(
   details: GroupChatDetailsDTO,
   groupMentionsEnabled = false,
   groupAnnouncementReadEnabled = false,
+  groupMemberMuteEnabled = false,
 ) {
   api.details.mockResolvedValueOnce(details);
   await act(async () => {
@@ -62,6 +65,7 @@ async function mount(
         groupRevision={1}
         groupMentionsEnabled={groupMentionsEnabled}
         groupAnnouncementReadEnabled={groupAnnouncementReadEnabled}
+        groupMemberMuteEnabled={groupMemberMuteEnabled}
         palette={palettes.light}
         language="zh"
         onBack={jest.fn()}
@@ -76,6 +80,51 @@ async function mount(
 beforeEach(() => jest.resetAllMocks());
 afterEach(async () => {
   await act(async () => tree.unmount());
+});
+
+test('keeps the overview compact and preserves return to all members after member actions', async () => {
+  await mount(
+    {
+      ...group,
+      members: [
+        ...group.members,
+        { id: 'fourth', name: '四', avatarText: '四', role: 'member' },
+        { id: 'fifth', name: '五', avatarText: '五', role: 'member' },
+        { id: 'sixth', name: '六', avatarText: '六', role: 'member' },
+      ],
+    },
+    false,
+    false,
+    true,
+  );
+  expect(button('group-management-member-member')).toBeDefined();
+  expect(button('group-management-member-sixth')).toBeUndefined();
+  await press('group-management-members');
+  await press('group-management-member-sixth');
+  await press('group-management-mute-member');
+  await press('group-management-mute-cancel');
+  expect(button('group-management-mute-member')).toBeDefined();
+  const back = () =>
+    act(async () => tree.root.findByType(ChatHeader).props.onBack());
+  await back();
+  expect(button('group-management-member-sixth')).toBeDefined();
+  await back();
+  expect(button('group-management-members')).toBeDefined();
+  expect(api.setMemberMute).not.toHaveBeenCalled();
+});
+
+test('opens the full announcement from its overview row before read acknowledgements are enabled', async () => {
+  const announcement = '请提前查看群里的活动安排。'.repeat(14);
+  await mount({ ...group, announcement });
+  await press('group-management-open-announcement');
+  expect(
+    tree.root.findAll(
+      node =>
+        node.props.children === announcement &&
+        node.props.numberOfLines === undefined,
+    ),
+  ).not.toHaveLength(0);
+  expect(groupAnnouncementApi.get).not.toHaveBeenCalled();
 });
 
 test('announcement publication has a cancellable preview, preserves the draft on failure, and sends only the change', async () => {
@@ -216,6 +265,53 @@ test('administrator can act on a regular member with confirmation and cannot rem
   );
   expect(onGroupChanged).toHaveBeenCalledWith(changed);
   expect(button('group-management-member-member')).toBeUndefined();
+});
+
+test('member mute needs confirmation and the member page reflects the saved expiry', async () => {
+  await mount(group, false, false, true);
+  await press('group-management-member-member');
+  await press('group-management-mute-member');
+  await press('group-management-mute-duration-1h');
+  await press('group-management-mute-cancel');
+  expect(api.setMemberMute).not.toHaveBeenCalled();
+
+  const muted = {
+    ...group,
+    revision: 2,
+    members: group.members.map(member =>
+      member.id === 'member'
+        ? {
+            ...member,
+            mutedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+          }
+        : member,
+    ),
+  };
+  api.setMemberMute.mockResolvedValueOnce(muted);
+  await press('group-management-mute-member');
+  await press('group-management-mute-duration-1h');
+  await press('group-management-mute-confirm');
+  expect(api.setMemberMute).toHaveBeenLastCalledWith(
+    group.id,
+    'member',
+    { baseRevision: 1, duration: '1h' },
+    'account',
+  );
+  expect(onGroupChanged).toHaveBeenCalledWith(muted);
+  expect(search('group-management-member-muted-until').length).toBeGreaterThan(
+    0,
+  );
+  await press('group-management-unmute-member');
+  await press('group-management-mute-cancel');
+  expect(api.setMemberMute).toHaveBeenCalledTimes(1);
+});
+
+test('member mute actions respect the capability and existing manager role boundary', async () => {
+  await mount({ ...group, role: 'admin' }, false, false, true);
+  expect(button('group-management-member-admin')).toBeUndefined();
+  expect(button('group-management-member-self')).toBeUndefined();
+  await press('group-management-member-member');
+  expect(button('group-management-mute-member')).toBeDefined();
 });
 
 test('a stale group revision preserves the form and requires a deliberate reconfirmation', async () => {

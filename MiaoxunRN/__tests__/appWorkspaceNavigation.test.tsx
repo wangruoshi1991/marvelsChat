@@ -278,6 +278,110 @@ test('comic chat exposes read-only history instead of a separate creation form',
   await act(async () => renderer.unmount());
 });
 
+test('a standalone Agent draft stays with its account and outside the contribution view', async () => {
+  const previous = mockSession;
+  const workspace = agentWorkspace();
+  const step = workspace.steps[0];
+  const quoted = {
+    id: 'assistant-reply-for-draft',
+    threadId: 'assistant-thread-for-draft',
+    senderType: 'agent' as const,
+    senderName: '妙讯管家',
+    content: '原回复',
+  };
+  const thread: ChatThread = {
+    id: quoted.threadId,
+    title: '妙讯管家',
+    avatarText: '管',
+    kind: 'agent',
+    agentId: step.agentId,
+    pinned: false,
+    lastContent: '',
+    unreadCount: 0,
+    messages: [quoted],
+  };
+  const draft = '只在此普通会话中的文字与素材';
+  const reference = {
+    kind: 'station-photo' as const,
+    id: 'owner-photo',
+    title: '选中的照片',
+  };
+  mockSession = { ...previous, threads: [thread] };
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(<App />);
+    });
+    await act(async () =>
+      renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+    );
+    const chat = () => renderer.root.findByType(ChatScreen);
+    const composer = () => chat().findByType(ChatComposer);
+    const close = () =>
+      chat()
+        .findAllByProps({ accessibilityLabel: '返回' })
+        .find(node => typeof node.props.onPress === 'function')!
+        .props.onPress();
+    const open = () =>
+      renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread);
+    await act(async () => open());
+    await act(async () =>
+      chat().props.onPreserveDraftForAccess({
+        text: draft,
+        references: [reference],
+        replyTarget: quoted,
+      }),
+    );
+    await act(async () => close());
+
+    const list = () => renderer.root.findByType(ThreadListScreen);
+    await act(async () => list().props.onOpenAgentParticipant(workspace, step));
+    expect(chat().props.workspaceContribution?.step.id).toBe(step.id);
+    expect(composer().props.draft).toBe('');
+    expect(composer().props.contextRefs).toEqual([]);
+    await act(async () => composer().props.onChangeDraft('仅此贡献视图'));
+    await act(async () => {
+      chat().props.onPreserveDraftForAccess({
+        text: '不应覆盖普通会话',
+        references: [],
+      });
+      chat().props.onInitialDraftConsumed();
+      chat().props.onOpenAgentAccess();
+    });
+    await act(async () =>
+      renderer.root.findByType(BottomBar).props.onSelectTab('messages'),
+    );
+    await act(async () => open());
+    expect(chat().props.workspaceContribution).toBeUndefined();
+    expect(composer().props.draft).toBe(draft);
+    expect(composer().props.contextRefs).toEqual([reference]);
+    expect(composer().props.replyTarget?.id).toBe(quoted.id);
+
+    const standalone = chat();
+    await act(async () => open());
+    expect(chat()).toBe(standalone);
+    await act(async () => list().props.onOpenAgentParticipant(workspace, step));
+    expect(chat()).not.toBe(standalone);
+    expect(composer().props.draft).toBe('');
+    expect(composer().props.contextRefs).toEqual([]);
+
+    await act(async () => close());
+    await act(async () => open());
+    await act(async () => composer().props.onChangeDraft(draft));
+    await act(async () => close());
+    mockSession = {
+      ...mockSession,
+      token: 'second-session',
+      user: { id: 'account-2' },
+    };
+    await act(async () => renderer.update(<App />));
+    await act(async () => open());
+    expect(composer().props.draft).toBe('');
+    expect(composer().props.contextRefs).toEqual([]);
+  } finally {
+    mockSession = previous;
+  }
+});
+
 test('opening a conversation from the thread list acknowledges the displayed read position', async () => {
   const previousAppState = AppState.currentState;
   AppState.currentState = 'active';

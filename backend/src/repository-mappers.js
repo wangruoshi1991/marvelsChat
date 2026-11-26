@@ -347,6 +347,7 @@ export const mapThread = (row) => ({
   ...(row.group_membership_status && {
     groupMembershipStatus: row.group_membership_status,
     groupManagementRevision: Number(row.group_management_revision),
+    groupMutedUntil: toIso(row.group_muted_until),
     ...(row.group_role && { groupRole: row.group_role }),
   }),
   ...(row.group_announcement_version != null && {

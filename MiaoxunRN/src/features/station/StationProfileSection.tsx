@@ -23,7 +23,12 @@ export function StationProfileSection({
   const colors = resolveStationColors(palette);
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
-    <View style={[styles.card, { backgroundColor: colors.surface }]}>
+    <View
+      style={[
+        styles.section,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
       <Pressable
         accessibilityLabel={title}
         accessibilityRole="button"
@@ -43,22 +48,35 @@ export function StationProfileSection({
         </View>
         <Chevron color={colors.secondaryText} size={18} />
       </Pressable>
-      {expanded ? <View style={styles.body}>{children}</View> : null}
+      {expanded ? (
+        <View style={[styles.body, { borderTopColor: colors.border }]}>
+          {children}
+        </View>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 18, overflow: 'hidden' },
+  section: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   row: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 12,
-    minHeight: 72,
-    padding: 18,
+    minHeight: 48,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   copy: { flex: 1, gap: 5 },
   title: { fontSize: 15, fontWeight: '600', lineHeight: 22 },
   summary: { fontSize: 12, lineHeight: 18 },
-  body: { gap: 14, padding: 18, paddingTop: 0 },
+  body: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
 });

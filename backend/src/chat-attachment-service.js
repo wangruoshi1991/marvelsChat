@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { query, withTransaction } from './db.js';
 import { config } from './config.js';
 import { HttpError } from './http-error.js';
+import { activeGroupMemberMute, assertGroupMemberCanSend } from './group-member-mute.js';
 import { parseUploadedText } from './file-content.js';
 export { collectExpiredChatAttachments, readChatAttachmentCapacity } from './chat-attachment-lifecycle.js';
 
@@ -234,9 +235,13 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
   const checksum = content ? crypto.createHash('sha256').update(content).digest('hex') : null;
   const requestHash = crypto.createHash('sha256').update(JSON.stringify({ threadId, kind, filename, mimeType, durationMs, checksum, data })).digest('hex');
   const row = await transact(async connection => {
+    let member;
     if (thread.group_id) {
       await connection.query('SELECT id FROM chat_groups WHERE id = ? FOR UPDATE', [thread.group_id]);
-      const [member] = await connection.query(`SELECT m.user_id FROM chat_group_members m
+      [member] = await connection.query(`SELECT g.management_revision,
+        ${activeGroupMemberMute("m.muted_until")} AS muted_until
+        FROM chat_group_members m
+        JOIN chat_groups g ON g.id = m.group_id
         JOIN users u ON u.id = m.user_id AND u.status = 'active'
         WHERE m.group_id = ? AND m.user_id = ? AND m.left_at IS NULL`, [thread.group_id, userId]);
       if (!member) fail(403, 'GROUP_PERMISSION_REQUIRED', '你已不在群聊中，不能上传附件。');
@@ -249,6 +254,7 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
       if (existing.request_hash !== requestHash) fail(409, 'CHAT_ATTACHMENT_IDEMPOTENCY_CONFLICT', '此附件请求已用于其他内容。');
       return existing;
     }
+    if (member) assertGroupMemberCanSend(member);
     const bytes = content?.length || 0;
     await assertChatAttachmentCapacity(connection, userId, bytes, 1, limits);
     const [created] = await connection.query(`INSERT INTO chat_attachments (id,user_id,thread_id,idempotency_key,request_hash,kind,filename,title,mime_type,byte_size,duration_ms,checksum_sha256,content,data)

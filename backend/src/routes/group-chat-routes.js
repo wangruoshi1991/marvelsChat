@@ -3,7 +3,7 @@ import { chatHistoryMode } from "../chat-message-history.js";
 import { acknowledgeGroupAnnouncement, getGroupAnnouncement } from "../group-announcement-repository.js";
 import {
   createGroupChat, getGroupDetails, getGroupMembers, inviteGroupMembers, leaveGroupChat, removeGroupMember,
-  transferGroupOwnership, updateGroupDetails, updateGroupMemberRole, updateOwnGroupNickname,
+  transferGroupOwnership, updateGroupDetails, updateGroupMemberMute, updateGroupMemberRole, updateOwnGroupNickname,
 } from "../group-chat-repository.js";
 import { clearGroupMessagePin, getGroupMessagePin, setGroupMessagePin } from "../group-message-pin-repository.js";
 import { HttpError } from "../http-error.js";
@@ -33,6 +33,7 @@ const nicknameSchema = z.object({ baseRevision, nickname: z.string() }).strict()
 const inviteSchema = z.object({ baseRevision, memberUserIds: z.array(id).min(1).max(49) }).strict();
 const removeSchema = z.object({ baseRevision }).strict();
 const roleSchema = z.object({ baseRevision, role: z.enum(['admin', 'member']) }).strict();
+const muteSchema = z.object({ baseRevision, duration: z.enum(['10m', '1h', '24h', '7d', 'clear']) }).strict();
 const transferSchema = z.object({ baseRevision, userId: id }).strict()
   .transform(({ baseRevision, userId }) => ({ baseRevision, memberUserId: userId }));
 const pinRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -90,6 +91,8 @@ export function registerGroupChatRoutes(app, { authenticate, asyncHandler, sendR
     removeGroupMember({ ...input, memberUserId: id.parse(req.params.userId) })));
   app.patch(memberPath, authenticate, withGroupUpdate(roleSchema, (input, req) =>
     updateGroupMemberRole({ ...input, memberUserId: id.parse(req.params.userId) })));
+  app.patch(`${memberPath}/mute`, authenticate, withGroupUpdate(muteSchema, (input, req) =>
+    updateGroupMemberMute({ ...input, memberUserId: id.parse(req.params.userId) })));
   app.post(`${groupPath}/ownership`, authenticate, withGroupUpdate(transferSchema, transferGroupOwnership));
   app.delete(`${groupPath}/membership`, authenticate, asyncHandler(async (req, res) => {
     const { recipients, ...result } = await leaveGroupChat(groupScope(req));

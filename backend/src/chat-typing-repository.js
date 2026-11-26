@@ -1,5 +1,6 @@
 import { activeRealtimeSessionFilter } from "./auth.js";
 import { query } from "./db.js";
+import { activeGroupMemberMute } from "./group-member-mute.js";
 
 export async function loadChatTypingAudience(userId, threadId, { sourceSessionId, clearing = false }) {
   // Authorize the conversation and login sessions in the same PostgreSQL snapshot.
@@ -17,7 +18,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
       ) AS active
       FROM request
     ), sender AS (
-      SELECT t.user_id, t.kind, t.peer_user_id, t.group_id,
+      SELECT t.user_id, t.kind, t.peer_user_id, t.group_id, source.clearing,
         COALESCE(NULLIF(BTRIM(p.nickname), ''), u.display_name) AS display_name
       FROM source
       JOIN chat_threads t ON t.user_id = source.user_id AND source.active
@@ -49,6 +50,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
       JOIN chat_threads t ON t.group_id = sender.group_id AND t.user_id = peer.user_id
         AND t.kind = 'group' AND t.agent_id IS NULL
       WHERE sender.kind = 'group'
+        AND (sender.clearing OR (${activeGroupMemberMute("own.muted_until")}) IS NULL)
     )
     SELECT source.active AS source_active, audience.*,
       ARRAY(SELECT s.id FROM auth_sessions s WHERE s.user_id = audience.user_id

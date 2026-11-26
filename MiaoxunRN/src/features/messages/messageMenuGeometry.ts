@@ -1,6 +1,10 @@
 export const messageMenuHeight = 72;
 export const messageMenuMinimumTargetSize = 44;
 
+export function scaledMessageMenuHeight(fontScale: number) {
+  return messageMenuHeight + Math.ceil(Math.max(0, fontScale - 1) * 32);
+}
+
 export type MessageMenuFrame = {
   x: number;
   y: number;
@@ -29,8 +33,7 @@ export function messageMenuGeometry(
     360,
     Math.max(0, frame.width - horizontalInset * 2),
   );
-  const toolbarHeight =
-    messageMenuHeight + Math.ceil(Math.max(0, fontScale - 1) * 32);
+  const toolbarHeight = scaledMessageMenuHeight(fontScale);
   // Keep the menu visually attached to the bubble while leaving room for the
   // arrow. A larger gap makes reply/delete appear detached on compact phones.
   const menuGap = 8;

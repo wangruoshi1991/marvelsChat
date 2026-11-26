@@ -1,5 +1,5 @@
 import React from 'react';
-import { Modal, Text, TextInput } from 'react-native';
+import { FlatList, Modal, Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { ChatForwardSheet } from '../src/features/messages/ChatForwardSheet';
@@ -136,6 +136,21 @@ describe('ChatForwardSheet', () => {
 
     await act(async () => request.resolve());
     expect(onClose).toHaveBeenCalledWith(true);
+  });
+
+  it('scrolls source details and forwarding mode with the destinations while keeping search in place', () => {
+    render({
+      messages: [one, two],
+      onForwardMerged: jest.fn().mockResolvedValue(undefined),
+    });
+    const results = renderer!.root.findByType(FlatList);
+    expect(
+      results.findByProps({ testID: 'chat-forward-mode-merged' }),
+    ).toBeDefined();
+    expect(results.findAllByType(TextInput)).toHaveLength(0);
+    expect(renderer!.root.findByType(TextInput).props.testID).toBe(
+      'chat-forward-search',
+    );
   });
 
   it('keeps invalidated recipients and messages from submitting and handles Cancel without sending', () => {

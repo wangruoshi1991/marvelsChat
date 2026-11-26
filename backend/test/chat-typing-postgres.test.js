@@ -198,6 +198,31 @@ test("typing routes transient WebSocket events through current PostgreSQL permis
     for (const other of [sender, former, outsider]) assert.deepEqual(other.events, []);
   });
 
+  await t.test("group mute suppresses typing starts and still permits a stop for a previously visible lease", async () => {
+    const next = peer.events.length;
+    const mute = interval => query(`UPDATE chat_group_members SET muted_until = clock_timestamp() + ?::interval
+      WHERE group_id = ? AND user_id = ?`, [interval, groupId, sender.id]);
+    const groupSender = { ...sender, nickname: "群内正在输入" };
+
+    sender.send(senderGroup);
+    await waitFor(() => peer.events.length === next + 1, "visible lease before mute");
+    expectEvent(peer, next, groupSender, peerGroup, true);
+
+    await mute("10 minutes");
+    sender.send(senderGroup, false);
+    await waitFor(() => peer.events.length === next + 2, "stop after mute");
+    expectEvent(peer, next + 1, groupSender, peerGroup, false);
+    await expectNoEvents(sender, senderGroup);
+
+    await mute("-1 second");
+    sender.send(senderGroup);
+    await waitFor(() => peer.events.length === next + 3, "typing restored after expiry");
+    expectEvent(peer, next + 2, groupSender, peerGroup, true);
+    sender.send(senderGroup, false);
+    await waitFor(() => peer.events.length === next + 4, "stop after restored lease");
+    expectEvent(peer, next + 3, groupSender, peerGroup, false);
+  });
+
   await t.test("an in-flight intent checks current privacy and both login sessions in one delivery lookup", async () => {
     const handshakeLookups = sessionLookups;
     const peerEventCount = peer.events.length;

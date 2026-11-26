@@ -74,6 +74,7 @@ import {
   shouldShowMessageTimeSeparator,
 } from './messageUtils';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
+import type { GroupMessageReceipt } from '../../services/api/groupMessageReceiptApi';
 
 export function ChatMessageItem({
   token,
@@ -108,11 +109,13 @@ export function ChatMessageItem({
   contentPreviewCard,
   messageEnhancement,
   deliveryStatus,
+  groupReceipt,
   chatImageAIEnabled = false,
   focused = false,
 }: {
   token?: string;
   deliveryStatus?: 'accepted' | 'delivered';
+  groupReceipt?: GroupMessageReceipt;
   item: ChatMessage;
   previousMessage: ChatMessage | null;
   palette: Palette;
@@ -883,6 +886,30 @@ export function ChatMessageItem({
             {deliveryStatus === 'delivered'
               ? textFor(language, '已送达', 'Delivered')
               : textFor(language, '已发送', 'Sent')}
+          </Text>
+        </View>
+      ) : null}
+      {!item.localStatus &&
+      !item.recalledAt &&
+      !item.deletedAt &&
+      isMine &&
+      thread.kind === 'group' &&
+      groupReceipt?.messageId === item.id ? (
+        <View style={[statusStyles.row, statusStyles.mine]}>
+          <Text
+            testID="chat-group-message-receipt"
+            accessibilityLabel={textFor(
+              language,
+              `送达 ${groupReceipt.deliveredCount}/${groupReceipt.recipientCount} 人；共享已读 ${groupReceipt.readCount} 人`,
+              `Delivered to ${groupReceipt.deliveredCount} of ${groupReceipt.recipientCount}; ${groupReceipt.readCount} shared a read receipt`,
+            )}
+            style={[styles.messageStatus, { color: palette.secondaryText }]}
+          >
+            {textFor(
+              language,
+              `送达 ${groupReceipt.deliveredCount}/${groupReceipt.recipientCount} · 已读 ${groupReceipt.readCount}`,
+              `Delivered ${groupReceipt.deliveredCount}/${groupReceipt.recipientCount} · Read ${groupReceipt.readCount}`,
+            )}
           </Text>
         </View>
       ) : null}
