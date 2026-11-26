@@ -41,6 +41,7 @@ export function createAgentModelConfig(env = process.env) {
     apiKey: env.NEW_API_KEY || "",
     model: env.NEW_API_MODEL || "",
     planningModel: (env.NEW_API_PLANNING_MODEL || "").trim(),
+    butlerImageModel: (env.NEW_API_BUTLER_IMAGE_MODEL || "").trim(),
     timeoutMs: timeout("NEW_API_TIMEOUT_MS", 30000),
     workspaceTimeoutMs: timeout("NEW_API_WORKSPACE_TIMEOUT_MS", 180000),
   };

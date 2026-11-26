@@ -1,4 +1,5 @@
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
+import { ChatMergedForward } from './ChatMergedForward';
 import { Artifact, ContextReference } from '../ai/AIInteraction';
 import type { AIContextReference } from '../../models/aiTask';
 import React, { useRef } from 'react';
@@ -12,7 +13,13 @@ import {
   View,
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
-import { Bot, Copy, ExternalLink, LayoutGrid } from 'lucide-react-native';
+import {
+  Bot,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  LayoutGrid,
+} from 'lucide-react-native';
 
 import { AgentDTO, AvatarConfigDTO } from '../../models/api';
 import { AgentWorkspace } from '../../models/agentWorkspace';
@@ -52,6 +59,7 @@ import { AlbumAssistantResults } from './AlbumAssistantResults';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { ChatMessageText } from './ChatMessageText';
 import { buildApiUrl } from '../../services/api/http';
+import { isChatLocationAttachment } from '../../services/chatLocation';
 import {
   ChatMessageAttachments,
   ChatMessageAttachmentsHandle,
@@ -65,6 +73,7 @@ import {
   messageTimeText,
   shouldShowMessageTimeSeparator,
 } from './messageUtils';
+import type { MeasureMessageMenuSource } from './messageMenuGeometry';
 
 export function ChatMessageItem({
   token,
@@ -81,7 +90,10 @@ export function ChatMessageItem({
   isDarkPalette,
   renderUserAvatar,
   onOpenMessageMenu,
+  onOpenReplyMessage,
+  isReplySourceDeleted,
   onRetrySend,
+  onEditFailedMention,
   onOpenAgentAccess,
   onOpenContextReference,
   onOpenWorkspace,
@@ -96,6 +108,7 @@ export function ChatMessageItem({
   contentPreviewCard,
   messageEnhancement,
   deliveryStatus,
+  chatImageAIEnabled = false,
   focused = false,
 }: {
   token?: string;
@@ -117,10 +130,13 @@ export function ChatMessageItem({
     isMine: boolean,
     point: AIAssistPoint,
     messageFrame: { x: number; y: number; width: number; height: number },
-    openDirectionalTools?: () => void,
     attachmentId?: string,
+    measureSource?: MeasureMessageMenuSource,
   ) => void;
+  onOpenReplyMessage?: (messageId: string) => void;
+  isReplySourceDeleted?: (messageId: string) => boolean;
   onRetrySend: (message: ChatMessage) => void;
+  onEditFailedMention?: (message: ChatMessage) => void;
   onOpenAgentAccess?: () => void;
   onOpenContextReference?: (reference: AIContextReference) => void;
   onOpenWorkspace?: (
@@ -140,6 +156,7 @@ export function ChatMessageItem({
   ) => Promise<unknown>;
   contentPreviewCard?: React.ReactNode;
   messageEnhancement?: React.ReactNode;
+  chatImageAIEnabled?: boolean;
   focused?: boolean;
 }) {
   const assist = useAIAssist();
@@ -149,6 +166,19 @@ export function ChatMessageItem({
   ].includes(item.localFailure?.code || '');
   const contextLimitReached =
     item.localFailure?.code === 'SPECIALIST_CONTEXT_LIMIT';
+  const editFailedMention =
+    onEditFailedMention &&
+    ['GROUP_MENTION_INVALID', 'GROUP_MENTION_ALL_PERMISSION_REQUIRED'].includes(
+      item.localFailure?.code || '',
+    )
+      ? () => onEditFailedMention(item)
+      : undefined;
+  const retrySend = () => onRetrySend(item);
+  const reviewFailedAccess =
+    onOpenAgentAccess &&
+    ['AI_CONTEXT_SCOPE_REQUIRED', 'AI_ACCESS_REVOKED'].includes(
+      item.localFailure?.code || '',
+    );
   const workspaceId = messageWorkspaceId(item, thread.agentId, thread.id);
   const discussionContext =
     (thread.agentId === 'miaoxun-butler' ||
@@ -188,8 +218,6 @@ export function ChatMessageItem({
     language,
     agentReplyPresentation(item, thread.agentId, language),
   );
-  const touchPoint = useRef<AIAssistPoint | undefined>(undefined);
-  const messageBodyRef = useRef<View>(null);
   const assistSurface = useRef<AIAssistGestureHandle>(null);
   const senderUserId =
     typeof item.metadata?.senderUserId === 'string'
@@ -198,6 +226,8 @@ export function ChatMessageItem({
       ? currentUserId
       : '';
   const hasDirectPeer = Boolean(thread.peerUserId);
+  const ordinaryConversation =
+    !thread.agentId && (thread.kind === 'direct' || thread.kind === 'group');
   const isCorruptedPeerMirror =
     hasDirectPeer &&
     item.senderType === 'user' &&
@@ -207,6 +237,14 @@ export function ChatMessageItem({
     item.senderType === 'user' &&
     senderUserId === currentUserId &&
     !isCorruptedPeerMirror;
+  const groupMentions =
+    thread.kind === 'group' && !item.recalledAt && !item.deletedAt
+      ? item.metadata?.groupMentions
+      : undefined;
+  const mentionedMe =
+    !isMine &&
+    groupMentions?.length &&
+    item.metadata?.mentionedCurrentUser === true;
   const replyTo =
     item.metadata &&
     typeof item.metadata.replyTo === 'object' &&
@@ -216,10 +254,37 @@ export function ChatMessageItem({
           senderName?: unknown;
           content?: unknown;
           recalledAt?: unknown;
+          unavailable?: unknown;
         })
       : null;
-  const quotedMessage = thread.messages.find(
-    message => message.id === replyTo?.messageId,
+  const quotedMessageId =
+    typeof replyTo?.messageId === 'string' && replyTo.messageId
+      ? replyTo.messageId
+      : undefined;
+  const quotedMessage = quotedMessageId
+    ? thread.historyCorrections?.get(quotedMessageId) ??
+      thread.messages.find(message => message.id === quotedMessageId)
+    : undefined;
+  const quoteRecalled = Boolean(
+    replyTo?.recalledAt || quotedMessage?.recalledAt,
+  );
+  const quoteUnavailable = Boolean(
+    replyTo?.unavailable === true ||
+      quotedMessage?.deletedAt ||
+      (quotedMessageId && isReplySourceDeleted?.(quotedMessageId)),
+  );
+  const openReplyMessage =
+    onOpenReplyMessage &&
+    quotedMessageId &&
+    !quoteRecalled &&
+    !quoteUnavailable &&
+    !item.deletedAt
+      ? () => onOpenReplyMessage(quotedMessageId)
+      : undefined;
+  const openReplyLabel = textFor(
+    language,
+    '定位原消息',
+    'Jump to original message',
   );
   const presentedReplyContent =
     quotedMessage && quotedMessage.content === replyTo?.content
@@ -231,35 +296,29 @@ export function ChatMessageItem({
     title: textFor(language, '聊天消息', 'Chat message'),
     metadata: { content: presentedMessageContent, threadId: thread.id },
   };
+  const measureMessage: MeasureMessageMenuSource = report => {
+    if (assistSurface.current) assistSurface.current.measureInWindow(report);
+    else report(null);
+  };
   const openMessageActions = (
-    event?: GestureResponderEvent,
+    point?: AIAssistPoint,
     attachmentId?: string,
-    previousPoint?: AIAssistPoint,
+    measureSource = measureMessage,
   ) => {
-    const point = event
-      ? { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }
-      : previousPoint;
-    const body = messageBodyRef.current;
-    body?.measureInWindow((x, y, width, height) => {
-      if (messageBodyRef.current !== body || width <= 0 || height <= 0) return;
+    measureSource(frame => {
+      if (!frame) return;
+      const { x, y, width, height } = frame;
       const anchor =
         point && Number.isFinite(point.x) && Number.isFinite(point.y)
           ? point
           : { x: x + width / 2, y: y + height / 2 };
-      const openDirectionalTools = () => {
-        if (messageBodyRef.current !== body) return;
-        assistSurface.current?.activateAt({
-          x: Math.max(0, Math.min(width, anchor.x - x)),
-          y: Math.max(0, Math.min(height, anchor.y - y)),
-        });
-      };
       onOpenMessageMenu(
         { ...item, content: presentedMessageContent },
         isMine,
         anchor,
-        { x, y, width, height },
-        openDirectionalTools,
+        frame,
         attachmentId,
+        measureSource,
       );
     });
   };
@@ -303,9 +362,9 @@ export function ChatMessageItem({
       label: textFor(language, '更多', 'More'),
       Icon: LayoutGrid,
       accent: palette.mint,
-      onSelect: () => {
+      onSelect: (_object, point) => {
         assist.dismiss();
-        openMessageActions(undefined, undefined, touchPoint.current);
+        openMessageActions(point);
       },
     },
   ];
@@ -320,7 +379,13 @@ export function ChatMessageItem({
               { color: palette.secondaryText },
             ]}
           >
-            {isMine
+            {item.metadata?.groupModeratedRecall === true
+              ? textFor(
+                  language,
+                  '管理员撤回了一条消息',
+                  'A moderator recalled a message',
+                )
+              : isMine
               ? textFor(language, '你撤回了一条消息', 'You recalled a message')
               : textFor(language, '对方撤回了一条消息', 'Message recalled')}
           </Text>
@@ -334,22 +399,44 @@ export function ChatMessageItem({
       ? item.metadata.attachments
       : [];
   const visibleAttachments = token
-    ? messageAttachments.filter(isCanonicalAttachment).slice(0, 6)
+    ? messageAttachments
+        .filter(
+          attachment =>
+            isCanonicalAttachment(attachment) ||
+            isChatLocationAttachment(attachment),
+        )
+        .slice(0, 6)
     : [];
   const hasVisibleAttachment = visibleAttachments.some(
     attachment =>
-      ['image', 'file', 'video'].includes(attachment.kind) ||
+      ['image', 'file', 'video', 'location'].includes(attachment.kind) ||
       isChatVoiceAttachment(attachment),
   );
   const isVoiceBubble =
     item.content === chatVoiceMessageContent &&
     visibleAttachments.some(isChatVoiceAttachment);
   const hasAttachmentOnlyBody =
-    hasVisibleAttachment && (isVoiceBubble || !item.content.trim());
+    hasVisibleAttachment &&
+    (isVoiceBubble ||
+      !item.content.trim() ||
+      (visibleAttachments.some(isChatLocationAttachment) &&
+        ['[位置]', '[Location]'].includes(item.content.trim())));
+  const pendingAttachmentOnly =
+    Boolean(item.localStatus && item.metadata?.attachmentIds?.length) &&
+    !item.content.trim() &&
+    !hasVisibleAttachment;
   const standaloneAttachment =
     hasAttachmentOnlyBody &&
     !item.localStatus &&
     !replyTo &&
+    !item.metadata?.contextRefs?.length &&
+    !protectedDiscussion;
+  const imageOnlyAttachments =
+    visibleAttachments.length > 0 &&
+    visibleAttachments.every(attachment => attachment.kind === 'image');
+  const photoMessage =
+    imageOnlyAttachments &&
+    !item.localStatus &&
     !item.metadata?.contextRefs?.length &&
     !protectedDiscussion;
   const sticker =
@@ -363,6 +450,81 @@ export function ChatMessageItem({
       `/api/custom-stickers/${item.metadata.sticker.id}/content`
       ? item.metadata.sticker
       : null;
+  const mergedForward =
+    token && !item.deletedAt && item.metadata?.mergedForward;
+  const messageActions = assistActions.filter(action => {
+    if (action.direction === 'left') return true;
+    if (item.deletedAt || item.localStatus) return false;
+    return (
+      (action.direction === 'right' &&
+        !(photoMessage && standaloneAttachment)) ||
+      (!sticker &&
+        !hasAttachmentOnlyBody &&
+        Boolean(presentedMessageContent.trim()))
+    );
+  });
+  const openAttachmentTools = (
+    event?: GestureResponderEvent,
+    attachmentId?: string,
+    measureSource?: MeasureMessageMenuSource,
+  ) => {
+    const selected = visibleAttachments.find(
+      attachment => attachment.id === attachmentId,
+    );
+    const image = selected?.kind === 'image' ? selected : undefined;
+    const imageObject: AIAssistObjectReference | undefined =
+      image &&
+      chatImageAIEnabled &&
+      ordinaryConversation &&
+      !item.deletedAt &&
+      !item.localStatus
+        ? {
+            kind: 'chat-image',
+            id: image.id,
+            title:
+              image.filename || textFor(language, '聊天图片', 'Chat image'),
+            metadata: { threadId: thread.id, messageId: item.id },
+          }
+        : undefined;
+    const actions = assistActions
+      .filter(
+        action =>
+          action.direction === 'left' ||
+          (action.direction === 'right' &&
+            (image
+              ? Boolean(imageObject)
+              : selected?.kind !== 'location' &&
+                !item.deletedAt &&
+                !item.localStatus)),
+      )
+      .map(action =>
+        action.direction === 'left'
+          ? {
+              ...action,
+              onSelect: (
+                _object: AIAssistObjectReference,
+                point?: AIAssistPoint,
+              ) => {
+                assist.dismiss();
+                openMessageActions(point, attachmentId, measureSource);
+              },
+            }
+          : action,
+      );
+    const target = {
+      actions,
+      object: imageObject,
+      measureInWindow: measureSource,
+    };
+    if (event) {
+      assistSurface.current?.openAt(
+        { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
+        target,
+      );
+    } else {
+      assistSurface.current?.activateAt(undefined, target);
+    }
+  };
 
   const xunTheme = isXunPalette(palette);
   const cardBackground = isDarkPalette
@@ -378,10 +540,78 @@ export function ChatMessageItem({
     : '#FFFFFF';
   const cardBorder =
     isDarkPalette || xunTheme ? palette.border : productColors.border;
-  const replyBackground =
-    isDarkPalette || xunTheme ? palette.background : productColors.background;
   const replyAccent =
-    isDarkPalette || xunTheme ? palette.mint : productColors.accent;
+    isDarkPalette || xunTheme ? palette.border : productColors.border;
+  const renderFlatSurface =
+    photoMessage ||
+    (!replyTo &&
+      !item.metadata?.contextRefs?.length &&
+      Boolean(standaloneAttachment || sticker));
+  const ordinaryTextBubble =
+    xunTheme &&
+    ordinaryConversation &&
+    Boolean(presentedMessageContent.trim()) &&
+    !hasVisibleAttachment &&
+    !sticker &&
+    !mergedForward &&
+    !pendingAttachmentOnly &&
+    !item.metadata?.contextRefs?.length;
+  const messageToolsLabel = textFor(language, '妙讯工具', 'Miaoxun tools');
+  const openCaptionTools = (event?: GestureResponderEvent) => {
+    if (event)
+      assistSurface.current?.openAt({
+        x: event.nativeEvent.pageX,
+        y: event.nativeEvent.pageY,
+      });
+    else assistSurface.current?.activateAt();
+  };
+  const captionTools = {
+    accessibilityActions: [{ name: 'show-menu', label: messageToolsLabel }],
+    onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
+      if (event.nativeEvent.actionName === 'show-menu') openCaptionTools();
+    },
+    delayLongPress: 420,
+    onLongPress: openCaptionTools,
+  };
+  const messageText = (
+    <ChatMessageText
+      testID={`chat-message-content-${item.id}`}
+      style={[
+        chatLayoutStyles.body,
+        xunTheme && xunStyles.body,
+        { color: palette.text },
+      ]}
+      mentions={groupMentions}
+      formatted={item.senderType === 'agent'}
+      palette={palette}
+    >
+      {pendingAttachmentOnly
+        ? textFor(language, '附件消息', 'Attachment message')
+        : presentedMessageContent}
+    </ChatMessageText>
+  );
+  const quoteContent = replyTo ? (
+    <>
+      {!quoteUnavailable || quoteRecalled ? (
+        <Text
+          numberOfLines={1}
+          style={[styles.replyPreviewName, { color: palette.secondaryText }]}
+        >
+          {displayText(language, String(replyTo.senderName || ''))}
+        </Text>
+      ) : null}
+      <Text
+        numberOfLines={2}
+        style={[styles.replyPreviewContent, { color: palette.secondaryText }]}
+      >
+        {quoteRecalled
+          ? textFor(language, '原消息已撤回', 'Original message recalled')
+          : quoteUnavailable
+          ? textFor(language, '原消息不可用', 'Original message unavailable')
+          : displayText(language, presentedReplyContent)}
+      </Text>
+    </>
+  ) : null;
   const bubble = (
     <View
       style={[
@@ -396,162 +626,157 @@ export function ChatMessageItem({
           {textFor(language, '已转发', 'Forwarded')}
         </Text>
       ) : null}
-      <View
-        ref={messageBodyRef}
-        collapsable={false}
-        style={[
-          standaloneAttachment && [
-            attachmentStyles.body,
-            isMine ? attachmentStyles.mine : attachmentStyles.other,
-          ],
-          focused && {
-            backgroundColor: palette.soft,
-            borderColor: palette.mint,
-          },
-          focused && xunStyles.focused,
-        ]}
-        onTouchStart={event => {
-          touchPoint.current = {
-            x: event.nativeEvent.pageX,
-            y: event.nativeEvent.pageY,
-          };
+      <AIAssistGestureSurface
+        ref={assistSurface}
+        passive={photoMessage}
+        accessible={
+          !protectedDiscussion && !standaloneAttachment && !photoMessage
+        }
+        actions={messageActions}
+        object={assistObject}
+        palette={palette}
+        keepOpenOnStationaryRelease
+        contextMenuLabel={messageToolsLabel}
+        accessibilityLabel={
+          pendingAttachmentOnly
+            ? textFor(language, '附件消息', 'Attachment message')
+            : undefined
+        }
+        accessibilityHint={textFor(
+          language,
+          '长按打开妙讯工具',
+          'Touch and hold for Miaoxun tools',
+        )}
+        extraAccessibilityActions={
+          openReplyMessage
+            ? [{ name: 'jump-to-original', label: openReplyLabel }]
+            : undefined
+        }
+        onExtraAccessibilityAction={action => {
+          if (action === 'jump-to-original') openReplyMessage?.();
         }}
+        style={[
+          chatLayoutStyles.card,
+          xunTheme && (isMine ? xunStyles.cardMine : xunStyles.cardOther),
+          ordinaryTextBubble && xunStyles.textBubble,
+          {
+            backgroundColor: cardBackground,
+            borderColor: focused ? palette.mint : cardBorder,
+          },
+          item.localStatus === 'failed' && styles.bubbleFailed,
+          renderFlatSurface && attachmentStyles.surface,
+          photoMessage && !standaloneAttachment && attachmentStyles.caption,
+          renderFlatSurface &&
+            !xunTheme &&
+            (isMine ? attachmentStyles.mine : attachmentStyles.other),
+        ]}
+        testID={`chat-message-assist-${item.id}`}
+        onPress={
+          item.localStatus === 'failed' && !agentVersionChanged
+            ? retrySend
+            : undefined
+        }
       >
-        <AIAssistGestureSurface
-          ref={assistSurface}
-          accessible={!protectedDiscussion && !standaloneAttachment}
-          actions={
-            hasAttachmentOnlyBody
-              ? assistActions.filter(
-                  action =>
-                    action.direction === 'left' || action.direction === 'right',
-                )
-              : assistActions
-          }
-          object={assistObject}
-          palette={palette}
-          onOpenContextMenu={openMessageActions}
-          contextMenuLabel={textFor(language, '消息操作', 'Message actions')}
-          accessibilityHint={textFor(
-            language,
-            '长按显示消息操作',
-            'Touch and hold for message actions',
-          )}
-          style={[
-            chatLayoutStyles.card,
-            xunTheme && (isMine ? xunStyles.cardMine : xunStyles.cardOther),
-            {
-              backgroundColor: cardBackground,
-              borderColor: cardBorder,
-            },
-            item.localStatus === 'failed' && styles.bubbleFailed,
-            standaloneAttachment && attachmentStyles.surface,
-          ]}
-          testID={`chat-message-assist-${item.id}`}
-          onPress={
-            item.localStatus === 'failed' && !agentVersionChanged
-              ? () => onRetrySend(item)
-              : undefined
-          }
-        >
-          {replyTo ? (
-            <View
-              style={[
-                styles.replyPreview,
-                {
-                  backgroundColor: replyBackground,
-                  borderLeftColor: replyAccent,
-                },
+        {quoteContent &&
+          (openReplyMessage ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityHint={openReplyLabel}
+              testID={`chat-message-open-quote-${item.id}`}
+              onPress={openReplyMessage}
+              {...captionTools}
+              style={({ pressed }) => [
+                quoteStyles.content,
+                quoteStyles.action,
+                { borderLeftColor: pressed ? palette.mint : replyAccent },
               ]}
             >
-              <Text
-                style={[
-                  styles.replyPreviewName,
-                  { color: palette.secondaryText },
-                ]}
-              >
-                {displayText(language, String(replyTo.senderName || ''))}
-              </Text>
-              <Text
-                style={[
-                  styles.replyPreviewContent,
-                  { color: palette.secondaryText },
-                ]}
-                numberOfLines={1}
-              >
-                {replyTo.recalledAt
-                  ? textFor(
-                      language,
-                      '原消息已撤回',
-                      'Original message recalled',
-                    )
-                  : displayText(language, presentedReplyContent)}
-              </Text>
+              <View style={quoteStyles.copy}>{quoteContent}</View>
+              <ChevronRight color={palette.secondaryText} size={14} />
+            </Pressable>
+          ) : (
+            <View
+              style={[quoteStyles.content, { borderLeftColor: replyAccent }]}
+            >
+              {quoteContent}
             </View>
-          ) : null}
-          <ContextReference
-            references={item.metadata?.contextRefs || []}
+          ))}
+        <ContextReference
+          references={item.metadata?.contextRefs || []}
+          palette={palette}
+          language={language}
+          token={token}
+          onPressReference={onOpenContextReference}
+        />
+        {protectedDiscussion && token ? (
+          <ContributionDiscussionReply
+            key={`${token}:${currentUserId}:${thread.id}:${item.id}`}
+            token={token}
+            threadId={thread.id}
+            messageId={item.id}
             palette={palette}
             language={language}
-            token={token}
-            onPressReference={onOpenContextReference}
           />
-          {protectedDiscussion && token ? (
-            <ContributionDiscussionReply
-              key={`${token}:${currentUserId}:${thread.id}:${item.id}`}
-              token={token}
-              threadId={thread.id}
-              messageId={item.id}
-              palette={palette}
-              language={language}
-            />
-          ) : sticker ? (
-            <Image
-              testID="chat-message-sticker"
-              accessibilityLabel={textFor(
-                language,
-                '自定义表情',
-                'Custom sticker',
-              )}
-              accessibilityIgnoresInvertColors
-              source={{
-                uri: buildApiUrl(sticker.downloadPath!),
-                headers: { Authorization: `Bearer ${token}` },
-              }}
-              resizeMode="contain"
-              style={stickerStyles.image}
-            />
-          ) : hasAttachmentOnlyBody ? null : (
-            <ChatMessageText
-              testID={`chat-message-content-${item.id}`}
-              style={[
-                chatLayoutStyles.body,
-                xunTheme && xunStyles.body,
-                { color: palette.text },
-              ]}
-              formatted={item.senderType === 'agent'}
-              palette={palette}
-            >
-              {presentedMessageContent}
-            </ChatMessageText>
-          )}
-          {token && messageAttachments.length ? (
-            <ChatMessageAttachments
-              ref={attachmentRef}
-              attachments={messageAttachments}
-              token={token}
-              palette={palette}
-              language={language}
-              reduceMotion={reduceMotion}
-              action={attachmentAction}
-              onActionConsumed={onAttachmentActionConsumed}
-              onActionMessage={onActionMessage}
-              standalone={standaloneAttachment}
-              onOpenMessageActions={openMessageActions}
-            />
-          ) : null}
-        </AIAssistGestureSurface>
-      </View>
+        ) : mergedForward && token ? (
+          <ChatMergedForward
+            message={item}
+            token={token}
+            palette={palette}
+            language={language}
+            onOpenMessageActions={openAttachmentTools}
+          />
+        ) : sticker ? (
+          <Image
+            testID="chat-message-sticker"
+            accessibilityLabel={textFor(
+              language,
+              '自定义表情',
+              'Custom sticker',
+            )}
+            accessibilityIgnoresInvertColors
+            source={{
+              uri: buildApiUrl(sticker.downloadPath!),
+              headers: { Authorization: `Bearer ${token}` },
+            }}
+            resizeMode="contain"
+            style={[
+              stickerStyles.image,
+              renderFlatSurface &&
+                focused && [
+                  stickerStyles.focused,
+                  { borderColor: palette.mint },
+                ],
+            ]}
+          />
+        ) : hasAttachmentOnlyBody ? null : photoMessage ? (
+          <Pressable
+            {...captionTools}
+            accessibilityLabel={presentedMessageContent}
+            accessibilityRole="text"
+            testID={`chat-photo-caption-${item.id}`}
+          >
+            {messageText}
+          </Pressable>
+        ) : (
+          messageText
+        )}
+        {token && !mergedForward && messageAttachments.length ? (
+          <ChatMessageAttachments
+            ref={attachmentRef}
+            attachments={messageAttachments}
+            token={token}
+            palette={palette}
+            language={language}
+            reduceMotion={reduceMotion}
+            action={attachmentAction}
+            onActionConsumed={onAttachmentActionConsumed}
+            onActionMessage={onActionMessage}
+            standalone={standaloneAttachment || photoMessage}
+            focused={focused && (standaloneAttachment || photoMessage)}
+            onOpenMessageActions={openAttachmentTools}
+          />
+        ) : null}
+      </AIAssistGestureSurface>
       {messageEnhancement}
       {token && uiPreviewId && onConfirmUIPreferences ? (
         <UIPreferenceChatCard
@@ -637,7 +862,7 @@ export function ChatMessageItem({
       isMine &&
       thread.kind === 'direct' &&
       deliveryStatus ? (
-        <View style={[styles.messageMetaRow, styles.messageMetaRowMine]}>
+        <View style={[statusStyles.row, statusStyles.mine]}>
           <Text
             testID="chat-message-delivery-status"
             accessibilityLabel={
@@ -661,9 +886,65 @@ export function ChatMessageItem({
           </Text>
         </View>
       ) : null}
-      {item.localStatus ? (
+      {item.localStatus === 'failed' &&
+      ordinaryConversation &&
+      !agentVersionChanged &&
+      !contextLimitReached &&
+      !reviewFailedAccess &&
+      item.localFailure?.code !== 'WORKSPACE_DISCUSSION_STALE' ? (
+        <View style={[statusStyles.row, isMine && statusStyles.mine]}>
+          {item.localFailure?.message ? (
+            <Text
+              style={[
+                styles.messageStatusFailed,
+                isMine && statusStyles.textMine,
+              ]}
+            >
+              {item.localFailure.message}
+            </Text>
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            testID={
+              editFailedMention ? undefined : `chat-message-retry-${item.id}`
+            }
+            onPress={editFailedMention || retrySend}
+            style={({ pressed }) => [
+              statusStyles.retry,
+              pressed && statusStyles.pressed,
+            ]}
+          >
+            <Text
+              style={[
+                editFailedMention
+                  ? { color: palette.text }
+                  : styles.messageStatusFailed,
+                isMine && statusStyles.textMine,
+              ]}
+            >
+              {editFailedMention
+                ? textFor(
+                    language,
+                    '编辑文字并重新选择成员',
+                    'Edit text and select members again',
+                  )
+                : item.localFailure?.message
+                ? textFor(language, '重试发送', 'Retry sending')
+                : textFor(
+                    language,
+                    '发送失败，点击重试',
+                    'Failed, tap to retry',
+                  )}
+            </Text>
+          </Pressable>
+        </View>
+      ) : item.localStatus ? (
         <View
-          style={[styles.messageMetaRow, isMine && styles.messageMetaRowMine]}
+          style={[
+            ordinaryConversation && item.localStatus === 'sending'
+              ? [statusStyles.row, isMine && statusStyles.mine]
+              : [styles.messageMetaRow, isMine && styles.messageMetaRowMine],
+          ]}
         >
           {item.localStatus === 'sending' ? (
             <Text
@@ -682,6 +963,21 @@ export function ChatMessageItem({
                     'Failed, tap to retry',
                   )}
               </Text>
+              {editFailedMention ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={editFailedMention}
+                  style={failureStyles.editMention}
+                >
+                  <Text style={{ color: palette.text }}>
+                    {textFor(
+                      language,
+                      '编辑文字并重新选择成员',
+                      'Edit text and select members again',
+                    )}
+                  </Text>
+                </Pressable>
+              ) : null}
               {item.localFailure?.code === 'WORKSPACE_DISCUSSION_STALE' &&
               isWorkspaceDiscussionContext(item.metadata?.workspaceContext) &&
               onEditWorkspaceDiscussion ? (
@@ -763,10 +1059,7 @@ export function ChatMessageItem({
                     </Pressable>
                   ) : null}
                 </View>
-              ) : onOpenAgentAccess &&
-                ['AI_CONTEXT_SCOPE_REQUIRED', 'AI_ACCESS_REVOKED'].includes(
-                  item.localFailure?.code || '',
-                ) ? (
+              ) : reviewFailedAccess ? (
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={textFor(
@@ -868,6 +1161,14 @@ export function ChatMessageItem({
           ) : null}
         </View>
       )}
+      {mentionedMe ? (
+        <Text
+          testID={`chat-mentioned-me-${item.id}`}
+          style={[failureStyles.mentionedMe, { color: palette.text }]}
+        >
+          {textFor(language, '有人 @ 了我', 'Mentioned you')}
+        </Text>
+      ) : null}
       {bubble}
     </View>
   );
@@ -892,7 +1193,8 @@ export function ChatMessageItem({
 }
 
 const attachmentStyles = StyleSheet.create({
-  body: { maxWidth: '100%' },
+  mine: { alignSelf: 'flex-end' },
+  other: { alignSelf: 'flex-start' },
   surface: {
     backgroundColor: 'transparent',
     borderWidth: 0,
@@ -901,22 +1203,44 @@ const attachmentStyles = StyleSheet.create({
     paddingVertical: 0,
     width: 'auto',
   },
-  mine: { alignSelf: 'flex-end' },
-  other: { alignSelf: 'flex-start' },
+  caption: { gap: 6, maxWidth: '92%' },
+});
+
+const statusStyles = StyleSheet.create({
+  row: { alignItems: 'flex-start', maxWidth: '92%', gap: 2 },
+  mine: { alignItems: 'flex-end', alignSelf: 'flex-end' },
+  textMine: { textAlign: 'right' },
+  retry: { minHeight: 44, justifyContent: 'center' },
+  pressed: { opacity: 0.65 },
 });
 
 const failureStyles = StyleSheet.create({
+  editMention: { minHeight: 44, justifyContent: 'center' },
+  mentionedMe: { fontWeight: '600', marginBottom: 4 },
   content: { flexShrink: 1, gap: 4 },
   action: { minHeight: 44, justifyContent: 'center' },
 });
 
 const stickerStyles = StyleSheet.create({
   image: { height: 92, width: 92 },
+  focused: { borderWidth: 1 },
+});
+
+const quoteStyles = StyleSheet.create({
+  content: {
+    borderLeftWidth: 2,
+    paddingLeft: 8,
+    paddingVertical: 4,
+    marginBottom: 6,
+    gap: 2,
+    justifyContent: 'center',
+  },
+  action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  copy: { flexShrink: 1, minWidth: 0, gap: 2 },
 });
 
 const xunStyles = StyleSheet.create({
   forwardedLabel: { fontSize: 12, marginHorizontal: 8 },
-  focused: { borderRadius: 12, borderWidth: 1, padding: 2 },
   contentMine: { alignItems: 'flex-end' },
   contentOther: { alignItems: 'flex-start' },
   cardMine: {
@@ -936,6 +1260,12 @@ const xunStyles = StyleSheet.create({
     borderWidth: 1,
     maxWidth: '92%',
     width: 'auto',
+  },
+  textBubble: {
+    maxWidth: '86%',
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    justifyContent: 'center',
   },
   body: { fontSize: 14, lineHeight: 20 },
 });

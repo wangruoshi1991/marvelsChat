@@ -60,6 +60,12 @@ test('tapping a failed thumbnail retries it without leaving the conversation', (
       .findAllByType(Image)
       .filter(item => item.props.testID === 'chat-attachment-image-content'),
   ).toHaveLength(1);
+  expect(
+    tree.root.findAllByProps({ testID: 'chat-attachment-viewer-close' }),
+  ).toHaveLength(0);
+  act(() =>
+    tree.root.findByProps({ testID: 'chat-attachment-image' }).props.onPress(),
+  );
   act(() =>
     tree.root
       .findByProps({ testID: 'chat-attachment-viewer-close' })

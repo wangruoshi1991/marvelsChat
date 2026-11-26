@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Alert, Text, TextInput, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { BottomBar } from '../src/shared/ui';
@@ -121,9 +121,12 @@ const makeSession = () => ({
     },
   ],
   threads: [butlerThread],
+  chatGroupMentionsEnabled: false,
+  chatGroupMentionAllEnabled: false,
   notices: [],
   unreadNoticeCount: 0,
   sendMessage: jest.fn().mockResolvedValue(true),
+  isMessageSendInFlight: jest.fn(() => false),
   setActiveThreadId: jest.fn(),
   markThreadRead: jest.fn(),
   refreshThreadMessages: jest.fn().mockResolvedValue(undefined),
@@ -270,49 +273,102 @@ function closeRequestToMiao() {
   act(() => root().findByType(BottomBar).props.onSelectTab('agents'));
 }
 
-test.each([
-  { item: 'album', route: 'keyboard' },
-  { item: 'album', route: 'butler' },
-  { item: 'workspace', route: 'keyboard' },
-  { item: 'workspace', route: 'butler' },
-])(
-  'closed $item drafts retain their selection and origin when continuing through voice $route',
-  async ({ item, route }) => {
+test('Miao card keyboard opens the anchored editor with the original object and no send', async () => {
+  await openWorkspaceMenu();
+  act(() => button('键盘').props.onPress());
+  const composer = root().findByType(AIRequestComposer);
+  expect(composer.props.presentation).toBe('miaoCard');
+  expect(composer.props.context).toMatchObject({
+    kind: 'agent-workspace',
+    id: mockWorkspaces[0].id,
+  });
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+});
+
+test('Miao card Butler sends the spoken request once with its verified task context', async () => {
+  await openWorkspaceMenu();
+  act(() => button('妙管家').props.onPress());
+  expect(root().findAllByType(AIRequestComposer)).toHaveLength(0);
+  const dock = root().findByType(VoiceShortcutDock);
+  const request = dock.props.butlerVoiceRequest;
+  expect(request).toBeDefined();
+  await act(async () => {
+    const submit = dock.props.onSubmitButlerVoice;
+    const { signal } = new AbortController();
+    await Promise.all([
+      submit('请检查这项任务', request, signal),
+      submit('请检查这项任务', request, signal),
+    ]);
+  });
+  expect(mockSession.sendMessage).toHaveBeenCalledTimes(1);
+  expect(mockSession.sendMessage).toHaveBeenCalledWith(
+    butlerThread.id,
+    '请检查这项任务',
+    undefined,
+    null,
+    [],
+    { currentPage: 'miao.feed' },
+    undefined,
+    expect.objectContaining({ id: mockWorkspaces[0].id, revision: 8 }),
+  );
+  expect(chatComposer().props.draft).toBe('');
+  expect(agentWorkspaceApi.create).not.toHaveBeenCalled();
+  expect(agentWorkspaceApi.decide).not.toHaveBeenCalled();
+});
+
+test('an aborted Miao voice request cannot send after a late workspace read', async () => {
+  await openWorkspaceMenu();
+  act(() => button('妙管家').props.onPress());
+  const { butlerVoiceRequest, onSubmitButlerVoice } =
+    root().findByType(VoiceShortcutDock).props;
+  const controller = new AbortController();
+  let complete!: (workspace: AgentWorkspace) => void;
+  jest.mocked(agentWorkspaceApi.get).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        complete = resolve;
+      }),
+  );
+  await act(async () => {
+    const handoff = onSubmitButlerVoice(
+      '取消后不应发送',
+      butlerVoiceRequest,
+      controller.signal,
+    );
+    controller.abort();
+    complete(mockWorkspaces[0]);
+    await handoff;
+  });
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  expect(root().findAllByType(ChatScreen)).toHaveLength(0);
+});
+
+test.each(['album', 'workspace'])(
+  'Miao keyboard reopens a closed %s request with its original selection and draft',
+  async item => {
     if (item === 'album') await openAlbumRequest();
     else {
       await openWorkspaceMenu();
-      act(() => button('妙管家').props.onPress());
+      await act(async () => button('键盘').props.onPress());
     }
     const composer = root().findByType(AIRequestComposer);
-    const context = composer.props.context;
-    const scene = composer.props.scene;
+    const { context, scene } = composer.props;
     act(() => composer.props.onChangeDraft('保留我的编辑，只做计划'));
     closeRequestToMiao();
-    const dock = root().findByType(VoiceShortcutDock);
-    expect(dock.props.active).toBe(true);
-    if (route === 'keyboard') {
-      await act(async () => dock.props.onCompose('还要说明下一步'));
-      const reopened = root().findByType(AIRequestComposer);
-      expect(reopened.props.context).toEqual(context);
-      expect(reopened.props.scene).toEqual(scene);
-      expect(reopened.props.draft).toBe(
-        '保留我的编辑，只做计划\n还要说明下一步',
-      );
-      await act(async () => button('交给妙管家').props.onPress());
-    } else await act(async () => dock.props.onOpenButler('还要说明下一步'));
-
-    expect(chatComposer().props.draft).toContain(
-      '保留我的编辑，只做计划\n还要说明下一步',
+    await act(async () =>
+      root().findByType(VoiceShortcutDock).props.onCompose(),
     );
-    if (item === 'workspace') {
-      expect(chatComposer().props.draft).not.toContain(context.title);
+    const reopened = root().findByType(AIRequestComposer);
+    expect(reopened.props.presentation).toBe('miaoCard');
+    expect(reopened.props.context).toEqual(context);
+    expect(reopened.props.scene).toEqual(scene);
+    expect(reopened.props.draft).toBe('保留我的编辑，只做计划');
+    await act(async () => button('理解并安排').props.onPress());
+    expect(chatComposer().props.draft).toBe('保留我的编辑，只做计划');
+    if (item === 'workspace')
       expect(root().findByType(WorkspaceContextCard).props.context.goal).toBe(
         context.title,
       );
-    }
-    expect(chatComposer().props.draft).not.toMatch(
-      /发起位置|所在模块|记录版本/,
-    );
     expect(chatComposer().props.contextRefs).toEqual(
       item === 'album'
         ? [{ kind: 'station-album', id: albumId, title: albumTitle }]
@@ -321,18 +377,10 @@ test.each([
     expect(chatComposer().props.assistSource).toEqual({
       currentPage: scene.page,
     });
-    if (item === 'workspace') {
-      expect(chatComposer().props.draft).not.toContain(
-        '45267cd7-549c-4f8f-8576-49d061cc335a',
-      );
-      expect(text()).toContain('发送消息只讨论');
-    }
     expect(mockSession.sendMessage).not.toHaveBeenCalled();
     expect(agentWorkspaceApi.create).not.toHaveBeenCalled();
-    expect(agentWorkspaceApi.decide).not.toHaveBeenCalled();
 
     act(() => root().findByType(ChatScreen).props.onBack());
-    act(() => root().findByType(BottomBar).props.onSelectTab('agents'));
     await act(async () =>
       root().findByType(VoiceShortcutDock).props.onCompose(),
     );
@@ -344,7 +392,7 @@ test.each([
   },
 );
 
-test('a restarted access request retains edited followups and remaining references when voice opens the assistant', async () => {
+test('a restarted access request retains edited followups and remaining references when the keyboard sheet opens the assistant', async () => {
   const workspace = agentWorkspace({
     status: 'waiting_input',
     allowedActions: ['cancel'],
@@ -399,12 +447,8 @@ test('a restarted access request retains edited followups and remaining referenc
   expect(composer.props.draft).toBe(edited);
   expect(composer.props.references).toEqual([workspace.contextRefs[0]]);
   expect(composer.props.scene.page).toBe('miao.workspace');
-  closeRequestToMiao();
-  await act(async () =>
-    root().findByType(VoiceShortcutDock).props.onOpenButler('先帮我检查要求'),
-  );
-  expect(chatComposer().props.draft).toContain(edited);
-  expect(chatComposer().props.draft).toContain('先帮我检查要求');
+  await act(async () => button('理解并安排').props.onPress());
+  expect(chatComposer().props.draft).toBe(edited);
   expect(chatComposer().props.draft).not.toContain('原请求来源：');
   expect(chatComposer().props.contextRefs).toEqual([workspace.contextRefs[0]]);
   expect(chatComposer().props.assistSource).toEqual({
@@ -415,119 +459,128 @@ test('a restarted access request retains edited followups and remaining referenc
   expect(agentWorkspaceApi.decide).not.toHaveBeenCalled();
 });
 
-test.each(['oversized', 'unavailable'])(
-  'voice preserves the full selected draft for editing when assistant handoff is %s',
+test.each(['oversized', 'unavailable', 'stale', 'busy'])(
+  'Miao voice rejects a %s request before opening a conversation or sending',
   async failure => {
-    await openAlbumRequest();
-    const composer = root().findByType(AIRequestComposer);
-    const context = composer.props.context;
-    const scene = composer.props.scene;
-    const draft =
-      failure === 'oversized' ? '完整需求'.repeat(500) : '已编辑的目标';
-    act(() => composer.props.onChangeDraft(draft));
+    await openWorkspaceMenu();
+    if (failure === 'busy')
+      mockSession.isMessageSendInFlight.mockReturnValueOnce(true);
+    if (failure === 'stale')
+      jest.mocked(agentWorkspaceApi.get).mockResolvedValueOnce({
+        ...mockWorkspaces[0],
+        revision: 9,
+      });
     if (failure === 'unavailable') {
       mockSession = { ...mockSession, threads: [] };
       await act(async () => renderer!.update(<App />));
     }
-    closeRequestToMiao();
-    await act(async () =>
-      root().findByType(VoiceShortcutDock).props.onOpenButler('新增要求'),
-    );
-    const preserved = root().findByType(AIRequestComposer);
-    expect(preserved.props.context).toEqual(context);
-    expect(preserved.props.scene).toEqual(scene);
-    expect(preserved.props.draft).toBe(`${draft}\n新增要求`);
-    expect(root().findAllByType(ChatComposer)).toHaveLength(0);
-    if (failure === 'oversized') expect(text()).toContain('最多 2000 字');
+    act(() => button('妙管家').props.onPress());
+    const { butlerVoiceRequest, onSubmitButlerVoice } =
+      root().findByType(VoiceShortcutDock).props;
+    await act(async () => {
+      await expect(
+        onSubmitButlerVoice(
+          failure === 'oversized' ? '长'.repeat(2001) : '检查进展',
+          butlerVoiceRequest,
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow(
+        failure === 'stale'
+          ? '任务已更新'
+          : failure === 'oversized'
+          ? '最多 2000 字'
+          : failure === 'busy'
+          ? '上一条需求仍在发送'
+          : '添加妙讯管家',
+      );
+    });
+    expect(root().findAllByType(ChatScreen)).toHaveLength(0);
+    expect(root().findAllByType(AIRequestComposer)).toHaveLength(0);
     expect(mockSession.sendMessage).not.toHaveBeenCalled();
-    expect(agentWorkspaceApi.create).not.toHaveBeenCalled();
   },
 );
 
-test.each(['妙管家'])(
-  'workspace %s retains the selected revision through polling, review and explicit sending without inventing resource references',
-  async action => {
-    await openWorkspaceMenu();
-    // A refreshed task must not replace the snapshot of an already open menu.
-    mockWorkspaces = [
-      { ...mockWorkspaces[0], revision: 9, status: 'succeeded', steps: [] },
-    ];
-    await act(async () => renderer!.update(<App />));
-    act(() => button(action).props.onPress());
-    const composer = root().findByType(AIRequestComposer);
-    expect(composer.props.draft).toBe('');
-    act(() => composer.props.onChangeDraft('请检查这项任务的进展'));
-    expect(composer.props.context.kind).toBe('agent-workspace');
-    expect(composer.props.context.scene.task).toBeUndefined();
-    expect(composer.props.context.scene.workspace).toEqual({
-      id: '45267cd7-549c-4f8f-8576-49d061cc335a',
-      goal: '选择旅行素材并生成页面',
-      status: 'running',
-      revision: 8,
-      currentRound: 1,
-      participants: [
-        { agentId: 'miaoxun-butler', name: 'miaoxun-butler' },
-        { agentId: 'album-manager', name: 'album-manager' },
-      ],
-    });
-    expect(text()).not.toMatch(/发起位置|所在模块|记录版本/);
-    expect(text()).toContain('选中时协作中');
-    expect(text()).toContain('发送消息只讨论');
-    expect(mockSession.sendMessage).not.toHaveBeenCalled();
-    expect(agentWorkspaceApi.create).not.toHaveBeenCalled();
-    expect(agentWorkspaceApi.decide).not.toHaveBeenCalled();
+test('workspace keyboard retains the selected revision through polling, review and explicit sending without inventing resource references', async () => {
+  await openWorkspaceMenu();
+  // A refreshed task must not replace the snapshot of an already open menu.
+  mockWorkspaces = [
+    { ...mockWorkspaces[0], revision: 9, status: 'succeeded', steps: [] },
+  ];
+  await act(async () => renderer!.update(<App />));
+  await act(async () => button('键盘').props.onPress());
+  const composer = root().findByType(AIRequestComposer);
+  expect(composer.props.draft).toBe('');
+  act(() => composer.props.onChangeDraft('请检查这项任务的进展'));
+  expect(composer.props.context.kind).toBe('agent-workspace');
+  expect(composer.props.context.scene.task).toBeUndefined();
+  expect(composer.props.context.scene.workspace).toEqual({
+    id: '45267cd7-549c-4f8f-8576-49d061cc335a',
+    goal: '选择旅行素材并生成页面',
+    status: 'running',
+    revision: 8,
+    currentRound: 1,
+    participants: [
+      { agentId: 'miaoxun-butler', name: 'miaoxun-butler' },
+      { agentId: 'album-manager', name: 'album-manager' },
+    ],
+  });
+  expect(text()).not.toMatch(/发起位置|所在模块|记录版本/);
+  expect(text()).toContain('选中时协作中');
+  expect(text()).toContain('发送消息只讨论');
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  expect(agentWorkspaceApi.create).not.toHaveBeenCalled();
+  expect(agentWorkspaceApi.decide).not.toHaveBeenCalled();
 
-    await act(async () => button('交给妙管家').props.onPress());
-    expect(root().findAllByType(ChatComposer)).toHaveLength(0);
-    expect(text()).toContain('任务已更新');
-    expect(root().findByType(AIRequestComposer).props.draft).toBe(
-      '请检查这项任务的进展',
-    );
-    await act(async () => button('交给妙管家').props.onPress());
-    const draft = chatComposer().props.draft;
-    expect(draft).toBe('请检查这项任务的进展');
-    expect(root().findByType(WorkspaceContextCard).props.context).toEqual({
+  await act(async () => button('理解并安排').props.onPress());
+  expect(root().findAllByType(ChatComposer)).toHaveLength(0);
+  expect(text()).toContain('任务已更新');
+  expect(root().findByType(AIRequestComposer).props.draft).toBe(
+    '请检查这项任务的进展',
+  );
+  await act(async () => button('理解并安排').props.onPress());
+  const draft = chatComposer().props.draft;
+  expect(draft).toBe('请检查这项任务的进展');
+  expect(root().findByType(WorkspaceContextCard).props.context).toEqual({
+    id: mockWorkspaces[0].id,
+    revision: 9,
+    currentRound: 1,
+    goal: mockWorkspaces[0].goal,
+  });
+  expect(chatComposer().props.contextRefs).toEqual([]);
+  expect(chatComposer().props.assistSource).toEqual({
+    currentPage: 'miao.feed',
+  });
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  await act(async () => sendMessage());
+  expect(mockSession.sendMessage).toHaveBeenLastCalledWith(
+    butlerThread.id,
+    draft,
+    undefined,
+    null,
+    [],
+    { currentPage: 'miao.feed' },
+    undefined,
+    {
       id: mockWorkspaces[0].id,
       revision: 9,
       currentRound: 1,
       goal: mockWorkspaces[0].goal,
-    });
-    expect(chatComposer().props.contextRefs).toEqual([]);
-    expect(chatComposer().props.assistSource).toEqual({
-      currentPage: 'miao.feed',
-    });
-    expect(mockSession.sendMessage).not.toHaveBeenCalled();
-    await act(async () => sendMessage());
-    expect(mockSession.sendMessage).toHaveBeenLastCalledWith(
-      butlerThread.id,
-      draft,
-      undefined,
-      null,
-      [],
-      { currentPage: 'miao.feed' },
-      undefined,
-      {
-        id: mockWorkspaces[0].id,
-        revision: 9,
-        currentRound: 1,
-        goal: mockWorkspaces[0].goal,
-      },
-      undefined,
-      undefined,
-      undefined,
-      undefined,
-    );
-    expect(root().findByType(WorkspaceContextCard).props.context.revision).toBe(
-      9,
-    );
-    expect(chatComposer().props.draft).toBe('');
-    expect(chatComposer().props.assistSource).toBeUndefined();
-  },
-);
+    },
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  );
+  expect(root().findByType(WorkspaceContextCard).props.context.revision).toBe(
+    9,
+  );
+  expect(chatComposer().props.draft).toBe('');
+  expect(chatComposer().props.assistSource).toBeUndefined();
+});
 
 test('removing a workspace selection removes its snapshot while preserving where assistance started', async () => {
   await openWorkspaceMenu();
-  act(() => button('妙管家').props.onPress());
+  await act(async () => button('键盘').props.onPress());
   act(() =>
     root()
       .findByType(AIRequestComposer)
@@ -535,7 +588,7 @@ test('removing a workspace selection removes its snapshot while preserving where
   );
   act(() => button('移除选中内容').props.onPress());
   expect(text()).not.toContain('45267cd7-549c-4f8f-8576-49d061cc335a');
-  await act(async () => button('交给妙管家').props.onPress());
+  await act(async () => button('理解并安排').props.onPress());
   expect(chatComposer().props.draft).not.toContain('记录版本');
   expect(chatComposer().props.draft).not.toContain('选择旅行素材并生成页面');
   expect(chatComposer().props.draft).not.toContain('发起位置');
@@ -548,10 +601,10 @@ test('removing a workspace selection removes its snapshot while preserving where
 
 test('closing an active task discussion through the real header preserves it for a later reopen', async () => {
   await openWorkspaceMenu();
-  act(() => button('妙管家').props.onPress());
+  await act(async () => button('键盘').props.onPress());
   const request = root().findByType(AIRequestComposer);
   act(() => request.props.onChangeDraft('请继续检查这项任务'));
-  await act(async () => button('交给妙管家').props.onPress());
+  await act(async () => button('理解并安排').props.onPress());
   expect(root().findByType(WorkspaceContextCard).props.context.revision).toBe(
     8,
   );
@@ -604,10 +657,10 @@ test.each(['success', 'failure', 'later-reset'] as const)(
       threads: [threadWithPreviousClarification],
     };
     await openWorkspaceMenu();
-    act(() => button('妙管家').props.onPress());
+    await act(async () => button('键盘').props.onPress());
     const request = root().findByType(AIRequestComposer);
     act(() => request.props.onChangeDraft('先保留这段任务讨论'));
-    await act(async () => button('交给妙管家').props.onPress());
+    await act(async () => button('理解并安排').props.onPress());
     const originalContext =
       root().findByType(WorkspaceContextCard).props.context;
     act(() => chatComposer().props.onChangeDraft('这是移除关联后的新需求'));
@@ -897,47 +950,34 @@ test('an authorization draft is restored only in its original thread', async () 
   expect(mockSession.sendMessage).not.toHaveBeenCalled();
 });
 
-test.each(['empty', 'new-text'])(
-  'returning through the assistant shortcut after authorization with %s restores only the intended draft',
-  async choice => {
-    mockSession.ownedAgents[0].grantedScopes = ['messages:read'];
-    await openAlbumRequest();
-    await act(async () => button('交给妙管家').props.onPress());
-    act(() => chatComposer().props.onChangeDraft('原始相册目标，保留我的编辑'));
-    const source = chatComposer().props.assistSource;
-    const references = chatComposer().props.contextRefs;
-    act(() =>
-      button(chatComposer().props.contextAccessWarning).props.onPress(),
-    );
-    expect(root().findAllByType(ChatScreen)).toHaveLength(0);
-    await act(async () =>
-      root().findByType(BottomBar).props.onSelectTab('agents'),
-    );
-    await act(async () =>
-      root()
-        .findByType(VoiceShortcutDock)
-        .props.onOpenButler(
-          choice === 'empty' ? undefined : '这是新的一条要求',
-        ),
-    );
-    expect(chatComposer().props.draft).toBe(
-      choice === 'empty' ? '原始相册目标，保留我的编辑' : '这是新的一条要求',
-    );
-    expect(chatComposer().props.contextRefs).toEqual(
-      choice === 'empty' ? references : [],
-    );
-    expect(chatComposer().props.assistSource).toEqual(
-      choice === 'empty' ? source : { currentPage: 'miao.feed' },
-    );
-    expect(mockSession.sendMessage).not.toHaveBeenCalled();
-    act(() => root().findByType(ChatScreen).props.onBack());
-    await act(async () =>
-      root().findByType(VoiceShortcutDock).props.onOpenButler(),
-    );
-    expect(chatComposer().props.draft).toBe('');
-    expect(chatComposer().props.contextRefs).toEqual([]);
-  },
-);
+test('Miao page voice sends only the spoken request and retains a separate authorization draft', async () => {
+  mockSession.ownedAgents[0].grantedScopes = ['messages:read'];
+  await openAlbumRequest();
+  await act(async () => button('交给妙管家').props.onPress());
+  act(() => chatComposer().props.onChangeDraft('原始相册目标，保留我的编辑'));
+  act(() => button(chatComposer().props.contextAccessWarning).props.onPress());
+  await act(async () =>
+    root().findByType(BottomBar).props.onSelectTab('agents'),
+  );
+  const submit = root().findByType(VoiceShortcutDock).props.onSubmitButlerVoice;
+  const { signal } = new AbortController();
+  await act(async () => submit('  ', undefined, signal));
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  await act(async () => submit('这是新的一条要求', undefined, signal));
+  expect(mockSession.sendMessage).toHaveBeenCalledTimes(1);
+  expect(mockSession.sendMessage).toHaveBeenCalledWith(
+    butlerThread.id,
+    '这是新的一条要求',
+    undefined,
+    null,
+    [],
+    { currentPage: 'miao.feed' },
+    true,
+    undefined,
+  );
+  expect(chatComposer().props.draft).toBe('原始相册目标，保留我的编辑');
+  expect(chatComposer().props.contextRefs[0].id).toBe(albumId);
+});
 
 test.each(['account', 'token'])(
   '%s changes during authorization clear the retained draft and reject stale callbacks',
@@ -1540,4 +1580,78 @@ test('a late original-conversation read cannot open a previous account thread', 
   expect(mockSession.setActiveThreadId).not.toHaveBeenCalledWith(
     professionalThread.id,
   );
+});
+
+test('a composed group mention survives leaving and reopening only its own chat', async () => {
+  const groupThread: ChatThread = {
+    ...butlerThread,
+    id: 'qa-group-thread',
+    agentId: null,
+    groupId: 'qa-group',
+    kind: 'group',
+    title: '小组',
+  };
+  mockSession.threads = [groupThread, butlerThread];
+  mockSession.chatGroupMentionsEnabled = true;
+  await act(async () => {
+    renderer = TestRenderer.create(<App />);
+  });
+  act(() => root().findByType(BottomBar).props.onSelectTab('messages'));
+  const openThread = (thread: ChatThread) =>
+    act(() => root().findByType(ThreadListScreen).props.onOpenThread(thread));
+  const closeThread = () => act(() => button('返回').props.onPress());
+
+  openThread(groupThread);
+  const draft = '😀 @小乔 能看一下吗';
+  const mentions = [{ userId: 'person', start: 3, end: 6 }];
+  act(() => chatComposer().props.onChangeDraft(draft, mentions));
+  closeThread();
+  openThread(butlerThread);
+  expect(chatComposer().props.draft).toBe('');
+  expect(chatComposer().props.groupMentions).toEqual([]);
+  closeThread();
+  openThread(groupThread);
+  expect(chatComposer().props.draft).toBe(draft);
+  expect(chatComposer().props.groupMentions).toEqual(mentions);
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+});
+
+test('a group-wide mention needs explicit confirmation and cancel keeps the draft', async () => {
+  const groupThread: ChatThread = {
+    ...butlerThread,
+    id: 'broadcast-chat',
+    agentId: null,
+    groupId: 'broadcast-group',
+    kind: 'group',
+    title: '小组',
+  };
+  mockSession = {
+    ...mockSession,
+    threads: [groupThread],
+    chatGroupMentionsEnabled: true,
+    chatGroupMentionAllEnabled: true,
+  };
+  const confirm = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await act(async () => {
+    renderer = TestRenderer.create(<App />);
+  });
+  act(() => root().findByType(BottomBar).props.onSelectTab('messages'));
+  act(() =>
+    root().findByType(ThreadListScreen).props.onOpenThread(groupThread),
+  );
+  const draft = '@全体成员 请查看';
+  const mentions = [{ userId: 'all', start: 0, end: 5 }];
+  act(() => chatComposer().props.onChangeDraft(draft, mentions));
+  act(() => chatComposer().props.onSend(undefined, draft));
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  act(() => confirm.mock.lastCall?.[2]?.[0].onPress?.());
+  expect(chatComposer().props.draft).toBe(draft);
+  expect(chatComposer().props.groupMentions).toEqual(mentions);
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+
+  act(() => chatComposer().props.onSend(undefined, draft));
+  await act(async () => confirm.mock.lastCall?.[2]?.[1].onPress?.());
+  expect(mockSession.sendMessage).toHaveBeenCalledTimes(1);
+  expect(mockSession.sendMessage.mock.lastCall?.slice(-1)).toEqual([mentions]);
+  confirm.mockRestore();
 });

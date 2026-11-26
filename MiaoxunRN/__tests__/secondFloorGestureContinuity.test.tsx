@@ -12,12 +12,21 @@ jest.mock('../src/features/ai/useAITasks', () => ({
 }));
 import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
-import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  NativeModules,
+  Platform,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorScrollView';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import { palettes } from '../src/shared/theme';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+import { xunPalette } from '../src/shared/xunPalette';
 import {
   emptyProfile,
   emptyRelationships,
@@ -79,6 +88,8 @@ test.each([false, true])(
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
       .mockResolvedValue(reduceMotion);
     const open = jest.fn();
+    const offset = new Animated.Value(0);
+    const onPreview = jest.fn();
     const screen = () =>
       provider(
         <ThreadListScreen
@@ -98,6 +109,8 @@ test.each([false, true])(
           onAcceptFriendRequest={jest.fn()}
           onRejectFriendRequest={jest.fn()}
           onOpenSecondFloor={open}
+          secondFloorPullOffset={offset}
+          onSecondFloorPreviewChange={onPreview}
           uiPreferences={preferences()}
         />,
       );
@@ -116,10 +129,13 @@ test.each([false, true])(
         )!;
       const transform = StyleSheet.flatten(node.props.style).transform!.find(
         (item: { translateY?: unknown }) => 'translateY' in item,
-      ) as { translateY: { __getValue: () => number } };
+      ) as {
+        translateY: number | (Animated.Value & { __getValue: () => number });
+      };
       return transform.translateY;
     };
-    const dy = () => translation().__getValue();
+    const dy = () =>
+      (offset as unknown as { __getValue: () => number }).__getValue();
     surface().props.onStartShouldSetResponderCapture(event(300, 300, 1000));
     expect(
       surface().props.onMoveShouldSetResponderCapture(event(300, 320, 1100)),
@@ -129,13 +145,19 @@ test.each([false, true])(
       surface().props.onResponderMove(event(320, 450, 1700));
     });
     expect(dy()).toBeCloseTo(75);
+    expect(onPreview).toHaveBeenLastCalledWith({
+      direction: 'down',
+      reduceMotion,
+      distance: 168,
+    });
+    expect(translation()).toBe(reduceMotion ? 0 : offset);
     await act(async () => tree!.update(screen()));
-    act(() => surface().props.onResponderMove(event(450, 455, 1800)));
-    expect(dy()).toBeCloseTo(77.5);
+    act(() => surface().props.onResponderMove(event(450, 475, 1800)));
+    expect(dy()).toBeCloseTo(87.5);
     if (reduceMotion) {
       const timing = jest.spyOn(Animated, 'timing');
       act(() =>
-        surface().props.onResponderRelease(event(455, 455, 1900, false)),
+        surface().props.onResponderRelease(event(475, 475, 1900, false)),
       );
       expect(open).toHaveBeenCalledTimes(1);
       expect(timing).not.toHaveBeenCalled();
@@ -360,6 +382,135 @@ test('fixed second-floor return area follows the finger while content scrollers 
   });
   expect(translated.translateY.__getValue()).toBe(0);
 });
+
+test.each(['ios', 'android'] as const)(
+  '%s content-edge exit follows the finger, restores on cancellation and completes from the dragged frame',
+  async platform => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(false);
+    const close = jest.fn();
+    const haptic = NativeModules.MiaoxunHapticsModule.trigger as jest.Mock;
+    haptic.mockClear();
+    await act(async () => {
+      tree = Renderer.create(
+        provider(
+          <SecondFloorScreen
+            palette={xunPalette(palettes.light)}
+            language="zh"
+            session={
+              {
+                profile: emptyProfile,
+                stationContent: emptyStationContent,
+                relationships: emptyRelationships,
+                agents: [],
+                notices: [],
+                uiPreferences: preferences(),
+              } as unknown as ReturnType<typeof useMiaoxunSession>
+            }
+            onClose={close}
+            onOpenFriendThread={jest.fn()}
+            onOpenProfile={jest.fn()}
+            onOpenSettings={jest.fn()}
+            onOpenDeleteAccount={jest.fn()}
+            onOpenNotices={jest.fn()}
+            onOpenPostComposer={jest.fn()}
+          />,
+        ),
+      );
+    });
+    const scroll = tree!.root
+      .findAllByType(SecondFloorScrollView)
+      .find(node => node.props.testID === 'floor-landing-scroll')!.props;
+    const style = StyleSheet.flatten(
+      tree!.root.findByProps({ testID: 'second-floor' }).props.style,
+    );
+    const opacity = style.opacity as {
+      __getValue: () => number;
+      _parent: Animated.Value & { __getValue: () => number };
+    };
+    const progress = opacity._parent;
+    const restored = jest
+      .spyOn(Animated, 'spring')
+      .mockImplementation((value, config) => ({
+        start: () =>
+          (value as Animated.Value).setValue(config.toValue as number),
+        stop: jest.fn(),
+        reset: jest.fn(),
+      }));
+    const completed = jest.fn();
+    const animate = jest
+      .spyOn(Animated, 'timing')
+      .mockImplementation((value, config) => ({
+        start: callback => {
+          completed(progress.__getValue());
+          (value as Animated.Value).setValue(config.toValue as number);
+          callback?.({ finished: true });
+        },
+        stop: jest.fn(),
+        reset: jest.fn(),
+      }));
+    const sample = (
+      phase: 'start' | 'move' | 'end' | 'cancel',
+      y: number,
+      atBottom = true,
+    ) => {
+      act(() => {
+        if (platform === 'android') {
+          scroll.onFloorTouch({ phase, x: 100, y, atBottom });
+          return;
+        }
+        if (phase === 'start') {
+          scroll.onScroll({
+            nativeEvent: {
+              contentOffset: { y: atBottom ? 500 : 450 },
+              contentSize: { height: 1000 },
+              layoutMeasurement: { height: 500 },
+            },
+          });
+        }
+        const touch = event(500, y, 1000, phase !== 'end');
+        if (phase === 'start') scroll.onTouchStart(touch);
+        if (phase === 'move') scroll.onTouchMove(touch);
+        if (phase === 'end') scroll.onTouchEnd(touch);
+        if (phase === 'cancel') scroll.onTouchCancel(touch);
+      });
+    };
+
+    sample('start', 500, false);
+    sample('move', 320);
+    sample('end', 320);
+    expect(progress.__getValue()).toBe(0);
+    expect(close).not.toHaveBeenCalled();
+
+    sample('start', 500);
+    sample('move', 400);
+    expect(progress.__getValue()).toBeGreaterThan(0);
+    expect(opacity.__getValue()).toBe(1);
+    sample('end', 400);
+    expect(restored).toHaveBeenCalledTimes(1);
+    expect(progress.__getValue()).toBe(0);
+
+    sample('start', 500);
+    sample('move', 320);
+    sample('cancel', 320);
+    sample('end', 320);
+    expect(progress.__getValue()).toBe(0);
+    expect(haptic).not.toHaveBeenCalled();
+
+    sample('start', 500);
+    sample('move', 320);
+    const dragFrame = progress.__getValue();
+    sample('end', 320);
+    sample('end', 320);
+    expect(animate).toHaveBeenCalledTimes(1);
+    expect(completed).toHaveBeenCalledWith(dragFrame);
+    expect(dragFrame).toBeGreaterThan(0);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(haptic).toHaveBeenCalledTimes(1);
+  },
+);
 
 describe('second-floor exit completion', () => {
   const session = {

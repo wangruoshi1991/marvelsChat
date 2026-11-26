@@ -28,10 +28,18 @@ export {
 } from './assistLayout';
 export type { AIAssistTargetLayout } from './assistLayout';
 export type AIAssistGestureHandle = {
-  activateAt: (point?: AIAssistPoint) => void;
+  measureInWindow: (callback: (frame: SurfaceFrame | null) => void) => void;
+  activateAt: (point?: AIAssistPoint, target?: GestureTarget) => void;
+  openAt: (point: AIAssistPoint, target?: GestureTarget) => void;
   moveTo: (point: AIAssistPoint) => void;
   releaseAt: (point: AIAssistPoint) => void;
   cancel: () => void;
+};
+type SurfaceFrame = AIAssistPoint & { width: number; height: number };
+type GestureTarget = {
+  actions?: AIAssistAction[];
+  object?: AIAssistObjectReference;
+  measureInWindow?: AIAssistGestureHandle['measureInWindow'];
 };
 type PendingBridgeGesture = {
   revision: number;
@@ -49,7 +57,7 @@ export const AIAssistGestureSurface = forwardRef<
     children: React.ReactNode;
     onActiveChange?: (active: boolean) => void;
     onPress?: (event: GestureResponderEvent) => void;
-    onOpenContextMenu?: (event?: GestureResponderEvent) => void;
+    keepOpenOnStationaryRelease?: boolean;
     contextMenuLabel?: string;
     onTouchStart?: (event: GestureResponderEvent) => void;
     onTouchMove?: (event: GestureResponderEvent) => void;
@@ -57,9 +65,12 @@ export const AIAssistGestureSurface = forwardRef<
     onTouchCancel?: () => void;
     style?: StyleProp<ViewStyle>;
     testID?: string;
+    passive?: boolean;
     accessible?: boolean;
     accessibilityLabel?: string;
     accessibilityHint?: string;
+    extraAccessibilityActions?: { name: string; label: string }[];
+    onExtraAccessibilityAction?: (name: string) => void;
   }
 >(function AIAssistGestureSurfaceComponent(
   {
@@ -68,7 +79,7 @@ export const AIAssistGestureSurface = forwardRef<
     children,
     onActiveChange,
     onPress,
-    onOpenContextMenu,
+    keepOpenOnStationaryRelease,
     contextMenuLabel,
     onTouchStart,
     onTouchMove,
@@ -76,9 +87,12 @@ export const AIAssistGestureSurface = forwardRef<
     onTouchCancel,
     style,
     testID = 'ai-assist-surface',
+    passive,
     accessible = true,
     accessibilityLabel,
     accessibilityHint,
+    extraAccessibilityActions,
+    onExtraAccessibilityAction,
   },
   ref,
 ) {
@@ -89,34 +103,61 @@ export const AIAssistGestureSurface = forwardRef<
   const bridgeGestureRef = useRef<PendingBridgeGesture | null>(null);
   const active = assist.activeSourceId === sourceId;
   const { open, dismiss, move, release, getGeneration } = assist;
+  const measureInWindow = useCallback(
+    (callback: (frame: SurfaceFrame | null) => void) => {
+      const view = viewRef.current;
+      if (!view) {
+        callback(null);
+        return;
+      }
+      view.measureInWindow((x, y, width, height) => {
+        callback(
+          viewRef.current === view && width > 0 && height > 0
+            ? { x, y, width, height }
+            : null,
+        );
+      });
+    },
+    [],
+  );
+  const openAt = useCallback(
+    (point: AIAssistPoint, target?: GestureTarget) =>
+      open({
+        object: target?.object ?? object,
+        actions: target?.actions ?? actions,
+        point,
+        sourceId,
+        hapticOnOpen: true,
+        keepOpenOnStationaryRelease,
+      }),
+    [actions, keepOpenOnStationaryRelease, object, open, sourceId],
+  );
   const activateAt = useCallback(
-    (point?: AIAssistPoint) => {
+    (point?: AIAssistPoint, target?: GestureTarget) => {
       const revision = ++revisionRef.current;
       const generation = getGeneration();
       bridgeGestureRef.current = { revision };
-      viewRef.current?.measureInWindow((x, y, width, height) => {
+      const measure = target?.measureInWindow ?? measureInWindow;
+      measure(frame => {
         const gesture = bridgeGestureRef.current;
         if (
           revision !== revisionRef.current ||
           gesture?.revision !== revision ||
           generation !== getGeneration() ||
-          width <= 0 ||
-          height <= 0
+          !frame
         ) {
           if (gesture?.revision === revision) bridgeGestureRef.current = null;
           return;
         }
+        const { x, y, width, height } = frame;
         gesture.origin = { x, y };
-        open({
-          object,
-          actions,
-          point: {
+        openAt(
+          {
             x: x + (point?.x ?? width / 2),
             y: y + (point?.y ?? height / 2),
           },
-          sourceId,
-          hapticOnOpen: true,
-        });
+          target,
+        );
         if (gesture.move) {
           move({ x: x + gesture.move.x, y: y + gesture.move.y }, sourceId);
         }
@@ -128,12 +169,14 @@ export const AIAssistGestureSurface = forwardRef<
         }
       });
     },
-    [actions, getGeneration, move, object, open, release, sourceId],
+    [getGeneration, measureInWindow, move, openAt, release, sourceId],
   );
   useImperativeHandle(
     ref,
     () => ({
+      measureInWindow,
       activateAt,
+      openAt,
       moveTo: point => {
         const gesture = bridgeGestureRef.current;
         if (!gesture) return;
@@ -168,7 +211,7 @@ export const AIAssistGestureSurface = forwardRef<
         dismiss(sourceId);
       },
     }),
-    [activateAt, dismiss, move, release, sourceId],
+    [activateAt, dismiss, measureInWindow, move, openAt, release, sourceId],
   );
   useEffect(() => {
     onActiveChange?.(active);
@@ -182,6 +225,38 @@ export const AIAssistGestureSurface = forwardRef<
       dismiss(sourceId);
     };
   }, [dismiss, sourceId, assist.routeKey]);
+  const handleTouchMove = (event: GestureResponderEvent) => {
+    move({ x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }, sourceId);
+    onTouchMove?.(event);
+  };
+  const handleTouchEnd = (event: GestureResponderEvent) => {
+    release(
+      { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
+      sourceId,
+    );
+    onTouchEnd?.(event);
+  };
+  const handleTouchCancel = () => {
+    revisionRef.current += 1;
+    bridgeGestureRef.current = null;
+    dismiss(sourceId);
+    onTouchCancel?.();
+  };
+  if (passive)
+    return (
+      <View
+        ref={viewRef}
+        collapsable={false}
+        style={style}
+        testID={testID}
+        onTouchStart={onTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchCancel}
+      >
+        {children}
+      </View>
+    );
   return (
     <Pressable
       ref={viewRef}
@@ -199,51 +274,25 @@ export const AIAssistGestureSurface = forwardRef<
       accessibilityHint={accessibilityHint || '长按查看内容操作'}
       accessibilityActions={[
         { name: 'show-menu', label: contextMenuLabel || '内容操作' },
+        ...(extraAccessibilityActions ?? []),
       ]}
       onAccessibilityAction={event => {
-        if (event.nativeEvent.actionName !== 'show-menu') return;
-        if (onOpenContextMenu) onOpenContextMenu();
-        else activateAt();
+        const { actionName } = event.nativeEvent;
+        if (actionName === 'show-menu') activateAt();
+        else onExtraAccessibilityAction?.(actionName);
       }}
       delayLongPress={420}
       onPress={onPress}
       onLongPress={event => {
-        if (onOpenContextMenu) {
-          onOpenContextMenu(event);
-          return;
-        }
-        open({
-          object,
-          actions,
-          sourceId,
-          point: {
-            x: event.nativeEvent.pageX,
-            y: event.nativeEvent.pageY,
-          },
-          hapticOnOpen: true,
+        openAt({
+          x: event.nativeEvent.pageX,
+          y: event.nativeEvent.pageY,
         });
       }}
       onTouchStart={onTouchStart}
-      onTouchMove={event => {
-        move(
-          { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
-          sourceId,
-        );
-        onTouchMove?.(event);
-      }}
-      onTouchEnd={event => {
-        release(
-          { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
-          sourceId,
-        );
-        onTouchEnd?.(event);
-      }}
-      onTouchCancel={() => {
-        revisionRef.current += 1;
-        bridgeGestureRef.current = null;
-        dismiss(sourceId);
-        onTouchCancel?.();
-      }}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchCancel}
     >
       {children}
     </Pressable>

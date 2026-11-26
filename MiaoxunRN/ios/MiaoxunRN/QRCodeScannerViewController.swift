@@ -125,7 +125,7 @@ final class QRCodeScannerViewController: UIViewController, AVCaptureMetadataOutp
     view.addSubview(closeButton)
 
     let hintLabel = UILabel()
-    hintLabel.text = "将镜头对准妙讯身份码"
+    hintLabel.text = "将镜头对准妙讯二维码"
     hintLabel.textColor = .white
     hintLabel.font = .preferredFont(forTextStyle: .body)
     hintLabel.adjustsFontForContentSizeCategory = true

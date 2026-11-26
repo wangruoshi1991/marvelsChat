@@ -1,8 +1,10 @@
 import { NativeModules } from 'react-native';
-import { ChatAttachmentDTO } from '../../models/api';
+import { ChatAttachmentDTO, ChatLocation } from '../../models/api';
+import { isChatLocation, isChatLocationAttachment } from '../chatLocation';
 import {
   handleAuthenticatedResponse,
   MiaoxunApiError,
+  request,
   requestNativeBinary,
 } from './http';
 
@@ -19,6 +21,41 @@ const imageMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const uuidPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const contentPath = (id: string) => `/api/chat-attachments/${id}/content`;
+
+export async function createChatLocationAttachment({
+  threadId,
+  token,
+  idempotencyKey,
+  location,
+}: {
+  threadId: string;
+  token: string;
+  idempotencyKey: string;
+  location: ChatLocation;
+}) {
+  if (!uuidPattern.test(idempotencyKey) || !isChatLocation(location))
+    throw new Error('位置数据无效，请重新定位。');
+  const attachment = await request<unknown>(
+    `/api/threads/${encodeURIComponent(threadId)}/attachments`,
+    {
+      method: 'POST',
+      token,
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: {
+        kind: 'location',
+        latitude: location.latitude,
+        longitude: location.longitude,
+      },
+    },
+  );
+  if (
+    !isChatLocationAttachment(attachment) ||
+    attachment.data.latitude !== location.latitude ||
+    attachment.data.longitude !== location.longitude
+  )
+    throw new Error('位置上传未获确认，请重试。');
+  return attachment;
+}
 
 const nativePicker = NativeModules.MiaoxunDocumentPickerModule as
   | {

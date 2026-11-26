@@ -1,5 +1,7 @@
 import WebSocket, { WebSocketServer } from "ws";
 import { getActiveRealtimeSessionIds, getSessionUserFromToken } from "./auth.js";
+import { loadChatTypingAudience } from "./chat-typing-repository.js";
+import { createRealtimeChatTyping } from "./realtime-chat-typing.js";
 import {
   getRawUserById,
   publicUser,
@@ -29,8 +31,11 @@ export function createRealtimeGateway(server, {
   getActiveSessions = getActiveRealtimeSessionIds,
   loadPresenceUser = getRawUserById,
   sessionCheckMs = 5000,
+  loadTypingAudience = loadChatTypingAudience,
+  typingTtlMs = 6000,
+  typingMinStartIntervalMs = 1000,
 } = {}) {
-  const realtimeServer = new WebSocketServer({ noServer: true });
+  const realtimeServer = new WebSocketServer({ noServer: true, maxPayload: 512 });
   const realtimeClientsByUser = new Map();
   const offlineTimersByUser = new Map();
   const pendingDeliveries = new Map();
@@ -55,6 +60,18 @@ export function createRealtimeGateway(server, {
   const reportDeliveryError = (error) => logger.error({
     type: "realtime_session_validation_failure",
     errorName: error?.name || "Error",
+  });
+
+  const typing = createRealtimeChatTyping({
+    loadAudience: async (...args) => {
+      if (closing) return null;
+      const audience = await loadTypingAudience(...args);
+      return closing ? null : audience;
+    },
+    getUserClients: userId => realtimeClientsByUser.get(userId) || [],
+    reportError: () => logger.error({ type: "realtime_typing_failure" }),
+    ttlMs: typingTtlMs,
+    minStartIntervalMs: typingMinStartIntervalMs,
   });
 
   const sendRealtimeToUser = (userId, event) => {
@@ -110,6 +127,8 @@ export function createRealtimeGateway(server, {
     }
     clients.set(socket, sessionId);
     realtimeClientsByUser.set(userId, clients);
+    socket.on("error", () => socket.close());
+    typing.register(socket, userId, sessionId);
     if (wasOffline) {
       sendPresenceChanged(userId, "connected").catch((error) =>
         reportPresenceBroadcastFailure({ error, logger, reason: "connected", userId }),

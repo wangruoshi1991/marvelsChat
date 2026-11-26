@@ -8,10 +8,15 @@ import { mediaRetrievalDiagnosticGuidance } from "../admin-core.js";
 import { mediaRetrievalControlRevision } from "./modules/media-retrieval.js";
 
 const { Title, Text } = Typography;
-const statuses = ["queued", "running", "waiting_input", "awaiting_confirmation", "succeeded", "failed", "interrupted", "cancelling", "cancelled"];
 const lifecycles = ["draft", "review", "sandbox", "limited_release", "available", "suspended", "deprecated", "removed"];
-const statusLabels = { queued: "排队中", running: "运行中", waiting_input: "等待输入", awaiting_confirmation: "等待确认", succeeded: "成功", failed: "失败", interrupted: "已中断", cancelling: "取消中", cancelled: "已取消" };
-const options = (values) => values.map((value) => ({ value, label: statusLabels[value] || value }));
+const statusLabels = {
+  queued: "排队中", running: "运行中", waiting_input: "等待输入", awaiting_confirmation: "等待确认",
+  succeeded: "成功", partially_succeeded: "部分成功", failed: "失败", interrupted: "已中断",
+  cancelling: "取消中", cancelled: "已取消",
+};
+const taskStatusOptions = Object.entries(statusLabels).map(([value, label]) => ({ value, label }));
+const taskStatusColors = { succeeded: "green", partially_succeeded: "gold", failed: "red", interrupted: "red", cancelled: "red" };
+const taskStatusLabel = (value) => statusLabels[value] || value || "未知";
 const key = (prefix) => `${prefix}-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 const valueText = (value) => value == null ? "未知" : typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
 const column = (title, dataIndex, render) => ({ title, dataIndex, key: Array.isArray(dataIndex) ? dataIndex.join(".") : dataIndex, render: render || ((value) => valueText(value)) });
@@ -84,7 +89,7 @@ function TaskDetailDrawer({ row, onClose }) {
             items={taskMetadataItems(value).map(({ key, label, value: item }) => ({
               key,
               label,
-              children: valueText(item),
+              children: key === "status" ? taskStatusLabel(item) : valueText(item),
             }))}
           />
           <Section
@@ -102,7 +107,7 @@ function TaskDetailDrawer({ row, onClose }) {
               dataSource={value.events || []}
               columns={[
                 { title: "序号", dataIndex: "sequence" },
-                { title: "状态", dataIndex: "status" },
+                { title: "状态", dataIndex: "status", render: taskStatusLabel },
                 { title: "阶段", dataIndex: "phase" },
                 { title: "Agent", dataIndex: "agentId" },
                 { title: "时间", dataIndex: "createdAt" },
@@ -171,17 +176,7 @@ export function TasksPage() {
     column("任务 ID", "id", (value) => <Text code>{value || "--"}</Text>),
     column("类型", "type"),
     column("状态", "status", (value) => (
-      <Tag
-        color={
-          ["failed", "interrupted", "cancelled"].includes(value)
-            ? "red"
-            : value === "succeeded"
-            ? "green"
-            : "blue"
-        }
-      >
-        {statusLabels[value] || value || "未知"}
-      </Tag>
+      <Tag color={taskStatusColors[value] || "blue"}>{taskStatusLabel(value)}</Tag>
     )),
     column("阶段", "phase"),
     column("Agent / 版本", "agentId", (_, row) => (
@@ -250,7 +245,7 @@ export function TasksPage() {
             <Select
               allowClear
               placeholder="全部状态"
-              options={options(statuses)}
+              options={taskStatusOptions}
               style={{ width: 160 }}
             />
           </Form.Item>
@@ -423,7 +418,7 @@ export function MonitoringPage() {
             data={taskStatuses}
             cols={[
               column("状态", "status", (value) => (
-                <Tag>{statusLabels[value] || value || "未知"}</Tag>
+                <Tag>{taskStatusLabel(value)}</Tag>
               )),
               column("数量", "count"),
             ]}

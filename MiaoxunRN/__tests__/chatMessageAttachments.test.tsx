@@ -1,5 +1,12 @@
 import React from 'react';
-import { AccessibilityInfo, Alert, Modal } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  Linking,
+  Modal,
+  Platform,
+  StyleSheet,
+} from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import {
@@ -62,29 +69,153 @@ describe('chat message attachments', () => {
       .mockResolvedValue('hello attachment');
   });
 
-  it('renders a stable image grid for one through six private attachments', () => {
+  it('renders a standalone location without a binary URL and opens the supplied coordinates only on tap', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    const onOpenMessageActions = jest.fn();
+    const location: ChatAttachmentDTO = {
+      id: '80d29a76-c57b-4026-ba3c-3d43cb28b39b',
+      kind: 'location',
+      title: '位置',
+      filename: '位置',
+      mimeType: null,
+      byteSize: 0,
+      durationMs: null,
+      downloadPath: null,
+      data: { latitude: 31.2304, longitude: 121.4737, label: '位置' },
+    };
     let tree!: TestRenderer.ReactTestRenderer;
-    act(() => {
+    await act(async () => {
       tree = TestRenderer.create(
         <ChatMessageAttachments
-          attachments={Array.from({ length: 6 }, (_, index) =>
-            image(`123e4567-e89b-12d3-a456-42661417400${index}`),
-          )}
+          attachments={[location]}
           token="token"
           palette={palette}
           language="en"
+          standalone
           onActionMessage={jest.fn()}
+          onOpenMessageActions={onOpenMessageActions}
         />,
       );
     });
+    const button = tree.root
+      .findAllByProps({ testID: 'chat-attachment-location' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    expect(button.props.accessibilityHint).toBe('31.23040, 121.47370');
+    expect(openURL).not.toHaveBeenCalled();
+    await act(async () =>
+      button.props.onAccessibilityAction({
+        nativeEvent: { actionName: 'message-actions' },
+      }),
+    );
+    expect(onOpenMessageActions).toHaveBeenCalledWith(undefined, location.id);
+    await act(async () => button.props.onPress());
+    expect(openURL).toHaveBeenCalledWith(
+      Platform.OS === 'ios'
+        ? 'maps://?ll=31.2304%2C121.4737&q=31.2304%2C121.4737'
+        : 'geo:31.2304,121.4737?q=31.2304%2C121.4737',
+    );
+    await act(async () => tree.unmount());
+  });
 
-    expect(
-      tree.root.findAllByProps({ testID: 'chat-attachment-image-content' })
-        .length,
-    ).toBeGreaterThanOrEqual(6);
-    expect(
-      tree.root.findAllByProps({ accessibilityRole: 'button' }).length,
-    ).toBeGreaterThanOrEqual(6);
+  it.each([
+    [1, 1, 1],
+    [2, 2, 1],
+    [3, 3, 1],
+    [4, 2, 2],
+    [5, 3, 2],
+    [6, 3, 2],
+  ])(
+    'lays out %i photos with %i columns and %i rows',
+    (count, columns, rows) => {
+      let tree!: TestRenderer.ReactTestRenderer;
+      act(() => {
+        tree = TestRenderer.create(
+          <ChatMessageAttachments
+            attachments={Array.from({ length: count }, (_, index) =>
+              image(`123e4567-e89b-12d3-a456-42661417400${index}`),
+            )}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={jest.fn()}
+          />,
+        );
+      });
+
+      expect(
+        tree.root.findAllByProps({ accessibilityRole: 'button' }).length,
+      ).toBeGreaterThanOrEqual(count);
+      const photos = tree.root.findAll(
+        node =>
+          node.props.testID === 'chat-attachment-image' &&
+          typeof node.props.onPress === 'function' &&
+          typeof node.type !== 'string',
+      );
+      expect(photos).toHaveLength(count);
+      const tile = StyleSheet.flatten(photos[0].props.style);
+      const firstRow = photos[0].parent!;
+      const grid = firstRow.parent!.parent!;
+      expect(tile).toMatchObject({ flex: 1, minWidth: 0, aspectRatio: 1 });
+      expect(tile.width).toBeUndefined();
+      expect(StyleSheet.flatten(firstRow.props.style)).toMatchObject({
+        flexDirection: 'row',
+        gap: 4,
+      });
+      expect(grid.children).toHaveLength(rows);
+      expect(StyleSheet.flatten(grid.props.style).maxWidth).toBe('100%');
+      expect(firstRow.children).toHaveLength(columns);
+      expect(photos.at(-1)!.parent!.children).toHaveLength(columns);
+      act(() => tree.unmount());
+    },
+  );
+
+  it('fits the loaded single image rather than cropping it to a landscape panel', () => {
+    const portrait = image('123e4567-e89b-12d3-a456-426614174001');
+    const landscape = image('123e4567-e89b-12d3-a456-426614174002');
+    const actionMessage = jest.fn();
+    const render = (attachment: ChatAttachmentDTO) => (
+      <ChatMessageAttachments
+        attachments={[attachment]}
+        token="token"
+        palette={palette}
+        language="en"
+        standalone
+        onActionMessage={actionMessage}
+      />
+    );
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(render(portrait));
+    });
+    const imageNode = () =>
+      tree.root.findByProps({ testID: 'chat-attachment-image-content' });
+    const tile = () =>
+      StyleSheet.flatten(
+        tree.root.findByProps({ testID: 'chat-attachment-image' }).props.style,
+      );
+    expect(tile().aspectRatio).toBe(1);
+    expect(imageNode().props.resizeMode).toBe('contain');
+    const previousImageLoad = imageNode().props.onLoad;
+    act(() =>
+      previousImageLoad({
+        nativeEvent: { source: { width: 900, height: 1600 } },
+      }),
+    );
+    expect(tile().aspectRatio).toBeCloseTo(128 / 228);
+
+    act(() => tree.update(render(landscape)));
+    act(() =>
+      previousImageLoad({
+        nativeEvent: { source: { width: 900, height: 1600 } },
+      }),
+    );
+    expect(tile().aspectRatio).toBe(1);
+    act(() =>
+      imageNode().props.onLoad({
+        nativeEvent: { source: { width: 1600, height: 900 } },
+      }),
+    );
+    expect(tile().aspectRatio).toBeCloseTo(192 / 108);
   });
 
   it('opens a paged fullscreen viewer and reports image loading failures', async () => {
@@ -266,9 +397,11 @@ describe('chat message attachments', () => {
     'uses the shared reduction setting for image and file viewer animations (%s)',
     async reduceMotion => {
       let tree!: TestRenderer.ReactTestRenderer;
+      const ref = React.createRef<ChatMessageAttachmentsHandle>();
       await act(async () => {
         tree = TestRenderer.create(
           <ChatMessageAttachments
+            ref={ref}
             attachments={[image('123e4567-e89b-12d3-a456-426614174001'), file]}
             token="token"
             palette={palette}
@@ -278,9 +411,16 @@ describe('chat message attachments', () => {
           />,
         );
       });
-      expect(
-        tree.root.findAllByType(Modal).map(modal => modal.props.animationType),
-      ).toEqual(reduceMotion ? ['none', 'none'] : ['fade', 'slide']);
+      const expectVisiblePage = () => {
+        const page = tree.root.findByType(Modal);
+        expect(page.props.presentationStyle).toBe('fullScreen');
+        expect(page.props.animationType).toBe(reduceMotion ? 'none' : 'fade');
+        act(() => page.props.onRequestClose());
+      };
+      act(() => ref.current?.openImageViewer());
+      expectVisiblePage();
+      await act(async () => ref.current?.openFilePreview(file.id));
+      expectVisiblePage();
       act(() => tree.unmount());
     },
   );
@@ -430,7 +570,7 @@ describe('chat message attachments', () => {
       );
       act(() =>
         tree.root
-          .findByProps({ accessibilityLabel: 'Close file preview' })
+          .findByProps({ testID: 'chat-attachment-file-back' })
           .props.onPress(),
       );
       await act(async () =>

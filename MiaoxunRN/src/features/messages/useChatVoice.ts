@@ -10,6 +10,7 @@ import {
   startVoiceRecording,
 } from '../../services/chatVoiceAudio';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
+import { triggerHaptic } from '../../shared/haptics';
 
 type Mode = 'hold' | 'accessible' | 'locked';
 type Status =
@@ -217,6 +218,7 @@ export function useChatVoice({
           return;
         }
         recording.startedAt = Date.now();
+        triggerHaptic('activation');
         update(recording, 'recording');
         recording.clock = setInterval(() => {
           recording.durationMs = Date.now() - recording.startedAt;

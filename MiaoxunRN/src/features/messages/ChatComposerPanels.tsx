@@ -11,13 +11,10 @@ import {
 } from 'react-native';
 import {
   Camera,
-  ContactRound,
   FileText,
   Film,
-  FolderOpen,
   Images,
   Lightbulb,
-  ListChecks,
   MapPin,
   Plus,
   X,
@@ -107,38 +104,18 @@ const emojiCategories = [
   },
 ] as const;
 
-export type ComposerTool =
-  | '相册'
-  | '拍摄'
-  | '视频'
-  | '文件'
-  | '位置'
-  | '联系人'
-  | '任务'
-  | '妙猜猜'
-  | '文件库';
+const toolPresentation = {
+  妙猜猜: { label: 'Miao Guess', Icon: Lightbulb },
+  相册: { label: 'Photos', Icon: Images },
+  拍摄: { label: 'Camera', Icon: Camera },
+  文件: { label: 'File', Icon: FileText },
+  视频: { label: 'Video', Icon: Film },
+  位置: { label: 'Location', Icon: MapPin },
+  小站素材: { label: 'My media', Icon: Images },
+};
 
-function composerToolIcon(command: string, color: string) {
-  const Icon =
-    command === '相册' || command === '小站素材'
-      ? Images
-      : command === '拍摄'
-      ? Camera
-      : command === '视频'
-      ? Film
-      : command === '文件'
-      ? FileText
-      : command === '位置'
-      ? MapPin
-      : command === '联系人'
-      ? ContactRound
-      : command === '任务'
-      ? ListChecks
-      : command === '妙猜猜'
-      ? Lightbulb
-      : FolderOpen;
-  return <Icon color={color} size={26} strokeWidth={1.5} />;
-}
+type PanelTool = keyof typeof toolPresentation;
+export type ComposerTool = Exclude<PanelTool, '小站素材'>;
 
 export function ChatComposerPanels({
   panel,
@@ -164,14 +141,14 @@ export function ChatComposerPanels({
   language: Language;
   isSending: boolean;
   token: string;
-  tools: Array<ComposerTool | '小站素材'>;
+  tools: PanelTool[];
   footer?: React.ReactNode;
   customStickers: CustomStickerDTO[];
   customStickerState: 'idle' | 'loading' | 'uploading' | 'error';
   customStickerDeletingIds: string[];
   onClose: () => void;
   onSelectEmoji: (emoji: string) => void;
-  onSelectTool: (tool: ComposerTool | '小站素材') => void;
+  onSelectTool: (tool: PanelTool) => void;
   onSendSticker: (id: string) => void;
   onRetryCustomStickers?: () => void;
   onUploadCustomSticker?: () => void;
@@ -451,56 +428,42 @@ export function ChatComposerPanels({
           contentContainerStyle={s.toolsContent}
           keyboardShouldPersistTaps="always"
         >
-          <View style={s.toolGrid}>
-            {tools.map(command => (
-              <Pressable
-                key={command}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  command === '妙猜猜'
-                    ? textFor(language, '妙猜猜', 'Miao Guess')
-                    : textFor(language, `添加${command}`, `Add ${command}`)
-                }
-                disabled={isSending}
-                accessibilityState={{ disabled: isSending }}
-                onPress={() => {
-                  if (!isSending) onSelectTool(command);
-                }}
-                style={[s.toolItem, isSending && s.disabled]}
-              >
-                <View
-                  style={[
-                    s.toolIcon,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.border,
-                    },
-                  ]}
+          <View style={s.toolGrid} testID="chat-composer-tool-grid">
+            {tools.map(command => {
+              const { Icon, label } = toolPresentation[command];
+              return (
+                <Pressable
+                  key={command}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    command === '妙猜猜' || command === '拍摄'
+                      ? textFor(language, command, label)
+                      : textFor(language, `添加${command}`, `Add ${label}`)
+                  }
+                  disabled={isSending}
+                  accessibilityState={{ disabled: isSending }}
+                  onPress={() => {
+                    if (!isSending) onSelectTool(command);
+                  }}
+                  style={[s.toolItem, isSending && s.disabled]}
                 >
-                  {composerToolIcon(command, palette.text)}
-                </View>
-                <Text style={[s.toolLabel, { color: palette.secondaryText }]}>
-                  {textFor(
-                    language,
-                    command,
-                    (
+                  <View
+                    style={[
+                      s.toolIcon,
                       {
-                        妙猜猜: 'Miao Guess',
-                        相册: 'Photos',
-                        拍摄: 'Camera',
-                        视频: 'Video',
-                        文件: 'File',
-                        位置: 'Location',
-                        联系人: 'Contact',
-                        任务: 'Task',
-                        文件库: 'Files',
-                        小站素材: 'My media',
-                      } as Record<string, string>
-                    )[command],
-                  )}
-                </Text>
-              </Pressable>
-            ))}
+                        backgroundColor: palette.surface,
+                        borderColor: palette.border,
+                      },
+                    ]}
+                  >
+                    <Icon color={palette.text} size={26} strokeWidth={1.5} />
+                  </View>
+                  <Text style={[s.toolLabel, { color: palette.secondaryText }]}>
+                    {textFor(language, command, label)}
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
         </ScrollView>
       )}

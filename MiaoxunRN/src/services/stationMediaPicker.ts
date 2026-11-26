@@ -27,6 +27,12 @@ const photoPickerOptions: ImageLibraryOptions = {
   includeExtra: false,
 };
 
+type ImageSizeLimits = Pick<ImageLibraryOptions, 'maxWidth' | 'maxHeight'>;
+export const chatImagePickerLimits: ImageSizeLimits = {
+  maxWidth: 2560,
+  maxHeight: 2560,
+};
+
 const normalizeAsset = (
   asset: Asset | undefined,
   kind: PickedStationMedia['kind'],
@@ -90,10 +96,14 @@ const throwPickerError = (
   throw new Error(detail ? `${message}\n${detail}` : message);
 };
 
-export async function pickStationImagesFromLibrary(selectionLimit = 9) {
+export async function pickStationImagesFromLibrary(
+  selectionLimit = 9,
+  limits?: ImageSizeLimits,
+) {
   assertVoiceCallResourceAvailable('picker');
   const response = await launchImageLibrary({
     ...photoPickerOptions,
+    ...limits,
     selectionLimit: Math.max(1, Math.min(9, selectionLimit)),
   });
   if (response.didCancel) {
@@ -124,7 +134,7 @@ export async function pickStationVideoFromLibrary() {
   return normalizeAssets(response.assets, 'video')[0] || null;
 }
 
-export async function takeStationPhoto() {
+export async function takeStationPhoto(limits?: ImageSizeLimits) {
   assertVoiceCallResourceAvailable('camera');
   if (Platform.OS === 'android') {
     const result = await PermissionsAndroid.request(
@@ -141,6 +151,7 @@ export async function takeStationPhoto() {
   assertVoiceCallResourceAvailable('camera');
   const response = await launchCamera({
     ...photoPickerOptions,
+    ...limits,
     cameraType: 'back',
     saveToPhotos: false,
   });

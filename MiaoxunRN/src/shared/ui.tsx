@@ -1,5 +1,13 @@
 import React from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import {
   Circle,
   ChevronDown,
@@ -147,7 +155,9 @@ export function ChatHeader({
   title,
   subtitle,
   subtitleStatus,
+  typingSubtitle,
   onBack,
+  backTestID,
   onStartVoiceCall,
   onOpenSettings,
 }: {
@@ -156,7 +166,9 @@ export function ChatHeader({
   title: string;
   subtitle?: string;
   subtitleStatus?: 'online' | 'offline';
+  typingSubtitle?: string;
   onBack: () => void;
+  backTestID?: string;
   onStartVoiceCall?: () => void;
   onOpenSettings?: () => void;
 }) {
@@ -173,6 +185,7 @@ export function ChatHeader({
       ]}
     >
       <Pressable
+        testID={backTestID}
         accessibilityRole="button"
         accessibilityLabel={textFor(language, '返回', 'Back')}
         hitSlop={10}
@@ -200,9 +213,9 @@ export function ChatHeader({
         >
           {title}
         </Text>
-        {subtitle ? (
+        {typingSubtitle || subtitle ? (
           <View style={styles.chatHeaderSubtitleRow}>
-            {subtitleStatus ? (
+            {subtitleStatus && !typingSubtitle ? (
               <Circle
                 color={subtitleStatus === 'online' ? '#34C759' : '#FF3B30'}
                 fill={subtitleStatus === 'online' ? '#34C759' : '#FF3B30'}
@@ -211,13 +224,15 @@ export function ChatHeader({
               />
             ) : null}
             <Text
+              testID={typingSubtitle ? 'chat-typing-indicator' : undefined}
+              accessibilityLiveRegion={typingSubtitle ? 'polite' : undefined}
               style={[
                 styles.chatHeaderSubtitle,
                 { color: palette.secondaryText },
               ]}
               numberOfLines={1}
             >
-              {subtitle}
+              {typingSubtitle || subtitle}
             </Text>
           </View>
         ) : null}
@@ -453,7 +468,7 @@ export function MessageInlineAction({
   danger,
   onPress,
   accessibilityLabel,
-  layout = 'tile',
+  style,
 }: {
   icon?: IconComponent;
   title: string;
@@ -461,7 +476,7 @@ export function MessageInlineAction({
   danger?: boolean;
   onPress: () => void;
   accessibilityLabel?: string;
-  layout?: 'tile' | 'row';
+  style?: StyleProp<ViewStyle>;
 }) {
   const color = danger ? palette.rose : palette.text;
   return (
@@ -469,34 +484,15 @@ export function MessageInlineAction({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel || title}
       onPress={onPress}
-      style={[
-        styles.messageInlineAction,
-        layout === 'row' && messageActionStyles.row,
-      ]}
+      style={[styles.messageInlineAction, style]}
     >
       {Icon ? <Icon color={color} size={17} strokeWidth={2.4} /> : null}
       <Text
-        style={[
-          styles.messageInlineActionText,
-          { color },
-          layout === 'row' && messageActionStyles.rowTitle,
-        ]}
+        numberOfLines={2}
+        style={[styles.messageInlineActionText, { color }]}
       >
         {title}
       </Text>
     </Pressable>
   );
 }
-
-const messageActionStyles = StyleSheet.create({
-  row: {
-    flex: 0,
-    flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'flex-start',
-    minHeight: 44,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  rowTitle: { flex: 1, fontSize: 15, fontWeight: '600' },
-});

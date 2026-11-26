@@ -1,9 +1,12 @@
 import React from 'react';
-import { Modal, Text } from 'react-native';
+import { Modal, Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { ChatForwardSheet } from '../src/features/messages/ChatForwardSheet';
-import type { ChatThread } from '../src/features/session/sessionTypes';
+import type {
+  ChatMessage,
+  ChatThread,
+} from '../src/features/session/sessionTypes';
 import { palettes } from '../src/shared/theme';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -15,23 +18,29 @@ jest.mock('../src/shared/useReduceMotion', () => ({
   useReduceMotion: () => true,
 }));
 
-const direct: ChatThread = {
-  id: 'direct',
-  title: 'Alex',
-  avatarText: 'A',
-  kind: 'direct',
+const thread = (id: string, title: string, kind: string): ChatThread => ({
+  id,
+  title,
+  avatarText: title.slice(0, 1),
+  kind,
   pinned: false,
   lastContent: '',
   unreadCount: 0,
   messages: [],
-};
-const group: ChatThread = {
-  ...direct,
-  id: 'group',
-  title: 'Studio team',
-  avatarText: 'S',
-  kind: 'group',
-};
+});
+const direct = thread('direct', 'Alex', 'direct');
+const group = thread('group', 'Studio team', 'group');
+
+const message = (id: string): ChatMessage => ({
+  id,
+  threadId: 'source',
+  senderType: 'user',
+  senderName: 'Sender',
+  content: `Message ${id}`,
+});
+const one = message('one');
+const two = message('two');
+const three = message('three');
 
 function pendingRequest() {
   let resolve!: () => void;
@@ -49,13 +58,15 @@ describe('ChatForwardSheet', () => {
     overrides: Partial<React.ComponentProps<typeof ChatForwardSheet>> = {},
   ) => {
     const props = {
-      sourceLabel: 'Synthetic message',
+      scope: 'account:source',
+      messages: [one],
       threads: [direct, group],
+      requestKeys: new Map<string, string>(),
       palette: palettes.light,
       language: 'en' as const,
       onClose: jest.fn(),
       onForward: jest
-        .fn<Promise<void>, [ChatThread]>()
+        .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
         .mockResolvedValue(undefined),
       ...overrides,
     };
@@ -65,28 +76,46 @@ describe('ChatForwardSheet', () => {
     return props;
   };
   const button = (id: string) =>
-    renderer!.root
+    renderer?.root
       .findAllByProps({ testID: id })
-      .find(node => typeof node.props.onPress === 'function')!;
+      .find(node => typeof node.props.onPress === 'function');
+  const confirm = () => button('chat-forward-confirm')!;
+  const choose = (target = group) =>
+    act(() => button(`chat-forward-choice-${target.id}`)!.props.onPress());
   const modal = () => renderer!.root.findByType(Modal);
-  const reportedError = () =>
-    renderer!.root.findAllByProps({ testID: 'chat-forward-error' })[0];
+  const summary = () =>
+    renderer!.root.findAllByProps({ testID: 'chat-forward-summary' })[0]?.props
+      .children;
+  const hasText = (content: string) =>
+    renderer!.root
+      .findAllByType(Text)
+      .some(node => node.props.children === content);
 
-  afterEach(() => act(() => renderer?.unmount()));
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+  });
 
-  it('requires a destination and confirmation, blocking duplicate taps and dismissal until completion', async () => {
+  it('filters recipients by title and requires an explicit confirmation', async () => {
     const request = pendingRequest();
-    const onForward = jest.fn((_destination: ChatThread) => request.promise);
+    const onForward = jest.fn(() => request.promise);
     const { onClose } = render({ onForward });
-    const confirm = () => button('chat-forward-confirm');
-    const cancel = () => button('chat-forward-cancel');
-    const choice = () => button('chat-forward-choice-group');
-
     expect(modal().props.animationType).toBe('none');
     expect(confirm().props.disabled).toBe(true);
-    expect(choice().props.accessibilityLabel).toBe('Studio team, Group chat');
-    act(() => choice().props.onPress());
-    expect(choice().props.accessibilityState.checked).toBe(true);
+    const query = renderer!.root.findByType(TextInput);
+    act(() => query.props.onChangeText('other'));
+    expect(hasText('No matching conversations')).toBe(true);
+    act(() => button('chat-forward-clear-search')!.props.onPress());
+    expect(button('chat-forward-choice-direct')).toBeDefined();
+    act(() => query.props.onChangeText('  tEAM  '));
+    expect(button('chat-forward-choice-direct')).toBeUndefined();
+    expect(button('chat-forward-choice-group')!.props.accessibilityLabel).toBe(
+      'Studio team, Group chat',
+    );
+    choose();
+    expect(
+      button('chat-forward-choice-group')!.props.accessibilityState.checked,
+    ).toBe(true);
     expect(onForward).not.toHaveBeenCalled();
 
     const pressConfirm = confirm().props.onPress;
@@ -94,79 +123,214 @@ describe('ChatForwardSheet', () => {
       pressConfirm();
       pressConfirm();
       modal().props.onRequestClose();
-      cancel().props.onPress();
+      button('chat-forward-cancel')!.props.onPress();
     });
     expect(onForward).toHaveBeenCalledTimes(1);
-    expect(onForward).toHaveBeenCalledWith(group);
+    expect(onForward).toHaveBeenCalledWith(one, group, expect.any(String));
     expect(confirm().props.accessibilityState).toEqual({
       disabled: true,
       busy: true,
     });
-    expect(cancel().props.disabled).toBe(true);
-    expect(choice().props.disabled).toBe(true);
+    expect(button('chat-forward-cancel')!.props.disabled).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
 
     await act(async () => request.resolve());
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledWith(true);
   });
 
-  it('keeps the chosen conversation and reports failure while enabling a retry', async () => {
-    const request = pendingRequest();
-    const onForward = jest
-      .fn<Promise<void>, [ChatThread]>()
-      .mockResolvedValue(undefined)
-      .mockImplementationOnce(() => request.promise);
-    const { onClose } = render({ onForward });
-    const directChoice = () => button('chat-forward-choice-direct');
-
-    act(() => directChoice().props.onPress());
-    act(() => {
-      button('chat-forward-confirm').props.onPress();
-    });
-    await act(async () => request.reject(new Error('internal server error')));
-
-    expect(reportedError()?.props).toMatchObject({
-      accessibilityRole: 'alert',
-      children: 'Could not forward the message. Try again.',
-    });
-    expect(directChoice().props.accessibilityState.checked).toBe(true);
-    expect(onClose).not.toHaveBeenCalled();
-    expect(button('chat-forward-confirm').props.disabled).toBe(false);
-
-    await act(async () => button('chat-forward-confirm').props.onPress());
-    expect(onForward.mock.calls).toEqual([[direct], [direct]]);
-    expect(reportedError()).toBeUndefined();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps a removed destination from submitting and honors system back before sending', () => {
+  it('keeps invalidated recipients and messages from submitting and handles Cancel without sending', () => {
     const props = render();
-    act(() => button('chat-forward-choice-direct').props.onPress());
-    act(() => renderer!.update(<ChatForwardSheet {...props} threads={[]} />));
-    expect(button('chat-forward-confirm').props.disabled).toBe(true);
+    choose();
+    act(() =>
+      renderer!.update(
+        <ChatForwardSheet {...props} sourcesAvailable={false} />,
+      ),
+    );
+    expect(confirm().props.disabled).toBe(true);
+    expect(hasText(one.content)).toBe(false);
     expect(
-      renderer!.root
-        .findAllByType(Text)
-        .some(node => node.props.children === 'No conversations available'),
+      hasText(
+        'A selected message was deleted or recalled. Return to the chat to choose again.',
+      ),
     ).toBe(true);
+    act(() => renderer!.update(<ChatForwardSheet {...props} messages={[]} />));
+    expect(confirm().props.disabled).toBe(true);
+    act(() => confirm().props.onPress());
+    act(() => renderer!.update(<ChatForwardSheet {...props} threads={[]} />));
+    expect(confirm().props.disabled).toBe(true);
+    expect(hasText('No conversations available')).toBe(true);
     act(() => {
-      button('chat-forward-confirm').props.onPress();
+      confirm().props.onPress();
       modal().props.onRequestClose();
     });
     expect(props.onForward).not.toHaveBeenCalled();
-    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledWith(false);
   });
 
-  it('ignores a response after the sheet unmounts', async () => {
-    const request = pendingRequest();
-    const { onClose } = render({ onForward: () => request.promise });
-    act(() => button('chat-forward-choice-direct').props.onPress());
-    act(() => {
-      button('chat-forward-confirm').props.onPress();
+  it('preserves source order and retries just failed items with the original recipient and key', async () => {
+    const failed = pendingRequest();
+    const onForward = jest
+      .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
+      .mockResolvedValue(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => failed.promise);
+    const props = render({ messages: [one, two, three], onForward });
+    expect(button('chat-forward-mode-merged')).toBeUndefined();
+    choose();
+    await act(async () => {
+      confirm().props.onPress();
     });
-    act(() => renderer?.unmount());
-    renderer = undefined;
-    await act(async () => request.resolve());
-    expect(onClose).not.toHaveBeenCalled();
+    expect(onForward.mock.calls.map(call => call[0].id)).toEqual([
+      'one',
+      'two',
+    ]);
+    await act(async () => failed.reject(new Error('internal server error')));
+    expect(onForward.mock.calls.map(call => call[0].id)).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+    expect(summary()).toBe('2 sent, 1 unconfirmed.');
+    expect(button('chat-forward-retry-one')).toBeUndefined();
+    expect(props.requestKeys.size).toBe(1);
+    const failedKey = onForward.mock.calls[1][2];
+    act(() =>
+      renderer!.update(<ChatForwardSheet {...props} threads={[direct]} />),
+    );
+    const retry = button('chat-forward-retry-two')!.props.onPress;
+    await act(async () => {
+      retry();
+      retry();
+    });
+    expect(onForward.mock.calls[3]).toEqual([two, group, failedKey]);
+    expect(onForward).toHaveBeenCalledTimes(4);
+    expect(props.onClose).toHaveBeenCalledWith(true);
+    expect(props.requestKeys.size).toBe(0);
+  });
+
+  it('submits the selected ordered snapshot once for merged forwarding and reuses its key on retry', async () => {
+    const onForwardMerged = jest
+      .fn<Promise<void>, [ChatMessage[], ChatThread, string]>()
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce(undefined);
+    const props = render({ messages: [one, two], onForwardMerged });
+    act(() => button('chat-forward-mode-merged')!.props.onPress());
+    expect(
+      button('chat-forward-mode-merged')!.props.accessibilityState.checked,
+    ).toBe(true);
+    choose(direct);
+    await act(async () => confirm().props.onPress());
+    expect(onForwardMerged).toHaveBeenCalledTimes(1);
+    expect(onForwardMerged).toHaveBeenCalledWith(
+      [one, two],
+      direct,
+      expect.any(String),
+    );
+    expect(props.onForward).not.toHaveBeenCalled();
+    expect(summary()).toBe('0 sent, 1 unconfirmed.');
+    expect(props.onClose).not.toHaveBeenCalled();
+    await act(async () => confirm().props.onPress());
+    expect(onForwardMerged.mock.calls[1]).toEqual(
+      onForwardMerged.mock.calls[0],
+    );
+    expect(props.onClose).toHaveBeenCalledWith(true);
+  });
+
+  it('reuses an unresolved key after close and reopen', async () => {
+    const requestKeys = new Map<string, string>();
+    const onForward = jest
+      .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
+      .mockRejectedValueOnce(new Error('Network error'))
+      .mockResolvedValueOnce(undefined);
+    const first = render({ requestKeys, onForward });
+    choose(direct);
+    await act(async () => confirm().props.onPress());
+    const key = onForward.mock.calls[0][2];
+    act(() => modal().props.onRequestClose());
+    expect(first.onClose).toHaveBeenCalledWith(false);
+    act(() => renderer!.unmount());
+    render({ requestKeys, onForward });
+    choose(direct);
+    await act(async () => confirm().props.onPress());
+    expect(onForward.mock.calls[1]).toEqual([one, direct, key]);
+  });
+
+  it('returns only the unconfirmed selection when leaving a partial result', async () => {
+    const requestKeys = new Map<string, string>();
+    const onForward = jest
+      .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
+      .mockResolvedValue(undefined)
+      .mockRejectedValueOnce(new Error('Network error'));
+    const props = render({ messages: [one, two], onForward, requestKeys });
+    choose(direct);
+    await act(async () => confirm().props.onPress());
+    expect(summary()).toBe('1 sent, 1 unconfirmed.');
+    const key = onForward.mock.calls[0][2];
+    act(() => modal().props.onRequestClose());
+    expect(props.onClose).toHaveBeenCalledWith(true, [one.id]);
+    act(() => renderer!.unmount());
+    render({ requestKeys, onForward, messages: [one] });
+    choose(direct);
+    await act(async () => confirm().props.onPress());
+    expect(onForward.mock.calls).toEqual([
+      [one, direct, key],
+      [two, direct, expect.any(String)],
+      [one, direct, key],
+    ]);
+  });
+
+  it.each(['unmount', 'scope change'])(
+    'stops unsent rows and retains the request key after %s',
+    async change => {
+      const request = pendingRequest();
+      const onForward = jest.fn(() => request.promise);
+      const props = render({ messages: [one, two], onForward });
+      choose();
+      act(() => {
+        confirm().props.onPress();
+      });
+      expect(onForward).toHaveBeenCalledTimes(1);
+      if (change === 'unmount') {
+        act(() => renderer!.unmount());
+        renderer = undefined;
+      } else {
+        act(() =>
+          renderer!.update(
+            <ChatForwardSheet {...props} scope="other:source" />,
+          ),
+        );
+      }
+      await act(async () => request.resolve());
+      expect(onForward).toHaveBeenCalledTimes(1);
+      expect(props.onClose).not.toHaveBeenCalled();
+      expect(props.requestKeys.get('account:source:one:group')).toBeTruthy();
+    },
+  );
+
+  it('retries every failed item once without resending successful items', async () => {
+    const onForward = jest
+      .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
+      .mockResolvedValue(undefined)
+      .mockRejectedValueOnce(new Error('failure one'))
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('failure three'));
+    const props = render({ messages: [one, two, three], onForward });
+    choose();
+    await act(async () => confirm().props.onPress());
+    expect(summary()).toBe('1 sent, 2 unconfirmed.');
+    const keys = new Map(
+      onForward.mock.calls.map(call => [call[0].id, call[2]]),
+    );
+    await act(async () => confirm().props.onPress());
+    expect(onForward.mock.calls.map(call => call[0].id)).toEqual([
+      'one',
+      'two',
+      'three',
+      'one',
+      'three',
+    ]);
+    expect(onForward.mock.calls[3][2]).toBe(keys.get('one'));
+    expect(onForward.mock.calls[4][2]).toBe(keys.get('three'));
+    expect(props.onClose).toHaveBeenCalledWith(true);
   });
 });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aiContextReferencesSchema } from "./ai-context.js";
+import { messageContextReferencesSchema } from "./ai-context.js";
 import { workspaceContextSchema } from "./workspace-discussion-contract.js";
 import {
   avatar3dCostVersion,
@@ -56,7 +56,7 @@ export const accountDeletionSchema = z.object({
 
 export const messageSchema = z.object({
   content: z.string().trim().max(2000),
-  contextRefs: aiContextReferencesSchema,
+  contextRefs: messageContextReferencesSchema,
   attachmentIds: z.array(z.string().uuid()).max(6).optional().default([]),
   stickerId: z.string().uuid().optional(),
   butlerContextReset: z.boolean().optional(),
@@ -65,6 +65,11 @@ export const messageSchema = z.object({
   contentPreviewContext: z.object({ id: z.string().uuid(), revision: z.number().int().min(1) }).strict().optional(),
   clientMessageId: z.string().uuid().optional(),
   replyToMessageId: z.string().uuid().optional(),
+  mentions: z.array(z.object({
+    userId: z.union([z.literal("all"), z.string().uuid().transform(value => value.toLowerCase())]),
+    start: z.number().int().min(0).max(2000),
+    end: z.number().int().min(0).max(2000),
+  }).strict()).max(20).optional(),
   clientContext: z.object({
     currentPage: z.string().trim().min(1).max(120).optional(),
     language: z.enum(["zh", "en"]).optional(),
@@ -103,8 +108,14 @@ export const messageSchema = z.object({
 });
 
 export const threadPreferencesSchema = z.object({
-  muted: z.boolean(),
-});
+  muted: z.boolean().optional(),
+  pinned: z.boolean().optional(),
+  manualUnread: z.boolean().optional(),
+  baseRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+}).strict().refine(
+  ({ muted, pinned, manualUnread }) => muted !== undefined || pinned !== undefined || manualUnread !== undefined,
+  "Provide at least one conversation preference",
+);
 
 export const stationConfigSchema = z.object({
   language: z.enum(["zh", "en"]).optional(),

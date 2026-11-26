@@ -411,6 +411,22 @@ npm run db:migrate
 
 迁移必须使用当前 systemd 服务使用的同一份生产环境文件。不要手工修改表来代替迁移。
 
+数据库包含 083 时，逻辑恢复到不同 PostgreSQL 集群需要在停写、尚未开放 API 的恢复库清除三个同步印记。它们引用源集群事务编号。核对目标库名后，用表所有者或具备同等权限的运维账号，在一次事务中执行以下操作。清理会话印记时暂时停用自动更新时间触发器，保留原会话活动时间，失败时整笔事务及触发器状态一起回滚。
+
+```sql
+BEGIN;
+UPDATE chat_messages SET sync_created_xid = NULL, sync_changed_xid = NULL
+WHERE sync_created_xid IS NOT NULL OR sync_changed_xid IS NOT NULL;
+ALTER TABLE chat_threads DISABLE TRIGGER trg_chat_threads_touch_updated_at;
+UPDATE chat_threads SET sync_history_xid = NULL WHERE sync_history_xid IS NOT NULL;
+ALTER TABLE chat_threads ENABLE TRIGGER trg_chat_threads_touch_updated_at;
+COMMIT;
+```
+
+确认三个印记列均已清空，再复核消息和附件、会话历史版本与更新时间、群成员权限及该触发器的启用状态。
+
+逻辑恢复或回到更早的时间点后，在启动 API 前更新 `CHAT_SYNC_CURSOR_EPOCH` 为此次恢复专用且从未使用过的新值。各 API 进程配置要一致。旧游标应返回 409 `CHAT_SYNC_CURSOR_RESET`，客户端重建最近消息窗口。按隔离压测方式再验证新消息能被新游标读取。清理印记会写入包含印记的行，实际数据量与耗时需在恢复副本测量。
+
 036升级事故不能仅切回旧03：旧制品缺036文件会使ready503，旧建站接口也不理解新审批。已有新写入时优先保留36前向修复；停写窗口内回退及数据边界见[正式AI升级准备](reviews/2026-10-12-production-ai-upgrade.md)。
 
 ### 7. 启动并验证

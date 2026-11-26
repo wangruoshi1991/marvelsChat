@@ -1,14 +1,18 @@
 export type AIContextReference = {
-  kind:
-    | 'chat-message'
-    | 'station-album'
-    | 'station-diary'
-    | 'station-photo'
-    | 'station-file';
   id: string;
   version?: string;
   title?: string;
-};
+} & (
+  | { kind: 'chat-image'; messageId: string }
+  | {
+      kind:
+        | 'chat-message'
+        | 'station-album'
+        | 'station-diary'
+        | 'station-photo'
+        | 'station-file';
+    }
+);
 
 export type AITaskStatus =
   | 'queued'
@@ -66,6 +70,7 @@ export function isContextReference(
   return (
     [
       'chat-message',
+      'chat-image',
       'station-album',
       'station-diary',
       'station-photo',
@@ -73,6 +78,8 @@ export function isContextReference(
     ].includes(ref.kind) &&
     typeof ref.id === 'string' &&
     ref.id.length > 0 &&
+    (ref.kind !== 'chat-image' ||
+      (typeof ref.messageId === 'string' && ref.messageId.length > 0)) &&
     (ref.kind !== 'station-file' ||
       (typeof ref.version === 'string' && ref.version.length > 0)) &&
     (ref.version === undefined || typeof ref.version === 'string') &&

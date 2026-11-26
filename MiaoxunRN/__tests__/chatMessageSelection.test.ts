@@ -23,7 +23,9 @@ const message = (
   content: `Message ${id}`,
   ...overrides,
 });
-const attachment = (kind: ChatAttachmentDTO['kind']): ChatAttachmentDTO => ({
+const attachment = (
+  kind: Exclude<ChatAttachmentDTO['kind'], 'location'>,
+): ChatAttachmentDTO => ({
   id: kind,
   kind,
   filename: `${kind}.bin`,
@@ -76,6 +78,7 @@ describe('chat message multiselect', () => {
     { recalledAt: 'now' },
     { content: '  ' },
     { metadata: { sticker: { id: 'sticker' } } },
+    { metadata: { forwarded: true, mergedForward: { itemCount: 2 } } },
     { metadata: { contentPreview: {} } as ChatMessage['metadata'] },
     { metadata: { contentPreviewContext: {} } as ChatMessage['metadata'] },
     { metadata: { workspaceContext: {} } as ChatMessage['metadata'] },
@@ -117,6 +120,9 @@ describe('chat message multiselect', () => {
           thread('source', 'direct'),
           direct,
           group,
+          { ...thread('removed', 'group'), groupMembershipStatus: 'removed' },
+          { ...thread('left', 'group'), groupMembershipStatus: 'left' },
+          { ...thread('legacy-left', 'group'), status: '已退出群聊' },
           thread('agent', 'direct', 'agent-id'),
           thread('workspace', 'agent'),
         ],

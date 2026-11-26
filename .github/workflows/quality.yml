@@ -162,6 +162,12 @@ jobs:
           - suite: chat-message-search
             test: test/chat-message-search-postgres.test.js
             feature_env: RUN_CHAT_MESSAGE_SEARCH_POSTGRES
+          - suite: chat-message-batch-delete
+            test: test/chat-message-batch-delete-postgres.test.js
+            feature_env: RUN_CHAT_MESSAGE_BATCH_DELETE_POSTGRES
+          - suite: chat-typing
+            test: test/chat-typing-postgres.test.js
+            feature_env: RUN_CHAT_TYPING_POSTGRES
           - suite: custom-stickers
             test: test/custom-stickers-postgres.test.js
             feature_env: RUN_CUSTOM_STICKERS_POSTGRES

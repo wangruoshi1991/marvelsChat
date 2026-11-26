@@ -39,6 +39,7 @@ type AssistRequest = {
   point?: AIAssistPoint;
   sourceId?: string;
   hapticOnOpen?: boolean;
+  keepOpenOnStationaryRelease?: boolean;
 };
 type ActiveRequest = AssistRequest & {
   point: AIAssistPoint;
@@ -263,7 +264,7 @@ export function AIAssistProvider({
       if (requestRef.current !== current || action.available === false) return;
       triggerAIAssistHaptic('confirmation');
       dismiss();
-      action.onSelect(current.object);
+      action.onSelect(current.object, current.point);
     },
     [dismiss],
   );
@@ -283,7 +284,8 @@ export function AIAssistProvider({
       const action = targetAt(current, point);
       if (movedRef.current && action && action.available !== false)
         select(current, action);
-      else dismiss();
+      else if (movedRef.current || !current.keepOpenOnStationaryRelease)
+        dismiss();
     },
     [dismiss, select, targetAt],
   );

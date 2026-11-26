@@ -1,12 +1,15 @@
-import { messageMenuGeometry } from '../src/features/messages/messageMenuGeometry';
+import {
+  messageMenuGeometry,
+  messageMenuHeight,
+} from '../src/features/messages/messageMenuGeometry';
 
 test('long-press arrow stays aligned after the menu is clamped on a narrow screen', () => {
   const frame = { x: 0, y: 100, width: 320, height: 500 };
   const message = { x: 10, y: 220, width: 300, height: 96 };
   const mine = messageMenuGeometry({ x: 300, y: 260 }, true, message, frame);
   const other = messageMenuGeometry({ x: 20, y: 260 }, false, message, frame);
-  expect(mine.x).toBe(24);
-  expect(Math.abs(mine.x + mine.arrowLeft + 6.5 - 300)).toBeLessThan(7);
+  expect(mine.x).toBe(12);
+  expect(Math.abs(mine.x + mine.arrowLeft + 6.5 - 300)).toBeLessThan(8);
   expect(other.x).toBe(12);
   expect(other.arrowLeft).toBeGreaterThanOrEqual(14);
 });
@@ -26,7 +29,7 @@ test('menu opens below a bottom message without covering its sender row', () => 
   expect(position.y - 7).toBeGreaterThan(message.y - frame.y + message.height);
 });
 
-test('menu opens above an upper-half message when enough rows fit', () => {
+test('menu opens above an upper-half message when the toolbar fits', () => {
   const frame = { x: 0, y: 120, width: 393, height: 800 };
   const message = { x: 0, y: 470, width: 393, height: 82 };
   const position = messageMenuGeometry(
@@ -37,11 +40,13 @@ test('menu opens above an upper-half message when enough rows fit', () => {
   );
 
   expect(position.arrowPlacement).toBe('bottom');
-  expect(position.y).toBe(286);
-  expect(position.y + 56 + 7).toBeLessThanOrEqual(message.y - frame.y);
+  expect(position.y).toBe(270);
+  expect(position.y + position.height + 7).toBeLessThanOrEqual(
+    message.y - frame.y,
+  );
 });
 
-test('menu opens on the side with room for more rows in a compact message area', () => {
+test('menu keeps its preferred side even if the opposite side has more room', () => {
   const frame = { x: 0, y: 120, width: 393, height: 420 };
   const message = { x: 0, y: 275, width: 393, height: 72 };
   const position = messageMenuGeometry(
@@ -51,11 +56,11 @@ test('menu opens on the side with room for more rows in a compact message area',
     frame,
   );
 
-  expect(position.arrowPlacement).toBe('top');
-  expect(position.y - 7).toBeGreaterThan(message.y - frame.y + message.height);
+  expect(position.arrowPlacement).toBe('bottom');
+  expect(position.y + position.height + 7).toBeLessThan(message.y - frame.y);
 });
 
-test('keeps a multi-row menu inside the available space on either side of a message', () => {
+test('keeps the toolbar inside the available space on either side of a message', () => {
   const frame = { x: 16, y: 120, width: 288, height: 300 };
   const above = messageMenuGeometry(
     { x: 288, y: 308 },
@@ -65,7 +70,7 @@ test('keeps a multi-row menu inside the available space on either side of a mess
   );
   expect(above.anchored).toBe(true);
   expect(above.x + above.menuWidth).toBeLessThanOrEqual(frame.width - 12);
-  expect(frame.height - above.bottom! - above.maxHeight).toBe(8);
+  expect(above.y).toBeGreaterThanOrEqual(8);
 
   const below = messageMenuGeometry(
     { x: 48, y: 181 },
@@ -74,25 +79,25 @@ test('keeps a multi-row menu inside the available space on either side of a mess
     frame,
   );
   expect(below.anchored).toBe(true);
-  expect(below.y + below.maxHeight).toBe(frame.height - 8);
+  expect(below.y + below.height).toBeLessThanOrEqual(frame.height - 8);
 });
 
-test('keeps the full translation menu visible above a message near the composer', () => {
+test('keeps the toolbar visible above a message near the composer', () => {
   const frame = { x: 0, y: 100, width: 412, height: 720 };
-  const message = { x: 209, y: 625, width: 187, height: 46 };
+  const message = { x: 209, y: 719, width: 187, height: 46 };
   const position = messageMenuGeometry(
-    { x: 320, y: 650 },
+    { x: 320, y: 740 },
     true,
     message,
     frame,
   );
 
   expect(position.arrowPlacement).toBe('bottom');
-  expect(position.maxHeight).toBeGreaterThan(320);
-  expect(position.bottom).toBe(frame.height - (message.y - frame.y) + 8);
+  expect(position.height).toBe(messageMenuHeight);
+  expect(position.y + position.height).toBe(message.y - frame.y - 8);
 });
 
-test('uses the available message area without an arrow when neither side fits a row', () => {
+test('uses the available message area without an arrow when neither side fits the toolbar', () => {
   const frame = { x: 0, y: 0, width: 320, height: 180 };
   const position = messageMenuGeometry(
     { x: 180, y: 90 },
@@ -100,6 +105,34 @@ test('uses the available message area without an arrow when neither side fits a 
     { x: 60, y: 30, width: 250, height: 120 },
     frame,
   );
-  expect(position).toMatchObject({ anchored: false, y: 8, maxHeight: 164 });
-  expect(position.bottom).toBeUndefined();
+  expect(position).toMatchObject({
+    anchored: false,
+    y: 8,
+    height: messageMenuHeight,
+  });
+});
+
+test('allows room for larger text while preserving the toolbar anchor', () => {
+  const frame = { x: 0, y: 0, width: 390, height: 300 };
+  const message = { x: 32, y: 102, width: 200, height: 50 };
+  const point = { x: 90, y: 130 };
+
+  const regular = messageMenuGeometry(point, false, message, frame);
+  const larger = messageMenuGeometry(point, false, message, frame, 2);
+
+  expect(regular.arrowPlacement).toBe('bottom');
+  expect(larger).toMatchObject({ anchored: true, arrowPlacement: 'top' });
+  expect(larger.height).toBeGreaterThan(regular.height);
+});
+
+test('keeps a 44-point toolbar target in a short message area', () => {
+  const position = messageMenuGeometry(
+    { x: 90, y: 202 },
+    false,
+    { x: 32, y: 190, width: 150, height: 40 },
+    { x: 0, y: 180, width: 320, height: 48 },
+    2,
+  );
+
+  expect(position).toMatchObject({ anchored: false, y: 1, height: 46 });
 });

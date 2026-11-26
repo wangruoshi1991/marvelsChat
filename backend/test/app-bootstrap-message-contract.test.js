@@ -18,6 +18,7 @@ test("cold-start bootstrap projects conversation history through the public mess
     senderType: "agent",
     senderName: "妙管家",
     content: "好的。",
+    historyRevision: 1,
     createdAt: "2026-10-14T00:00:00.000Z",
     metadata: {
       provider: "private-provider",
@@ -49,7 +50,8 @@ test("cold-start bootstrap projects conversation history through the public mess
     getPublishedCatalog: async () => ({ products: [], entitlements: [], catalogRevision: "test-revision", catalogStatus: "ready" }),
     getBootstrap: async () => ({
       source: "postgresql",
-      messagesByThread: { "thread-id": [stored] },
+      threads: [{ id: "thread-id", historyRevision: 1 }],
+      messagesByThread: { "thread-id": [{ ...stored, id: "old-message-id", historyRevision: 0 }, stored] },
     }),
     chatMessageText: { translate: true, transcribe: false },
   });
@@ -64,8 +66,14 @@ test("cold-start bootstrap projects conversation history through the public mess
     },
   );
 
+  assert.equal(payload.data.messagesByThread["thread-id"].length, 1);
   const [message] = payload.data.messagesByThread["thread-id"];
   assert.deepEqual(payload.data.chatMessageText, { translate: true, transcribe: false });
+  assert.equal(payload.data.chatTypingEnabled, true);
+  assert.equal(payload.data.chatMergedForwardEnabled, true);
+  assert.equal(payload.data.chatThreadManagementEnabled, true);
+  assert.equal(payload.data.chatHistoryFiltersEnabled, true);
+  assert.equal(payload.data.chatGroupManagementEnabled, true);
   assert.equal(message.id, stored.id);
   assert.equal(message.metadata.provider, undefined);
   assert.equal(message.metadata.tokenUsage, undefined);
@@ -118,7 +126,7 @@ test("opening a friend conversation uses the same public message contract as his
   assert.doesNotMatch(JSON.stringify(payload), /private-owner|private-fingerprint|"source"/);
 });
 
-test("incremental app sync exposes the route and filters threads by updatedAfter", async () => {
+test("incremental app sync includes both updated threads and account-local deletions", async () => {
   const routes = new Map();
   const app = Object.fromEntries(
     ["get", "post", "patch", "delete"].map((method) => [
@@ -127,6 +135,7 @@ test("incremental app sync exposes the route and filters threads by updatedAfter
     ]),
   );
   const registered = [{ key: "demo-agent", published: true, identity: { key: "demo-agent" } }];
+  const snapshotReads = [];
   let observedUpdatedAfter;
   registerAppRoutes(app, {
     authenticate: (_req, _res, next) => next(),
@@ -139,14 +148,21 @@ test("incremental app sync exposes the route and filters threads by updatedAfter
       observedUpdatedAfter = updatedAfter;
       return ["updated-thread"];
     },
-    listUserThreads: async () => [
-      { id: "updated-thread", title: "已更新" },
-      { id: "old-thread", title: "旧线程" },
-    ],
-    listUserMessages: async () => ({
-      "updated-thread": [{ id: "message-1", threadId: "updated-thread", senderType: "agent", senderName: "演示", content: "已更新", metadata: {} }],
-      "old-thread": [{ id: "message-2", threadId: "old-thread", senderType: "agent", senderName: "演示", content: "旧消息", metadata: {} }],
-    }),
+    listUserThreads: async () => {
+      snapshotReads.push("threads");
+      return [
+        { id: "updated-thread", title: "已更新" },
+        { id: "old-thread", title: "旧线程", historyRevision: 1 },
+      ];
+    },
+    listUserMessages: async () => {
+      snapshotReads.push("messages");
+      return {
+        "updated-thread": [{ id: "message-1", threadId: "updated-thread", senderType: "agent", senderName: "演示", content: "已更新", metadata: {} }],
+        "old-thread": [{ id: "message-2", threadId: "old-thread", senderType: "user", senderName: "演示", content: "旧消息", historyRevision: 0, metadata: {} }],
+      };
+    },
+    listDeletedUserMessages: async () => ({ "old-thread": ["deleted-message"] }),
     listUserNotifications: async () => [],
     getUnreadNotices: async () => 0,
     getPublishedCatalog: async () => ({ products: [{ id: "product-1" }], entitlements: [], catalogRevision: "revision-1", catalogStatus: "ready" }),
@@ -160,9 +176,69 @@ test("incremental app sync exposes the route and filters threads by updatedAfter
     { json: (value) => { payload = value; } },
   );
   assert.equal(observedUpdatedAfter, "2026-10-29T00:00:00.000Z");
+  assert.deepEqual(snapshotReads, ["messages", "threads"]);
+  assert.equal(payload.data.chatBatchDeleteEnabled, true);
+  assert.equal(payload.data.chatTypingEnabled, true);
+  assert.equal(payload.data.chatMergedForwardEnabled, true);
+  assert.equal(payload.data.chatThreadManagementEnabled, true);
+  assert.equal(payload.data.chatHistoryFiltersEnabled, true);
+  assert.equal(payload.data.chatGroupManagementEnabled, true);
+  assert.deepEqual(payload.data.deletedMessageIdsByThread, { "old-thread": ["deleted-message"] });
   assert.deepEqual(payload.data.chatMessageText, { translate: false, transcribe: true });
-  assert.deepEqual(payload.data.threads.map((thread) => thread.id), ["updated-thread"]);
-  assert.deepEqual(Object.keys(payload.data.messagesByThread), ["updated-thread"]);
+  assert.deepEqual(payload.data.threads.map((thread) => thread.id), ["updated-thread", "old-thread"]);
+  assert.deepEqual(Object.keys(payload.data.messagesByThread), ["updated-thread", "old-thread"]);
+  assert.deepEqual(payload.data.messagesByThread["old-thread"], []);
   assert.deepEqual(payload.data.agents.registered.map((agent) => agent.key), ["demo-agent"]);
   assert.equal(payload.data.products[0].id, "product-1");
+});
+
+test("paged chat sync projects requested threads at the latest history revision", async () => {
+  const routes = new Map();
+  const app = Object.fromEntries(["get", "post", "patch", "delete"].map(method => [
+    method, (path, ...handlers) => routes.set(`${method} ${path}`, handlers.at(-1)),
+  ]));
+  const thread = { id: "thread-id", historyRevision: 2 };
+  const current = { id: "current", threadId: thread.id, historyRevision: 2, senderType: "user", content: "Current" };
+  const stale = { ...current, id: "stale", historyRevision: 1, content: "Before clear" };
+  registerAppRoutes(app, {
+    authenticate: (_req, _res, next) => next(),
+    asyncHandler: handler => handler,
+    getOnlineUserIds: () => [],
+    sendPresenceChanged: () => undefined,
+    readOrdinaryChatSyncPage: async (userId, cursor) => {
+      assert.equal(userId, "user-id");
+      assert.equal(cursor, "presented-cursor");
+      return {
+        threadIds: [thread.id], nextCursor: "next-cursor", hasMore: true,
+        messagesByThread: { [thread.id]: [stale, current] },
+        updatedMessagesByThread: { [thread.id]: [stale] },
+        deletedMessageIdsByThread: { [thread.id]: ["deleted"] },
+      };
+    },
+    listUserThreads: async (userId, onlineUserIds, threadIds) => {
+      assert.equal(userId, "user-id");
+      assert.deepEqual(onlineUserIds, []);
+      assert.deepEqual(threadIds, [thread.id]);
+      return [thread];
+    },
+  });
+  let response;
+  const res = {
+    set(name, value) {
+      assert.equal(name, "Cache-Control");
+      assert.equal(value, "private, no-store");
+      return res;
+    },
+    json(value) { response = value.data; },
+  };
+  await routes.get("get /api/app/chat-sync")(
+    { user: { id: "user-id" }, query: { cursor: "presented-cursor" } }, res,
+  );
+  assert.equal(response.nextCursor, "next-cursor");
+  assert.equal(response.hasMore, true);
+  assert.deepEqual(response.threads, [thread]);
+  assert.deepEqual(response.messagesByThread[thread.id].map(({ id }) => id), ["current"]);
+  assert.deepEqual(response.updatedMessagesByThread[thread.id], []);
+  assert.deepEqual(response.deletedMessageIdsByThread, { [thread.id]: ["deleted"] });
+  assert.equal("threadIds" in response, false);
 });

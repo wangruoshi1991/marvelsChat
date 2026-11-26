@@ -19,6 +19,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import { voiceDurationLabel } from '../../services/chatVoiceAudio';
+import { triggerHaptic } from '../../shared/haptics';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
@@ -36,17 +37,65 @@ export type VoiceComposerControls = Omit<ChatVoiceControls, 'start'> & {
 type Intent = 'review' | 'cancel' | 'lock';
 type Point = { x: number; y: number };
 const gestureDistance = 60;
+const gestureReturnSlop = 8;
+export const voiceHoldDelayMs = 180;
 
 function point({ nativeEvent }: GestureResponderEvent): Point {
   return { x: nativeEvent.pageX, y: nativeEvent.pageY };
 }
 
-function intentBetween(origin: Point, position: Point): Intent {
+function intentBetween(
+  origin: Point,
+  position: Point,
+  previous: Intent,
+): Intent {
   const up = origin.y - position.y;
   const left = origin.x - position.x;
+  if (
+    previous === 'cancel' &&
+    up >= gestureDistance - gestureReturnSlop &&
+    up + gestureReturnSlop >= Math.abs(left)
+  )
+    return previous;
+  if (
+    previous === 'lock' &&
+    left >= gestureDistance - gestureReturnSlop &&
+    left + gestureReturnSlop >= Math.abs(up)
+  )
+    return previous;
   if (up >= gestureDistance && up >= Math.abs(left)) return 'cancel';
   if (left >= gestureDistance && left > Math.abs(up)) return 'lock';
   return 'review';
+}
+
+export function ChatVoiceDraft({
+  controls,
+  palette,
+  language,
+  borderColor,
+  disabled,
+}: {
+  controls: VoiceComposerControls;
+  palette: Palette;
+  language: Language;
+  borderColor: string;
+  disabled: boolean;
+}) {
+  const { recordingId, durationMs, status, discard, upload } = controls;
+  return recordingId ? (
+    <VoiceDraft
+      key={recordingId}
+      recordingId={recordingId}
+      durationMs={durationMs}
+      status={status}
+      palette={palette}
+      t={(zh, en) => textFor(language, zh, en)}
+      border={{ backgroundColor: palette.input, borderColor }}
+      disabled={disabled}
+      discard={discard}
+      upload={upload}
+    />
+  ) : null;
 }
 
 function VoiceDraft({
@@ -91,7 +140,7 @@ function VoiceDraft({
     : t('试听录音', 'Preview recording');
   const previewColor = retry ? palette.rose : palette.mint;
   return (
-    <View style={[s.draft, border]} testID="chat-voice-draft">
+    <View style={s.draft} testID="chat-voice-draft">
       <View style={s.draftRow}>
         <Pressable
           style={s.action}
@@ -106,7 +155,7 @@ function VoiceDraft({
           <Trash2 size={18} color={palette.secondaryText} />
         </Pressable>
         <Pressable
-          style={s.preview}
+          style={[s.preview, border]}
           testID="chat-voice-preview"
           accessibilityRole="button"
           accessibilityLabel={previewLabel}
@@ -131,11 +180,14 @@ function VoiceDraft({
             <Play size={17} color={previewColor} />
           )}
           <Text numberOfLines={1} style={[s.time, { color: palette.text }]}>
-            {voiceDurationLabel(durationMs)}
+            {t('试听', 'Preview')} {voiceDurationLabel(durationMs)}
           </Text>
         </Pressable>
         <Pressable
-          style={s.action}
+          style={[
+            s.send,
+            { borderColor: uploadFailed ? palette.rose : palette.border },
+          ]}
           testID="chat-voice-send"
           accessibilityRole="button"
           accessibilityLabel={
@@ -149,6 +201,7 @@ function VoiceDraft({
           }}
           disabled={disabled || uploading}
           onPress={() => {
+            if (disabled || uploading) return;
             preview.stop();
             upload().catch(() => undefined);
           }}
@@ -160,6 +213,13 @@ function VoiceDraft({
           ) : (
             <Send size={19} color={palette.mint} />
           )}
+          <Text style={[s.sendLabel, { color: palette.text }]}>
+            {uploading
+              ? t('发送中', 'Sending')
+              : uploadFailed
+              ? t('重试', 'Retry')
+              : t('发送', 'Send')}
+          </Text>
         </Pressable>
       </View>
       {uploadFailed || previewError ? (
@@ -192,8 +252,18 @@ export function ChatVoiceInput({
   const gesture = useRef<{
     origin: Point;
     latest: Point;
+    intent: Intent;
     cancelled: boolean;
+    started: boolean;
+    timer?: ReturnType<typeof setTimeout>;
   } | null>(null);
+  useEffect(
+    () => () => {
+      clearTimeout(gesture.current?.timer);
+      gesture.current = null;
+    },
+    [],
+  );
   useEffect(() => {
     let mounted = true;
     AccessibilityInfo.isScreenReaderEnabled?.()
@@ -220,7 +290,6 @@ export function ChatVoiceInput({
     finish,
     lock,
     discard,
-    upload,
     recordingId,
   } = controls;
   const border = { backgroundColor: palette.input, borderColor };
@@ -229,19 +298,12 @@ export function ChatVoiceInput({
     status === 'preparing' || status === 'finishing' || status === 'uploading';
   if (recordingId && ['ready', 'failed', 'uploading'].includes(status)) {
     return (
-      <VoiceDraft
-        key={recordingId}
-        {...{
-          recordingId,
-          durationMs,
-          status,
-          palette,
-          t,
-          border,
-          disabled,
-          discard,
-          upload,
-        }}
+      <ChatVoiceDraft
+        controls={controls}
+        palette={palette}
+        language={language}
+        borderColor={borderColor}
+        disabled={disabled}
       />
     );
   }
@@ -305,7 +367,7 @@ export function ChatVoiceInput({
           </Text>
           {recording ? (
             <Text style={[s.time, { color: palette.secondaryText }]}>
-              {voiceDurationLabel(durationMs)}
+              {recordingDurationLabel(durationMs)}
             </Text>
           ) : null}
         </Pressable>
@@ -340,15 +402,34 @@ export function ChatVoiceInput({
       accessible
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityValue={
+        recording ? { text: recordingDurationLabel(durationMs) } : undefined
+      }
       accessibilityState={{ busy, disabled }}
       onAccessibilityTap={activate}
       style={[s.row, border, cancelling && { borderColor: palette.rose }]}
       onStartShouldSetResponder={() => !disabled && !busy && !recording}
       onResponderGrant={event => {
+        if (disabled || busy || recording) return;
+        clearTimeout(gesture.current?.timer);
         const origin = point(event);
-        gesture.current = { origin, latest: origin, cancelled: false };
+        const session = {
+          origin,
+          latest: origin,
+          intent: 'review' as Intent,
+          cancelled: false,
+          started: false,
+        };
         setIntent('review');
-        start('hold');
+        gesture.current = {
+          ...session,
+          timer: setTimeout(() => {
+            const current = gesture.current;
+            if (!current || current.cancelled) return;
+            current.started = true;
+            start('hold');
+          }, voiceHoldDelayMs),
+        };
       }}
       onResponderMove={event => {
         const session = gesture.current;
@@ -356,17 +437,23 @@ export function ChatVoiceInput({
         if ((event.nativeEvent.touches?.length ?? 1) > 1)
           session.cancelled = true;
         session.latest = point(event);
-        setIntent(
-          session.cancelled
-            ? 'cancel'
-            : intentBetween(session.origin, session.latest),
-        );
+        const next = session.cancelled
+          ? 'cancel'
+          : intentBetween(session.origin, session.latest, session.intent);
+        if (!session.started && next !== 'review') session.cancelled = true;
+        if (session.intent !== next) {
+          session.intent = next;
+          if (recording && next !== 'review') triggerHaptic('hover');
+          setIntent(next);
+        }
       }}
       onResponderRelease={event => {
         const session = gesture.current;
         gesture.current = null;
         setIntent('review');
         if (!session) return;
+        clearTimeout(session.timer);
+        if (!session.started) return;
         const release = point(event);
         const validRelease =
           Number.isFinite(release.x) && Number.isFinite(release.y);
@@ -375,14 +462,20 @@ export function ChatVoiceInput({
           : intentBetween(
               session.origin,
               validRelease ? release : session.latest,
+              session.intent,
             );
-        if (outcome === 'lock' && lock()) return;
+        if (outcome === 'lock' && lock()) {
+          triggerHaptic('confirmation');
+          return;
+        }
         finish(outcome === 'cancel').catch(() => undefined);
       }}
       onResponderTerminate={() => {
+        const session = gesture.current;
+        clearTimeout(session?.timer);
         gesture.current = null;
         setIntent('review');
-        finish(true).catch(() => undefined);
+        if (session?.started) finish(true).catch(() => undefined);
       }}
     >
       {busy ? (
@@ -392,16 +485,22 @@ export function ChatVoiceInput({
       ) : (
         <Mic size={16} color={cancelling ? palette.rose : palette.mint} />
       )}
-      <Text numberOfLines={1} style={[s.statusLabel, { color: statusColor }]}>
-        {display}
-      </Text>
-      {recording ? (
-        <Text style={[s.time, { color: palette.secondaryText }]}>
-          {voiceDurationLabel(durationMs)}
-        </Text>
-      ) : null}
+      <View style={s.recordingCopy}>
+        {recording ? (
+          <Text style={[s.statusLabel, { color: statusColor }]}>
+            {t('录音中', 'Recording')} {recordingDurationLabel(durationMs)}
+          </Text>
+        ) : null}
+        <Text style={[s.statusLabel, { color: statusColor }]}>{display}</Text>
+      </View>
     </View>
   );
+}
+
+function recordingDurationLabel(durationMs: number) {
+  return durationMs < 1000
+    ? '0:00'
+    : voiceDurationLabel(Math.floor(durationMs / 1000) * 1000);
 }
 
 const s = StyleSheet.create({
@@ -416,8 +515,8 @@ const s = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: 5,
   },
-  draft: { flex: 1, borderRadius: 12, borderWidth: 1, minHeight: 44 },
-  draftRow: { flexDirection: 'row', alignItems: 'center' },
+  draft: { minHeight: 44 },
+  draftRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   talk: {
     minHeight: 44,
     flex: 1,
@@ -440,7 +539,23 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 8,
   },
+  send: {
+    minHeight: 44,
+    minWidth: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+  },
+  sendLabel: { fontSize: 13, fontWeight: '600' },
+  recordingCopy: { flexShrink: 1, alignItems: 'center', paddingVertical: 4 },
   statusLabel: { flexShrink: 1, fontSize: 12 },
   time: { fontSize: 12, fontVariant: ['tabular-nums'], flexShrink: 1 },
   notice: { textAlign: 'center', fontSize: 11, paddingBottom: 5 },

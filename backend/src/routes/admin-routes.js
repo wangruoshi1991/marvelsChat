@@ -54,14 +54,6 @@ import { listAdminPage } from "../admin-list-repository.js";
 import { z } from "zod";
 
 const operationsWindowSchema = z.object({ days: z.coerce.number().int().refine(value => [7, 30, 90].includes(value)).default(30) }).strict();
-const operationsTaskQuerySchema = z.object({
-  agentId: z.string().trim().min(1).max(120).optional(),
-  userId: z.string().uuid().optional(),
-  status: z.enum(["queued", "running", "waiting_input", "awaiting_confirmation", "succeeded", "failed", "interrupted", "cancelling", "cancelled"]).optional(),
-  from: z.string().datetime({ offset: true }).optional(),
-  to: z.string().datetime({ offset: true }).optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-}).strict();
 const operationsMutationSchema = z.object({ idempotencyKey: z.string().trim().min(8).max(160) }).strict();
 
 function accountMutationRequest(req, operation, input = {}) {
@@ -180,7 +172,7 @@ export function registerAdminRoutes(
     authenticate,
     requireAdmin("tasks:read"),
     asyncHandler(async (req, res) => {
-      res.json({ data: { items: await listAdminTasks(operationsTaskQuerySchema.parse(req.query)) } });
+      res.json({ data: { items: await listAdminTasks(req.query) } });
     }),
   );
 

@@ -1,14 +1,27 @@
-import { Dispatch, SetStateAction, useEffect, useRef, useState } from 'react';
+import {
+  Dispatch,
+  SetStateAction,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { MessageDTO, PresenceMode } from '../../models/api';
 import { buildRealtimeUrl } from '../../services/apiClient';
+import { isConversationState } from '../../services/api/messageApi';
 import { realtimeReconnectDelaysMs } from './sessionDefaults';
 import {
   applyPresenceToRelationships,
+  applyThreadState,
+  isOrdinaryConversation,
   mapMessage,
-  mergeMessages,
+  mergeThreadMessageActivity,
   mergeThreadState,
+  rememberHistoryCorrections,
+  sortThreadsByActivity,
 } from './sessionMappers';
 import { ChatThread, RealtimeStatus, RelationshipsState } from './sessionTypes';
+import { useRealtimeTyping } from './useRealtimeTyping';
 
 export type RealtimeNotificationNotice = {
   id: string | null;
@@ -20,9 +33,18 @@ export type RealtimeNotificationNotice = {
 type RealtimeChannelOptions = {
   token: string;
   userId?: string;
+  chatTypingEnabled: boolean;
+  chatHistoryPaginationEnabled: boolean;
+  canPublishTyping: boolean;
+  isCurrentSession: () => boolean;
   refreshNotifications: () => Promise<void>;
   refreshRelationships: () => Promise<void>;
-  incrementalSync: (showError?: boolean) => Promise<void>;
+  incrementalSync: (
+    showError?: boolean,
+    syncAfterPending?: boolean,
+  ) => Promise<void>;
+  invalidateGroupChatDetails: () => void;
+  applyDeletedMessages: (threadId: string, messageIds: string[]) => void;
   setThreads: Dispatch<SetStateAction<ChatThread[]>>;
   setRelationships: Dispatch<SetStateAction<RelationshipsState>>;
   setUserPresenceMode: (presenceMode: PresenceMode) => void;
@@ -34,9 +56,15 @@ type RealtimeChannelOptions = {
 export function useRealtimeChannel({
   token,
   userId,
+  chatTypingEnabled,
+  chatHistoryPaginationEnabled,
+  canPublishTyping,
+  isCurrentSession,
   refreshNotifications,
   refreshRelationships,
   incrementalSync,
+  invalidateGroupChatDetails,
+  applyDeletedMessages,
   setThreads,
   setRelationships,
   setUserPresenceMode,
@@ -44,8 +72,45 @@ export function useRealtimeChannel({
 }: RealtimeChannelOptions) {
   const [realtimeStatus, setRealtimeStatus] =
     useState<RealtimeStatus>('disconnected');
-  const realtimeSocketRef = useRef<WebSocket | null>(null);
+  const realtimeSocketRef = useRef<{ socket: WebSocket; token: string } | null>(
+    null,
+  );
   const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const sendTypingFrame = useCallback(
+    (threadId: string, active: boolean) => {
+      const connection = realtimeSocketRef.current;
+      if (
+        !userId ||
+        !isCurrentSession() ||
+        connection?.token !== token ||
+        connection.socket.readyState !== WebSocket.OPEN
+      )
+        return false;
+
+      try {
+        connection.socket.send(
+          JSON.stringify({ type: 'thread.typing', threadId, active }),
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [isCurrentSession, token, userId],
+  );
+  const {
+    typingSnapshot,
+    setTypingThread,
+    reportTyping,
+    receiveTyping,
+    resetTyping,
+  } = useRealtimeTyping({
+    enabled: chatTypingEnabled,
+    canPublish: canPublishTyping,
+    userId,
+    sendFrame: sendTypingFrame,
+  });
 
   useEffect(() => {
     if (!token) {
@@ -73,18 +138,24 @@ export function useRealtimeChannel({
       const socket = new WebSocket(buildRealtimeUrl('/api/realtime'), [
         `miaoxun.auth.${token}`,
       ]);
-      realtimeSocketRef.current = socket;
+      realtimeSocketRef.current = { socket, token };
 
       socket.onopen = () => {
+        if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
+          return;
         reconnectAttempt = 0;
         setRealtimeStatus('connected');
       };
       socket.onerror = () => {
+        if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
+          return;
+        resetTyping();
         setRealtimeStatus('error');
       };
       socket.onclose = () => {
-        if (realtimeSocketRef.current === socket) {
+        if (realtimeSocketRef.current?.socket === socket) {
           realtimeSocketRef.current = null;
+          resetTyping();
         }
         if (closedByEffect) {
           return;
@@ -101,54 +172,91 @@ export function useRealtimeChannel({
         reconnectTimerRef.current = setTimeout(connect, delay);
       };
       socket.onmessage = event => {
-        if (closedByEffect || realtimeSocketRef.current !== socket) return;
+        if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
+          return;
         const payload = parseRealtimePayload(event.data);
         if (!payload) {
           setRealtimeStatus('error');
           return;
         }
 
-        if (payload.type === 'connection.ready') {
-          incrementalSync(false).catch(reportBackgroundFailure);
+        if (payload.type === 'thread.typing') {
+          if (socket.readyState === WebSocket.OPEN && isCurrentSession())
+            receiveTyping(payload);
           return;
         }
 
-        if (payload.type === 'thread.message' && 'message' in payload) {
-          const message = mapMessage(payload.message as MessageDTO);
+        if (
+          payload.type === 'connection.ready' ||
+          payload.type === 'threads.changed'
+        ) {
+          if (!isCurrentSession()) return;
+          // Open group detail panels can revalidate even if app sync fails.
+          invalidateGroupChatDetails();
+          incrementalSync(false, true).catch(reportBackgroundFailure);
+          return;
+        }
+
+        if (payload.type === 'thread.management.changed') {
+          const { threadId, state } = payload;
+          if (typeof threadId !== 'string' || !isConversationState(state)) {
+            setRealtimeStatus('error');
+            return;
+          }
+          if (!isCurrentSession()) return;
           setThreads(current =>
-            current.map(thread =>
-              thread.id === message.threadId
-                ? {
-                    ...thread,
-                    messages: mergeMessages(thread.messages, [message]),
-                    lastContent: message.content,
-                    lastMessageAt: message.createdAt || thread.lastMessageAt,
-                    ...mergeThreadState(thread, {
-                      unreadSequence: message.unreadSequence,
-                    }),
-                  }
-                : thread,
+            sortThreadsByActivity(
+              current.map(thread =>
+                thread.id === threadId
+                  ? applyThreadState(thread, state)
+                  : thread,
+              ),
             ),
           );
           return;
         }
 
-        if (payload.type === 'thread.message.updated' && 'message' in payload) {
+        if (
+          (payload.type === 'thread.message' ||
+            payload.type === 'thread.message.updated') &&
+          'message' in payload
+        ) {
+          const isNewMessage = payload.type === 'thread.message';
           const message = mapMessage(payload.message as MessageDTO);
           setThreads(current =>
-            current.map(thread =>
-              thread.id === message.threadId
-                ? {
-                    ...thread,
-                    messages: mergeMessages(thread.messages, [message]),
-                    lastContent: message.recalledAt
-                      ? ''
-                      : message.content || thread.lastContent,
-                    lastMessageAt: message.createdAt || thread.lastMessageAt,
-                  }
-                : thread,
+            sortThreadsByActivity(
+              current.map(thread => {
+                if (thread.id !== message.threadId) return thread;
+                if (
+                  !isNewMessage &&
+                  chatHistoryPaginationEnabled &&
+                  isOrdinaryConversation(thread)
+                )
+                  return rememberHistoryCorrections(thread, [message]);
+                const merged = mergeThreadMessageActivity(thread, [message]);
+                if (merged === thread || !isNewMessage) return merged;
+                return {
+                  ...merged,
+                  ...mergeThreadState(merged, {
+                    unreadSequence: message.unreadSequence,
+                  }),
+                };
+              }),
             ),
           );
+          return;
+        }
+
+        if (payload.type === 'thread.messages.deleted') {
+          if (
+            typeof payload.threadId !== 'string' ||
+            !Array.isArray(payload.messageIds) ||
+            !payload.messageIds.every(id => typeof id === 'string')
+          ) {
+            setRealtimeStatus('error');
+            return;
+          }
+          applyDeletedMessages(payload.threadId, payload.messageIds);
           return;
         }
 
@@ -232,16 +340,23 @@ export function useRealtimeChannel({
     return () => {
       closedByEffect = true;
       clearReconnectTimer();
-      const socket = realtimeSocketRef.current;
+      const socket = realtimeSocketRef.current?.socket;
+      resetTyping();
       if (socket) {
         realtimeSocketRef.current = null;
         socket.close();
       }
     };
   }, [
+    applyDeletedMessages,
+    chatHistoryPaginationEnabled,
     incrementalSync,
+    invalidateGroupChatDetails,
+    isCurrentSession,
+    receiveTyping,
     refreshNotifications,
     refreshRelationships,
+    resetTyping,
     setRelationships,
     setThreads,
     setRealtimeNotificationNotice,
@@ -250,7 +365,12 @@ export function useRealtimeChannel({
     userId,
   ]);
 
-  return realtimeStatus;
+  return {
+    realtimeStatus,
+    typingSnapshot: chatTypingEnabled ? typingSnapshot : null,
+    setTypingThread,
+    reportTyping,
+  };
 }
 
 function parseRealtimePayload(

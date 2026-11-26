@@ -1,6 +1,9 @@
 import React from 'react';
-import type { ChatAttachmentDTO } from '../../models/api';
+import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
+import type { ChatAttachmentDTO, ChatLocation } from '../../models/api';
+import { isChatLocation } from '../../services/chatLocation';
 import {
+  createChatLocationAttachment,
   uploadChatFile,
   uploadChatImage,
   uploadChatVideo,
@@ -13,23 +16,20 @@ import {
 export type ChatAttachmentDraft = {
   id?: string;
   clientKey: string;
-  kind: 'image' | 'file' | 'video';
+  kind: 'image' | 'file' | 'video' | 'location';
   filename: string;
   mimeType: string;
   byteSize: number;
   localUri?: string;
+  photoSource?: '相册' | '拍摄';
   idempotencyKey: string;
-  status: 'uploading' | 'ready' | 'failed';
+  status: 'local' | 'uploading' | 'ready' | 'failed';
   error?: string;
   nativeFile?: PickedStationFile;
+  location?: ChatLocation;
 };
 
 const supportedImages = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const newKey = () =>
-  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, marker => {
-    const random = Math.floor(Math.random() * 16);
-    return (marker === 'x' ? random : (random % 4) + 8).toString(16);
-  });
 
 export function useChatAttachments({
   userId,
@@ -44,7 +44,7 @@ export function useChatAttachments({
   enabled: boolean;
   onCleanupError?: (message: string) => void;
 }) {
-  const scope = `${userId}:${threadId}:${token}`;
+  const scope = `${userId}:${threadId}:${token}:${enabled}`;
   const scopeRef = React.useRef(scope);
   const itemsScopeRef = React.useRef(scope);
   if (scopeRef.current !== scope) scopeRef.current = scope;
@@ -96,16 +96,29 @@ export function useChatAttachments({
     async (draft: ChatAttachmentDraft) => {
       const requestScope = scopeRef.current;
       const setDraft = (next: ChatAttachmentDraft) => {
-        if (scopeRef.current !== requestScope) return;
+        if (
+          !mounted.current ||
+          scopeRef.current !== requestScope ||
+          !itemsRef.current.some(item => item.clientKey === draft.clientKey)
+        )
+          return;
         update(
           itemsRef.current.map(item =>
             item.clientKey === draft.clientKey ? next : item,
           ),
         );
+        return next;
       };
       try {
         const result: ChatAttachmentDTO =
-          draft.kind !== 'file'
+          draft.kind === 'location'
+            ? await createChatLocationAttachment({
+                threadId,
+                token,
+                location: draft.location!,
+                idempotencyKey: draft.idempotencyKey,
+              })
+            : draft.kind !== 'file'
             ? await (draft.kind === 'image'
                 ? uploadChatImage
                 : uploadChatVideo)({
@@ -125,17 +138,17 @@ export function useChatAttachments({
                 idempotencyKey: draft.idempotencyKey,
               });
         if (scopeRef.current !== requestScope) return;
-        const released = await cleanup(draft);
-        setDraft({
+        // A video can still be previewed if another item in the same send fails.
+        const released = draft.kind === 'file' && (await cleanup(draft));
+        return setDraft({
           ...draft,
           id: result.id,
           status: 'ready',
           nativeFile: released ? undefined : draft.nativeFile,
-          localUri: draft.kind === 'image' ? draft.localUri : undefined,
         });
       } catch (error) {
         if (scopeRef.current !== requestScope) return;
-        setDraft({
+        return setDraft({
           ...draft,
           status: 'failed',
           error: error instanceof Error ? error.message : '上传失败，请重试。',
@@ -145,17 +158,31 @@ export function useChatAttachments({
     [cleanup, threadId, token, update],
   );
 
-  const addImages = React.useCallback(
-    async (
+  const stageImages = React.useCallback(
+    (
       picked: Array<{
         uri: string;
         originalFilename: string;
         mimeType: string;
         byteSize: number | null;
       }>,
+      source?: ChatAttachmentDraft['photoSource'],
+      replacingKey?: string,
     ) => {
-      if (!enabled || !picked.length) return;
-      const available = Math.max(0, 6 - itemsRef.current.length);
+      if (
+        !enabled ||
+        !mounted.current ||
+        scopeRef.current !== scope ||
+        !picked.length
+      )
+        return [];
+      const replacement = itemsRef.current.find(
+        item => item.clientKey === replacingKey && item.photoSource === '拍摄',
+      );
+      if (replacingKey && (!replacement || source !== '拍摄')) return [];
+      const available = replacingKey
+        ? 1
+        : Math.max(0, 6 - itemsRef.current.length);
       const selected = picked.slice(0, available);
       const invalid = selected.find(
         item =>
@@ -170,50 +197,75 @@ export function useChatAttachments({
             : '图片必须非空且不超过8MiB。',
         );
       const drafts = selected.map(item => ({
-        clientKey: newKey(),
+        clientKey: createIdempotencyKey(),
         kind: 'image' as const,
         filename: item.originalFilename,
         mimeType: item.mimeType,
         byteSize: item.byteSize ?? 0,
         localUri: item.uri,
-        idempotencyKey: newKey(),
-        status: 'uploading' as const,
+        photoSource: source,
+        idempotencyKey: createIdempotencyKey(),
+        status: 'local' as const,
       }));
-      update([...itemsRef.current, ...drafts]);
-      await Promise.all(drafts.map(upload));
+      update(
+        replacement
+          ? itemsRef.current.map(item =>
+              item === replacement ? drafts[0] : item,
+            )
+          : [...itemsRef.current, ...drafts],
+      );
+      return drafts;
     },
-    [enabled, update, upload],
+    [enabled, scope, update],
   );
 
-  const addVideo = React.useCallback(
-    async (video: PickedStationFile) => {
-      if (!enabled || itemsRef.current.length >= 6) {
-        await releaseStationFile(video);
-        if (enabled) throw new Error('最多添加6个附件。');
-        return;
+  const uploadSelectedAttachments = React.useCallback(
+    async (keys: string[]) => {
+      if (
+        !enabled ||
+        !mounted.current ||
+        scopeRef.current !== scope ||
+        itemsScopeRef.current !== scope
+      )
+        return [];
+      const selected = new Set(keys);
+      const candidates = itemsRef.current.filter(item =>
+        selected.has(item.clientKey),
+      );
+      if (
+        candidates.length !== keys.length ||
+        candidates.some(item => item.status === 'uploading')
+      )
+        return [];
+      const pending = candidates
+        .filter(item => item.status !== 'ready')
+        .map(item => ({
+          ...item,
+          status: 'uploading' as const,
+          error: undefined,
+        }));
+      if (pending.length) {
+        const replacements = new Map(
+          pending.map(item => [item.clientKey, item]),
+        );
+        update(
+          itemsRef.current.map(
+            item => replacements.get(item.clientKey) ?? item,
+          ),
+        );
       }
-      const draft: ChatAttachmentDraft = {
-        clientKey: newKey(),
-        kind: 'video',
-        filename: video.originalFilename,
-        mimeType: video.mimeType,
-        byteSize: video.byteSize,
-        localUri: video.uri,
-        idempotencyKey: video.idempotencyKey,
-        nativeFile: video,
-        status: 'uploading',
-      };
-      update([...itemsRef.current, draft]);
-      await upload(draft);
+      await Promise.all(pending.map(upload));
+      if (scopeRef.current !== scope || !mounted.current) return [];
+      return itemsRef.current.filter(item => selected.has(item.clientKey));
     },
-    [enabled, update, upload],
+    [enabled, scope, update, upload],
   );
 
-  const addFile = React.useCallback(
-    async (file: PickedStationFile) => {
-      if (!enabled) {
+  const stageNativeAttachment = React.useCallback(
+    async (file: PickedStationFile, kind: 'file' | 'video') => {
+      if (!enabled || !mounted.current || scopeRef.current !== scope) {
         await releaseStationFile(file);
-        return;
+        return undefined;
       }
       if (itemsRef.current.length >= 6) {
         await releaseStationFile(file);
@@ -222,75 +274,97 @@ export function useChatAttachments({
       const draft: ChatAttachmentDraft = {
         clientKey: file.idempotencyKey,
         idempotencyKey: file.idempotencyKey,
-        kind: 'file',
+        kind,
         filename: file.originalFilename,
         mimeType: file.mimeType,
         byteSize: file.byteSize,
+        localUri: kind === 'video' ? file.uri : undefined,
         nativeFile: file,
-        status: 'uploading',
+        status: 'local',
       };
       update([...itemsRef.current, draft]);
-      await upload(draft);
+      return draft;
     },
-    [enabled, update, upload],
+    [enabled, scope, update],
   );
-
+  const stageFile = React.useCallback(
+    (file: PickedStationFile) => stageNativeAttachment(file, 'file'),
+    [stageNativeAttachment],
+  );
+  const stageVideo = React.useCallback(
+    (file: PickedStationFile) => stageNativeAttachment(file, 'video'),
+    [stageNativeAttachment],
+  );
+  const stageLocation = React.useCallback(
+    (location: ChatLocation) => {
+      if (
+        !enabled ||
+        !mounted.current ||
+        scopeRef.current !== scope ||
+        itemsRef.current.length ||
+        !isChatLocation(location)
+      )
+        return;
+      const key = createIdempotencyKey();
+      update([
+        {
+          clientKey: key,
+          idempotencyKey: key,
+          kind: 'location',
+          filename: '位置',
+          mimeType: '',
+          byteSize: 0,
+          location: {
+            latitude: location.latitude,
+            longitude: location.longitude,
+          },
+          status: 'local',
+        },
+      ]);
+      return true;
+    },
+    [enabled, scope, update],
+  );
   const remove = React.useCallback(
     async (clientKey: string) => {
+      if (scopeRef.current !== scope || itemsScopeRef.current !== scope) return;
       const draft = itemsRef.current.find(item => item.clientKey === clientKey);
-      update(itemsRef.current.filter(item => item.clientKey !== clientKey));
-      if (draft) await cleanup(draft);
+      if (draft) {
+        update(itemsRef.current.filter(item => item.clientKey !== clientKey));
+        await cleanup(draft);
+      }
     },
-    [cleanup, update],
+    [cleanup, scope, update],
   );
   const removeMany = React.useCallback(
     async (clientKeys: string[]) => {
+      if (scopeRef.current !== scope || itemsScopeRef.current !== scope) return;
       const selected = new Set(clientKeys);
       const removed = itemsRef.current.filter(item =>
         selected.has(item.clientKey),
       );
+      if (!removed.length) return;
       update(itemsRef.current.filter(item => !selected.has(item.clientKey)));
       await Promise.all(removed.map(cleanup));
     },
-    [cleanup, update],
-  );
-  const retry = React.useCallback(
-    async (clientKey: string) => {
-      const draft = itemsRef.current.find(
-        item => item.clientKey === clientKey && item.status === 'failed',
-      );
-      if (!draft) return;
-      update(
-        itemsRef.current.map(item =>
-          item.clientKey === clientKey
-            ? { ...item, status: 'uploading', error: undefined }
-            : item,
-        ),
-      );
-      await upload({ ...draft, status: 'uploading', error: undefined });
-    },
-    [update, upload],
+    [cleanup, scope, update],
   );
   const currentItems = itemsScopeRef.current === scope ? items : [];
   const remainingSlots = Math.max(0, 6 - currentItems.length);
-  const blockingItem = currentItems.find(item => item.status !== 'ready');
   return {
     items: currentItems,
     remainingSlots,
     attachmentIds: currentItems.flatMap(item => (item.id ? [item.id] : [])),
-    canSend: !blockingItem,
-    sendBlockReason:
-      blockingItem?.status === 'uploading'
-        ? '附件仍在上传，请稍候。'
-        : blockingItem
-        ? '附件上传失败，请重试或移除。'
-        : '',
+    sendBlockReason: currentItems.some(item => item.status === 'uploading')
+      ? '附件仍在上传，请稍候。'
+      : '',
     cleanupError,
-    addImages,
-    addVideo,
-    addFile,
+    stageImages,
+    uploadSelectedAttachments,
+    stageVideo,
+    stageLocation,
+    stageFile,
     remove,
     removeMany,
-    retry,
   };
 }

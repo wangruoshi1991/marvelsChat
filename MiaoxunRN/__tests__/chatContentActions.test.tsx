@@ -2,12 +2,15 @@ import React from 'react';
 import {
   Alert,
   Animated,
+  BackHandler,
   FlatList,
   Dimensions,
   Keyboard,
   KeyboardEvent,
+  Modal,
   Platform,
   Share,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -26,6 +29,8 @@ import { chatContentApi } from '../src/services/api/chatContentApi';
 import { setAIContractSession } from '../src/services/aiContract';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
+import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
+import { ChatDeleteSheet } from '../src/features/messages/ChatDeleteSheet';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import { chatLayoutStyles } from '../src/features/messages/chatLayoutStyles';
@@ -36,6 +41,7 @@ import { WorkspaceContributionCard } from '../src/features/messages/WorkspaceCon
 import { ChatMessage, ChatThread } from '../src/features/session/sessionTypes';
 import { emptyProfile } from '../src/features/session/sessionDefaults';
 import { palettes, productColors } from '../src/shared/theme';
+import { xunV3Palette } from '../src/shared/xunPalette';
 import { MessageInlineAction } from '../src/shared/ui';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
 import { useWorkspaceContributions } from '../src/features/messages/useWorkspaceContributions';
@@ -44,10 +50,12 @@ import { useReduceMotion } from '../src/shared/useReduceMotion';
 import { uiPreferencesApi } from '../src/services/api/uiPreferencesApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { messageApi } from '../src/services/api/messageApi';
+import { groupChatApi } from '../src/services/api/groupChatApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import * as chatAttachmentApi from '../src/services/api/chatAttachmentApi';
 import * as chatMedia from '../src/services/chatMediaLibrary';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
+import * as stationFilePicker from '../src/services/stationFilePicker';
 import {
   prepareSpeechRecognition,
   startSpeechRecognition,
@@ -699,27 +707,100 @@ describe('Chat content actions', () => {
     ).toBe(true);
   });
 
-  it('keeps a failed attachment snapshot visible and blocks composer resubmission', async () => {
-    const attachmentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    jest
-      .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
-      .mockResolvedValue([
-        {
-          kind: 'image',
-          uri: 'file://chat.jpg',
-          originalFilename: 'chat.jpg',
-          mimeType: 'image/jpeg',
-          byteSize: 10,
-          width: 1,
-          height: 1,
+  it('keeps the current timeline and draft when backing out of shared files or a clear-history confirmation', async () => {
+    jest.spyOn(messageApi, 'searchHistory').mockResolvedValue({
+      items: [],
+      nextCursor: null,
+    });
+    const onClearHistory = jest.fn(async () => undefined);
+    const onLoadHistory = jest.fn(async () => ({
+      items: [message],
+      historyRevision: 0,
+      nextCursor: null,
+    }));
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatScreen
+          token="owner"
+          thread={{ ...thread, peerUserId: 'friend' }}
+          palette={palettes.light}
+          language="zh"
+          currentUserId="user-1"
+          currentUserName="Gary"
+          agents={[]}
+          renderUserAvatar={() => <View />}
+          onBack={jest.fn()}
+          onSend={jest.fn()}
+          onSetMuted={jest.fn(async () => undefined)}
+          onClearHistory={onClearHistory}
+          onLoadHistory={onLoadHistory}
+          chatHistoryFiltersEnabled
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onActionError={jest.fn()}
+        />,
+      );
+    });
+    const list = renderer.root.findByType(FlatList);
+    const timeline = list.instance;
+    const scrollToOffset = jest.spyOn(timeline, 'scrollToOffset');
+    const tap = (query: { testID: string } | { accessibilityLabel: string }) =>
+      ReactTestRenderer.act(async () =>
+        renderer.root
+          .findAllByProps(query)
+          .find(node => typeof node.props.onPress === 'function')!
+          .props.onPress(),
+      );
+    const back = () =>
+      ReactTestRenderer.act(async () =>
+        renderer.root
+          .findByType(ThreadSettingsSheet)
+          .findByType(Modal)
+          .props.onRequestClose(),
+      );
+    await ReactTestRenderer.act(async () => {
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { x: 0, y: 124 },
+          contentSize: { width: 390, height: 1400 },
+          layoutMeasurement: { width: 390, height: 500 },
         },
-      ]);
-    jest.spyOn(chatAttachmentApi, 'uploadChatImage').mockResolvedValue({
+      });
+      renderer.root.findByType(ChatComposer).props.onChangeDraft('留在原会话');
+    });
+    scrollToOffset.mockClear();
+    onLoadHistory.mockClear();
+    await tap({ accessibilityLabel: '聊天设置' });
+    await tap({ testID: 'chat-settings-shared-files' });
+    await back();
+    await tap({ testID: 'chat-settings-clear-history' });
+    await tap({ testID: 'conversation-confirm-cancel' });
+    await back();
+    expect(renderer.root.findByType(FlatList).instance).toBe(timeline);
+    expect(renderer.root.findByType(ChatComposer).props.draft).toBe(
+      '留在原会话',
+    );
+    expect(scrollToOffset).not.toHaveBeenCalled();
+    expect(onLoadHistory).not.toHaveBeenCalled();
+    expect(onClearHistory).not.toHaveBeenCalled();
+  });
+
+  it('moves failed attachment submission to the original message instead of composing a second send', async () => {
+    const attachmentId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    jest.spyOn(stationFilePicker, 'pickStationFile').mockResolvedValue({
+      uri: 'file:///chat.txt',
+      originalFilename: 'chat.txt',
+      mimeType: 'text/plain',
+      byteSize: 10,
+      idempotencyKey: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    });
+    jest.spyOn(stationFilePicker, 'releaseStationFile').mockResolvedValue();
+    jest.spyOn(chatAttachmentApi, 'uploadChatFile').mockResolvedValue({
       id: attachmentId,
-      kind: 'image',
-      filename: 'chat.jpg',
-      title: 'chat.jpg',
-      mimeType: 'image/jpeg',
+      kind: 'file',
+      filename: 'chat.txt',
+      title: 'chat.txt',
+      mimeType: 'text/plain',
       byteSize: 10,
       durationMs: null,
       downloadPath: `/api/chat-attachments/${attachmentId}/content`,
@@ -750,11 +831,13 @@ describe('Chat content actions', () => {
     });
     const composer = () => renderer.root.findByType(ChatComposer);
     await ReactTestRenderer.act(async () => {
-      composer().props.onComposerTool('相册');
+      composer().props.onComposerTool('文件');
       await Promise.resolve();
       await Promise.resolve();
     });
-    await ReactTestRenderer.act(async () => composer().props.onSend());
+    await ReactTestRenderer.act(async () =>
+      renderer.root.findByType(ChatAttachmentReview).props.onSend(),
+    );
     expect(onSend).toHaveBeenCalledTimes(1);
 
     const failedMessage: ChatMessage = {
@@ -775,20 +858,7 @@ describe('Chat content actions', () => {
         />,
       );
     });
-    expect(
-      composer().props.attachments.map((item: { id: string }) => item.id),
-    ).toEqual([attachmentId]);
-    expect(composer().props.attachmentBlockReason).toContain(
-      '点击失败消息重试',
-    );
-    await ReactTestRenderer.act(() =>
-      renderer.root
-        .findByProps({ accessibilityLabel: '更多功能' })
-        .props.onPress(),
-    );
-    const send = renderer.root.findByProps({ accessibilityLabel: '发送消息' });
-    expect(send.props.disabled).toBe(true);
-    await ReactTestRenderer.act(async () => send.props.onPress());
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
     expect(onSend).toHaveBeenCalledTimes(1);
 
     const list = renderer.root.findByType(FlatList);
@@ -800,8 +870,9 @@ describe('Chat content actions', () => {
       item: messageEntry,
       index: 0,
     });
+    const mountedBubble = renderedMessage.props.children || renderedMessage;
     await ReactTestRenderer.act(async () =>
-      renderedMessage.props.onRetrySend(failedMessage),
+      mountedBubble.props.onRetrySend(failedMessage),
     );
     expect(onSend).toHaveBeenCalledTimes(2);
     expect(onSend.mock.calls[1][1]).toBe(failedMessage.id);
@@ -832,6 +903,24 @@ describe('Chat content actions', () => {
     });
     return props;
   };
+
+  it.each([false, true])(
+    'reserves more usable width for Agent cards than ordinary text bubbles (agent: %s)',
+    async agent => {
+      await renderMessage({
+        palette: xunV3Palette(palettes.light),
+        thread: agent
+          ? { ...thread, kind: 'agent', agentId: 'miaoxun-butler' }
+          : thread,
+      });
+      const bubble = renderer.root.findByType(AIAssistGestureSurface);
+      expect(StyleSheet.flatten(bubble.props.style)).toMatchObject({
+        maxWidth: agent ? '92%' : '86%',
+        paddingVertical: agent ? 12 : 9,
+        minHeight: 44,
+      });
+    },
+  );
 
   it.each(['ui-agent', 'miaoxun-butler'])(
     'offers the protected preview in %s chat and applies it only on explicit confirmation',
@@ -952,17 +1041,13 @@ describe('Chat content actions', () => {
       .mockImplementation(callback => callback(12, 100, 320, 96));
     const onOpenMessageMenu = jest.fn(() => order.push('more'));
     await renderMessage({ onOpenMessageMenu });
-    const touchView = renderer.root
-      .findAllByType(View)
-      .find(node => typeof node.props.onTouchStart === 'function');
-    await ReactTestRenderer.act(() =>
-      touchView!.props.onTouchStart(touchEvent),
-    );
     const surface = renderer.root.findByType(AIAssistGestureSurface);
     const more: AIAssistAction = surface.props.actions.find(
       (action: AIAssistAction) => action.direction === 'left',
     );
-    await ReactTestRenderer.act(() => more.onSelect(surface.props.object));
+    await ReactTestRenderer.act(() =>
+      more.onSelect(surface.props.object, { x: 180, y: 260 }),
+    );
     expect(order).toEqual(['dismiss', 'more']);
     expect(measureInWindow).toHaveBeenCalled();
     expect(onOpenMessageMenu).toHaveBeenCalledWith(
@@ -970,12 +1055,12 @@ describe('Chat content actions', () => {
       true,
       { x: 180, y: 260 },
       { x: 12, y: 100, width: 320, height: 96 },
-      expect.any(Function),
       undefined,
+      expect.any(Function),
     );
   });
 
-  it('opens the standard menu on long press and can reopen the radial tools at the original point', async () => {
+  it('opens the Miaoxun tools first and shows message actions after selecting More', async () => {
     jest
       .spyOn(View.prototype, 'measureInWindow')
       .mockImplementation(callback => callback(12, 100, 320, 210));
@@ -986,22 +1071,23 @@ describe('Chat content actions', () => {
         testID: `chat-message-assist-${message.id}`,
       })
       .find(node => typeof node.props.onLongPress === 'function');
-    const radialCalls = mockAssist.open.mock.calls.length;
     await ReactTestRenderer.act(() => surface!.props.onLongPress(touchEvent));
-    expect(mockAssist.open).toHaveBeenCalledTimes(radialCalls);
+    expect(onOpenMessageMenu).not.toHaveBeenCalled();
+    expect(mockAssist.open).toHaveBeenCalledTimes(1);
+    const { actions, object, point } = mockAssist.open.mock.calls[0][0];
+    expect(point).toEqual({ x: 180, y: 260 });
+    await ReactTestRenderer.act(() =>
+      actions
+        .find((action: AIAssistAction) => action.label === '更多')
+        .onSelect(object, point),
+    );
     expect(onOpenMessageMenu).toHaveBeenCalledWith(
       message,
       true,
       { x: 180, y: 260 },
       { x: 12, y: 100, width: 320, height: 210 },
-      expect.any(Function),
       undefined,
-    );
-    await ReactTestRenderer.act(() => onOpenMessageMenu.mock.calls[0][4]());
-    expect(mockAssist.open).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        point: { x: 180, y: 260 },
-      }),
+      expect.any(Function),
     );
   });
 
@@ -1057,9 +1143,10 @@ describe('Chat content actions', () => {
         paddingVertical: 0,
       });
       expect(surface.props.accessible).toBe(false);
+      expect(surface.props.passive).toBe(kind === 'image');
       expect(
         (surface.props.actions as AIAssistAction[]).map(action => action.label),
-      ).toEqual(['妙管家', '更多']);
+      ).toEqual(kind === 'image' ? ['更多'] : ['妙管家', '更多']);
       const enhancement = (node: ReactTestRenderer.ReactTestInstance) =>
         node.type === Text &&
         node.props.testID === 'adjacent-message-enhancement';
@@ -1082,11 +1169,402 @@ describe('Chat content actions', () => {
       await ReactTestRenderer.act(() =>
         control!.props.onAccessibilityAction({ nativeEvent: { actionName } }),
       );
+      expect(onOpenMessageMenu).not.toHaveBeenCalled();
+      expect(mockAssist.open).toHaveBeenCalledTimes(2);
+      for (const [opened] of mockAssist.open.mock.calls) {
+        expect(
+          opened.actions.map((action: AIAssistAction) => action.label),
+        ).toEqual(kind === 'image' ? ['更多'] : ['妙管家', '更多']);
+        await ReactTestRenderer.act(() =>
+          opened.actions
+            .find((action: AIAssistAction) => action.label === '更多')
+            .onSelect(opened.object, opened.point),
+        );
+      }
       expect(onOpenMessageMenu).toHaveBeenCalledTimes(2);
-      expect(onOpenMessageMenu.mock.calls[0][5]).toBe(id);
-      expect(onOpenMessageMenu.mock.calls[1][5]).toBe(id);
+      expect(onOpenMessageMenu.mock.calls[0][4]).toBe(id);
+      expect(onOpenMessageMenu.mock.calls[1][4]).toBe(id);
     },
   );
+
+  it('offers the selected photo to Butler and anchors More to the same tile', async () => {
+    jest
+      .spyOn(View.prototype, 'measureInWindow')
+      .mockImplementation(function (
+        this: { props: { testID?: string; accessibilityLabel?: string } },
+        report,
+      ) {
+        if (this.props.testID === 'chat-attachment-image') {
+          const secondImage = this.props.accessibilityLabel?.endsWith('2.jpg');
+          report(secondImage ? 180 : 94, 230, 82, 82);
+        } else report(12, 100, 320, 210);
+      });
+    const attachments = [1, 2].map(index => {
+      const id = `123e4567-e89b-12d3-a456-42661417400${index}`;
+      return {
+        id,
+        kind: 'image' as const,
+        mimeType: 'image/jpeg',
+        filename: `${index}.jpg`,
+        title: 'Photo',
+        byteSize: 12,
+        durationMs: null,
+        downloadPath: `/api/chat-attachments/${id}/content`,
+        data: {},
+      };
+    });
+    const photoMessage = {
+      ...message,
+      content: '照片说明',
+      metadata: {
+        ...message.metadata,
+        attachments,
+        replyTo: {
+          messageId: 'original',
+          senderName: '朋友',
+          content: '引用源消息',
+        },
+      },
+    };
+    const { onOpenMessageMenu } = await renderMessage({
+      token: 'synthetic',
+      chatImageAIEnabled: true,
+      item: photoMessage,
+    });
+    const surface = renderer.root.findByType(AIAssistGestureSurface);
+    expect(surface.props.passive).toBe(true);
+    expect(surface.props.accessible).toBe(false);
+    expect(StyleSheet.flatten(surface.props.style)).toMatchObject({
+      backgroundColor: 'transparent',
+      borderWidth: 0,
+      paddingVertical: 0,
+    });
+    const texts = renderer.root
+      .findAllByType(Text)
+      .map(node => node.props.children);
+    expect(texts).toEqual(expect.arrayContaining(['照片说明', '引用源消息']));
+    const caption = renderer.root
+      .findAllByProps({ testID: `chat-photo-caption-${message.id}` })
+      .find(node => typeof node.props.onLongPress === 'function')!;
+    expect(caption.props.accessibilityRole).toBe('text');
+    expect(caption.props.accessibilityActions).toContainEqual({
+      name: 'show-menu',
+      label: '妙讯工具',
+    });
+    await ReactTestRenderer.act(() => caption.props.onLongPress(touchEvent));
+    expect(mockAssist.open.mock.calls[0][0].object.kind).toBe('chat-message');
+    mockAssist.open.mockClear();
+    const tile = renderer.root
+      .findAllByProps({
+        accessibilityLabel: '查看图片 2.jpg',
+      })
+      .find(node => typeof node.props.onLongPress === 'function');
+    expect(tile).toBeDefined();
+    await ReactTestRenderer.act(() =>
+      tile!.props.onAccessibilityAction({
+        nativeEvent: { actionName: 'image-actions' },
+      }),
+    );
+    await ReactTestRenderer.act(() => tile!.props.onLongPress(touchEvent));
+    expect(mockAssist.open).toHaveBeenCalledTimes(2);
+    const [accessibleOpen] = mockAssist.open.mock.calls[0];
+    const [touchOpen] = mockAssist.open.mock.calls[1];
+    expect(accessibleOpen.point).toEqual({ x: 221, y: 271 });
+    expect(touchOpen.point).toEqual({ x: 180, y: 260 });
+    expect(touchOpen.object).toEqual({
+      kind: 'chat-image',
+      id: attachments[1].id,
+      title: '2.jpg',
+      metadata: { threadId: thread.id, messageId: message.id },
+    });
+    expect(mockAssist.askButler).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(() =>
+      touchOpen.actions
+        .find((action: AIAssistAction) => action.direction === 'right')
+        .onSelect(touchOpen.object),
+    );
+    expect(mockAssist.askButler).toHaveBeenCalledWith(touchOpen.object);
+    await ReactTestRenderer.act(() =>
+      accessibleOpen.actions
+        .find((action: AIAssistAction) => action.direction === 'left')
+        .onSelect(accessibleOpen.object, accessibleOpen.point),
+    );
+    expect(onOpenMessageMenu).toHaveBeenCalledWith(
+      photoMessage,
+      true,
+      { x: 221, y: 271 },
+      { x: 180, y: 230, width: 82, height: 82 },
+      attachments[1].id,
+      expect.any(Function),
+    );
+  });
+
+  describe('group moderator recall', () => {
+    const recent: ChatMessage = {
+      ...message,
+      metadata: { senderUserId: 'member-2' },
+      clientMessageId: 'group-qa-client',
+    };
+    const groupThread = {
+      ...thread,
+      kind: 'group',
+      groupId: 'group-qa',
+      groupManagementRevision: 3,
+      groupMembershipStatus: 'active',
+      groupRole: 'owner',
+    } as const;
+    const props = {
+      token: 'group-qa-token',
+      groupModeratedRecallEnabled: true,
+      palette: palettes.light,
+      language: 'zh',
+      currentUserId: 'user-1',
+      currentUserName: 'QA',
+      agents: [],
+      renderUserAvatar: () => <View />,
+      onBack: jest.fn(),
+      onSend: jest.fn(),
+      onDeleteMessage: jest.fn(),
+      onSetMuted: jest.fn(async () => undefined),
+    } satisfies Partial<React.ComponentProps<typeof ChatScreen>>;
+
+    async function renderGroup(
+      overrides: Partial<React.ComponentProps<typeof ChatScreen>> = {},
+      chat: Partial<ChatThread> = {},
+      item: ChatMessage = {
+        ...recent,
+        createdAt: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ) {
+      const nextProps = {
+        ...props,
+        onRecallMessage: jest.fn(
+          async (_id: string, _mode?: 'moderation') => undefined,
+        ),
+        onActionError: jest.fn(),
+        ...overrides,
+        thread: { ...groupThread, messages: [item], ...chat },
+      };
+      await ReactTestRenderer.act(async () => {
+        if (renderer) renderer.update(<ChatScreen {...nextProps} />);
+        else renderer = ReactTestRenderer.create(<ChatScreen {...nextProps} />);
+      });
+      return nextProps;
+    }
+
+    async function openMenu(item: ChatMessage, mine = false) {
+      const row = renderer.root
+        .findAllByType(ChatMessageItem)
+        .find(node => node.props.item.id === item.id)!;
+      await ReactTestRenderer.act(async () =>
+        row.props.onOpenMessageMenu(
+          item,
+          mine,
+          { x: 100, y: 120 },
+          { x: 50, y: 90, width: 200, height: 40 },
+        ),
+      );
+      return renderer.root.findByType(ChatMessageMenu);
+    }
+
+    beforeEach(() => {
+      renderer = undefined as unknown as ReactTestRenderer.ReactTestRenderer;
+      jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+      jest
+        .spyOn(View.prototype, 'measureInWindow')
+        .mockImplementation(callback => callback(0, 80, 390, 600));
+      jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      jest.spyOn(groupChatApi, 'details').mockResolvedValue({
+        id: 'group-qa',
+        title: 'Group QA',
+        announcement: '',
+        revision: 3,
+        role: 'admin',
+        members: [
+          { id: 'member-2', name: 'Member', avatarText: 'M', role: 'owner' },
+          { id: 'regular', name: 'Regular', avatarText: 'R', role: 'member' },
+        ],
+        maxMembers: 20,
+      });
+    });
+
+    it('uses the separate action and submits only once after confirmation', async () => {
+      const mounted = await renderGroup();
+      const target = mounted.thread.messages[0];
+      const pressRecall = async () => {
+        const menu = await openMenu(target);
+        expect(menu.props.canRecall).toBe(false);
+        await ReactTestRenderer.act(() =>
+          menu
+            .findAllByType(MessageInlineAction)
+            .find(node => node.props.title === '其他')!
+            .props.onPress(),
+        );
+        const action = menu
+          .findAllByType(MessageInlineAction)
+          .find(node => node.props.title === '管理撤回')!;
+        await ReactTestRenderer.act(() => action.props.onPress());
+      };
+      await pressRecall();
+      expect(mounted.onRecallMessage).not.toHaveBeenCalled();
+      const [, , cancelOptions] = jest.mocked(Alert.alert).mock.lastCall!;
+      await ReactTestRenderer.act(() => cancelOptions![0].onPress?.());
+      expect(mounted.onRecallMessage).not.toHaveBeenCalled();
+
+      await pressRecall();
+      expect(jest.mocked(Alert.alert).mock.lastCall?.[1]).toContain('群成员');
+      const [, , options] = jest.mocked(Alert.alert).mock.lastCall!;
+      await ReactTestRenderer.act(async () => {
+        options![1].onPress?.();
+        options![1].onPress?.();
+      });
+      expect(mounted.onRecallMessage).toHaveBeenCalledTimes(1);
+      expect(mounted.onRecallMessage).toHaveBeenCalledWith(
+        target.id,
+        'moderation',
+      );
+    });
+
+    it('hides for ordinary and departed accounts and an administrator cannot recall the owner', async () => {
+      const mounted = await renderGroup({}, { groupRole: 'member' });
+      expect(
+        (await openMenu(mounted.thread.messages[0])).props.onModerateRecall,
+      ).toBeUndefined();
+      const left = await renderGroup({}, { groupMembershipStatus: 'removed' });
+      expect(
+        (await openMenu(left.thread.messages[0])).props.onModerateRecall,
+      ).toBeUndefined();
+      const admin = await renderGroup({}, { groupRole: 'admin' });
+      expect(
+        (await openMenu(admin.thread.messages[0])).props.onModerateRecall,
+      ).toBeUndefined();
+      const ordinary = await renderGroup(
+        {},
+        { groupRole: 'admin' },
+        { ...admin.thread.messages[0], metadata: { senderUserId: 'regular' } },
+      );
+      expect(
+        (await openMenu(ordinary.thread.messages[0])).props.onModerateRecall,
+      ).toEqual(expect.any(Function));
+    });
+
+    it('keeps original sender recall and hides moderator recall beyond 24 hours', async () => {
+      const own = await renderGroup(
+        {},
+        {},
+        {
+          ...recent,
+          metadata: { senderUserId: 'user-1' },
+          createdAt: new Date(Date.now() - 30_000).toISOString(),
+        },
+      );
+      const ownMenu = await openMenu(own.thread.messages[0], true);
+      expect(ownMenu.props.canRecall).toBe(true);
+      expect(ownMenu.props.onModerateRecall).toBeUndefined();
+      const expired = await renderGroup(
+        {},
+        {},
+        {
+          ...recent,
+          createdAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+        },
+      );
+      expect(
+        (await openMenu(expired.thread.messages[0])).props.onModerateRecall,
+      ).toBeUndefined();
+    });
+
+    it('rejects a stale confirmation and keeps a refused message available to read', async () => {
+      const rejected = jest.fn(async () => {
+        throw new MiaoxunApiError('Forbidden', {
+          code: 'GROUP_MODERATED_RECALL_PERMISSION_REQUIRED',
+          status: 403,
+        });
+      });
+      const report = jest.fn();
+      const mounted = await renderGroup({
+        onRecallMessage: rejected,
+        onActionError: report,
+      });
+      const target = mounted.thread.messages[0];
+      const openConfirm = async () => {
+        const menu = await openMenu(target);
+        await ReactTestRenderer.act(() =>
+          menu
+            .findAllByType(MessageInlineAction)
+            .find(node => node.props.title === '其他')!
+            .props.onPress(),
+        );
+        await ReactTestRenderer.act(() =>
+          menu
+            .findAllByType(MessageInlineAction)
+            .find(node => node.props.title === '管理撤回')!
+            .props.onPress(),
+        );
+        return jest.mocked(Alert.alert).mock.lastCall?.[2]?.[1].onPress;
+      };
+      const firstConfirm = await openConfirm();
+      await renderGroup(
+        { onRecallMessage: rejected, onActionError: report },
+        { groupRole: 'member', groupManagementRevision: 4 },
+        target,
+      );
+      await ReactTestRenderer.act(async () => firstConfirm?.());
+      expect(rejected).not.toHaveBeenCalled();
+      expect(report).toHaveBeenLastCalledWith(
+        '群权限或消息状态已变化，请重新打开消息菜单。',
+      );
+
+      await renderGroup(
+        { onRecallMessage: rejected, onActionError: report },
+        {},
+        target,
+      );
+      const secondConfirm = await openConfirm();
+      await ReactTestRenderer.act(async () => secondConfirm?.());
+      expect(rejected).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenLastCalledWith(
+        '群权限已变化，无法管理撤回这条消息。',
+      );
+      expect(
+        renderer.root.findByType(ChatMessageItem).props.item.recalledAt,
+      ).toBeUndefined();
+    });
+
+    it('replaces the content when a moderation update arrives and clears its quote draft', async () => {
+      const mounted = await renderGroup({ initialDraft: '还未发送的草稿' });
+      const original = mounted.thread.messages[0];
+      const menu = await openMenu(original);
+      await ReactTestRenderer.act(() => menu.props.onReply(original));
+      expect(renderer.root.findByType(ChatComposer).props.replyTarget?.id).toBe(
+        original.id,
+      );
+      await renderGroup(
+        {},
+        {},
+        {
+          ...original,
+          content: '',
+          metadata: { ...original.metadata, groupModeratedRecall: true },
+          recalledAt: new Date().toISOString(),
+        },
+      );
+      expect(
+        renderer.root.findByType(ChatComposer).props.replyTarget,
+      ).toBeNull();
+      expect(renderer.root.findByType(ChatComposer).props.draft).toBe(
+        '还未发送的草稿',
+      );
+      expect(
+        renderer.root
+          .findAllByType(Text)
+          .some(node => node.props.children === '管理员撤回了一条消息'),
+      ).toBe(true);
+      expect(renderer.root.findAllByType(AIAssistGestureSurface)).toHaveLength(
+        0,
+      );
+    });
+  });
 
   it('does not expose message content actions after recall', async () => {
     await renderMessage({
@@ -1141,6 +1619,29 @@ describe('Chat content actions', () => {
         renderUserAvatar,
       });
       expect(renderUserAvatar).toHaveBeenCalledTimes(visible ? 1 : 0);
+    },
+  );
+
+  it.each(['sending', 'failed'] as const)(
+    'labels a %s attachment-only message before its thumbnail is available',
+    async localStatus => {
+      const item: ChatMessage = {
+        ...message,
+        content: '',
+        localStatus,
+        metadata: { attachmentIds: ['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'] },
+      };
+      const props = await renderMessage({ item });
+      const body = renderer.root.findByProps({
+        testID: `chat-message-content-${item.id}`,
+      });
+      expect(body.props.children).toBe('附件消息');
+      const surface = renderer.root.findByType(AIAssistGestureSurface);
+      expect(surface.props.accessibilityLabel).toBe('附件消息');
+      if (localStatus === 'failed') {
+        ReactTestRenderer.act(() => surface.props.onPress());
+        expect(props.onRetrySend).toHaveBeenCalledWith(item);
+      } else expect(surface.props.onPress).toBeUndefined();
     },
   );
 
@@ -1235,9 +1736,9 @@ describe('Chat content actions', () => {
     expect(speechToggle).toBeTruthy();
     await ReactTestRenderer.act(() => speechToggle!.props.onPress());
     const holdToTalk = renderer.root.findByProps({
-      accessibilityLabel: '按住说话',
+      accessibilityLabel: '按住转文字',
     });
-    await ReactTestRenderer.act(() => holdToTalk.props.onPressIn());
+    await ReactTestRenderer.act(() => holdToTalk.props.onLongPress());
     await ReactTestRenderer.act(() => holdToTalk.props.onPressOut());
     expect(onStartLongSpeech).toHaveBeenCalledTimes(1);
     expect(onFinishLongSpeech).toHaveBeenCalledTimes(1);
@@ -1389,6 +1890,63 @@ describe('Chat content actions', () => {
     ).toHaveLength(0);
   });
 
+  it('handles Android Back in the composer panel before leaving the chat', async () => {
+    const platform = Platform.OS;
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: 'android',
+    });
+    let onSystemBack: (() => boolean | null | undefined) | undefined;
+    const listener = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((event, callback) => {
+        onSystemBack = () => callback({ type: event, timeStamp: Date.now() });
+        return { remove: jest.fn() };
+      });
+    const onBack = jest.fn();
+    const button = (label: string) =>
+      renderer.root.findByProps({ accessibilityLabel: label });
+    try {
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(
+          <ChatScreen
+            palette={palettes.light}
+            language="zh"
+            currentUserId="user-1"
+            currentUserName="Gary"
+            thread={thread}
+            agents={[]}
+            renderUserAvatar={() => <View />}
+            onBack={onBack}
+            onSend={jest.fn()}
+            onDeleteMessage={jest.fn()}
+            onRecallMessage={jest.fn()}
+            onSetMuted={jest.fn(async () => undefined)}
+            onActionError={jest.fn()}
+          />,
+        );
+      });
+      const editor = renderer.root.findByType(TextInput);
+      ReactTestRenderer.act(() => editor.props.onChangeText('保留文字'));
+      ReactTestRenderer.act(() => button('更多功能').props.onPress());
+      expect(button('聊天扩展功能')).toBeDefined();
+      ReactTestRenderer.act(() => expect(onSystemBack?.()).toBe(true));
+      expect(
+        renderer.root.findAllByProps({ accessibilityLabel: '聊天扩展功能' }),
+      ).toHaveLength(0);
+      expect(renderer.root.findByType(TextInput).props.value).toBe('保留文字');
+      expect(onBack).not.toHaveBeenCalled();
+      ReactTestRenderer.act(() => expect(onSystemBack?.()).toBe(true));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    } finally {
+      listener.mockRestore();
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: platform,
+      });
+    }
+  });
+
   it('keeps the shortcut row horizontally scrollable and leaves multiline sizing to native layout', async () => {
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(
@@ -1515,8 +2073,7 @@ describe('Chat content actions', () => {
     jest.useRealTimers();
   });
 
-  it('requires confirmation before deleting and keeps Recall permission gated', async () => {
-    const alert = jest.spyOn(Alert, 'alert');
+  it('delegates delete confirmation to the chat and keeps Recall permission gated', async () => {
     const onDeleteMessage = jest.fn();
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(
@@ -1545,19 +2102,388 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(() =>
       actions.find(action => action.props.title === '删除')!.props.onPress(),
     );
-    expect(onDeleteMessage).not.toHaveBeenCalled();
-    const buttons = alert.mock.calls[0][2]!;
-    expect(buttons.some(button => button.style === 'cancel')).toBe(true);
-    await ReactTestRenderer.act(() =>
-      buttons.find(button => button.style === 'destructive')!.onPress?.(),
-    );
     expect(onDeleteMessage).toHaveBeenCalledWith(message.id);
+  });
+
+  it('wraps additional toolbar actions at large font sizes across layout changes', async () => {
+    const onForward = jest.fn();
+    const onClose = jest.fn();
+    const menu = (menuWidth: number, y: number) => (
+      <ChatMessageMenu
+        palette={palettes.light}
+        language="en"
+        selectedMessage={message}
+        position={{
+          x: 12,
+          y,
+          isMine: false,
+          arrowPlacement: 'top',
+          fontScale: 2,
+          menuWidth,
+        }}
+        arrowLeft={30}
+        canRecall={false}
+        onClose={onClose}
+        onReply={jest.fn()}
+        onDeleteMessage={jest.fn()}
+        onRecallMessage={jest.fn()}
+        onActionMessage={jest.fn()}
+        onForward={onForward}
+        onSelectMessages={jest.fn()}
+        onModerateRecall={jest.fn()}
+      />
+    );
+    const actions = () => renderer.root.findAllByType(MessageInlineAction);
+    const titles = () => actions().map(action => action.props.title);
+    const press = async (title: string) =>
+      ReactTestRenderer.act(async () =>
+        actions()
+          .find(action => action.props.title === title)!
+          .props.onPress(),
+      );
+
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(menu(296, 80));
+    });
+    expect(titles()).toEqual(['Reply', 'Copy', 'Other']);
+    expect(actions()[2].props.style.width).toBeGreaterThanOrEqual(44);
+    await press('Other');
+    const toolbar = () => renderer.root.findByType(ScrollView);
+    expect(toolbar().props.horizontal).toBe(false);
+    expect(
+      StyleSheet.flatten(toolbar().props.contentContainerStyle).flexWrap,
+    ).toBe('wrap');
+    expect(titles()).toEqual([
+      'Forward',
+      'Select',
+      'Delete',
+      'Moderator recall',
+      'Back',
+    ]);
+    expect(actions()[3].props.style.width).toBeGreaterThanOrEqual(44);
+    expect(actions()[3].props.style.minHeight).toBeGreaterThanOrEqual(44);
+    await ReactTestRenderer.act(async () => renderer.update(menu(304, 44)));
+    expect(titles()).toContain('Back');
+    expect(onClose).not.toHaveBeenCalled();
+    await press('Forward');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onForward).toHaveBeenCalledWith(message);
+  });
+
+  it('uses a compact single row for additional actions when the keyboard leaves little space', async () => {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatMessageMenu
+          palette={palettes.light}
+          language="en"
+          selectedMessage={message}
+          position={{
+            x: 12,
+            y: 1,
+            isMine: false,
+            arrowPlacement: 'top',
+            height: 46,
+            viewportHeight: 48,
+            anchored: false,
+            fontScale: 2,
+          }}
+          arrowLeft={30}
+          canRecall={false}
+          onClose={jest.fn()}
+          onReply={jest.fn()}
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onActionMessage={jest.fn()}
+          onShare={jest.fn()}
+        />,
+      );
+    });
+    await ReactTestRenderer.act(async () =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(action => action.props.title === 'Other')!
+        .props.onPress(),
+    );
+    expect(renderer.root.findByType(ScrollView).props.horizontal).toBe(true);
+    expect(
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .map(action => action.props.title),
+    ).toContain('Share');
+  });
+
+  it('uses a scrollable row when the anchor side cannot show the entire grid', async () => {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatMessageMenu
+          palette={palettes.light}
+          language="en"
+          selectedMessage={message}
+          position={{
+            x: 12,
+            y: 200,
+            isMine: false,
+            arrowPlacement: 'bottom',
+            height: 72,
+            viewportHeight: 550,
+            anchorSpace: 120,
+          }}
+          arrowLeft={30}
+          canRecall
+          onClose={jest.fn()}
+          onReply={jest.fn()}
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onActionMessage={jest.fn()}
+          onModerateRecall={jest.fn()}
+          onShare={jest.fn()}
+          onTranscribe={jest.fn()}
+          onTranslate={jest.fn()}
+        />,
+      );
+    });
+    await ReactTestRenderer.act(async () =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(action => action.props.title === 'Other')!
+        .props.onPress(),
+    );
+    const panel = StyleSheet.flatten(
+      renderer.root.findByProps({ testID: 'chat-message-action-menu' }).props
+        .style,
+    );
+    const toolbar = renderer.root.findByType(ScrollView);
+    expect(toolbar.props.horizontal).toBe(true);
+    expect(toolbar.props.showsHorizontalScrollIndicator).toBe(true);
+    expect(panel.height).toBe(72);
+    expect(panel.top + panel.height).toBe(272);
+  });
+
+  it('selects in the original timeline and shares delete confirmation with single-message actions', async () => {
+    jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+    jest
+      .spyOn(View.prototype, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 80, 390, 600));
+    const second = { ...message, id: 'message-2', content: '第二条' };
+    const onDeleteMessage = jest.fn(async () => undefined);
+    const onBatchDeleteMessages = jest.fn(async (ids: string[]) =>
+      ids.map(messageId => ({ messageId, status: 'deleted' as const })),
+    );
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatScreen
+          token="owner"
+          thread={{ ...thread, messages: [message, second] }}
+          palette={palettes.light}
+          language="zh"
+          currentUserId="user-1"
+          currentUserName="Gary"
+          agents={[]}
+          renderUserAvatar={() => <View />}
+          onBack={jest.fn()}
+          onSend={jest.fn()}
+          onSetMuted={jest.fn(async () => undefined)}
+          onDeleteMessage={onDeleteMessage}
+          onBatchDeleteMessages={onBatchDeleteMessages}
+          onRecallMessage={jest.fn()}
+          onActionError={jest.fn()}
+        />,
+      );
+    });
+    const press = (id: string) =>
+      renderer.root
+        .findAllByProps({ testID: id })
+        .find(node => typeof node.props.onPress === 'function')!;
+    const action = (title: string) =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(node => node.props.title === title)!;
+    const openMenu = () =>
+      ReactTestRenderer.act(async () => {
+        renderer.root
+          .findAllByType(ChatMessageItem)[0]
+          .props.onOpenMessageMenu(
+            message,
+            true,
+            { x: 100, y: 100 },
+            { x: 50, y: 50, width: 200, height: 120 },
+          );
+      });
+    const timeline = renderer.root.findByType(FlatList).instance;
+    await openMenu();
+    await ReactTestRenderer.act(async () => action('多选').props.onPress());
+    expect(renderer.root.findByType(FlatList).instance).toBe(timeline);
+    expect(renderer.root.findByType(FlatList).props.scrollEnabled).toBe(true);
+    expect(renderer.root.findAllByType(ChatComposer)).toHaveLength(0);
+    expect(
+      press('chat-select-message-message-1').props.accessibilityState.checked,
+    ).toBe(true);
+
+    await ReactTestRenderer.act(async () =>
+      press('chat-select-message-message-2').props.onPress(),
+    );
+    await ReactTestRenderer.act(async () =>
+      press('chat-selection-delete').props.onPress(),
+    );
+    await ReactTestRenderer.act(async () =>
+      press('chat-delete-cancel').props.onPress(),
+    );
+    expect(onBatchDeleteMessages).not.toHaveBeenCalled();
+    expect(
+      press('chat-select-message-message-2').props.accessibilityState.checked,
+    ).toBe(true);
+    await ReactTestRenderer.act(async () =>
+      press('chat-selection-delete').props.onPress(),
+    );
+    await ReactTestRenderer.act(async () =>
+      press('chat-delete-confirm').props.onPress(),
+    );
+    expect(onBatchDeleteMessages).toHaveBeenCalledWith([
+      'message-1',
+      'message-2',
+    ]);
+    expect(renderer.root.findByType(FlatList).instance).toBe(timeline);
+    expect(renderer.root.findByType(ChatComposer)).toBeDefined();
+
+    await openMenu();
+    await ReactTestRenderer.act(async () => action('其他').props.onPress());
+    await ReactTestRenderer.act(async () => action('删除').props.onPress());
+    expect(onDeleteMessage).not.toHaveBeenCalled();
+    expect(
+      renderer.root.findByProps({ testID: 'chat-delete-preview' }).props
+        .children,
+    ).toBe(message.content);
+    await ReactTestRenderer.act(async () =>
+      press('chat-delete-confirm').props.onPress(),
+    );
+    expect(onDeleteMessage).toHaveBeenCalledWith('message-1');
+  });
+
+  it('keeps the original chat and only unconfirmed selections after partial forwarding', async () => {
+    jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+    jest
+      .spyOn(View.prototype, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 80, 390, 600));
+    const second = { ...message, id: 'message-2', content: '第二条' };
+    const destination = { ...thread, id: 'target', messages: [] };
+    const forward = jest
+      .spyOn(messageApi, 'forwardMessage')
+      .mockResolvedValue({ messages: [] })
+      .mockRejectedValueOnce(new Error('Network error'));
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatScreen
+          token="owner"
+          thread={{ ...thread, messages: [message, second] }}
+          forwardTargets={[destination]}
+          palette={palettes.light}
+          language="zh"
+          currentUserId="user-1"
+          currentUserName="Gary"
+          agents={[]}
+          renderUserAvatar={() => <View />}
+          onBack={jest.fn()}
+          onSend={jest.fn()}
+          onSetMuted={jest.fn(async () => undefined)}
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onForwardComplete={jest.fn()}
+          onActionError={jest.fn()}
+        />,
+      );
+    });
+    const press = (id: string) =>
+      ReactTestRenderer.act(async () =>
+        renderer.root
+          .findAllByProps({ testID: id })
+          .find(node => typeof node.props.onPress === 'function')!
+          .props.onPress(),
+      );
+    const timeline = renderer.root.findByType(FlatList).instance;
+    await ReactTestRenderer.act(async () => {
+      renderer.root
+        .findAllByType(ChatMessageItem)[0]
+        .props.onOpenMessageMenu(
+          message,
+          true,
+          { x: 100, y: 100 },
+          { x: 50, y: 50, width: 200, height: 120 },
+        );
+    });
+    const menuAction = (title: string) =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(node => node.props.title === title);
+    if (!menuAction('多选'))
+      await ReactTestRenderer.act(async () =>
+        menuAction('其他')!.props.onPress(),
+      );
+    await ReactTestRenderer.act(async () =>
+      menuAction('多选')!.props.onPress(),
+    );
+    await press('chat-select-message-message-2');
+    await press('chat-selection-forward');
+    await press('chat-forward-choice-target');
+    await press('chat-forward-confirm');
+    await press('chat-forward-cancel');
+    expect(renderer.root.findByType(FlatList).instance).toBe(timeline);
+    const checked = (id: string) =>
+      renderer.root.findByProps({ testID: `chat-select-message-${id}` }).props
+        .accessibilityState.checked;
+    expect(checked(message.id)).toBe(true);
+    expect(checked(second.id)).toBe(false);
+    await press('chat-selection-forward');
+    await press('chat-forward-choice-target');
+    await press('chat-forward-confirm');
+    expect(forward.mock.calls.map(args => args[1])).toEqual([
+      message.id,
+      second.id,
+      message.id,
+    ]);
+    expect(forward.mock.calls[2]).toEqual(forward.mock.calls[0]);
+    expect(renderer.root.findByType(ChatComposer)).toBeDefined();
+  });
+
+  it('only retries deletions the server did not confirm', async () => {
+    const second = { ...message, id: 'message-2', content: '第二条' };
+    const onDelete = jest
+      .fn()
+      .mockResolvedValueOnce([{ messageId: message.id, status: 'deleted' }])
+      .mockResolvedValueOnce([
+        { messageId: second.id, status: 'already_deleted' },
+      ]);
+    const onClose = jest.fn();
+    const onComplete = jest.fn();
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatDeleteSheet
+          scope="test"
+          messages={[message, second]}
+          language="zh"
+          palette={palettes.light}
+          onDelete={onDelete}
+          onClose={onClose}
+          onComplete={onComplete}
+        />,
+      );
+    });
+    const submit = () =>
+      renderer.root
+        .findAllByProps({ testID: 'chat-delete-confirm' })
+        .find(node => typeof node.props.onPress === 'function')!
+        .props.onPress();
+    await ReactTestRenderer.act(async () => submit());
+    expect(onComplete).toHaveBeenNthCalledWith(1, [message.id]);
+    expect(onClose).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => submit());
+    expect(onDelete).toHaveBeenNthCalledWith(2, [second.id]);
+    expect(onComplete).toHaveBeenNthCalledWith(2, [second.id]);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('orders context actions and keeps media tools scoped to the selected attachment', async () => {
     const translate = jest.fn();
     const transcribe = jest.fn();
-    const tools = jest.fn();
     const save = jest.fn();
     const view = jest.fn();
     const close = jest.fn();
@@ -1594,7 +2520,6 @@ describe('Chat content actions', () => {
           y: 80,
           isMine: false,
           arrowPlacement: 'top',
-          maxHeight: 130,
         }}
         arrowLeft={30}
         canRecall={false}
@@ -1608,7 +2533,6 @@ describe('Chat content actions', () => {
         onTranscribe={transcribe}
         translationVisible
         transcriptionVisible
-        onAskButler={tools}
         onSaveAttachment={save}
         onViewAttachments={view}
       />
@@ -1616,6 +2540,10 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(menu('second'));
     });
+    const toolbar = renderer.root
+      .findAllByType(ScrollView)
+      .find(node => node.props.testID === 'chat-message-toolbar');
+    expect(toolbar?.props.horizontal).toBe(true);
     const actions = () => renderer.root.findAllByType(MessageInlineAction);
     const press = (title: string) =>
       actions()
@@ -1624,36 +2552,47 @@ describe('Chat content actions', () => {
     expect(actions().map(action => action.props.title)).toEqual([
       '回复',
       '复制',
-      '分享',
-      '收起译文',
+      '删除',
+      '其他',
+    ]);
+    await ReactTestRenderer.act(async () => press('其他'));
+    expect(actions().map(action => action.props.title)).toEqual([
       '查看图片',
       '保存图片',
-      '妙讯工具',
-      '删除',
+      '收起译文',
+      '分享',
+      '返回',
     ]);
+    await ReactTestRenderer.act(async () => press('返回'));
+    expect(actions().some(action => action.props.title === '查看图片')).toBe(
+      false,
+    );
+    await ReactTestRenderer.act(async () => press('其他'));
     await ReactTestRenderer.act(async () => {
       press('查看图片');
       press('保存图片');
       press('收起译文');
-      press('妙讯工具');
     });
     expect(view).toHaveBeenCalledWith(mediaMessage, 'second');
     expect(save).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'second' }),
     );
     expect(translate).toHaveBeenCalledWith(mediaMessage);
-    expect(tools).toHaveBeenCalledWith(mediaMessage);
-    expect(close).toHaveBeenCalledTimes(4);
+    expect(close).toHaveBeenCalledTimes(3);
 
     await ReactTestRenderer.act(async () => renderer.update(menu('voice')));
     expect(actions().map(action => action.props.title)).toEqual([
       '回复',
       '复制',
-      '分享',
+      '删除',
+      '其他',
+    ]);
+    await ReactTestRenderer.act(async () => press('其他'));
+    expect(actions().map(action => action.props.title)).toEqual([
       '收起译文',
       '收起转写',
-      '妙讯工具',
-      '删除',
+      '分享',
+      '返回',
     ]);
     await ReactTestRenderer.act(async () => press('收起转写'));
     expect(transcribe).toHaveBeenCalledWith(mediaMessage);
@@ -1774,6 +2713,140 @@ describe('Chat content actions', () => {
       }
     },
   );
+
+  describe('deleted reply targets', () => {
+    const draft = '我正在编辑的回复';
+    const makeProps = () => ({
+      token: 'owner',
+      palette: palettes.light,
+      language: 'zh' as const,
+      currentUserId: 'user-1',
+      currentUserName: 'Gary',
+      thread,
+      agents: [],
+      renderUserAvatar: () => <View />,
+      onBack: jest.fn(),
+      onSend: jest.fn(async () => true),
+      onDeleteMessage: jest.fn(),
+      onRecallMessage: jest.fn(),
+      onSetMuted: jest.fn(async () => undefined),
+      onActionError: jest.fn(),
+    });
+    const composer = () => renderer.root.findByType(ChatComposer);
+
+    beforeEach(() => {
+      jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+    });
+
+    it('keeps an unloaded quote until its deletion is confirmed and keeps the edited text after clearing it', async () => {
+      const props = makeProps();
+      const onPreserveDraftForAccess = jest.fn();
+      let deletedIds = new Set<string>();
+      const getDeletedMessageIds = jest.fn(() => deletedIds);
+      const screen = (initial = false) => (
+        <ChatScreen
+          {...props}
+          thread={initial ? thread : { ...thread, messages: [] }}
+          initialReplyToMessageId={initial ? message.id : undefined}
+          getDeletedMessageIds={getDeletedMessageIds}
+          onPreserveDraftForAccess={onPreserveDraftForAccess}
+        />
+      );
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(screen(true));
+      });
+      await ReactTestRenderer.act(() => composer().props.onChangeDraft(draft));
+      await ReactTestRenderer.act(() => renderer.update(screen()));
+      expect(composer().props.replyTarget?.id).toBe(message.id);
+      expect(composer().props.draft).toBe(draft);
+
+      deletedIds = new Set([message.id]);
+      await ReactTestRenderer.act(() => renderer.update(screen()));
+      expect(composer().props.replyTarget).toBeNull();
+      expect(composer().props.draft).toBe(draft);
+      expect(props.onSend).not.toHaveBeenCalled();
+
+      const back = renderer.root
+        .findAllByProps({ accessibilityLabel: '返回' })
+        .find(node => typeof node.props.onPress === 'function');
+      await ReactTestRenderer.act(() => back!.props.onPress());
+      expect(onPreserveDraftForAccess).toHaveBeenCalledWith({
+        text: draft,
+        references: [],
+      });
+    });
+
+    it.each([false, true])(
+      'restores draft text and keeps its unloaded quote only without a confirmed deletion (%s)',
+      async deleted => {
+        const props = makeProps();
+        const getDeletedMessageIds = jest.fn(() =>
+          deleted ? new Set([message.id]) : undefined,
+        );
+        await ReactTestRenderer.act(async () => {
+          renderer = ReactTestRenderer.create(
+            <ChatScreen
+              {...props}
+              thread={{ ...thread, messages: [] }}
+              initialDraft={draft}
+              initialReplyTarget={message}
+              getDeletedMessageIds={getDeletedMessageIds}
+            />,
+          );
+        });
+        expect(composer().props.replyTarget?.id ?? null).toBe(
+          deleted ? null : message.id,
+        );
+        expect(composer().props.draft).toBe(draft);
+        const editor = renderer.root.findByType(TextInput);
+        await ReactTestRenderer.act(async () => {
+          editor.props.onSubmitEditing({ nativeEvent: { text: draft } });
+        });
+        expect(props.onSend.mock.calls[0]?.slice(0, 3)).toEqual([
+          draft,
+          undefined,
+          deleted ? null : message.id,
+        ]);
+      },
+    );
+
+    it('keeps the latest native text when deletion is confirmed before the input rerenders', async () => {
+      const props = makeProps();
+      let deletedIds: ReadonlySet<string> | undefined;
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(
+          <ChatScreen
+            {...props}
+            initialReplyToMessageId={message.id}
+            getDeletedMessageIds={() => deletedIds}
+          />,
+        );
+      });
+      expect(composer().props.replyTarget?.id).toBe(message.id);
+      const submit = renderer.root.findByType(TextInput).props.onSubmitEditing;
+      deletedIds = new Set([message.id]);
+      await ReactTestRenderer.act(() =>
+        submit({ nativeEvent: { text: draft } }),
+      );
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(props.onActionError).toHaveBeenCalledWith(
+        '引用的消息已删除，已保留输入内容。',
+      );
+      expect(composer().props.replyTarget).toBeNull();
+      expect(composer().props.draft).toBe(draft);
+
+      await ReactTestRenderer.act(async () => {
+        renderer.root
+          .findByType(TextInput)
+          .props.onSubmitEditing({ nativeEvent: { text: draft } });
+      });
+      expect(props.onSend.mock.calls[0]?.slice(0, 3)).toEqual([
+        draft,
+        undefined,
+        null,
+      ]);
+    });
+  });
 
   it('keeps comic references optional inside the album tool, and dismisses the keyboard before sending', async () => {
     const dismiss = jest.spyOn(Keyboard, 'dismiss');
@@ -2048,6 +3121,55 @@ describe('Chat content actions', () => {
         value: originalOS,
       });
       jest.useRealTimers();
+    });
+
+    it('follows a new tail but does not treat a history prepend as a new message', async () => {
+      const onLoadHistory = jest.fn();
+      const paginated = {
+        ...thread,
+        historyPage: { historyRevision: 0, nextCursor: 'earlier' },
+      };
+      const update = (current: ChatThread) =>
+        ReactTestRenderer.act(async () =>
+          renderer.update(
+            <ChatScreen
+              {...props}
+              thread={current}
+              onLoadHistory={onLoadHistory}
+            />,
+          ),
+        );
+      const afterPaint = () =>
+        ReactTestRenderer.act(() => {
+          jest.runAllTimers();
+          flushFrames();
+        });
+      await update(paginated);
+      await ReactTestRenderer.act(() => {
+        list().props.onContentSizeChange(390, 1000);
+        layout(400);
+        list().props.onScroll(scroll(600));
+      });
+      await afterPaint();
+      toEnd.mockClear();
+
+      const older = {
+        ...message,
+        id: 'older',
+        createdAt: '2026-09-16T07:00:00Z',
+      };
+      await update({ ...paginated, messages: [older, message] });
+      await afterPaint();
+      expect(toEnd).not.toHaveBeenCalled();
+
+      const newer = {
+        ...message,
+        id: 'newer',
+        createdAt: '2026-09-16T09:00:00Z',
+      };
+      await update({ ...paginated, messages: [older, message, newer] });
+      await afterPaint();
+      expect(toEnd).toHaveBeenCalledWith({ offset: 600, animated: false });
     });
 
     it('interrupts only the local keyboard animation on a new frame and on unmount', async () => {
@@ -2505,6 +3627,64 @@ describe('Chat content actions', () => {
       renderer.update(<ChatScreen {...props} />),
     );
     expect(renderer.root.findByType(FlatList).props.scrollEnabled).toBe(true);
+  });
+
+  it('follows the message when native scrolling changes the open toolbar anchor', async () => {
+    jest
+      .spyOn(View.prototype, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 80, 390, 600));
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(
+        <ChatScreen
+          thread={thread}
+          palette={palettes.light}
+          language="zh"
+          currentUserId="user-1"
+          currentUserName="Gary"
+          agents={[]}
+          renderUserAvatar={() => <View />}
+          onBack={jest.fn()}
+          onSend={jest.fn()}
+          onSetMuted={jest.fn(async () => undefined)}
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onActionError={jest.fn()}
+        />,
+      );
+    });
+    const frame = { x: 50, y: 250, width: 200, height: 44 };
+    const measure = (report: (value: typeof frame) => void) => report(frame);
+    await ReactTestRenderer.act(async () => {
+      renderer.root
+        .findByType(ChatMessageItem)
+        .props.onOpenMessageMenu(
+          message,
+          true,
+          { x: 100, y: 265 },
+          frame,
+          undefined,
+          measure,
+        );
+    });
+    const position = () =>
+      renderer.root.findByType(ChatMessageMenu).props.position;
+    const initialY = position().y;
+
+    frame.y += 35;
+    const list = renderer.root.findByType(FlatList);
+    await ReactTestRenderer.act(async () => {
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { x: 0, y: 315 },
+          contentSize: { width: 390, height: 1020 },
+          layoutMeasurement: { width: 390, height: 600 },
+        },
+      });
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(position().y).toBe(initialY + 35);
   });
 
   it('keeps a small footer because the composer participates in normal layout', async () => {
@@ -3014,14 +4194,17 @@ describe('Chat content actions', () => {
     );
     await ReactTestRenderer.act(async () =>
       renderer.root
-        .findByProps({ accessibilityLabel: '按住说话' })
-        .props.onPressIn(),
+        .findByProps({ accessibilityLabel: '按住转文字' })
+        .props.onLongPress(),
     );
     await ReactTestRenderer.act(async () => recognized('帮我规划明天的安排'));
     const composer = () => renderer.root.findByType(ChatComposer);
     expect(composer().props.draft).toBe('帮我规划明天的安排');
     expect(props.onSend).not.toHaveBeenCalled();
-    await ReactTestRenderer.act(async () => composer().props.onSend());
+    const review = renderer.root.findByProps({ testID: 'chat-speech-review' });
+    await ReactTestRenderer.act(async () =>
+      review.findByProps({ accessibilityLabel: '发送消息' }).props.onPress(),
+    );
     expect(props.onSend).toHaveBeenCalledTimes(1);
     expect(props.onSend.mock.calls[0][0]).toBe('帮我规划明天的安排');
   });
@@ -3058,8 +4241,8 @@ describe('Chat content actions', () => {
     );
     await ReactTestRenderer.act(async () =>
       renderer.root
-        .findByProps({ accessibilityLabel: '按住说话' })
-        .props.onPressIn(),
+        .findByProps({ accessibilityLabel: '按住转文字' })
+        .props.onLongPress(),
     );
     await ReactTestRenderer.act(async () => renderer.unmount());
     expect(cancel).toHaveBeenCalledTimes(1);

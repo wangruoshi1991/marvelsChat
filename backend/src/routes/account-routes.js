@@ -13,6 +13,7 @@ export function registerAccountRoutes(app, {
   authenticate,
   asyncHandler,
   service = accountService,
+  sendRealtimeToUser = () => {},
 } = {}) {
   app.delete(
     "/api/account",
@@ -20,12 +21,12 @@ export function registerAccountRoutes(app, {
     accountDeletionLimit,
     asyncHandler(async (req, res) => {
       const body = accountDeletionSchema.parse(req.body);
-      res.json({
-        data: await service.deleteAccount({
-          userId: req.user.id,
-          password: body.password,
-        }),
+      const { changedGroupUserIds = [], ...data } = await service.deleteAccount({
+        userId: req.user.id,
+        password: body.password,
       });
+      for (const userId of changedGroupUserIds) sendRealtimeToUser(userId, { type: 'threads.changed' });
+      res.json({ data });
     }),
   );
 }

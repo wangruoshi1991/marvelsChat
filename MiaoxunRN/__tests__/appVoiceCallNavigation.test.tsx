@@ -273,6 +273,8 @@ test('expanded call controls suppress read receipts until the visible chat is re
 
   await press('voice-call-minimize');
   expect(chat().props.receiptActive).toBe(true);
+  expect(mockSession.markThreadRead).not.toHaveBeenCalled();
+  await act(async () => chat().props.onReadVisibleMessages(3));
   expect(mockSession.markThreadRead).toHaveBeenCalledWith(
     first.id,
     3,

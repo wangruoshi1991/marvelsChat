@@ -113,7 +113,7 @@ registerAgentAvatarRoutes(app, { authenticate, asyncHandler });
 
 registerAuthRoutes(app, { authenticate, asyncHandler });
 
-registerAccountRoutes(app, { authenticate, asyncHandler });
+registerAccountRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser });
 
 registerAvatar3dAppRoutes(app, { authenticate, asyncHandler });
 

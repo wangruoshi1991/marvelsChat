@@ -3,15 +3,13 @@ import {
   ActivityIndicator,
   AppState,
   Alert,
-  Modal,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { Film, X } from 'lucide-react-native';
+import { Film } from 'lucide-react-native';
 import Video from 'react-native-video';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatAttachmentDTO } from '../../models/api';
 import {
   downloadChatVideo,
@@ -20,6 +18,8 @@ import {
 import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
+import { ChatHeader } from '../../shared/ui';
+import { ChatPageModal } from './ChatPageModal';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { GestureResponderEvent } from 'react-native';
@@ -35,12 +35,16 @@ export function ChatVideoMessage({
   token,
   palette,
   language,
+  standalone = true,
+  focused = false,
   onLongPress,
 }: {
   attachment: ChatAttachmentDTO;
   token: string;
   palette: Palette;
   language: Language;
+  standalone?: boolean;
+  focused?: boolean;
   onLongPress?: (event: GestureResponderEvent) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -68,7 +72,13 @@ export function ChatVideoMessage({
         onLongPress={onLongPress}
         style={[
           styles.tile,
-          { backgroundColor: palette.soft, borderColor: palette.border },
+          standalone && [
+            styles.standalone,
+            {
+              backgroundColor: palette.soft,
+              borderColor: focused ? palette.mint : palette.border,
+            },
+          ],
         ]}
       >
         <Film size={21} color={palette.mint} />
@@ -129,64 +139,48 @@ function ChatVideoPreview({
     return () => listener.remove();
   }, [onClose]);
   return (
-    <Modal onRequestClose={onClose}>
-      <SafeAreaProvider>
-        <SafeAreaView
-          style={[styles.preview, { backgroundColor: palette.background }]}
-        >
-          <View style={styles.header}>
-            <Text
-              numberOfLines={1}
-              style={[styles.name, { color: palette.text }]}
-            >
-              {attachment.filename}
+    <ChatPageModal backgroundColor={palette.background} onBack={onClose}>
+      <ChatHeader
+        title={attachment.filename}
+        language={language}
+        palette={palette}
+        onBack={onClose}
+        backTestID="close-chat-video"
+      />
+      <View style={styles.stage}>
+        {status.error ? (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setRetry(value => value + 1)}
+            style={styles.retry}
+          >
+            <Text style={{ color: palette.rose }}>
+              {t(
+                '视频读取失败，点按重试',
+                'Could not open video. Tap to retry.',
+              )}
             </Text>
-            <Pressable
-              testID="close-chat-video"
-              style={styles.close}
-              accessibilityRole="button"
-              accessibilityLabel={t('关闭视频', 'Close video')}
-              onPress={onClose}
-            >
-              <X size={22} color={palette.text} />
-            </Pressable>
-          </View>
-          <View style={styles.stage}>
-            {status.error ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setRetry(value => value + 1)}
-                style={styles.retry}
-              >
-                <Text style={{ color: palette.rose }}>
-                  {t(
-                    '视频读取失败，点按重试',
-                    'Could not open video. Tap to retry.',
-                  )}
-                </Text>
-              </Pressable>
-            ) : status.uri ? (
-              <Video
-                testID="chat-video-player"
-                style={styles.player}
-                source={{ uri: status.uri }}
-                controls
-                resizeMode="contain"
-                paused
-                playInBackground={false}
-                playWhenInactive={false}
-                onError={() => setStatus({ error: true })}
-              />
-            ) : (
-              <ActivityIndicator
-                color={palette.mint}
-                accessibilityLabel={t('正在加载视频', 'Loading video')}
-              />
-            )}
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+          </Pressable>
+        ) : status.uri ? (
+          <Video
+            testID="chat-video-player"
+            style={styles.player}
+            source={{ uri: status.uri }}
+            controls
+            resizeMode="contain"
+            paused
+            playInBackground={false}
+            playWhenInactive={false}
+            onError={() => setStatus({ error: true })}
+          />
+        ) : (
+          <ActivityIndicator
+            color={palette.mint}
+            accessibilityLabel={t('正在加载视频', 'Loading video')}
+          />
+        )}
+      </View>
+    </ChatPageModal>
   );
 }
 
@@ -197,25 +191,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     gap: 8,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    borderWidth: 1,
   },
+  standalone: { borderRadius: 14, paddingHorizontal: 12, borderWidth: 1 },
   name: { flexShrink: 1, fontSize: 14 },
-  preview: { flex: 1 },
-  header: {
-    minHeight: 48,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-  },
-  close: {
-    height: 44,
-    width: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   stage: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   player: { width: '100%', height: '80%' },
   retry: { minHeight: 44, justifyContent: 'center' },

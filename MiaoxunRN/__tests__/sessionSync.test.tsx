@@ -1,19 +1,26 @@
 import React from 'react';
-import { Text, TextInput } from 'react-native';
+import { AppState, Text, TextInput } from 'react-native';
+import type { AppStateStatus } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type {
   AgentDTO,
   AppSyncDTO,
   BootstrapDTO,
+  ChatHistoryPageDTO,
+  ChatSyncPageDTO,
+  ConversationStateDTO,
+  MessageDTO,
   OwnedAgentDTO,
   ProfileDTO,
   ProductCatalogProductDTO,
   ProductEntitlementDTO,
+  ThreadDTO,
 } from '../src/models/api';
 import { contentPreviewReference } from '../src/models/chatContentPreview';
 import { avatar3dAttemptStore } from '../src/services/avatar3dAttemptStore';
 import { appApi } from '../src/services/api/appApi';
 import { authApi } from '../src/services/api/authApi';
+import { MiaoxunApiError } from '../src/services/api/http';
 import { apiClient } from '../src/services/apiClient';
 import { tokenStore } from '../src/services/tokenStore';
 import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
@@ -31,8 +38,19 @@ jest.mock('../src/services/apiClient', () => ({
   apiClient: {
     bootstrap: jest.fn(),
     sync: jest.fn(),
+    chatSyncPage: jest.fn(),
+    sendMessage: jest.fn(),
+    batchDeleteMessages: jest.fn(),
+    deleteMessage: jest.fn(),
+    messages: jest.fn(),
+    messageHistory: jest.fn(),
+    recallMessage: jest.fn(),
     notifications: jest.fn(),
     markThreadRead: jest.fn(),
+    threadState: jest.fn(),
+    updateThreadPreferences: jest.fn(),
+    hideConversation: jest.fn(),
+    clearConversationHistory: jest.fn(),
     logout: jest.fn(),
     login: jest.fn(),
     register: jest.fn(),
@@ -90,20 +108,30 @@ let currentWorkspaceAccess:
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
+  static readonly OPEN = 1;
+
+  readyState = 0;
 
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   close = jest.fn();
+  send = jest.fn();
 
   constructor(readonly url: string) {
     MockWebSocket.instances.push(this);
   }
 
   emitReady() {
+    this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
     this.onmessage?.({ data: JSON.stringify({ type: 'connection.ready' }) });
+  }
+
+  disconnect() {
+    this.readyState = 3;
+    this.onclose?.();
   }
 
   emit(payload: Record<string, unknown>) {
@@ -178,6 +206,32 @@ const bootstrap: BootstrapDTO = {
   catalogStatus: 'ready',
   agentReadiness: {},
   modules: {},
+};
+
+const deletionThreadId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const deletionMessages: MessageDTO[] = [1, 2, 3].map(index => ({
+  id: `bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb${index}`,
+  threadId: deletionThreadId,
+  senderName: 'Tester',
+  senderType: 'user',
+  content: `Message ${index}`,
+  createdAt: `2026-07-10T05:00:0${index}.000Z`,
+}));
+const deletionThread = {
+  id: deletionThreadId,
+  title: 'Chat',
+  avatarText: 'C',
+  kind: 'direct',
+  pinned: false,
+  lastContent: deletionMessages[2].content,
+  lastMessageAt: deletionMessages[2].createdAt,
+  unreadCount: 0,
+};
+const deletionBootstrap: BootstrapDTO = {
+  ...bootstrap,
+  chatBatchDeleteEnabled: true,
+  threads: [deletionThread],
+  messagesByThread: { [deletionThread.id]: deletionMessages },
 };
 
 function AuthorizationWorkspace({
@@ -355,6 +409,40 @@ describe('session synchronization', () => {
     serverTime: '2026-07-10T06:00:01.000Z',
   };
 
+  const emptyChatSyncPage: ChatSyncPageDTO = {
+    threads: [],
+    messagesByThread: {},
+    updatedMessagesByThread: {},
+    deletedMessageIdsByThread: {},
+    nextCursor: 'chat-start',
+    hasMore: false,
+  };
+  const pagedThread = {
+    ...deletionThread,
+    peerUserId: 'chat-peer',
+    historyRevision: 0,
+  };
+  const pagedBootstrap: BootstrapDTO = {
+    ...deletionBootstrap,
+    threads: [pagedThread],
+    chatSyncCursor: 'chat-start',
+    chatHistoryPaginationEnabled: true,
+  };
+
+  const groupThread: ThreadDTO = {
+    id: 'group-thread',
+    groupId: 'group-id',
+    kind: 'group',
+    title: 'Original group name',
+    status: '3 人群聊',
+    groupManagementRevision: 1,
+    groupMembershipStatus: 'active',
+    avatarText: '群',
+    pinned: false,
+    lastContent: '',
+    unreadCount: 0,
+  };
+
   beforeEach(() => {
     clearAIContractSession();
     jest.restoreAllMocks();
@@ -394,6 +482,382 @@ describe('session synchronization', () => {
       cleanupStatus: 'pending',
     });
     mockedApiClient.sync.mockResolvedValue(emptySync);
+    mockedApiClient.chatSyncPage
+      .mockReset()
+      .mockResolvedValue(emptyChatSyncPage);
+  });
+
+  test('resumes from the last applied chat page and preserves deletion, recall and clear revisions', async () => {
+    mockedApiClient.bootstrap.mockResolvedValueOnce(pagedBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    const [first, second, third] = deletionMessages;
+    const recalled = {
+      ...third,
+      content: '',
+      recalledAt: emptySync.serverTime,
+    };
+    const added = {
+      ...third,
+      id: 'live-extra',
+      content: 'Added during outage',
+    };
+    mockedApiClient.chatSyncPage
+      .mockResolvedValueOnce({
+        ...emptyChatSyncPage,
+        threads: [pagedThread],
+        messagesByThread: { [pagedThread.id]: [added] },
+        updatedMessagesByThread: { [pagedThread.id]: [recalled] },
+        deletedMessageIdsByThread: { [pagedThread.id]: [second.id] },
+        nextCursor: 'chat-page-1',
+        hasMore: true,
+      })
+      .mockRejectedValueOnce(new Error('network interrupted'));
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+    });
+    expect(currentSession!.chatSyncFailed).toBe(true);
+    expect(currentSession!.threads[0].messages).toEqual([
+      expect.objectContaining({ id: first.id }),
+      expect.objectContaining({
+        id: third.id,
+        content: '',
+        recalledAt: recalled.recalledAt,
+      }),
+      expect.objectContaining({ id: added.id }),
+    ]);
+    const newHistory = { ...added, id: 'after-clear', historyRevision: 1 };
+    mockedApiClient.chatSyncPage
+      .mockResolvedValueOnce({
+        ...emptyChatSyncPage,
+        threads: [pagedThread],
+        messagesByThread: { [pagedThread.id]: [second, third, added] },
+        nextCursor: 'chat-page-2',
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        ...emptyChatSyncPage,
+        threads: [{ ...pagedThread, historyRevision: 1 }],
+        messagesByThread: { [pagedThread.id]: [newHistory] },
+        nextCursor: 'chat-end',
+      });
+    // A normal foreground bootstrap may finish while catching up. Its new
+    // snapshot cursor must not replace the live page checkpoint.
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...pagedBootstrap,
+      messagesByThread: { [pagedThread.id]: [first] },
+      chatSyncCursor: 'unrelated-bootstrap-cursor',
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.refreshBootstrap();
+      await currentSession!.incrementalSync();
+    });
+    expect(mockedApiClient.sync.mock.calls).toEqual([
+      [pagedBootstrap.serverTime, 'saved-token', { chatSync: true }],
+      [emptySync.serverTime, 'saved-token', { chatSync: true }],
+    ]);
+    expect(mockedApiClient.chatSyncPage.mock.calls).toEqual([
+      ['chat-start', 'saved-token'],
+      ['chat-page-1', 'saved-token'],
+      ['chat-page-1', 'saved-token'],
+      ['chat-page-2', 'saved-token'],
+    ]);
+    expect(currentSession!.chatSyncFailed).toBe(false);
+    expect(currentSession!.threads[0]).toMatchObject({
+      historyRevision: 1,
+      messages: [{ id: newHistory.id }],
+    });
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('authoritatively reloads the ordinary window once after a server cursor reset', async () => {
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...pagedBootstrap,
+      threads: [{ ...pagedThread, historyRevision: 2 }],
+      messagesByThread: {
+        [pagedThread.id]: [{ ...deletionMessages[0], historyRevision: 2 }],
+      },
+    });
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...pagedBootstrap,
+      chatSyncCursor: 'restored-start',
+      messagesByThread: { [pagedThread.id]: [deletionMessages[2]] },
+    });
+    mockedApiClient.chatSyncPage
+      .mockRejectedValueOnce(
+        new MiaoxunApiError('reset', {
+          status: 409,
+          code: 'CHAT_SYNC_CURSOR_RESET',
+        }),
+      )
+      .mockResolvedValueOnce({
+        ...emptyChatSyncPage,
+        nextCursor: 'restored-end',
+      });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+    });
+    expect(mockedApiClient.bootstrap).toHaveBeenCalledTimes(2);
+    expect(mockedApiClient.chatSyncPage.mock.calls).toEqual([
+      ['chat-start', 'saved-token'],
+      ['restored-start', 'saved-token'],
+    ]);
+    expect(currentSession!.threads[0]).toMatchObject({
+      historyRevision: 0,
+      messages: [{ id: deletionMessages[2].id }],
+    });
+    expect(currentSession!.chatSyncFailed).toBe(false);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test.each(['retry', 'accepted'] as const)(
+    'reconciles pending attachment sends after a cursor reset (%s)',
+    async outcome => {
+      mockedApiClient.bootstrap.mockResolvedValueOnce(pagedBootstrap);
+      let renderer!: ReactTestRenderer.ReactTestRenderer;
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+
+      const acknowledgement = deferred<void>();
+      mockedApiClient.sendMessage.mockReturnValueOnce(
+        acknowledgement.promise.then(() => {
+          throw new Error('Response interrupted');
+        }),
+      );
+      const attachmentIds = ['d1000000-0000-4000-8000-000000000001'];
+      let pending!: Promise<boolean>;
+      await ReactTestRenderer.act(async () => {
+        pending = currentSession!.sendMessage(
+          pagedThread.id,
+          'Pending attachment',
+          undefined,
+          undefined,
+          [],
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          attachmentIds,
+        );
+      });
+      const local = currentSession!.threads[0].messages.find(
+        message => message.localStatus === 'sending',
+      );
+      expect(local?.clientMessageId).toBeTruthy();
+      const restoredMessage = {
+        ...deletionMessages[2],
+        content: 'Pending attachment',
+        clientMessageId: local!.clientMessageId,
+      };
+      mockedApiClient.bootstrap.mockResolvedValueOnce({
+        ...pagedBootstrap,
+        chatSyncCursor: 'restored-start',
+        messagesByThread: {
+          [pagedThread.id]: outcome === 'accepted' ? [restoredMessage] : [],
+        },
+      });
+      mockedApiClient.chatSyncPage.mockRejectedValueOnce(
+        new MiaoxunApiError('reset', {
+          status: 409,
+          code: 'CHAT_SYNC_CURSOR_RESET',
+        }),
+      );
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+        acknowledgement.resolve(undefined);
+        await expect(pending).resolves.toBe(false);
+      });
+
+      if (outcome === 'retry') {
+        expect(currentSession!.threads[0].messages).toMatchObject([
+          {
+            id: local!.id,
+            clientMessageId: local!.clientMessageId,
+            localStatus: 'failed',
+            localFailure: { message: 'Response interrupted' },
+            metadata: { attachmentIds },
+          },
+        ]);
+        mockedApiClient.sendMessage.mockResolvedValueOnce({
+          messages: [restoredMessage],
+        });
+        await ReactTestRenderer.act(async () => {
+          await expect(
+            currentSession!.sendMessage(pagedThread.id, '', local!.id),
+          ).resolves.toBe(true);
+        });
+        expect(mockedApiClient.sendMessage.mock.calls.at(-1)?.[5]).toBe(
+          local!.clientMessageId,
+        );
+        expect(mockedApiClient.sendMessage.mock.calls.at(-1)?.[12]).toEqual(
+          attachmentIds,
+        );
+      }
+      expect(currentSession!.threads[0].messages).toMatchObject([
+        { id: restoredMessage.id, clientMessageId: local!.clientMessageId },
+      ]);
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    },
+  );
+
+  test.each(['latest', 'around'])(
+    'rejects a %s history response from before a reset at the same history revision',
+    async mode => {
+      mockedApiClient.bootstrap.mockResolvedValueOnce(pagedBootstrap);
+      let renderer!: ReactTestRenderer.ReactTestRenderer;
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+
+      const stale = deletionMessages[2];
+      const restored = deletionMessages[0];
+      const page = deferred<ChatHistoryPageDTO>();
+      mockedApiClient.messageHistory.mockReturnValueOnce(page.promise);
+      const pending = currentSession!.loadConversationHistory(
+        pagedThread.id,
+        mode === 'around' ? { around: stale.id } : {},
+      );
+      mockedApiClient.bootstrap.mockResolvedValueOnce({
+        ...pagedBootstrap,
+        chatSyncCursor: 'restored-start',
+        messagesByThread: { [pagedThread.id]: [restored] },
+      });
+      mockedApiClient.chatSyncPage.mockRejectedValueOnce(
+        new MiaoxunApiError('reset', {
+          status: 409,
+          code: 'CHAT_SYNC_CURSOR_RESET',
+        }),
+      );
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.threads[0].historyRecoveryGeneration).toBe(1);
+      expect(currentSession!.threads[0].historyRevision).toBe(0);
+
+      await ReactTestRenderer.act(async () => {
+        page.resolve({
+          items: [stale],
+          historyRevision: 0,
+          nextCursor: null,
+        });
+        await expect(pending).rejects.toMatchObject({
+          code: 'CHAT_HISTORY_CHANGED',
+        });
+      });
+      expect(currentSession!.threads[0].messages).toMatchObject([
+        { id: restored.id },
+      ]);
+      expect(currentSession!.threads[0].historyPage).toBeUndefined();
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    },
+  );
+
+  test('does not apply an in-flight chat page after replacing the authenticated session', async () => {
+    mockedApiClient.bootstrap.mockResolvedValueOnce(pagedBootstrap);
+    const page = deferred<ChatSyncPageDTO>();
+    mockedApiClient.chatSyncPage.mockReturnValueOnce(page.promise);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    let pending!: Promise<void>;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    await ReactTestRenderer.act(async () => {
+      pending = currentSession!.incrementalSync();
+      await flushEffects();
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signOut();
+      await currentSession!.signIn('new-account', 'test-only-password');
+      page.resolve({
+        ...emptyChatSyncPage,
+        threads: [pagedThread],
+        messagesByThread: { [pagedThread.id]: [deletionMessages[0]] },
+        nextCursor: 'old-account-only',
+        hasMore: true,
+      });
+      await pending;
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+    });
+    expect(currentSession!.token).toBe('new-token');
+    expect(currentSession!.threads).toEqual([]);
+    expect(mockedApiClient.chatSyncPage.mock.calls).toEqual([
+      ['chat-start', 'saved-token'],
+    ]);
+    expect(mockedApiClient.sync).toHaveBeenLastCalledWith(
+      bootstrap.serverTime,
+      'new-token',
+    );
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('pauses a fenced retry in the background and resumes the same cursor on foreground', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const previousAppState = AppState.currentState;
+    AppState.currentState = 'active';
+    const listeners = new Set<(state: AppStateStatus) => void>();
+    jest
+      .spyOn(AppState, 'addEventListener')
+      .mockImplementation((_event, listener) => {
+        listeners.add(listener);
+        return {
+          remove: () => {
+            listeners.delete(listener);
+          },
+        };
+      });
+    const changeState = (next: AppStateStatus) => {
+      AppState.currentState = next;
+      listeners.forEach(listener => listener(next));
+    };
+    mockedApiClient.bootstrap.mockResolvedValueOnce(pagedBootstrap);
+    mockedApiClient.chatSyncPage
+      .mockResolvedValueOnce({
+        ...emptyChatSyncPage,
+        nextCursor: 'fenced',
+        retryAfterMs: 1500,
+      })
+      .mockResolvedValueOnce({ ...emptyChatSyncPage, nextCursor: 'unfenced' });
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    try {
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+        changeState('background');
+        jest.advanceTimersByTime(1500);
+      });
+      expect(mockedApiClient.chatSyncPage).toHaveBeenCalledTimes(1);
+      await ReactTestRenderer.act(async () => {
+        changeState('active');
+        await flushEffects();
+      });
+      expect(mockedApiClient.chatSyncPage).toHaveBeenLastCalledWith(
+        'fenced',
+        'saved-token',
+      );
+      expect(currentSession!.chatSyncFailed).toBe(false);
+    } finally {
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      AppState.currentState = previousAppState;
+      jest.useRealTimers();
+    }
   });
 
   test('chat message text availability follows the server and resets on sign-out', async () => {
@@ -430,6 +894,1297 @@ describe('session synchronization', () => {
       await currentSession!.signOut();
     });
     expect(currentSession!.chatMessageText).toBeUndefined();
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test.each([
+    'chatHistoryFiltersEnabled',
+    'chatGroupUnreadMentionNavigationEnabled',
+  ] as const)(
+    '%s follows the active server capability and resets on sign-out',
+    async capability => {
+      mockedApiClient.bootstrap.mockResolvedValueOnce({
+        ...bootstrap,
+        [capability]: true,
+      });
+      let renderer!: ReactTestRenderer.ReactTestRenderer;
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+      expect(currentSession![capability]).toBe(true);
+
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession![capability]).toBe(false);
+
+      mockedApiClient.sync.mockResolvedValueOnce({
+        ...emptySync,
+        [capability]: true,
+      });
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession![capability]).toBe(true);
+
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.signOut();
+      });
+      expect(currentSession![capability]).toBe(false);
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    },
+  );
+
+  test('group pin refresh follows thread invalidation, reconnect and authenticated capability changes', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+    const enabledSync = { ...emptySync, chatGroupMessagePinEnabled: true };
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...bootstrap,
+      chatGroupMessagePinEnabled: true,
+      threads: [groupThread],
+    });
+    mockedApiClient.sync.mockResolvedValue(enabledSync);
+    let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+
+    try {
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+      expect(currentSession!.chatGroupMessagePinEnabled).toBe(true);
+      const bootstrapVersion = currentSession!.groupMessagePinSyncVersion;
+      expect(bootstrapVersion).toBeGreaterThan(0);
+
+      const socket = MockWebSocket.instances.at(-1)!;
+      mockedApiClient.sync.mockRejectedValueOnce(new Error('sync unavailable'));
+      await ReactTestRenderer.act(async () => {
+        socket.emit({ type: 'threads.changed' });
+        await flushEffects();
+      });
+      expect(currentSession!.groupMessagePinSyncVersion).toBe(bootstrapVersion);
+
+      currentSession!.setActiveThreadId(groupThread.id);
+      mockedApiClient.sync.mockRejectedValueOnce(new Error('sync unavailable'));
+      await ReactTestRenderer.act(async () => {
+        socket.emit({ type: 'threads.changed' });
+        await flushEffects();
+      });
+      const eventVersion = currentSession!.groupMessagePinSyncVersion;
+      expect(eventVersion).toBeGreaterThan(bootstrapVersion);
+
+      await ReactTestRenderer.act(async () => {
+        socket.disconnect();
+        jest.advanceTimersByTime(1000);
+        MockWebSocket.instances.at(-1)!.emitReady();
+        await flushEffects();
+      });
+      const reconnectVersion = currentSession!.groupMessagePinSyncVersion;
+      expect(reconnectVersion).toBeGreaterThan(eventVersion);
+
+      mockedApiClient.sync.mockResolvedValueOnce(emptySync);
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.chatGroupMessagePinEnabled).toBe(false);
+      expect(currentSession!.groupMessagePinSyncVersion).toBe(reconnectVersion);
+
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.chatGroupMessagePinEnabled).toBe(true);
+      const enabledVersion = currentSession!.groupMessagePinSyncVersion;
+
+      const pending = deferred<AppSyncDTO>();
+      mockedApiClient.sync.mockReturnValueOnce(pending.promise);
+      const syncing = currentSession!.incrementalSync();
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.signOut();
+        pending.resolve(enabledSync);
+        await syncing;
+      });
+      expect(currentSession!.chatGroupMessagePinEnabled).toBe(false);
+      expect(currentSession!.groupMessagePinSyncVersion).toBe(enabledVersion);
+    } finally {
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  test('confirmed announcements survive a stale sync and a new version restores the reminder', async () => {
+    const announced = {
+      ...groupThread,
+      groupAnnouncementVersion: 1,
+      groupAnnouncementUnread: true,
+    };
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...bootstrap,
+      chatGroupAnnouncementReadEnabled: true,
+      threads: [announced],
+    });
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    expect(currentSession!.chatGroupAnnouncementReadEnabled).toBe(true);
+    expect(currentSession!.threads[0].groupAnnouncementUnread).toBe(true);
+
+    const previousVersion = currentSession!.groupAnnouncementSyncVersion;
+    mockedApiClient.sync.mockRejectedValueOnce(new Error('sync unavailable'));
+    await ReactTestRenderer.act(async () => {
+      MockWebSocket.instances.at(-1)!.emit({ type: 'threads.changed' });
+      await flushEffects();
+    });
+    expect(currentSession!.groupAnnouncementSyncVersion).toBeGreaterThan(
+      previousVersion,
+    );
+
+    await ReactTestRenderer.act(async () => {
+      currentSession!.applyGroupAnnouncementState(
+        groupThread.groupId!,
+        1,
+        false,
+      );
+    });
+    mockedApiClient.sync.mockResolvedValueOnce({
+      ...emptySync,
+      chatGroupAnnouncementReadEnabled: true,
+      threads: [announced],
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+    });
+    expect(currentSession!.threads[0].groupAnnouncementUnread).toBe(false);
+
+    mockedApiClient.sync.mockResolvedValueOnce({
+      ...emptySync,
+      chatGroupAnnouncementReadEnabled: true,
+      threads: [
+        {
+          ...announced,
+          groupManagementRevision: 2,
+          groupAnnouncementVersion: 2,
+        },
+      ],
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+      currentSession!.applyGroupAnnouncementState(
+        groupThread.groupId!,
+        1,
+        false,
+      );
+    });
+    expect(currentSession!.threads[0].groupAnnouncementVersion).toBe(2);
+    expect(currentSession!.threads[0].groupAnnouncementUnread).toBe(true);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('group receipts and membership survive older snapshots and accept a newer rejoin', async () => {
+    const originalGroup = {
+      ...bootstrap,
+      chatGroupManagementEnabled: true,
+      threads: [groupThread],
+    };
+    const pendingSync = deferred<AppSyncDTO>();
+    const pendingBootstrap = deferred<BootstrapDTO>();
+    mockedApiClient.bootstrap.mockResolvedValue(originalGroup);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    expect(currentSession!.chatGroupManagementEnabled).toBe(true);
+
+    mockedApiClient.sync.mockReturnValueOnce(pendingSync.promise);
+    mockedApiClient.bootstrap.mockReturnValueOnce(pendingBootstrap.promise);
+    const syncing = currentSession!.incrementalSync();
+    const bootstrapping = currentSession!.refreshBootstrap();
+    let rename!: Promise<void>;
+    await ReactTestRenderer.act(async () => {
+      rename = currentSession!.refreshGroupChat(groupThread.groupId!, {
+        id: groupThread.groupId!,
+        title: 'Renamed by the group owner',
+        announcement: '',
+        revision: 2,
+        role: 'owner',
+        members: [],
+        maxMembers: 50,
+      });
+    });
+    expect(currentSession!.threads[0].title).toBe('Renamed by the group owner');
+
+    await ReactTestRenderer.act(async () => {
+      pendingSync.resolve({
+        ...emptySync,
+        chatGroupManagementEnabled: true,
+        threads: [groupThread],
+      });
+      pendingBootstrap.resolve(originalGroup);
+      await Promise.all([syncing, bootstrapping, rename]);
+    });
+    expect(currentSession!.threads[0]).toMatchObject({
+      title: 'Renamed by the group owner',
+      groupManagementRevision: 2,
+      groupMembershipStatus: 'active',
+    });
+    expect(mockedApiClient.bootstrap).toHaveBeenCalledTimes(3);
+
+    const leaveReceipt = { ok: true as const, groupManagementRevision: 3 };
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.refreshGroupChat(
+        groupThread.groupId!,
+        leaveReceipt,
+      );
+    });
+    expect(currentSession!.threads[0]).toMatchObject({
+      title: 'Renamed by the group owner',
+      groupManagementRevision: 3,
+      groupMembershipStatus: 'left',
+    });
+
+    mockedApiClient.sync.mockResolvedValueOnce({
+      ...emptySync,
+      chatGroupManagementEnabled: true,
+      threads: [
+        {
+          ...groupThread,
+          title: 'Group after rejoining',
+          groupManagementRevision: 5,
+        },
+      ],
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+      await currentSession!.refreshGroupChat(
+        groupThread.groupId!,
+        leaveReceipt,
+      );
+    });
+    expect(currentSession!.threads[0]).toMatchObject({
+      title: 'Group after rejoining',
+      groupManagementRevision: 5,
+      groupMembershipStatus: 'active',
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signOut();
+    });
+    expect(currentSession!.chatGroupManagementEnabled).toBe(false);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('an approved join uses a fresh authenticated snapshot and requires active group membership', async () => {
+    const enabled = { ...bootstrap, chatGroupJoinApprovalEnabled: true };
+    mockedApiClient.bootstrap.mockResolvedValue(enabled);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    try {
+      expect(currentSession!.chatGroupJoinApprovalEnabled).toBe(true);
+      const beforeApproval = deferred<BootstrapDTO>();
+      mockedApiClient.bootstrap
+        .mockReturnValueOnce(beforeApproval.promise)
+        .mockResolvedValueOnce({ ...enabled, threads: [groupThread] });
+      const refreshing = currentSession!.refreshBootstrap();
+      const opening = currentSession!.loadApprovedGroupThread(groupThread.id);
+
+      await ReactTestRenderer.act(async () => {
+        beforeApproval.resolve(enabled);
+        await refreshing;
+        await expect(opening).resolves.toMatchObject(groupThread);
+      });
+      expect(mockedApiClient.bootstrap).toHaveBeenCalledTimes(3);
+      expect(mockedApiClient.bootstrap).toHaveBeenLastCalledWith('saved-token');
+
+      mockedApiClient.bootstrap.mockResolvedValueOnce({
+        ...enabled,
+        threads: [
+          {
+            ...groupThread,
+            groupMembershipStatus: 'removed',
+            groupManagementRevision: 2,
+          },
+        ],
+      });
+      await ReactTestRenderer.act(async () => {
+        await expect(
+          currentSession!.loadApprovedGroupThread(groupThread.id),
+        ).resolves.toBeNull();
+      });
+
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.chatGroupJoinApprovalEnabled).toBe(false);
+      mockedApiClient.sync.mockResolvedValueOnce({
+        ...emptySync,
+        chatGroupJoinApprovalEnabled: true,
+      });
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.chatGroupJoinApprovalEnabled).toBe(true);
+
+      const staleOpening = deferred<BootstrapDTO>();
+      mockedApiClient.bootstrap.mockReturnValueOnce(staleOpening.promise);
+      const reopening = currentSession!.loadApprovedGroupThread(groupThread.id);
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.signOut();
+        staleOpening.resolve({ ...enabled, threads: [groupThread] });
+        await expect(reopening).resolves.toBeNull();
+      });
+      expect(currentSession!.chatGroupJoinApprovalEnabled).toBe(false);
+    } finally {
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    }
+  });
+
+  test('a group invitation received during bootstrap survives its earlier omission', async () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    const old = deferred<BootstrapDTO>();
+    mockedApiClient.bootstrap.mockReturnValueOnce(old.promise);
+    mockedApiClient.sync.mockResolvedValueOnce({
+      ...emptySync,
+      chatGroupManagementEnabled: true,
+      threads: [groupThread],
+    });
+    const refreshing = currentSession!.refreshBootstrap();
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.incrementalSync();
+      old.resolve({ ...bootstrap, chatGroupManagementEnabled: true });
+      await refreshing;
+    });
+    expect(currentSession!.threads).toMatchObject([groupThread]);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('a group removal notification during pending sync requests another pass and retains personal history', async () => {
+    const history = {
+      id: 'group-history',
+      threadId: groupThread.id,
+      senderName: 'Tester',
+      senderType: 'user',
+      content: 'Saved before removal',
+    };
+    mockedApiClient.bootstrap.mockResolvedValue({
+      ...bootstrap,
+      chatGroupManagementEnabled: true,
+      threads: [groupThread],
+      messagesByThread: { [groupThread.id]: [history] },
+    });
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    const old = deferred<AppSyncDTO>();
+    mockedApiClient.sync
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce({
+        ...emptySync,
+        chatGroupManagementEnabled: true,
+        threads: [
+          {
+            ...groupThread,
+            groupManagementRevision: 2,
+            groupMembershipStatus: 'removed',
+            status: '已被移出群聊',
+          },
+        ],
+      });
+    const socket = MockWebSocket.instances.at(-1)!;
+    await ReactTestRenderer.act(async () => {
+      socket.emitReady();
+      socket.emit({ type: 'threads.changed' });
+      socket.emit({ type: 'threads.changed' });
+      expect(mockedApiClient.sync).toHaveBeenCalledTimes(1);
+      old.resolve({ ...emptySync, chatGroupManagementEnabled: true });
+      await flushEffects();
+    });
+    expect(mockedApiClient.sync).toHaveBeenCalledTimes(2);
+    expect(mockedApiClient.sync).toHaveBeenLastCalledWith(
+      emptySync.serverTime,
+      'saved-token',
+    );
+    expect(currentSession!.threads[0]).toMatchObject({
+      groupManagementRevision: 2,
+      groupMembershipStatus: 'removed',
+      messages: [history],
+    });
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  describe('realtime typing', () => {
+    let renderer: ReactTestRenderer.ReactTestRenderer;
+    let changeAppState: (next: AppStateStatus) => void;
+    let previousAppState: AppStateStatus;
+    let socket: MockWebSocket;
+
+    const directTyping = {
+      type: 'thread.typing',
+      threadId: 'direct-thread',
+      userId: 'peer',
+      displayName: '朋友',
+      active: true,
+      ttlMs: 6000,
+    };
+
+    beforeEach(async () => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+      previousAppState = AppState.currentState;
+      AppState.currentState = 'active';
+      jest
+        .spyOn(AppState, 'addEventListener')
+        .mockImplementation((_event, listener) => {
+          changeAppState = listener;
+          return { remove: jest.fn() };
+        });
+      mockedApiClient.bootstrap.mockResolvedValue({
+        ...bootstrap,
+        chatTypingEnabled: true,
+      });
+      mockedApiClient.sync.mockResolvedValue({
+        ...emptySync,
+        chatTypingEnabled: true,
+      });
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+      socket = MockWebSocket.instances[0];
+      await ReactTestRenderer.act(async () => {
+        currentSession!.setTypingThread('direct-thread', 'peer');
+      });
+    });
+
+    afterEach(async () => {
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      AppState.currentState = previousAppState;
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    test('publishes only from the visible conversation and expires independently timed group participants', async () => {
+      currentSession!.reportTyping('direct-thread', true);
+      expect(socket.send).not.toHaveBeenCalled();
+      await ReactTestRenderer.act(async () => {
+        socket.emitReady();
+        await flushEffects();
+      });
+      currentSession!.reportTyping('other-thread', true);
+      currentSession!.reportTyping('direct-thread', true);
+      expect(socket.send).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(socket.send.mock.calls[0][0])).toEqual({
+        type: 'thread.typing',
+        threadId: 'direct-thread',
+        active: true,
+      });
+
+      await ReactTestRenderer.act(async () => {
+        socket.emit({ ...directTyping, threadId: 'other-thread' });
+        socket.emit({ ...directTyping, userId: 'not-the-peer' });
+        socket.emit({ ...directTyping, ttlMs: 20_000 });
+      });
+      expect(currentSession!.typingSnapshot).toBeNull();
+      await ReactTestRenderer.act(async () => {
+        socket.emit(directTyping);
+      });
+      expect(currentSession!.typingSnapshot).toEqual({
+        threadId: 'direct-thread',
+        participants: [{ userId: 'peer', displayName: '朋友' }],
+      });
+      await ReactTestRenderer.act(async () => {
+        socket.emit({ ...directTyping, active: false, ttlMs: 0 });
+      });
+      expect(currentSession!.typingSnapshot).toBeNull();
+
+      await ReactTestRenderer.act(async () => {
+        currentSession!.setTypingThread('group-thread');
+        socket.emit({
+          ...directTyping,
+          threadId: 'group-thread',
+          userId: bootstrap.user.id,
+        });
+        socket.emit({ ...directTyping, threadId: 'group-thread' });
+        jest.advanceTimersByTime(3000);
+        socket.emit({
+          ...directTyping,
+          threadId: 'group-thread',
+          userId: 'another-member',
+          displayName: '另一位成员',
+        });
+      });
+      expect(JSON.parse(socket.send.mock.calls[1][0])).toEqual({
+        type: 'thread.typing',
+        threadId: 'direct-thread',
+        active: false,
+      });
+      expect(
+        currentSession!.typingSnapshot?.participants.map(
+          ({ userId }) => userId,
+        ),
+      ).toEqual(['peer', 'another-member']);
+      await ReactTestRenderer.act(async () => jest.advanceTimersByTime(3000));
+      expect(
+        currentSession!.typingSnapshot?.participants.map(
+          ({ userId }) => userId,
+        ),
+      ).toEqual(['another-member']);
+      await ReactTestRenderer.act(async () => jest.advanceTimersByTime(3000));
+      expect(currentSession!.typingSnapshot).toBeNull();
+    });
+
+    test('stops on background and privacy changes and drops state across reconnect or account change', async () => {
+      await ReactTestRenderer.act(async () => {
+        socket.emitReady();
+        await flushEffects();
+        socket.emit(directTyping);
+      });
+      currentSession!.reportTyping('direct-thread', true);
+      await ReactTestRenderer.act(async () => {
+        changeAppState('background');
+        socket.emit(directTyping);
+        currentSession!.reportTyping('direct-thread', true);
+      });
+      expect(currentSession!.typingSnapshot).toBeNull();
+      expect(socket.send).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(socket.send.mock.calls[1][0]).active).toBe(false);
+      await ReactTestRenderer.act(async () => {
+        changeAppState('active');
+        socket.emit(directTyping);
+      });
+      currentSession!.reportTyping('direct-thread', true);
+      await ReactTestRenderer.act(async () => {
+        socket.emit({
+          type: 'presence.changed',
+          userId: bootstrap.user.id,
+          presenceMode: 'hidden',
+        });
+        await flushEffects();
+      });
+      currentSession!.reportTyping('direct-thread', true);
+      expect(socket.send).toHaveBeenCalledTimes(4);
+      expect(JSON.parse(socket.send.mock.calls[3][0]).active).toBe(false);
+      expect(currentSession!.typingSnapshot?.participants).toHaveLength(1);
+
+      await ReactTestRenderer.act(async () => {
+        socket.disconnect();
+        socket.emit(directTyping);
+        jest.advanceTimersByTime(1000);
+      });
+      const reconnectedSocket = MockWebSocket.instances[1];
+      expect(currentSession!.typingSnapshot).toBeNull();
+      await ReactTestRenderer.act(async () => {
+        reconnectedSocket.emitReady();
+        await flushEffects();
+      });
+      expect(reconnectedSocket.send).not.toHaveBeenCalled();
+      const oldReportTyping = currentSession!.reportTyping;
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.signOut();
+        await currentSession!.signIn('user', 'password-for-test');
+      });
+      const newSessionSocket = MockWebSocket.instances[2];
+      await ReactTestRenderer.act(async () => {
+        newSessionSocket.emitReady();
+        await flushEffects();
+        oldReportTyping('direct-thread', true);
+        reconnectedSocket.emit(directTyping);
+      });
+      expect(newSessionSocket.send).not.toHaveBeenCalled();
+      expect(currentSession!.typingSnapshot).toBeNull();
+
+      mockedApiClient.sync.mockResolvedValueOnce(emptySync);
+      await ReactTestRenderer.act(async () => {
+        newSessionSocket.emit(directTyping);
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.chatTypingEnabled).toBe(false);
+      await ReactTestRenderer.act(async () => {
+        newSessionSocket.emit(directTyping);
+        currentSession!.reportTyping('direct-thread', true);
+      });
+      expect(currentSession!.typingSnapshot).toBeNull();
+      expect(newSessionSocket.send).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('ordinary chat history pages', () => {
+    const latest = { ...deletionMessages[0], historyRevision: 0 };
+    const older = {
+      ...latest,
+      id: 'd1000000-0000-4000-8000-000000000001',
+      createdAt: '2024-01-01T00:00:00.000Z',
+      content: 'Older message',
+    };
+    const page = (
+      items: MessageDTO[],
+      nextCursor: string | null,
+    ): ChatHistoryPageDTO => ({
+      items,
+      historyRevision: 0,
+      nextCursor,
+    });
+    let mounted: ReactTestRenderer.ReactTestRenderer;
+
+    beforeEach(async () => {
+      mockedApiClient.bootstrap.mockResolvedValue({
+        ...deletionBootstrap,
+        chatHistoryPaginationEnabled: true,
+        threads: [
+          { ...deletionThread, peerUserId: 'history-peer', historyRevision: 0 },
+        ],
+        messagesByThread: { [deletionThreadId]: [latest] },
+      });
+      await ReactTestRenderer.act(async () => {
+        mounted = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+    });
+
+    afterEach(async () => {
+      await ReactTestRenderer.act(async () => mounted.unmount());
+    });
+
+    async function initialize() {
+      mockedApiClient.messageHistory.mockResolvedValueOnce(
+        page([latest], 'next'),
+      );
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.loadConversationHistory(deletionThreadId);
+      });
+    }
+
+    test('isolates a search window and persists the oldest contiguous cursor', async () => {
+      await initialize();
+      mockedApiClient.messageHistory.mockResolvedValueOnce({
+        ...page([older], null),
+        hasNewer: true,
+      });
+      await ReactTestRenderer.act(async () => {
+        const result = await currentSession!.loadConversationHistory(
+          deletionThreadId,
+          {
+            around: older.id,
+          },
+        );
+        expect(result.items.map(item => item.id)).toEqual([older.id]);
+      });
+      expect(currentSession!.threads[0].messages.map(item => item.id)).toEqual([
+        latest.id,
+      ]);
+      mockedApiClient.messageHistory.mockResolvedValueOnce(page([older], null));
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.loadConversationHistory(deletionThreadId, {
+          before: 'next',
+        });
+      });
+      expect(currentSession!.threads[0].messages.map(item => item.id)).toEqual([
+        older.id,
+        latest.id,
+      ]);
+      expect(currentSession!.threads[0].historyPage?.nextCursor).toBeNull();
+      mockedApiClient.messageHistory.mockResolvedValueOnce(
+        page([latest], 'next'),
+      );
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.refreshThreadMessages(deletionThreadId);
+      });
+      expect(mockedApiClient.messages).not.toHaveBeenCalled();
+      expect(currentSession!.threads[0].historyPage?.nextCursor).toBeNull();
+    });
+
+    test('stores a moderator receipt for a message outside the live window', async () => {
+      await initialize();
+      const moderationReceipt = {
+        ...older,
+        recalledAt: '2026-01-01T00:00:00.000Z',
+        content: '',
+        metadata: { groupModeratedRecall: true as const },
+      };
+      mockedApiClient.recallMessage.mockResolvedValueOnce({
+        message: moderationReceipt,
+      });
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.recallMessage(
+          deletionThreadId,
+          older.id,
+          'moderation',
+        );
+      });
+      expect(mockedApiClient.recallMessage).toHaveBeenLastCalledWith(
+        deletionThreadId,
+        older.id,
+        'saved-token',
+        'moderation',
+      );
+      expect(currentSession!.threads[0].messages.map(item => item.id)).toEqual([
+        latest.id,
+      ]);
+      mockedApiClient.messageHistory.mockResolvedValueOnce(page([older], null));
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.loadConversationHistory(deletionThreadId, {
+          before: 'next',
+        });
+      });
+      expect(currentSession!.threads[0].messages[0]).toMatchObject(
+        moderationReceipt,
+      );
+    });
+
+    test('applies recall corrections to an older page without exposing an unloaded row', async () => {
+      await initialize();
+      const socket = MockWebSocket.instances[0];
+      await ReactTestRenderer.act(async () => {
+        socket.emit({
+          type: 'thread.message.updated',
+          message: {
+            ...older,
+            recalledAt: '2026-01-01T00:00:00.000Z',
+            content: '',
+          },
+        });
+      });
+      expect(currentSession!.threads[0].messages.map(item => item.id)).toEqual([
+        latest.id,
+      ]);
+      mockedApiClient.messageHistory.mockResolvedValueOnce(page([older], null));
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.loadConversationHistory(deletionThreadId, {
+          before: 'next',
+        });
+      });
+      expect(currentSession!.threads[0].messages[0]).toMatchObject({
+        id: older.id,
+        recalledAt: '2026-01-01T00:00:00.000Z',
+        content: '',
+      });
+    });
+
+    test('ignores an older page after the initiating route is gone', async () => {
+      await initialize();
+      const pending = deferred<ChatHistoryPageDTO>();
+      mockedApiClient.messageHistory.mockReturnValueOnce(pending.promise);
+      let visible = true;
+      const request = currentSession!.loadConversationHistory(
+        deletionThreadId,
+        {
+          before: 'next',
+          isCurrent: () => visible,
+        },
+      );
+      visible = false;
+      pending.resolve(page([older], null));
+      await expect(request).rejects.toMatchObject({
+        code: 'CHAT_HISTORY_CANCELLED',
+      });
+      expect(currentSession!.threads[0].messages.map(item => item.id)).toEqual([
+        latest.id,
+      ]);
+      expect(currentSession!.threads[0].historyPage?.nextCursor).toBe('next');
+    });
+  });
+
+  describe('conversation management', () => {
+    const state: ConversationStateDTO = {
+      muted: false,
+      pinned: false,
+      manualUnread: false,
+      hidden: false,
+      historyRevision: 0,
+      preferencesRevision: 1,
+      unreadSequence: 0,
+      readSequence: 0,
+    };
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    let socket!: MockWebSocket;
+
+    function emitState(patch: Partial<ConversationStateDTO>) {
+      socket.emit({
+        type: 'thread.management.changed',
+        threadId: deletionThreadId,
+        state: { ...state, ...patch },
+      });
+    }
+
+    beforeEach(async () => {
+      mockedApiClient.bootstrap.mockResolvedValue({
+        ...deletionBootstrap,
+        chatThreadManagementEnabled: true,
+        threads: [{ ...deletionThread, ...state }],
+      });
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(<SessionHarness />);
+        await flushEffects();
+      });
+      socket = MockWebSocket.instances[0];
+    });
+
+    afterEach(async () => {
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    });
+
+    test('holds the newest settings when an older local write returns late', async () => {
+      expect(currentSession!.chatConversationManagementEnabled).toBe(true);
+      const write = deferred<ConversationStateDTO>();
+      mockedApiClient.threadState.mockResolvedValueOnce(state);
+      mockedApiClient.updateThreadPreferences.mockReturnValueOnce(
+        write.promise,
+      );
+      const update = currentSession!.setConversationPreferences(
+        deletionThreadId,
+        { pinned: true },
+      );
+      await ReactTestRenderer.act(async () => {
+        await flushEffects();
+        emitState({ preferencesRevision: 3, muted: true, manualUnread: true });
+        write.resolve({ ...state, preferencesRevision: 2, pinned: true });
+        await update;
+      });
+      expect(mockedApiClient.updateThreadPreferences).toHaveBeenCalledWith(
+        deletionThreadId,
+        { pinned: true, baseRevision: 1 },
+        'saved-token',
+      );
+      expect(currentSession!.threads[0]).toMatchObject({
+        muted: true,
+        pinned: false,
+        manualUnread: true,
+        preferencesRevision: 3,
+      });
+    });
+
+    test('preserves hidden history and revives with a strictly newer live message', async () => {
+      const hidden = { ...state, hidden: true, preferencesRevision: 2 };
+      mockedApiClient.hideConversation.mockResolvedValueOnce(hidden);
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.hideConversation(deletionThreadId);
+      });
+      expect(mockedApiClient.hideConversation).toHaveBeenCalledWith(
+        deletionThreadId,
+        1,
+        'saved-token',
+      );
+      expect(currentSession!.threads[0].hidden).toBe(true);
+      expect(currentSession!.threads[0].messages).toHaveLength(3);
+
+      const nextMessage = {
+        ...deletionMessages[2],
+        id: 'message-after-hide',
+        content: 'New message after hide',
+        createdAt: '2026-07-10T07:00:00.000Z',
+      };
+      await ReactTestRenderer.act(async () => {
+        socket.emit({
+          type: 'thread.message',
+          message: { ...nextMessage, threadPreferencesRevision: 2 },
+        });
+        socket.emit({
+          type: 'thread.message.updated',
+          message: {
+            ...nextMessage,
+            recalledAt: nextMessage.createdAt,
+            threadPreferencesRevision: 3,
+          },
+        });
+      });
+      expect(currentSession!.threads[0].hidden).toBe(true);
+      await ReactTestRenderer.act(async () => {
+        socket.emit({
+          type: 'thread.message',
+          message: {
+            ...nextMessage,
+            id: 'live-message-after-hide',
+            threadPreferencesRevision: 3,
+          },
+        });
+        emitState(hidden);
+      });
+      expect(currentSession!.threads[0].hidden).toBe(false);
+      await ReactTestRenderer.act(async () => {
+        emitState({ hidden: true, preferencesRevision: 4 });
+      });
+      expect(currentSession!.threads[0].hidden).toBe(true);
+    });
+
+    test('clears loaded history and keeps post-clear messages when a stale fetch returns', async () => {
+      const read = deferred<MessageDTO[]>();
+      mockedApiClient.messages.mockReturnValueOnce(read.promise);
+      const staleFetch =
+        currentSession!.refreshThreadMessages(deletionThreadId);
+      const newState = { ...state, preferencesRevision: 2, historyRevision: 1 };
+      mockedApiClient.clearConversationHistory.mockResolvedValueOnce(newState);
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.clearConversationHistory(deletionThreadId);
+      });
+      expect(mockedApiClient.clearConversationHistory).toHaveBeenCalledWith(
+        deletionThreadId,
+        1,
+        'saved-token',
+      );
+      expect(currentSession!.threads[0]).toMatchObject({
+        messages: [],
+        lastContent: '',
+        lastMessageAt: null,
+        historyRevision: 1,
+      });
+
+      const message = {
+        ...deletionMessages[2],
+        id: 'new-history-message',
+        content: 'New history',
+        createdAt: '2026-07-10T07:00:00.000Z',
+        historyRevision: 1,
+        threadPreferencesRevision: 2,
+      };
+      mockedApiClient.sync.mockResolvedValueOnce({
+        ...emptySync,
+        chatThreadManagementEnabled: true,
+        threads: [{ ...deletionThread, ...state }],
+        messagesByThread: { [deletionThreadId]: deletionMessages },
+      });
+      await ReactTestRenderer.act(async () => {
+        socket.emit({ type: 'thread.message', message });
+        read.resolve(deletionMessages);
+        await staleFetch;
+        await currentSession!.incrementalSync();
+      });
+      expect(currentSession!.threads[0]).toMatchObject({
+        messages: [{ id: message.id }],
+        lastContent: message.content,
+        lastMessageAt: message.createdAt,
+        historyRevision: 1,
+      });
+    });
+
+    test('marks the authoritative unread position without consuming a later delivery', async () => {
+      const latest = {
+        ...state,
+        manualUnread: true,
+        unreadSequence: 4,
+        readSequence: 1,
+        preferencesRevision: 3,
+      };
+      const read = deferred<ConversationStateDTO & { ok: boolean }>();
+      mockedApiClient.threadState.mockResolvedValueOnce(latest);
+      mockedApiClient.markThreadRead.mockReturnValueOnce(read.promise);
+      const mark = currentSession!.markConversationRead(deletionThreadId);
+      await ReactTestRenderer.act(async () => {
+        await flushEffects();
+        socket.emit({
+          type: 'thread.message',
+          message: { ...deletionMessages[2], unreadSequence: 5 },
+        });
+        read.resolve({
+          ...latest,
+          ok: true,
+          manualUnread: false,
+          readSequence: 4,
+          preferencesRevision: 4,
+        });
+        await mark;
+      });
+      expect(mockedApiClient.markThreadRead).toHaveBeenCalledWith(
+        deletionThreadId,
+        'saved-token',
+        4,
+        3,
+      );
+      expect(currentSession!.threads[0]).toMatchObject({
+        unreadSequence: 5,
+        readSequence: 4,
+        unreadCount: 1,
+        manualUnread: false,
+      });
+    });
+
+    test.each([
+      {
+        label: 'revision conflict',
+        failure: new MiaoxunApiError('会话设置已更新', {
+          status: 409,
+          code: 'THREAD_PREFERENCES_CHANGED',
+        }),
+        historyRevision: 0,
+      },
+      {
+        label: 'lost write receipt',
+        failure: new MiaoxunApiError('请求超时', {
+          isNetworkError: true,
+          isTimeout: true,
+        }),
+        historyRevision: 1,
+      },
+    ])(
+      'refreshes state after $label without repeating clear',
+      async ({ failure, historyRevision }) => {
+        mockedApiClient.clearConversationHistory.mockRejectedValueOnce(failure);
+        mockedApiClient.threadState.mockResolvedValueOnce({
+          ...state,
+          preferencesRevision: 2,
+          historyRevision,
+        });
+        await ReactTestRenderer.act(async () => {
+          await expect(
+            currentSession!.clearConversationHistory(deletionThreadId),
+          ).rejects.toBe(failure);
+        });
+        expect(mockedApiClient.clearConversationHistory).toHaveBeenCalledTimes(
+          1,
+        );
+        expect(mockedApiClient.threadState).toHaveBeenCalledTimes(1);
+        expect(currentSession!.threads[0].historyRevision).toBe(
+          historyRevision,
+        );
+        expect(currentSession!.threads[0].messages).toHaveLength(
+          historyRevision ? 0 : 3,
+        );
+      },
+    );
+  });
+
+  test('batch deletes only confirmed results and suppresses messages from an older fetch', async () => {
+    mockedApiClient.bootstrap.mockResolvedValue(deletionBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    expect(currentSession!.chatBatchDeleteEnabled).toBe(true);
+    const [unavailable, alreadyDeleted, deleted] = deletionMessages;
+    const messageIds = deletionMessages.map(message => message.id);
+    const results = [
+      { messageId: unavailable.id, status: 'unavailable' },
+      { messageId: alreadyDeleted.id, status: 'already_deleted' },
+      { messageId: deleted.id, status: 'deleted' },
+    ] as const;
+    const write =
+      deferred<Awaited<ReturnType<typeof apiClient.batchDeleteMessages>>>();
+    const read = deferred<MessageDTO[]>();
+    mockedApiClient.batchDeleteMessages.mockReturnValueOnce(write.promise);
+    mockedApiClient.messages.mockReturnValueOnce(read.promise);
+    const staleRead = currentSession!.refreshThreadMessages(deletionThread.id);
+    const pending = currentSession!.batchDeleteMessages(
+      deletionThread.id,
+      messageIds,
+    );
+    expect(currentSession!.threads[0].messages).toHaveLength(3);
+    await ReactTestRenderer.act(async () => {
+      write.resolve({ results: [...results] });
+      await expect(pending).resolves.toEqual(results);
+    });
+    expect(mockedApiClient.batchDeleteMessages).toHaveBeenCalledWith(
+      deletionThread.id,
+      messageIds,
+      'saved-token',
+    );
+    await ReactTestRenderer.act(async () => {
+      read.resolve(deletionMessages);
+      await staleRead;
+    });
+    expect(currentSession!.threads[0]).toMatchObject({
+      lastContent: unavailable.content,
+      lastMessageAt: unavailable.createdAt,
+      messages: [{ id: unavailable.id }],
+    });
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('remembers a confirmed single delete before an earlier history response arrives', async () => {
+    mockedApiClient.bootstrap.mockResolvedValue(deletionBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+
+    const [first, second, third] = deletionMessages;
+    mockedApiClient.deleteMessage.mockResolvedValueOnce({ ok: false });
+    await expect(
+      currentSession!.deleteMessage(deletionThreadId, third.id),
+    ).rejects.toThrow('删除消息未获确认');
+    expect(
+      currentSession!.getDeletedMessageIds(deletionThreadId),
+    ).toBeUndefined();
+    expect(currentSession!.threads[0].messages).toHaveLength(3);
+
+    const read = deferred<MessageDTO[]>();
+    const write =
+      deferred<Awaited<ReturnType<typeof apiClient.deleteMessage>>>();
+    mockedApiClient.messages.mockReturnValueOnce(read.promise);
+    mockedApiClient.deleteMessage.mockReturnValueOnce(write.promise);
+    const pendingRead = currentSession!.refreshThreadMessages(deletionThreadId);
+    const pendingDelete = currentSession!.deleteMessage(
+      deletionThreadId,
+      third.id,
+    );
+    expect(
+      currentSession!.getDeletedMessageIds(deletionThreadId),
+    ).toBeUndefined();
+    await ReactTestRenderer.act(async () => {
+      write.resolve({ ok: true });
+      await pendingDelete;
+    });
+    expect(currentSession!.getDeletedMessageIds(deletionThreadId)).toEqual(
+      new Set([third.id]),
+    );
+    expect(mockedApiClient.deleteMessage).toHaveBeenLastCalledWith(
+      deletionThreadId,
+      third.id,
+      'saved-token',
+    );
+
+    await ReactTestRenderer.act(async () => {
+      read.resolve(deletionMessages);
+      await pendingRead;
+    });
+    expect(currentSession!.threads[0]).toMatchObject({
+      lastContent: second.content,
+      lastMessageAt: second.createdAt,
+      messages: [{ id: first.id }, { id: second.id }],
+    });
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('reconciles message deletion events and catches up after a full bootstrap refresh', async () => {
+    mockedApiClient.bootstrap.mockResolvedValue(deletionBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    const [first, second, third] = deletionMessages;
+    const socket = MockWebSocket.instances[0];
+    const readDeletedIds = currentSession!.getDeletedMessageIds;
+    const read = deferred<MessageDTO[]>();
+    mockedApiClient.messages.mockReturnValueOnce(read.promise);
+    const staleRead = currentSession!.refreshThreadMessages(deletionThreadId);
+    await ReactTestRenderer.act(async () => {
+      socket.emit({
+        type: 'thread.messages.deleted',
+        threadId: deletionThread.id,
+        messageIds: [third.id],
+      });
+    });
+    expect(currentSession!.threads[0].lastContent).toBe(second.content);
+    const originalIds = currentSession!.getDeletedMessageIds(deletionThreadId);
+    const unloadedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9';
+    await ReactTestRenderer.act(async () => {
+      socket.emit({
+        type: 'thread.messages.deleted',
+        threadId: deletionThreadId,
+        messageIds: [unloadedId],
+      });
+      read.resolve(deletionMessages);
+      await staleRead;
+    });
+    expect(originalIds).toEqual(new Set([third.id]));
+    expect(readDeletedIds(deletionThreadId)).toEqual(
+      new Set([third.id, unloadedId]),
+    );
+    expect(
+      currentSession!.threads[0].messages.map(message => message.id),
+    ).toEqual([first.id, second.id]);
+
+    mockedApiClient.bootstrap.mockResolvedValueOnce({
+      ...deletionBootstrap,
+      serverTime: '2026-07-10T06:01:00.000Z',
+      threads: [
+        {
+          ...deletionThread,
+          lastMessageAt: first.createdAt,
+          lastContent: first.content,
+        },
+      ],
+      messagesByThread: { [deletionThread.id]: [first] },
+    });
+    mockedApiClient.sync.mockResolvedValueOnce({
+      ...emptySync,
+      chatBatchDeleteEnabled: true,
+      deletedMessageIdsByThread: { [deletionThread.id]: [second.id] },
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.refreshBootstrap();
+      await currentSession!.incrementalSync();
+    });
+    expect(mockedApiClient.sync).toHaveBeenCalledWith(
+      bootstrap.serverTime,
+      'saved-token',
+    );
+    expect(
+      currentSession!.threads[0].messages.map(message => message.id),
+    ).toEqual([first.id]);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('a late batch response cannot affect a signed-in account after an account switch', async () => {
+    mockedApiClient.bootstrap.mockResolvedValue(deletionBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    const [{ id: messageId }] = deletionMessages;
+    const write =
+      deferred<Awaited<ReturnType<typeof apiClient.batchDeleteMessages>>>();
+    mockedApiClient.batchDeleteMessages.mockReturnValueOnce(write.promise);
+    const pending = currentSession!.batchDeleteMessages(deletionThread.id, [
+      messageId,
+    ]);
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signOut();
+    });
+    expect(currentSession!.chatBatchDeleteEnabled).toBe(false);
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signIn('new-account', 'test-only-password');
+    });
+    expect(currentSession!.token).toBe('new-token');
+    await ReactTestRenderer.act(async () => {
+      write.resolve({ results: [{ messageId, status: 'deleted' }] });
+      await expect(pending).rejects.toThrow('登录账号已切换');
+    });
+    expect(currentSession!.threads[0].messages).toHaveLength(3);
+    await ReactTestRenderer.act(async () => renderer.unmount());
+  });
+
+  test('a late single deletion response cannot remove a row after an account switch', async () => {
+    mockedApiClient.bootstrap.mockResolvedValue(deletionBootstrap);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+
+    const [{ id: messageId }] = deletionMessages;
+    const write =
+      deferred<Awaited<ReturnType<typeof apiClient.deleteMessage>>>();
+    mockedApiClient.deleteMessage.mockReturnValueOnce(write.promise);
+    const oldAccountWrite = currentSession!.deleteMessage(
+      deletionThreadId,
+      messageId,
+    );
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signOut();
+    });
+    await ReactTestRenderer.act(async () => {
+      await currentSession!.signIn('new-account', 'test-only-password');
+    });
+    expect(currentSession!.token).toBe('new-token');
+    await ReactTestRenderer.act(async () => {
+      write.resolve({ ok: true });
+      await expect(oldAccountWrite).rejects.toThrow('登录账号已切换');
+    });
+    expect(
+      currentSession!.getDeletedMessageIds(deletionThreadId),
+    ).toBeUndefined();
+    expect(currentSession!.threads[0].messages).toHaveLength(3);
     await ReactTestRenderer.act(async () => renderer.unmount());
   });
 

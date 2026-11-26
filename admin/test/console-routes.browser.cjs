@@ -8,6 +8,7 @@ const operator = { id: "console-operator", role: "admin", adminPermissions: ["*"
 const account = { id: "user-fixture", displayName: "Fixture Account", status: "active", role: "user" };
 const task = { id: "task-fixture", agentId: "fixture-agent", status: "failed", allowedOperations: ["retry"] };
 const queuedTask = { id: "queued-fixture", agentId: "fixture-agent", status: "queued", allowedOperations: ["cancel"] };
+const partialTask = { id: "partial-comic-fixture", type: "comic_render", agentId: "comic-diary", status: "partially_succeeded", allowedOperations: [] };
 const identity = {
   key: "fixture-agent", avatarKind: "agent-mark", displayName: "Fixture Agent",
   mark: "F", description: "Fixture description", shape: "circle",
@@ -115,7 +116,12 @@ async function checkOperations(browser) {
   const retryKeys = [];
   await withConsole(browser, (entry) => {
     const { url, method, key } = entry;
-    if (url.pathname === "/api/admin/tasks") return listed([task, queuedTask]);
+    if (url.pathname === "/api/admin/tasks") {
+      return listed(url.searchParams.get("status") === "partially_succeeded" ? [partialTask] : [task, queuedTask]);
+    }
+    if (url.pathname === `/api/admin/tasks/${partialTask.id}`) {
+      return { ...partialTask, events: [{ sequence: 1, status: partialTask.status }] };
+    }
     if (url.pathname === `/api/admin/tasks/${task.id}/retry`) {
       assert.equal(method, "POST");
       assert.ok(key);
@@ -158,6 +164,17 @@ async function checkOperations(browser) {
     await confirm(page, "取消任务？");
     await expect(cancel).toBeHidden();
     assert.equal(requests.filter(item => item.url.pathname.endsWith("/cancel")).length, 1);
+
+    await page.getByPlaceholder("Agent key").clear();
+    await page.getByRole("combobox").press("ArrowDown");
+    await page.locator(".ant-select-item-option-content").getByText("部分成功", { exact: true }).click();
+    await button(page, /^筛\s*选$/).click();
+    await expect.poll(() => requests.at(-1)?.url.searchParams.get("status")).toBe("partially_succeeded");
+    const partial = page.getByRole("row").filter({ hasText: partialTask.id });
+    await expect(partial.getByText("部分成功", { exact: true })).toBeVisible();
+    await expect(partial.getByRole("button", { name: /重\s*试|取\s*消/ })).toHaveCount(0);
+    await button(partial, `查看任务 ${partialTask.id} 详情`).click();
+    await expect(page.getByRole("dialog").getByText("部分成功", { exact: true })).toHaveCount(2);
   });
 }
 
@@ -274,7 +291,7 @@ async function checkPublishing(browser) {
   try {
     await checkOperations(browser);
     await checkPublishing(browser);
-    console.log("PASS React overview, account filtering, task retry, release identity/review/publish, and product draft/submit");
+    console.log("PASS React overview, account filtering, task retry and partial results, release identity/review/publish, and product draft/submit");
   } finally {
     await browser.close();
   }

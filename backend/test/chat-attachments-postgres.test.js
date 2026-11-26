@@ -80,6 +80,40 @@ test('chat attachment HTTP upload, message/sync projection, peer/group access an
    await call(path,{owner,method:'POST',status:404,headers:{'Idempotency-Key':crypto.randomUUID()},body:{kind:'contact',userId:stranger.id}});
    await call(path,{owner,method:'POST',status:400,headers:{'Idempotency-Key':crypto.randomUUID()},body:{kind:'location',latitude:91,longitude:1}});
   });
+  await t.test('location snapshots use the current conversation, replay exact coordinates and forward a separate copy',async()=>{
+   const path = `/api/threads/${owner.threadId}/attachments`;
+   const key = crypto.randomUUID();
+   const coordinates = {kind:'location',latitude:31.2304,longitude:121.4737};
+   const create = (user, body = coordinates, status = 201) => call(path, {
+    owner:user, method:'POST', status, headers:{'Idempotency-Key':key}, body,
+   });
+   await create(stranger, coordinates, 404);
+   const location = await create(owner);
+   assert.equal((await create(owner)).id, location.id);
+   assert.equal(location.downloadPath, null);
+   await create(owner, {...coordinates, longitude: 1}, 409);
+   const sent = (await send(owner, owner.threadId, [location.id], 201, '[位置]')).messages[0];
+   const peerMessages = await call(`/api/threads/${peer.threadId}/messages`, {owner:peer});
+   const original = peerMessages.at(-1);
+   assert.deepEqual(original.metadata.attachments[0], sent.metadata.attachments[0]);
+   assert.deepEqual(original.metadata.attachments[0].data, {latitude:31.2304,longitude:121.4737,label:'位置'});
+   await send(stranger, stranger.threadId, [location.id], 404);
+   const group = await call('/api/chat-groups', {
+    owner,method:'POST',status:201,body:{title:'Location forward',memberUserIds:[peer.id,third.id],idempotencyKey:crypto.randomUUID()},
+   });
+   const forward = `/api/threads/${owner.threadId}/messages/${sent.id}/forward`;
+   const body = {targetThreadId:group.thread.id,clientMessageId:crypto.randomUUID()};
+   const receipt = (await call(forward,{owner,method:'POST',status:201,body})).messages[0];
+   assert.equal((await call(forward,{owner,method:'POST',body})).messages[0].id,receipt.id);
+   const copy = receipt.metadata.attachments[0];
+   assert.notEqual(copy.id, location.id);
+   assert.deepEqual(copy.data, location.data);
+   await call(`/api/threads/${owner.threadId}/messages/${sent.id}/recall`,{owner,method:'POST'});
+   const recalled = (await call(`/api/threads/${peer.threadId}/messages`,{owner:peer})).at(-1);
+   assert.equal(recalled.metadata.attachments,undefined);
+   const targetMessages = await call(`/api/threads/${group.thread.id}/messages`,{owner});
+   assert.deepEqual(targetMessages.at(-1).metadata.attachments[0].data,location.data);
+  });
   await t.test('group mirrors share one protected asset; sender recall closes access for all members',async()=>{
    const group=await call('/api/chat-groups',{owner,method:'POST',status:201,body:{title:'Attachment group',memberUserIds:[peer.id,third.id],idempotencyKey:crypto.randomUUID()}});
    const attachment=await upload(owner,group.thread.id,Buffer.from('group content'));

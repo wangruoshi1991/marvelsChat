@@ -7,15 +7,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import {
-  Brain,
-  ChevronDown,
-  ChevronRight,
-  Folder,
-  Image as ImageIcon,
-  LogOut,
-  Trash2,
-} from 'lucide-react-native';
+import { ChevronDown, ChevronRight, LogOut, Trash2 } from 'lucide-react-native';
 
 import { Language } from '../session/useMiaoxunSession';
 import { ProfileVisibilityDTO } from '../../models/api';
@@ -562,45 +554,17 @@ export function SettingsScreen({
         palette={palette}
       >
         <SettingsRow
-          title={textFor(
-            language,
-            '允许妙讯通知',
-            'Allow Miaoxun notifications',
-          )}
-          value={textFor(language, '开启', 'On')}
+          title={textFor(language, '系统推送', 'System push')}
+          value={textFor(language, '暂未接入', 'Unavailable')}
           palette={palette}
         />
         <Text style={[styles.settingHint, { color: palette.secondaryText }]}>
           {textFor(
             language,
-            'iOS 推送后续通过 APNs 和 UserNotifications 接入。',
-            'iOS push will be connected through APNs and UserNotifications.',
+            '站内通知仍可在讯页查看。',
+            'In-app notifications are available in Messages.',
           )}
         </Text>
-      </SettingGroup>
-
-      <SettingGroup
-        title={textFor(language, '空间与权限', 'Space & Permissions')}
-        palette={palette}
-      >
-        <SettingsRow
-          title={textFor(language, '相册素材', 'Album assets')}
-          value={textFor(language, '待授权', 'Pending')}
-          palette={palette}
-          icon={ImageIcon}
-        />
-        <SettingsRow
-          title={textFor(language, '文件访问', 'File access')}
-          value={textFor(language, '待接入', 'Pending')}
-          palette={palette}
-          icon={Folder}
-        />
-        <SettingsRow
-          title={textFor(language, '长期记忆', 'Long-term memory')}
-          value={textFor(language, '需确认', 'Confirm')}
-          palette={palette}
-          icon={Brain}
-        />
       </SettingGroup>
 
       <SettingGroup

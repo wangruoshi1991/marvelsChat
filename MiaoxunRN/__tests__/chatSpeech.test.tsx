@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState } from 'react-native';
+import { AppState, NativeModules } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { useChatSpeech } from '../src/features/messages/useChatSpeech';
 import {
@@ -154,7 +154,7 @@ test('release while permission is preparing cancels without opening the mic', as
   expect(recognize).not.toHaveBeenCalled();
 });
 
-test('only the current hold updates the confirmation draft and duplicate start is blocked synchronously', async () => {
+test('live dictation stays separate from the draft, haptics fire once, and cancel drops the result', async () => {
   const session = deferred<string>();
   let update!: (value: SpeechRecognitionUpdate) => void;
   recognize.mockImplementation((_language, listener) => {
@@ -171,11 +171,22 @@ test('only the current hold updates the confirmation draft and duplicate start i
   act(() =>
     update({ requestId: 'sample', text: 'partial', state: 'listening' }),
   );
-  expect(onText).toHaveBeenCalledWith('partial', 'prefix', 'hold');
+  act(() =>
+    update({ requestId: 'sample', text: 'partial update', state: 'listening' }),
+  );
+  expect(onText).not.toHaveBeenCalled();
+  expect(controller.capture).toEqual({
+    phase: 'listening',
+    transcript: 'partial update',
+  });
+  expect(NativeModules.MiaoxunHapticsModule.trigger.mock.calls).toEqual([
+    ['activation'],
+  ]);
   act(() => controller.cancel());
   act(() =>
     update({ requestId: 'sample', text: 'late partial', state: 'listening' }),
   );
   await act(async () => session.resolve('late final'));
-  expect(onText).toHaveBeenCalledTimes(1);
+  expect(onText).not.toHaveBeenCalled();
+  expect(controller.capture.phase).toBe('idle');
 });

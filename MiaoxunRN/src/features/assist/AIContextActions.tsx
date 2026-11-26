@@ -1,6 +1,12 @@
 import React from 'react';
 import { GestureResponderEvent, StyleProp, ViewStyle } from 'react-native';
-import { Bot, Eye, MoreHorizontal, Pencil } from 'lucide-react-native';
+import {
+  Bot,
+  Eye,
+  Keyboard,
+  MoreHorizontal,
+  Pencil,
+} from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { Palette } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
@@ -17,6 +23,7 @@ type AIContextActionsProps = {
   onEdit?: () => void;
   editLabel?: string;
   onMore?: () => void;
+  onKeyboard?: (object: AIAssistObjectReference) => void;
   onPressOverride?: () => void;
   accessible?: boolean;
   accessibilityLabel?: string;
@@ -45,6 +52,7 @@ export const AIContextActions = React.forwardRef<
     onEdit,
     editLabel,
     onMore,
+    onKeyboard,
     onPressOverride,
     accessible = true,
     accessibilityLabel,
@@ -88,7 +96,15 @@ export const AIContextActions = React.forwardRef<
       accent: palette.text,
       onSelect: onEdit,
     });
-  if (onMore)
+  if (onKeyboard)
+    actions.push({
+      direction: 'left',
+      label: textFor(language, '键盘', 'Keyboard'),
+      Icon: Keyboard,
+      accent: palette.text,
+      onSelect: onKeyboard,
+    });
+  else if (onMore)
     actions.push({
       direction: 'left',
       label: textFor(language, '更多', 'More'),
@@ -103,6 +119,7 @@ export const AIContextActions = React.forwardRef<
         actions,
         sourceId: menuSourceId,
         hapticOnOpen: true,
+        keepOpenOnStationaryRelease: Boolean(onKeyboard),
       }),
   }));
   React.useEffect(
@@ -113,6 +130,7 @@ export const AIContextActions = React.forwardRef<
     <AIAssistGestureSurface
       object={object}
       actions={actions}
+      keepOpenOnStationaryRelease={Boolean(onKeyboard)}
       palette={palette}
       onPress={onPressOverride || onOpen}
       accessible={accessible}

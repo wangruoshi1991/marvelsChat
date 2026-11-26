@@ -10,6 +10,7 @@ import {
   TextStyle,
   View,
 } from 'react-native';
+import type { GroupMentionInput } from '../../models/api';
 import { Palette } from '../../shared/theme';
 import {
   MessageTextBlock,
@@ -196,19 +197,42 @@ export function ChatMessageText({
   palette,
   style,
   testID,
+  mentions,
 }: {
   children: string;
   formatted: boolean;
   palette: Palette;
   style?: StyleProp<TextStyle>;
   testID?: string;
+  mentions?: GroupMentionInput[];
 }) {
-  if (!formatted)
+  if (!formatted) {
+    let cursor = 0;
+    const spans = mentions?.flatMap(({ start, end }) => {
+      if (
+        !Number.isInteger(start) ||
+        !Number.isInteger(end) ||
+        start < cursor ||
+        end <= start ||
+        end > children.length ||
+        children[start] !== '@'
+      )
+        return [];
+      const plain = children.slice(cursor, start);
+      cursor = end;
+      return [
+        plain,
+        <Text key={start} style={s.mention}>
+          {children.slice(start, end)}
+        </Text>,
+      ];
+    });
     return (
       <Text testID={testID} style={style}>
-        {children}
+        {spans?.length ? [...spans, children.slice(cursor)] : children}
       </Text>
     );
+  }
   return (
     <View testID={testID} style={s.content}>
       {blocks(messageTextBlocks(children), palette, style)}
@@ -222,6 +246,7 @@ const s = StyleSheet.create({
   marker: { minWidth: 16, flexShrink: 0 },
   listBody: { flex: 1 },
   strong: { fontWeight: '600' },
+  mention: { fontWeight: '700', textDecorationLine: 'underline' },
   emphasis: { fontStyle: 'italic' },
   link: { textDecorationLine: 'underline' },
   quote: { borderLeftWidth: 3, paddingLeft: 12, gap: 10, minWidth: 0 },

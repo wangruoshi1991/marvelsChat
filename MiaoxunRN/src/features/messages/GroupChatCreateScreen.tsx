@@ -20,7 +20,7 @@ import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { Palette } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
-import { SheetHeader } from '../../shared/ui';
+import { ChatHeader } from '../../shared/ui';
 
 export function GroupChatCreateScreen({
   token,
@@ -148,7 +148,8 @@ export function GroupChatCreateScreen({
 
   return (
     <View style={[styles.safeArea, backgroundStyle(palette.background)]}>
-      <SheetHeader
+      <ChatHeader
+        language={language}
         title={textFor(language, '创建群聊', 'Create group')}
         palette={palette}
         onBack={onBack}

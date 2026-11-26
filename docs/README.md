@@ -4,12 +4,22 @@
 
 ## 产品与实现
 
+- [11 月 25 日 Build 70 反馈与全项目复核](reviews/2026-11-25-build70-project-review.md)记录交互修复、开源参考、冗余清理、跨层问题及后续实现顺序。
+- [11 月 25 日微信聊天对标范围与妙讯现状](reviews/2026-11-25-wechat-chat-benchmark.md)覆盖会话、消息、媒体、群管理、通知、通话和迁移，附微信公开资料与开源客户端源码。
 - [11 月 23 日聊天体验、语音消息与通话方案](reviews/2026-11-23-chat-voice-and-calls.md)记录 Signal、Telegram Web K 的源码参考、已有能力和缺口，以及一对一语音通话的实施方案。
 - [11 月 23 日接手审查](reviews/2026-11-23-takeover-audit.md)记录源码地图、离线复现和验证边界。
 
 - [会话内查找聊天记录](api/chat-message-search.md)与[普通聊天消息转发](api/chat-message-forward.md)记录权限、分页、发送回执及回归命令。
 - [一对一语音通话前台版](../backend/VOICE_CALLS.md)记录隔离配置、信令、会话归属与验证。
 - [普通私聊送达回执](api/chat-message-receipts.md)记录真实 ACK、发送状态与隐私边界。
+- [聊天正在输入](api/chat-typing.md)记录私聊、群聊的实时事件、权限与过期规则。
+- [普通聊天历史分页](api/chat-message-history.md)记录有界历史读取、搜索结果定位与跨端同步。
+- [群聊资料与管理权限](api/chat-group-management.md)记录群资料、成员角色、加入和离开的权限及同步。
+- [群二维码与入群审批](api/chat-group-join.md)记录二维码、申请队列、角色权限与入群会话同步。
+- [群内昵称与群聊提及](api/chat-group-mentions.md)记录群内名称、结构化提及、不可用状态和未读提示。
+- [群消息置顶](api/chat-group-message-pin.md)记录操作权限、置顶期限、并发写入及原消息定位。
+- [群公告提醒与确认](api/chat-group-announcements.md)记录公告版本、成员确认、管理者人数和发布顺序。
+- [会话列表管理](api/chat-thread-management.md)记录置顶、未读、免打扰、删除会话和清空记录的授权与同步。
 - [普通聊天翻译与语音转写](api/chat-message-ai.md)记录处理范围、接口、供应商开关和错误语义。
 - [11 月 19 日 A01 至 A23 独立验收](reviews/2026-11-19-ticket-acceptance.md)记录首次返工和后续独立复验。五项本地关闭条件已通过，A09 双端真机待验。
 - [11 月 18 日本地修复交接](handoffs/CURRENT.md#2026-11-18-指定工作树本地修复)逐项记录 A01–A23 的实现、PG/浏览器/构建证据和剩余验收。[移动端复核](reviews/2026-11-18-mobile-concurrency-and-native.md)补记设备验证及 RN 清理候选。

@@ -10,6 +10,7 @@ export type AIAssistObjectKind =
   | 'agent-workspace'
   | 'avatar-3d'
   | 'chat-message'
+  | 'chat-image'
   | 'station-post'
   | 'chat-draft'
   | 'station-file'
@@ -59,6 +60,6 @@ export type AIAssistAction = {
   imageSource?: ImageSourcePropType;
   accent: string;
   available?: boolean;
-  onSelect: (object: AIAssistObjectReference) => void;
+  onSelect: (object: AIAssistObjectReference, point?: AIAssistPoint) => void;
   onUnavailable?: (object: AIAssistObjectReference) => void;
 };

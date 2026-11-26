@@ -24,6 +24,7 @@ const thread: ChatThread = {
   title: '保留的会话',
   avatarText: '会',
   kind: 'group',
+  groupId: 'group-id',
   pinned: false,
   unreadCount: 0,
   lastContent: '已有消息',
@@ -71,6 +72,7 @@ function screen(
       selectedMessageTab={selectedMessageTab}
       renderUserAvatar={() => <View />}
       onOpenThread={openThread}
+      onManageConversation={jest.fn(async () => undefined)}
       onOpenMessageActions={jest.fn()}
       onOpenSearch={jest.fn()}
       onSelectMessageTab={jest.fn()}
@@ -142,16 +144,11 @@ test('a hidden retained row cannot capture a new swipe', async () => {
   ).toBe(false);
 });
 
-test('a cancelled row swipe cannot open a conversation after the floor is closed', async () => {
+test('a swipe interrupted by the second floor cannot reopen a retained row', async () => {
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
   const create = jest.spyOn(PanResponder, 'create');
-  let complete: ((result: { finished: boolean }) => void) | undefined;
-  jest.spyOn(Animated, 'timing').mockImplementation(() => ({
-    start: callback => {
-      complete = callback;
-    },
-    stop: jest.fn(),
-    reset: jest.fn(),
-  }));
   await act(async () => {
     tree = Renderer.create(screen(true));
   });
@@ -160,40 +157,48 @@ test('a cancelled row swipe cannot open a conversation after the floor is closed
       config.onMoveShouldSetPanResponder &&
       !config.onMoveShouldSetPanResponderCapture,
   )![0];
-  act(() => {
+  const startSwipe = (endX: number) => {
     row.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
     row.onPanResponderGrant?.(touch(120, 300), gesture(0, 0));
-    row.onPanResponderMove?.(touch(20, 300), gesture(-100, 0));
-    row.onPanResponderRelease?.(touch(20, 300, true), gesture(-100, 0));
+    row.onPanResponderMove?.(touch(endX, 300), gesture(endX - 120, 0));
+  };
+  const endSwipe = (endX: number) =>
+    row.onPanResponderRelease?.(touch(endX, 300, true), gesture(endX - 120, 0));
+  const swipeActions = () =>
+    tree!.root
+      .findAllByProps({ testID: 'conversation-swipe-actions-retained-thread' })
+      .find(node => node.props.pointerEvents)!.props.pointerEvents;
+  act(() => {
+    startSwipe(20);
+    endSwipe(20);
   });
-  expect(complete).toBeDefined();
+  expect(swipeActions()).toBe('auto');
+  act(() => startSwipe(150));
+
   await act(async () => tree!.update(screen(false)));
   await act(async () => tree!.update(screen(true)));
-  act(() => complete?.({ finished: true }));
+  act(() => endSwipe(150));
+  expect(swipeActions()).toBe('none');
   expect(openThread).not.toHaveBeenCalled();
-  const retainedRow = tree!.root.findAllByType(Animated.View).find(node => {
+  const rowContent = tree!.root.findAllByType(Animated.View).find(node => {
     const transforms = StyleSheet.flatten(node.props.style)?.transform;
     return (
       transforms?.length === 1 &&
       transforms.some((item: { translateX?: unknown }) => 'translateX' in item)
     );
   })!;
-  const transform = StyleSheet.flatten(retainedRow.props.style)
+  const transform = StyleSheet.flatten(rowContent.props.style)
     .transform![0] as {
     translateX: Animated.Value & { __getValue: () => number };
   };
   expect(transform.translateX.__getValue()).toBe(0);
 
-  // Returning to the retained row must still permit a fresh, completed swipe.
   act(() => {
-    row.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
-    row.onPanResponderGrant?.(touch(120, 300), gesture(0, 0));
-    row.onPanResponderMove?.(touch(20, 300), gesture(-100, 0));
-    row.onPanResponderRelease?.(touch(20, 300, true), gesture(-100, 0));
-    complete?.({ finished: true });
+    startSwipe(20);
+    endSwipe(20);
   });
-  expect(openThread).toHaveBeenCalledTimes(1);
-  expect(openThread).toHaveBeenCalledWith(thread);
+  expect(swipeActions()).toBe('auto');
+  expect(openThread).not.toHaveBeenCalled();
 });
 
 test.each(['inactive', 'restored', 'unmounted'] as const)(
@@ -204,7 +209,7 @@ test.each(['inactive', 'restored', 'unmounted'] as const)(
       .mockResolvedValue(false);
     const create = jest.spyOn(PanResponder, 'create');
     const completions: Array<(result: { finished: boolean }) => void> = [];
-    jest.spyOn(Animated, 'parallel').mockImplementation(() => ({
+    jest.spyOn(Animated, 'timing').mockImplementation(() => ({
       start: callback => {
         if (callback) completions.push(callback);
       },
@@ -233,10 +238,10 @@ test.each(['inactive', 'restored', 'unmounted'] as const)(
           ),
         ).toBe(true);
         responder.onPanResponderGrant?.(touch(120, 320), gesture(0, 0));
-        responder.onPanResponderMove?.(touch(120, 470), gesture(0, 150));
+        responder.onPanResponderMove?.(touch(120, 498), gesture(0, 178));
         responder.onPanResponderRelease?.(
-          touch(120, 470, true),
-          gesture(0, 150),
+          touch(120, 498, true),
+          gesture(0, 178),
         );
       });
     };

@@ -14,6 +14,9 @@ import { getAgent } from "../../agents/registry.js";
 import { computeAgentReleaseContractHash } from "../../shared/agent-catalog.js";
 import { computeProductContractHash } from "../src/product-catalog-repository.js";
 import { HttpError } from "../src/http-error.js";
+import { config } from "../src/config.js";
+import { createChatAttachment } from "../src/chat-attachment-service.js";
+import sharp from "sharp";
 
 const enabled = process.env.RUN_AI_TASK_INTEGRATION === "1";
 const integration = (name, work) => test(name, { skip: !enabled && "Requires migrated disposable PostgreSQL" }, work);
@@ -160,6 +163,59 @@ const input = () => ({ content: "Please prepare a page with material from this a
   clientContext: { currentPage: "second-floor.albums", language: "en" }, contextRefs: [{ kind: "station-album", id: albumId }] });
 const send = body => request(`/api/threads/${threadId}/messages`, body);
 const workspaces = () => query("SELECT * FROM agent_workspaces WHERE user_id = ?", [owner]);
+
+integration("Butler loads the exact readable image from the selected message only after consented submission", async t => {
+  const previous = config.newApi;
+  t.after(() => { config.newApi = previous; });
+  config.newApi = { ...previous, baseUrl: "https://stub.invalid", apiKey: "fixture", butlerImageModel: "" };
+  const sourceThread = crypto.randomUUID();
+  await query("INSERT INTO chat_threads(id,user_id,title,kind) VALUES (?, ?, 'Image fixture', 'direct')", [sourceThread, owner]);
+  const img = await sharp({ create: { width: 20, height: 20, channels: 3, background: "#123456" } }).png().toBuffer();
+  const attachment = await createChatAttachment({
+    userId: owner, threadId: sourceThread, idempotencyKey: crypto.randomUUID(),
+    upload: { kind: "image", filename: "selected.png", mimeType: "image/png", bytes: img },
+  });
+  const sourceMessage = crypto.randomUUID();
+  await query(`INSERT INTO chat_messages (id,user_id,thread_id,sender_type,sender_name,content)
+    VALUES (?,?,?,'user','Fixture','unselected caption')`, [sourceMessage, owner, sourceThread]);
+  await query("INSERT INTO chat_attachment_references(attachment_id,message_id) VALUES (?,?)", [attachment.id, sourceMessage]);
+  const ref = { kind: "chat-image", id: attachment.id, messageId: sourceMessage };
+  const body = () => ({ ...input(), content: "What is visible?", contextRefs: [ref] });
+  assert.equal((await send(body())).status, 503);
+  assert.equal(calls, 0);
+  config.newApi.butlerImageModel = "fixture-image";
+  assert.equal((await send({ ...body(), contextRefs: [{ ...ref, messageId: crypto.randomUUID() }] })).status, 404);
+  assert.equal(calls, 0);
+  runtime = async options => {
+    const { bytes, mimeType } = await options.loadImage();
+    assert.equal(mimeType, "image/jpeg");
+    const pixel = await sharp(bytes).removeAlpha().raw().toBuffer();
+    assert.ok([...pixel.subarray(0, 3)].every((channel, index) => Math.abs(channel - [0x12, 0x34, 0x56][index]) <= 3));
+    assert.doesNotMatch(JSON.stringify(options.appContext.resolvedReferences), /unselected caption|downloadPath|image_bytes/);
+    return { reply: '{"type":"reply","reply":"Image received"}', provider: "test-only", latencyMs: 1 };
+  };
+  const submitted = body();
+  const response = await send(submitted);
+  assert.equal(response.status, 201, JSON.stringify(response));
+  assert.equal(response.data.messages.at(-1).content, "Image received");
+  assert.deepEqual(response.data.messages[0].metadata.contextRefs[0], {
+    ...ref, title: "selected.jpg", version: response.data.messages[0].metadata.contextRefs[0].version,
+  });
+  assert.equal((await send(submitted)).status, 200);
+  assert.equal(calls, 1);
+  runtime = async ({ loadImage }) => {
+    await loadImage();
+    await query("UPDATE chat_messages SET recalled_at = CURRENT_TIMESTAMP WHERE id = ?", [sourceMessage]);
+    return { reply: '{"type":"reply","reply":"Do not deliver this result"}', provider: "test-only", latencyMs: 1 };
+  };
+  const interrupted = await send(body());
+  assert.equal(interrupted.status, 201);
+  assert.doesNotMatch(interrupted.data.messages.at(-1).content, /Do not deliver/);
+  await query("UPDATE chat_messages SET recalled_at = CURRENT_TIMESTAMP WHERE id = ?", [sourceMessage]);
+  assert.equal((await send(body())).status, 404);
+  assert.equal(calls, 2);
+  assert.deepEqual(await workspaces(), []);
+});
 
 integration("butler routes UI preference requests from persisted user text and replays the same preview", async () => {
   runtime = async () => ({ reply: JSON.stringify({ type: "ui_preference" }), provider: "test-only", latencyMs: 1 });

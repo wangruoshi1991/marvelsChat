@@ -26,14 +26,34 @@ import { styles } from '../../shared/styles';
 import { isLightPalette, Palette, productColors } from '../../shared/theme';
 import { isXunPalette } from '../../shared/xunPalette';
 import { ChatMessage, Language } from '../session/useMiaoxunSession';
-import type { CustomStickerDTO } from '../../models/api';
+import type { CustomStickerDTO, GroupMentionInput } from '../../models/api';
 import { chatLayoutStyles } from './chatLayoutStyles';
 import type { ChatAttachmentDraft } from './useChatAttachments';
 import { ChatComposerPanels, type ComposerTool } from './ChatComposerPanels';
-import { ChatVoiceInput, type VoiceComposerControls } from './ChatVoiceInput';
+import {
+  ChatVoiceDraft,
+  ChatVoiceInput,
+  type VoiceComposerControls,
+  voiceHoldDelayMs,
+} from './ChatVoiceInput';
+import type { ChatSpeechCapture } from './useChatSpeech';
+import {
+  GroupMentionSuggestions,
+  type MentionMember,
+} from './GroupMentionSuggestions';
+import {
+  groupMentionQuery,
+  maxGroupMentions,
+  rebaseGroupMentions,
+  type TextRange,
+} from './groupMentions';
 export type { ComposerTool } from './ChatComposerPanels';
 
 const quickCommandLongPressMs = 450;
+
+export type ChatComposerHandle = {
+  dismissPanel: () => boolean;
+};
 
 function ChatQuickCommandRow({
   quickCommands,
@@ -179,19 +199,25 @@ function ChatQuickCommandRow({
 }
 
 export function ChatComposer({
+  ref,
   palette,
   language,
   threadTitle,
   draft,
+  inputFocusRequest = 0,
   isSending,
   isRecognizingSpeech,
+  speechCapture,
   voiceControls,
   chatVideoEnabled,
+  agentLocationEnabled,
+  chatLocationEnabled,
   replyTarget,
   contextRefs = [],
   attachments = [],
   attachmentBlockReason = '',
   onReviewAttachments,
+  ordinaryChat = false,
   workspaceActions,
   quickCommands,
   contextAccessWarning,
@@ -199,6 +225,10 @@ export function ChatComposer({
   onRemoveContextReference,
   onOpenContextReference,
   onChangeDraft,
+  mentionContext,
+  groupMentions = [],
+  onTypingEdit,
+  onTypingStop,
   onClearReplyTarget,
   onFocusInput,
   onOpenAssistant,
@@ -207,6 +237,7 @@ export function ChatComposer({
   onVoiceInputUnavailable,
   onStartLongSpeech,
   onFinishLongSpeech,
+  onCancelLongSpeech,
   onSend,
   onQuickCommand,
   customStickers = [],
@@ -217,27 +248,42 @@ export function ChatComposer({
   onDeleteCustomSticker,
   customStickerDeletingIds = [],
 }: {
+  ref?: React.Ref<ChatComposerHandle>;
   palette: Palette;
   language: Language;
   threadTitle: string;
   draft: string;
+  inputFocusRequest?: number;
   isSending: boolean;
   isRecognizingSpeech: boolean;
+  speechCapture?: ChatSpeechCapture;
   voiceControls?: VoiceComposerControls;
   chatVideoEnabled?: boolean;
+  agentLocationEnabled?: boolean;
+  chatLocationEnabled?: boolean;
   replyTarget: ChatMessage | null;
   assistSource?: AssistMessageSource;
   contextRefs?: AIContextReference[];
   attachments?: ChatAttachmentDraft[];
   attachmentBlockReason?: string;
   onReviewAttachments?: (submittedText?: string) => void;
+  ordinaryChat?: boolean;
   workspaceActions?: React.ReactNode;
   quickCommands?: string[];
   contextAccessWarning?: string;
   onOpenAgentAccess?: () => void;
   onRemoveContextReference?: (index: number) => void;
   onOpenContextReference?: (reference: AIContextReference) => void;
-  onChangeDraft: (value: string) => void;
+  onChangeDraft: (value: string, mentions?: GroupMentionInput[]) => void;
+  mentionContext?: {
+    groupId: string;
+    currentUserId: string;
+    revision?: number;
+    allEnabled?: boolean;
+  };
+  groupMentions?: GroupMentionInput[];
+  onTypingEdit?: (hasText: boolean) => void;
+  onTypingStop?: () => void;
   onClearReplyTarget: () => void;
   onFocusInput: () => void;
   onOpenAssistant?: () => void;
@@ -246,6 +292,7 @@ export function ChatComposer({
   onVoiceInputUnavailable?: () => void;
   onStartLongSpeech?: () => void;
   onFinishLongSpeech?: () => void;
+  onCancelLongSpeech?: () => void;
   onSend: (stickerId?: string, submittedText?: string) => void;
   onQuickCommand?: (command: string) => void;
   customStickers?: CustomStickerDTO[];
@@ -259,11 +306,27 @@ export function ChatComposer({
   const [composerPanel, setComposerPanel] = React.useState<
     'tools' | 'emoji' | null
   >(null);
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      dismissPanel: () => {
+        if (!composerPanel) return false;
+        setComposerPanel(null);
+        return true;
+      },
+    }),
+    [composerPanel],
+  );
   const [voiceInputMode, setVoiceInputMode] = React.useState(false);
   const [accessibilityRecording, setAccessibilityRecording] =
     React.useState(false);
   const composerToolsOpen = composerPanel === 'tools';
   const emojiPickerOpen = composerPanel === 'emoji';
+  const voiceBusy =
+    voiceControls?.status === 'preparing' ||
+    voiceControls?.status === 'recording' ||
+    voiceControls?.status === 'finishing' ||
+    voiceControls?.status === 'uploading';
   const speechInput = React.useRef<'hold' | 'accessibility' | null>(null);
   React.useEffect(() => {
     if (isRecognizingSpeech) return;
@@ -286,15 +349,44 @@ export function ChatComposer({
     });
   }, [cancelInputFocus]);
   React.useEffect(() => cancelInputFocus, [cancelInputFocus]);
+  const lastFocusRequest = React.useRef(0);
+  React.useEffect(() => {
+    if (!inputFocusRequest || inputFocusRequest === lastFocusRequest.current)
+      return;
+    if (voiceBusy || isRecognizingSpeech) return;
+    if (voiceInputMode || composerPanel) {
+      setVoiceInputMode(false);
+      setComposerPanel(null);
+      return;
+    }
+    lastFocusRequest.current = inputFocusRequest;
+    requestInputFocus();
+  }, [
+    composerPanel,
+    inputFocusRequest,
+    isRecognizingSpeech,
+    requestInputFocus,
+    voiceBusy,
+    voiceInputMode,
+  ]);
   const previousVoiceInputMode = React.useRef(voiceInputMode);
   const inputSelection = React.useRef<{ start: number; end: number } | null>(
     null,
   );
+  const [mentionQuery, setMentionQuery] = React.useState<TextRange>();
   const latestDraft = React.useRef(draft);
+  const latestMentions = React.useRef(groupMentions);
   if (latestDraft.current !== draft) {
     latestDraft.current = draft;
     inputSelection.current = null;
+    latestMentions.current = groupMentions;
   }
+  const query =
+    mentionQuery &&
+    draft[mentionQuery.start] === '@' &&
+    mentionQuery.end <= draft.length
+      ? mentionQuery
+      : undefined;
   React.useEffect(() => {
     if (!draft.trim()) {
       setComposerPanel(null);
@@ -310,16 +402,20 @@ export function ChatComposer({
     if (composerPanel) return;
     requestInputFocus();
   }, [composerPanel, requestInputFocus, voiceInputMode]);
-  const voiceBusy =
-    voiceControls?.status === 'preparing' ||
-    voiceControls?.status === 'recording' ||
-    voiceControls?.status === 'finishing' ||
-    voiceControls?.status === 'uploading';
+  const voiceReview =
+    voiceControls &&
+    (voiceControls.status === 'ready' ||
+      voiceControls.status === 'failed' ||
+      voiceControls.status === 'uploading')
+      ? voiceControls
+      : undefined;
+  const showVoiceInput = voiceInputMode && !voiceReview;
   const hasDraft = Boolean(draft.trim());
   const canSubmitDraft = (text: string) =>
     (Boolean(text.trim()) ||
       attachments.some(item => item.status === 'ready')) &&
     !isSending &&
+    !voiceBusy &&
     !contextAccessWarning &&
     !attachmentBlockReason;
   const canSend = canSubmitDraft(draft);
@@ -332,42 +428,81 @@ export function ChatComposer({
     ? productColors.chipBorder
     : palette.border;
   const toolCommands: Array<ComposerTool | '小站素材'> = [
-    '妙猜猜',
-    '相册',
-    '拍摄',
-    ...(chatVideoEnabled ? ['视频' as const] : []),
-    '文件',
-    '位置',
-    '联系人',
-    '任务',
-    '文件库',
+    ...(onOpenAssistant ? ['妙猜猜' as const] : []),
+    ...(onComposerTool ? (['相册', '拍摄', '文件'] as const) : []),
+    ...(onComposerTool && chatVideoEnabled ? ['视频' as const] : []),
+    ...(onComposerTool && (agentLocationEnabled || chatLocationEnabled)
+      ? ['位置' as const]
+      : []),
     ...(onSelectStationSources ? ['小站素材' as const] : []),
   ];
+  const updateDraft = (value: string, mentions?: GroupMentionInput[]) => {
+    const next =
+      mentions ??
+      rebaseGroupMentions(
+        latestDraft.current,
+        value,
+        latestMentions.current,
+        inputSelection.current,
+      );
+    latestDraft.current = value;
+    latestMentions.current = next;
+    if (mentionContext) onChangeDraft(value, next);
+    else onChangeDraft(value);
+  };
+
+  const placeCursor = (text: string, cursor: number) => {
+    const nextSelection = { start: cursor, end: cursor };
+    inputSelection.current = nextSelection;
+    requestAnimationFrame(() => {
+      if (
+        latestDraft.current === text &&
+        inputSelection.current === nextSelection
+      )
+        inputRef.current?.setSelection(cursor, cursor);
+    });
+  };
+
   const insertEmoji = (emoji: string) => {
     if (isSending) return;
+    const current = latestDraft.current;
     const selection = inputSelection.current;
     const start = Math.max(
       0,
-      Math.min(selection?.start ?? draft.length, draft.length),
+      Math.min(selection?.start ?? current.length, current.length),
     );
     const end = Math.max(
       start,
-      Math.min(selection?.end ?? start, draft.length),
+      Math.min(selection?.end ?? start, current.length),
     );
-    const nextDraft = `${draft.slice(0, start)}${emoji}${draft.slice(end)}`;
-    const cursor = start + emoji.length;
-    const nextSelection = { start: cursor, end: cursor };
-    latestDraft.current = nextDraft;
-    inputSelection.current = nextSelection;
-    onChangeDraft(nextDraft);
-    requestAnimationFrame(() => {
-      if (
-        latestDraft.current !== nextDraft ||
-        inputSelection.current !== nextSelection
-      )
-        return;
-      inputRef.current?.setSelection(cursor, cursor);
-    });
+    const nextDraft = current.slice(0, start) + emoji + current.slice(end);
+    updateDraft(nextDraft);
+    placeCursor(nextDraft, start + emoji.length);
+  };
+
+  const selectMention = (member: Pick<MentionMember, 'id' | 'name'>) => {
+    if (!query || draft !== latestDraft.current || isSending) return;
+    const label = '@' + member.name;
+    const text =
+      draft.slice(0, query.start) + label + ' ' + draft.slice(query.end);
+    const remaining = rebaseGroupMentions(
+      draft,
+      text,
+      latestMentions.current,
+      query,
+    );
+    if (remaining.length >= maxGroupMentions) return;
+    const next = [
+      ...remaining,
+      {
+        userId: member.id,
+        start: query.start,
+        end: query.start + label.length,
+      },
+    ].sort((a, b) => a.start - b.start);
+    setMentionQuery(undefined);
+    updateDraft(text, next);
+    placeCursor(text, query.start + label.length + 1);
   };
   React.useEffect(() => {
     if (!onVoiceInputUnavailable) return;
@@ -385,11 +520,14 @@ export function ChatComposer({
       isSending ||
       isRecognizingSpeech ||
       voiceBusy ||
+      voiceReview ||
       speechInput.current === 'accessibility'
     )
       return;
+    onTypingStop?.();
     cancelInputFocus();
     setComposerPanel(null);
+    setMentionQuery(undefined);
     setVoiceInputMode(current => !current);
   };
   const startSpeech = (input: 'hold' | 'accessibility') => {
@@ -418,16 +556,60 @@ export function ChatComposer({
     if (speechInput.current === 'accessibility') finishSpeech();
     else startSpeech('accessibility');
   };
+  const cancelSpeech = () => {
+    speechInput.current = null;
+    setAccessibilityRecording(false);
+    onCancelLongSpeech?.();
+  };
   const submitDraft = (text: string) => {
     if (!canSubmitDraft(text)) return;
+    if (speechCapture?.phase === 'completed') onCancelLongSpeech?.();
+    onTypingStop?.();
     cancelInputFocus();
     setComposerPanel(null);
+    setMentionQuery(undefined);
     if (onReviewAttachments && attachments.length) {
       onReviewAttachments(text);
       return;
     }
     onSend(undefined, text);
   };
+  const showSpeechReview =
+    showVoiceInput &&
+    !voiceControls &&
+    speechCapture?.phase === 'completed' &&
+    hasDraft;
+  const speechListening = speechCapture?.phase === 'listening';
+  const speechFinishing = speechCapture?.phase === 'finishing';
+  const speechStatus = speechListening
+    ? textFor(language, '正在听', 'Listening')
+    : speechFinishing
+    ? textFor(language, '正在完成转写', 'Finishing transcription')
+    : textFor(language, '正在准备语音转写', 'Preparing transcription');
+  const sendButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={textFor(language, '发送消息', 'Send message')}
+      accessibilityState={{ disabled: !canSend, busy: isSending }}
+      disabled={!canSend}
+      onPress={() => submitDraft(draft)}
+      style={[
+        chatLayoutStyles.send,
+        { backgroundColor: accent },
+        !canSend && styles.disabledButton,
+      ]}
+    >
+      <Text
+        style={[chatLayoutStyles.sendText, xunTheme && { color: palette.text }]}
+      >
+        {textFor(
+          language,
+          isSending ? '发送中' : '发送',
+          isSending ? 'Sending' : 'Send',
+        )}
+      </Text>
+    </Pressable>
+  );
 
   return (
     <View
@@ -539,6 +721,51 @@ export function ChatComposer({
           onQuickCommand={onQuickCommand}
         />
       ) : null}
+      {query &&
+      mentionContext &&
+      !voiceInputMode &&
+      !composerPanel &&
+      !isSending ? (
+        <GroupMentionSuggestions
+          key={mentionContext.groupId}
+          token={token}
+          groupId={mentionContext.groupId}
+          revision={mentionContext.revision}
+          self={mentionContext.currentUserId}
+          allowAll={mentionContext.allEnabled}
+          allAlreadySelected={groupMentions.some(
+            mention => mention.userId === 'all',
+          )}
+          query={draft.slice(query.start + 1, query.end)}
+          language={language}
+          palette={palette}
+          onSelect={selectMention}
+          onClose={() => setMentionQuery(undefined)}
+          limitReached={groupMentions.length >= maxGroupMentions}
+        />
+      ) : null}
+      {voiceReview ? (
+        <View style={accessStyles.voiceReview}>
+          <ChatVoiceDraft
+            controls={voiceReview}
+            palette={palette}
+            language={language}
+            borderColor={inputBorder}
+            disabled={isSending}
+          />
+        </View>
+      ) : null}
+      {showSpeechReview ? (
+        <View testID="chat-speech-review" style={accessStyles.speechReview}>
+          <Text
+            numberOfLines={3}
+            style={[accessStyles.speechPreview, { color: palette.text }]}
+          >
+            {draft}
+          </Text>
+          {sendButton}
+        </View>
+      ) : null}
       <View
         testID="chat-composer-actions"
         style={[
@@ -550,32 +777,41 @@ export function ChatComposer({
           accessibilityRole="button"
           accessibilityLabel={textFor(
             language,
-            voiceInputMode ? '切换键盘输入' : '切换语音输入',
-            voiceInputMode
+            showVoiceInput ? '切换键盘输入' : '切换语音输入',
+            showVoiceInput
               ? 'Switch to keyboard input'
               : 'Switch to voice input',
           )}
           accessibilityState={{
-            disabled: isRecognizingSpeech || voiceBusy || isSending,
+            disabled:
+              isRecognizingSpeech ||
+              voiceBusy ||
+              isSending ||
+              Boolean(voiceReview),
           }}
-          disabled={isRecognizingSpeech || voiceBusy || isSending}
+          disabled={
+            isRecognizingSpeech ||
+            voiceBusy ||
+            isSending ||
+            Boolean(voiceReview)
+          }
           onPress={toggleVoiceInputMode}
           style={[
             chatLayoutStyles.composerButton,
             accessStyles.rowAction,
-            (isRecognizingSpeech || voiceBusy || isSending) &&
+            (isRecognizingSpeech || voiceBusy || isSending || voiceReview) &&
               styles.disabledButton,
           ]}
         >
           <View>
-            {voiceInputMode ? (
+            {showVoiceInput ? (
               <KeyboardIcon color={palette.text} size={23} strokeWidth={1.8} />
             ) : (
               <Mic color={palette.text} size={23} strokeWidth={1.8} />
             )}
           </View>
         </Pressable>
-        {voiceInputMode && voiceControls ? (
+        {showVoiceInput && voiceControls ? (
           <ChatVoiceInput
             controls={voiceControls}
             palette={palette}
@@ -583,20 +819,20 @@ export function ChatComposer({
             borderColor={inputBorder}
             disabled={isSending}
           />
-        ) : voiceInputMode ? (
+        ) : showVoiceInput ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
               accessibilityRecording
-                ? textFor(language, '结束录音', 'Stop recording')
-                : textFor(language, '按住说话', 'Hold to talk')
+                ? textFor(language, '结束转写', 'Stop dictation')
+                : textFor(language, '按住转文字', 'Hold to dictate')
             }
             accessibilityHint={
-              Platform.OS === 'ios' && !accessibilityRecording
+              !accessibilityRecording
                 ? textFor(
                     language,
-                    '双击开始录音，再双击结束。',
-                    'Double-tap to start recording, then double-tap again to stop.',
+                    '双击开始转写，再双击结束。',
+                    'Double-tap to start dictation, then double-tap again to stop.',
                   )
                 : undefined
             }
@@ -608,7 +844,14 @@ export function ChatComposer({
             onAccessibilityTap={
               Platform.OS === 'ios' ? activateSpeech : undefined
             }
-            onPressIn={() => startSpeech('hold')}
+            accessibilityActions={
+              Platform.OS === 'android' ? [{ name: 'activate' }] : undefined
+            }
+            onAccessibilityAction={event => {
+              if (event.nativeEvent.actionName === 'activate') activateSpeech();
+            }}
+            delayLongPress={voiceHoldDelayMs}
+            onLongPress={() => startSpeech('hold')}
             onPressOut={() => {
               if (speechInput.current === 'hold') finishSpeech();
             }}
@@ -620,18 +863,23 @@ export function ChatComposer({
               },
             ]}
           >
-            {isRecognizingSpeech ? (
+            {isRecognizingSpeech && !speechListening ? (
               <ActivityIndicator color={palette.mint} size="small" />
             ) : null}
-            <Text style={{ color: palette.secondaryText }}>
-              {accessibilityRecording
-                ? textFor(language, '录音中', 'Recording')
-                : textFor(
-                    language,
-                    isRecognizingSpeech ? '松开结束' : '按住说话',
-                    isRecognizingSpeech ? 'Release to finish' : 'Hold to talk',
-                  )}
-            </Text>
+            <View style={accessStyles.speechCopy}>
+              <Text style={{ color: palette.text }}>
+                {isRecognizingSpeech
+                  ? speechStatus
+                  : accessibilityRecording
+                  ? textFor(language, '转写中', 'Transcribing')
+                  : textFor(language, '按住转文字', 'Hold to dictate')}
+              </Text>
+              {speechListening && !accessibilityRecording ? (
+                <Text style={{ color: palette.secondaryText }}>
+                  {textFor(language, '松开结束', 'Release to finish')}
+                </Text>
+              ) : null}
+            </View>
           </Pressable>
         ) : (
           <View
@@ -651,11 +899,15 @@ export function ChatComposer({
                 'Message input',
               )}
               value={draft}
-              placeholder={textFor(
-                language,
-                `发给${threadTitle}`,
-                `Message ${displayText(language, threadTitle)}`,
-              )}
+              placeholder={
+                ordinaryChat
+                  ? textFor(language, '输入消息', 'Message')
+                  : textFor(
+                      language,
+                      `发给${threadTitle}`,
+                      `Message ${displayText(language, threadTitle)}`,
+                    )
+              }
               placeholderTextColor={palette.secondaryText}
               multiline
               returnKeyType="send"
@@ -665,16 +917,36 @@ export function ChatComposer({
               // viewport so its last line and caret have an unobstructed edge.
               scrollEnabled
               onChangeText={value => {
-                latestDraft.current = value;
+                if (speechCapture?.phase === 'completed')
+                  onCancelLongSpeech?.();
+                if (value !== latestDraft.current && !isSending)
+                  onTypingEdit?.(Boolean(value.trim()));
+                if (mentionContext)
+                  setMentionQuery(
+                    groupMentionQuery(
+                      latestDraft.current,
+                      value,
+                      query,
+                      inputSelection.current,
+                    ),
+                  );
+                updateDraft(value);
                 inputSelection.current = null;
-                onChangeDraft(value);
               }}
               onSelectionChange={event => {
                 inputSelection.current = event.nativeEvent.selection;
               }}
               onFocus={() => {
                 setComposerPanel(null);
+                if (voiceReview) {
+                  previousVoiceInputMode.current = false;
+                  setVoiceInputMode(false);
+                }
                 onFocusInput();
+              }}
+              onBlur={() => {
+                setMentionQuery(undefined);
+                onTypingStop?.();
               }}
               style={[
                 chatLayoutStyles.input,
@@ -694,15 +966,16 @@ export function ChatComposer({
           )}
           accessibilityState={{
             expanded: emojiPickerOpen,
-            disabled: isSending || voiceBusy,
+            disabled: isSending || voiceBusy || isRecognizingSpeech,
           }}
-          disabled={isSending || voiceBusy}
+          disabled={isSending || voiceBusy || isRecognizingSpeech}
           onPress={() => {
             cancelInputFocus();
             if (emojiPickerOpen) {
               setComposerPanel(null);
               requestInputFocus();
             } else {
+              onTypingStop?.();
               if (speechInput.current === 'accessibility') finishSpeech();
               setVoiceInputMode(false);
               Keyboard.dismiss();
@@ -726,13 +999,14 @@ export function ChatComposer({
           accessibilityLabel={textFor(language, '更多功能', 'More features')}
           accessibilityState={{
             expanded: composerToolsOpen,
-            disabled: isSending || voiceBusy,
+            disabled: isSending || voiceBusy || isRecognizingSpeech,
           }}
-          disabled={isSending || voiceBusy}
+          disabled={isSending || voiceBusy || isRecognizingSpeech}
           onPress={() => {
             if (isSending) return;
             cancelInputFocus();
             if (!composerToolsOpen) {
+              onTypingStop?.();
               if (speechInput.current === 'accessibility') finishSpeech();
               setVoiceInputMode(false);
               Keyboard.dismiss();
@@ -748,6 +1022,34 @@ export function ChatComposer({
           )}
         </Pressable>
       </View>
+      {showVoiceInput && !voiceControls && isRecognizingSpeech ? (
+        <View testID="chat-speech-status" style={accessStyles.speechReview}>
+          {speechCapture?.transcript ? (
+            <Text
+              numberOfLines={3}
+              style={[accessStyles.speechPreview, { color: palette.text }]}
+            >
+              {speechCapture.transcript}
+            </Text>
+          ) : null}
+          {onCancelLongSpeech ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={textFor(
+                language,
+                '取消转写',
+                'Cancel dictation',
+              )}
+              onPress={cancelSpeech}
+              style={accessStyles.reviewAttachments}
+            >
+              <Text style={{ color: palette.text }}>
+                {textFor(language, '取消转写', 'Cancel dictation')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       {composerPanel ? (
         <ChatComposerPanels
           panel={composerPanel}
@@ -760,37 +1062,7 @@ export function ChatComposer({
           customStickerState={customStickerState}
           customStickerDeletingIds={customStickerDeletingIds}
           footer={
-            hasDraft || attachments.length > 0 || isSending ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={textFor(
-                  language,
-                  '发送消息',
-                  'Send message',
-                )}
-                accessibilityState={{ disabled: !canSend, busy: isSending }}
-                disabled={!canSend}
-                onPress={() => submitDraft(draft)}
-                style={[
-                  chatLayoutStyles.send,
-                  { backgroundColor: accent },
-                  !canSend && styles.disabledButton,
-                ]}
-              >
-                <Text
-                  style={[
-                    chatLayoutStyles.sendText,
-                    xunTheme && { color: palette.text },
-                  ]}
-                >
-                  {textFor(
-                    language,
-                    isSending ? '发送中' : '发送',
-                    isSending ? 'Sending' : 'Send',
-                  )}
-                </Text>
-              </Pressable>
-            ) : null
+            hasDraft || attachments.length > 0 || isSending ? sendButton : null
           }
           onClose={() => setComposerPanel(null)}
           onSelectEmoji={insertEmoji}
@@ -853,6 +1125,16 @@ const accessStyles = StyleSheet.create({
     minWidth: 0,
     paddingHorizontal: 12,
   },
+  voiceReview: { paddingHorizontal: 8, paddingTop: 6 },
+  speechReview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 6,
+  },
+  speechPreview: { flex: 1, minWidth: 0 },
+  speechCopy: { flexShrink: 1, alignItems: 'center', paddingVertical: 4 },
   warning: { paddingVertical: 8 },
   reviewAttachments: {
     alignSelf: 'flex-start',

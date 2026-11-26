@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SetStateAction } from 'react';
+import { AppState } from 'react-native';
 import {
   AgentReadinessDTO,
   AgentDTO,
+  AppSyncDTO,
   BootstrapDTO,
   ButlerClientContextPayload,
   ChatMessageTextAvailabilityDTO,
@@ -23,6 +26,10 @@ import {
   setAuthSessionExpiredHandler,
 } from '../../services/apiClient';
 import { MiaoxunApiError } from '../../services/api/http';
+import type {
+  GroupChatDetailsDTO,
+  GroupChatLeaveResult,
+} from '../../services/api/groupChatApi';
 import { avatar3dAttemptStore } from '../../services/avatar3dAttemptStore';
 import { tokenStore } from '../../services/tokenStore';
 import {
@@ -30,6 +37,7 @@ import {
   setAIContractSession,
 } from '../../services/aiContract';
 import { Appearance } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
   defaultProfileVisibility,
   emptyProfile,
@@ -37,11 +45,19 @@ import {
   emptyStationContent,
 } from './sessionDefaults';
 import {
+  applyThreadState,
   buildThreads,
   buildThreadsFromSync,
+  isOrdinaryConversation,
+  mapMessage,
   mergeThreads,
+  removeThreadMessages,
+  rememberHistoryCorrections,
+  restoreOrdinaryHistory,
+  sortThreadsByActivity,
 } from './sessionMappers';
 import { ChatThread, Language, RestoreStatus } from './sessionTypes';
+import { useConversationHistory } from './useConversationHistory';
 import { useMessageActions } from './useMessageActions';
 import { useNotificationActions } from './useNotificationActions';
 import { useProfileActions } from './useProfileActions';
@@ -105,10 +121,50 @@ export function useMiaoxunSession() {
   const [token, setToken] = useState('');
   const [user, setUser] = useState<UserDTO | null>(null);
   const [profile, setProfile] = useState<ProfileDTO>(emptyProfile);
-  const [threads, setThreads] = useState<ChatThread[]>([]);
+  const [threads, setThreadsState] = useState<ChatThread[]>([]);
+  const [deletedMessageIds, setDeletedMessageIds] = useState<
+    ReadonlyMap<string, ReadonlySet<string>>
+  >(() => new Map());
   const [chatMessageText, setChatMessageText] =
     useState<ChatMessageTextAvailabilityDTO>();
   const [chatVideoEnabled, setChatVideoEnabled] = useState(false);
+  const [chatLocationEnabled, setChatLocationEnabled] = useState(false);
+  const [chatImageAIEnabled, setChatImageAIEnabled] = useState(false);
+  const [chatBatchDeleteEnabled, setChatBatchDeleteEnabled] = useState(false);
+  const [chatMergedForwardEnabled, setChatMergedForwardEnabled] =
+    useState(false);
+  const [
+    chatConversationManagementEnabled,
+    setChatConversationManagementEnabled,
+  ] = useState(false);
+  const [chatGroupManagementEnabled, setChatGroupManagementEnabled] =
+    useState(false);
+  const [chatGroupJoinApprovalEnabled, setChatGroupJoinApprovalEnabled] =
+    useState(false);
+  const [chatGroupMentionsEnabled, setChatGroupMentionsEnabled] =
+    useState(false);
+  const [
+    chatGroupUnreadMentionNavigationEnabled,
+    setChatGroupUnreadMentionNavigationEnabled,
+  ] = useState(false);
+  const [chatGroupMentionAllEnabled, setChatGroupMentionAllEnabled] =
+    useState(false);
+  const [chatGroupModeratedRecallEnabled, setChatGroupModeratedRecallEnabled] =
+    useState(false);
+  const [groupMessagePinSync, setGroupMessagePinSync] = useState({
+    enabled: false,
+    version: 0,
+  });
+  const [groupAnnouncementSync, setGroupAnnouncementSync] = useState({
+    enabled: false,
+    version: 0,
+  });
+  const [chatTypingEnabled, setChatTypingEnabled] = useState(false);
+  const [chatHistoryPaginationEnabled, setChatHistoryPaginationEnabled] =
+    useState(false);
+  const [chatHistoryFiltersEnabled, setChatHistoryFiltersEnabled] =
+    useState(false);
+  const [chatSyncFailed, setChatSyncFailed] = useState(false);
   const [chatVoiceCalls, setChatVoiceCalls] =
     useState<BootstrapDTO['chatVoiceCalls']>();
   const [chatMessageReceipts, setChatMessageReceipts] =
@@ -148,8 +204,10 @@ export function useMiaoxunSession() {
     useState<RealtimeNotificationNotice | null>(null);
   const activeThreadIdRef = useRef<string | null>(null);
   const tokenRef = useRef('');
+  const isCurrentSession = useCurrentScope(token);
   const accountDeletionRef = useRef<AccountDeletionAttempt | null>(null);
   const sessionVersionRef = useRef(0);
+  const deletedMessageIdsRef = useRef(deletedMessageIds);
   const agentAccessGenerationRef = useRef(0);
   const agentAccessBlockedRef = useRef(false);
   const agentAccessPendingRef = useRef(new Set<string>());
@@ -190,14 +248,50 @@ export function useMiaoxunSession() {
   // revision is captured when a bootstrap starts and checked before its
   // station content snapshot is applied.
   const stationContentMutationRevisionRef = useRef(0);
+  const groupThreadsSyncRevisionRef = useRef(0);
   const lastSyncAtRef = useRef<string | null>(null);
+  const chatSyncCursorRef = useRef<string | null>(null);
+  const historyRecoveryGenerationRef = useRef(0);
+  const chatSyncRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bootstrapPromiseRef = useRef<{
     token: string;
-    promise: Promise<void>;
+    promise: Promise<ChatThread[] | undefined>;
   } | null>(null);
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const sessionExpiryPromiseRef = useRef<Promise<void> | null>(null);
   const expiredTokenRef = useRef('');
+
+  const clearChatSyncRetry = useCallback(() => {
+    if (chatSyncRetryRef.current === null) return;
+    clearTimeout(chatSyncRetryRef.current);
+    chatSyncRetryRef.current = null;
+  }, []);
+  useEffect(() => clearChatSyncRetry, [clearChatSyncRetry]);
+
+  const applyGroupMessagePinCapability = useCallback((enabled: boolean) => {
+    setGroupMessagePinSync(current => {
+      if (enabled) return { enabled, version: current.version + 1 };
+      return current.enabled ? { ...current, enabled } : current;
+    });
+  }, []);
+
+  const applyGroupAnnouncementCapability = useCallback((enabled: boolean) => {
+    setGroupAnnouncementSync(current => {
+      if (enabled) return { enabled, version: current.version + 1 };
+      return current.enabled ? { ...current, enabled } : current;
+    });
+  }, []);
+
+  const invalidateGroupChatDetails = useCallback(() => {
+    // The announcement may be open directly from the list, with no chat mounted.
+    setGroupAnnouncementSync(current =>
+      current.enabled ? { ...current, version: current.version + 1 } : current,
+    );
+    if (!activeThreadIdRef.current) return;
+    setGroupMessagePinSync(current =>
+      current.enabled ? { ...current, version: current.version + 1 } : current,
+    );
+  }, []);
 
   useEffect(() => {
     agentAccessAliveRef.current = true;
@@ -206,6 +300,110 @@ export function useMiaoxunSession() {
       accountDeletionRef.current = null;
     };
   }, []);
+
+  const setThreads = useCallback((value: SetStateAction<ChatThread[]>) => {
+    const version = sessionVersionRef.current;
+    setThreadsState(current => {
+      if (sessionVersionRef.current !== version) return current;
+      const next = typeof value === 'function' ? value(current) : value;
+      const deletedIdsByThread = deletedMessageIdsRef.current;
+      if (!deletedIdsByThread.size) return next;
+
+      const reconciled = next.map(thread => {
+        const deletedIds = deletedIdsByThread.get(thread.id);
+        return deletedIds ? removeThreadMessages(thread, deletedIds) : thread;
+      });
+      return reconciled.some((thread, index) => thread !== next[index])
+        ? sortThreadsByActivity(reconciled)
+        : next;
+    });
+  }, []);
+
+  const rememberDeletedMessages = useCallback(
+    (messageIdsByThread: Record<string, string[]>) => {
+      const current = deletedMessageIdsRef.current;
+      let next: Map<string, ReadonlySet<string>> | undefined;
+      for (const [threadId, messageIds] of Object.entries(messageIdsByThread)) {
+        const previous = current.get(threadId);
+        const ids = messageIds.map(id =>
+          id.startsWith('local-') ? id : id.toLowerCase(),
+        );
+        if (!ids.some(id => !previous?.has(id))) continue;
+        next ??= new Map(current);
+        next.set(threadId, new Set([...(previous ?? []), ...ids]));
+      }
+      if (!next) return;
+      // The ref filters queued history merges before the next render, while
+      // the snapshot also updates drafts whose deleted row was never loaded.
+      deletedMessageIdsRef.current = next;
+      setDeletedMessageIds(next);
+    },
+    [],
+  );
+
+  const getDeletedMessageIds = useCallback(
+    (threadId: string) =>
+      tokenRef.current === token
+        ? deletedMessageIdsRef.current.get(threadId)
+        : undefined,
+    [token],
+  );
+
+  const applyDeletedMessages = useCallback(
+    (threadId: string, messageIds: string[]) => {
+      if (tokenRef.current !== token || !isCurrentSession()) return;
+      rememberDeletedMessages({ [threadId]: messageIds });
+      setThreads(current => current);
+    },
+    [isCurrentSession, rememberDeletedMessages, setThreads, token],
+  );
+
+  const deleteMessage = useCallback(
+    async (threadId: string, messageId: string) => {
+      if (tokenRef.current !== token || !isCurrentSession())
+        throw new Error('登录账号已切换。');
+      if (messageId.startsWith('local-')) {
+        applyDeletedMessages(threadId, [messageId]);
+        return;
+      }
+      if (!token) throw new Error('请先登录。');
+
+      const version = sessionVersionRef.current;
+      const result = await apiClient.deleteMessage(threadId, messageId, token);
+      if (sessionVersionRef.current !== version || !isCurrentSession())
+        throw new Error('登录账号已切换。');
+      if (result?.ok !== true) throw new Error('删除消息未获确认。');
+      applyDeletedMessages(threadId, [messageId]);
+    },
+    [applyDeletedMessages, isCurrentSession, token],
+  );
+
+  const batchDeleteMessages = useCallback(
+    async (threadId: string, messageIds: string[]) => {
+      if (!token || tokenRef.current !== token || !isCurrentSession())
+        throw new Error('请先登录。');
+      if (!chatBatchDeleteEnabled)
+        throw new Error('当前服务暂不支持批量删除。');
+
+      const version = sessionVersionRef.current;
+      const { results } = await apiClient.batchDeleteMessages(
+        threadId,
+        messageIds,
+        token,
+      );
+      if (sessionVersionRef.current !== version || !isCurrentSession())
+        throw new Error('登录账号已切换。');
+
+      applyDeletedMessages(
+        threadId,
+        results
+          .filter(result => result.status !== 'unavailable')
+          .map(result => result.messageId),
+      );
+      return results;
+    },
+    [applyDeletedMessages, chatBatchDeleteEnabled, isCurrentSession, token],
+  );
 
   const setSessionUser = useSessionSetter(token, tokenRef, setUser);
   const setSessionProfile = useSessionSetter(token, tokenRef, setProfile);
@@ -279,21 +477,31 @@ export function useMiaoxunSession() {
     [applyProfileUIPreferences, setSessionProfile, setSessionUser, token],
   );
 
-  const updateToken = useCallback((nextToken: string) => {
-    clearAIContractSession();
-    accountDeletionRef.current = null;
-    setAccountDeletionStatus('idle');
-    sessionVersionRef.current += 1;
-    profileRevisionRef.current = 0;
-    uiPreferencesRef.current = defaultUIPreferences();
-    bootstrapPromiseRef.current = null;
-    syncPromiseRef.current = null;
-    if (nextToken) {
-      expiredTokenRef.current = '';
-    }
-    tokenRef.current = nextToken;
-    setToken(nextToken);
-  }, []);
+  const updateToken = useCallback(
+    (nextToken: string) => {
+      clearAIContractSession();
+      accountDeletionRef.current = null;
+      setAccountDeletionStatus('idle');
+      sessionVersionRef.current += 1;
+      deletedMessageIdsRef.current = new Map();
+      setDeletedMessageIds(deletedMessageIdsRef.current);
+      lastSyncAtRef.current = null;
+      chatSyncCursorRef.current = null;
+      clearChatSyncRetry();
+      setChatSyncFailed(false);
+      groupThreadsSyncRevisionRef.current = 0;
+      profileRevisionRef.current = 0;
+      uiPreferencesRef.current = defaultUIPreferences();
+      bootstrapPromiseRef.current = null;
+      syncPromiseRef.current = null;
+      if (nextToken) {
+        expiredTokenRef.current = '';
+      }
+      tokenRef.current = nextToken;
+      setToken(nextToken);
+    },
+    [clearChatSyncRetry],
+  );
 
   const resetAuthenticatedState = useCallback(() => {
     setUser(null);
@@ -301,6 +509,22 @@ export function useMiaoxunSession() {
     setThreads([]);
     setChatMessageText(undefined);
     setChatVideoEnabled(false);
+    setChatLocationEnabled(false);
+    setChatImageAIEnabled(false);
+    setChatBatchDeleteEnabled(false);
+    setChatMergedForwardEnabled(false);
+    setChatConversationManagementEnabled(false);
+    setChatGroupManagementEnabled(false);
+    setChatGroupJoinApprovalEnabled(false);
+    setChatGroupMentionsEnabled(false);
+    setChatGroupUnreadMentionNavigationEnabled(false);
+    setChatGroupMentionAllEnabled(false);
+    setChatGroupModeratedRecallEnabled(false);
+    applyGroupMessagePinCapability(false);
+    applyGroupAnnouncementCapability(false);
+    setChatTypingEnabled(false);
+    setChatHistoryPaginationEnabled(false);
+    setChatHistoryFiltersEnabled(false);
     setChatVoiceCalls(undefined);
     setChatMessageReceipts(undefined);
     setModules({});
@@ -321,7 +545,11 @@ export function useMiaoxunSession() {
     setRealtimeNotificationNotice(null);
     lastSyncAtRef.current = null;
     activeThreadIdRef.current = null;
-  }, []);
+  }, [
+    applyGroupAnnouncementCapability,
+    applyGroupMessagePinCapability,
+    setThreads,
+  ]);
 
   const expireSession = useCallback(
     (expiredToken: string, confirmedDeletion = false) => {
@@ -382,6 +610,8 @@ export function useMiaoxunSession() {
       requestedProfileRevision = profileRevisionRef.current,
       requestedStationContentRevision = stationContentMutationRevisionRef.current,
       requestedProfileVisibilityRevision = profileVisibilityRevisionRef.current,
+      requestedGroupThreadsSyncRevision = groupThreadsSyncRevisionRef.current,
+      resetOrdinaryHistory = false,
     ) => {
       setAIContractSession(tokenRef.current, bootstrap.contracts);
       assertAgentDirectoryIdentity(
@@ -390,6 +620,36 @@ export function useMiaoxunSession() {
       );
       setChatMessageText(bootstrap.chatMessageText);
       setChatVideoEnabled(bootstrap.chatVideoEnabled === true);
+      setChatLocationEnabled(bootstrap.chatLocationEnabled === true);
+      setChatImageAIEnabled(bootstrap.chatImageAIEnabled === true);
+      setChatBatchDeleteEnabled(bootstrap.chatBatchDeleteEnabled === true);
+      setChatMergedForwardEnabled(bootstrap.chatMergedForwardEnabled === true);
+      setChatConversationManagementEnabled(
+        bootstrap.chatThreadManagementEnabled === true,
+      );
+      setChatGroupManagementEnabled(
+        bootstrap.chatGroupManagementEnabled === true,
+      );
+      setChatGroupJoinApprovalEnabled(
+        bootstrap.chatGroupJoinApprovalEnabled === true,
+      );
+      setChatGroupMentionsEnabled(bootstrap.chatGroupMentionsEnabled === true);
+      setChatGroupUnreadMentionNavigationEnabled(
+        bootstrap.chatGroupUnreadMentionNavigationEnabled === true,
+      );
+      setChatGroupMentionAllEnabled(
+        bootstrap.chatGroupMentionAllEnabled === true,
+      );
+      setChatGroupModeratedRecallEnabled(
+        bootstrap.chatGroupModeratedRecallEnabled === true,
+      );
+      setChatTypingEnabled(bootstrap.chatTypingEnabled === true);
+      setChatHistoryPaginationEnabled(
+        bootstrap.chatHistoryPaginationEnabled === true,
+      );
+      setChatHistoryFiltersEnabled(
+        bootstrap.chatHistoryFiltersEnabled === true,
+      );
       setChatVoiceCalls(bootstrap.chatVoiceCalls);
       setChatMessageReceipts(bootstrap.chatMessageReceipts);
       // A bootstrap started before a confirmed save must not restore its older profile snapshot.
@@ -423,9 +683,44 @@ export function useMiaoxunSession() {
       const incomingThreadIds = new Set(
         incomingThreads.map(thread => thread.id),
       );
+      const recoveryGeneration = resetOrdinaryHistory
+        ? ++historyRecoveryGenerationRef.current
+        : undefined;
+      if (recoveryGeneration !== undefined) {
+        const retainedDeletions = new Map<string, ReadonlySet<string>>();
+        for (const thread of incomingThreads) {
+          const deletedIds = deletedMessageIdsRef.current.get(thread.id);
+          if (!deletedIds) continue;
+          // Local IDs belong to send attempts, independently of server history.
+          const retained = isOrdinaryConversation(thread)
+            ? new Set([...deletedIds].filter(id => id.startsWith('local-')))
+            : deletedIds;
+          if (retained.size) retainedDeletions.set(thread.id, retained);
+        }
+        deletedMessageIdsRef.current = retainedDeletions;
+        setDeletedMessageIds(retainedDeletions);
+      }
+      const groupSyncCompleted =
+        requestedGroupThreadsSyncRevision !==
+        groupThreadsSyncRevisionRef.current;
       setThreads(current =>
-        mergeThreads(current, incomingThreads).filter(thread =>
-          incomingThreadIds.has(thread.id),
+        mergeThreads(
+          recoveryGeneration !== undefined
+            ? current.filter(thread => !isOrdinaryConversation(thread))
+            : current,
+          recoveryGeneration !== undefined
+            ? restoreOrdinaryHistory(
+                current,
+                incomingThreads,
+                recoveryGeneration,
+              )
+            : incomingThreads,
+          bootstrap.chatHistoryPaginationEnabled === true,
+        ).filter(
+          thread =>
+            incomingThreadIds.has(thread.id) ||
+            (groupSyncCompleted &&
+              thread.groupManagementRevision !== undefined),
         ),
       );
       setModules(bootstrap.modules);
@@ -450,36 +745,71 @@ export function useMiaoxunSession() {
       ) {
         setStationContent(bootstrap.stationContent);
       }
-      lastSyncAtRef.current = bootstrap.serverTime;
+      // Only incremental sync includes tombstones. Keep the last sync cursor
+      // during authenticated bootstrap refreshes so an offline deletion can catch up.
+      if (resetOrdinaryHistory || lastSyncAtRef.current === null) {
+        lastSyncAtRef.current = bootstrap.serverTime;
+        // Cold restore has an authoritative window, replacing the volatile
+        // timeline that may have contained an in-progress catch-up.
+        chatSyncCursorRef.current = bootstrap.chatSyncCursor ?? null;
+      }
+      applyGroupMessagePinCapability(
+        bootstrap.chatGroupMessagePinEnabled === true,
+      );
+      applyGroupAnnouncementCapability(
+        bootstrap.chatGroupAnnouncementReadEnabled === true,
+      );
+      return incomingThreads;
     },
-    [applyProfileUIPreferences],
+    [
+      applyGroupAnnouncementCapability,
+      applyGroupMessagePinCapability,
+      applyProfileUIPreferences,
+      setThreads,
+    ],
   );
 
-  const refreshBootstrap = useCallback(
-    (nextToken = tokenRef.current, showError = true) => {
+  const refreshBootstrapSnapshot = useCallback(
+    function refreshSnapshot(
+      nextToken = tokenRef.current,
+      showError = true,
+      resetOrdinaryHistory = false,
+    ): Promise<ChatThread[] | undefined> {
       if (!nextToken || nextToken !== tokenRef.current) {
-        return Promise.resolve();
-      }
-
-      if (bootstrapPromiseRef.current?.token === nextToken) {
-        return bootstrapPromiseRef.current.promise;
+        return Promise.resolve(undefined);
       }
 
       const sessionVersion = sessionVersionRef.current;
+      if (bootstrapPromiseRef.current?.token === nextToken) {
+        const pending = bootstrapPromiseRef.current.promise;
+        if (!resetOrdinaryHistory) return pending;
+        return pending
+          .catch(() => undefined)
+          .then(() => {
+            if (sessionVersionRef.current === sessionVersion)
+              return refreshSnapshot(nextToken, showError, true);
+          });
+      }
       const requestedProfileRevision = profileRevisionRef.current;
       const requestedStationContentRevision =
         stationContentMutationRevisionRef.current;
       const requestedProfileVisibilityRevision =
         profileVisibilityRevisionRef.current;
+      const requestedGroupThreadsSyncRevision =
+        groupThreadsSyncRevisionRef.current;
       const request = (async () => {
         try {
           const bootstrap = await apiClient.bootstrap(nextToken);
           if (sessionVersionRef.current === sessionVersion) {
-            applyBootstrap(
+            if (resetOrdinaryHistory && !bootstrap.chatSyncCursor)
+              throw new Error('服务未返回新的聊天同步游标，请重试。');
+            return applyBootstrap(
               bootstrap,
               requestedProfileRevision,
               requestedStationContentRevision,
               requestedProfileVisibilityRevision,
+              requestedGroupThreadsSyncRevision,
+              resetOrdinaryHistory,
             );
           }
         } catch (error) {
@@ -508,6 +838,116 @@ export function useMiaoxunSession() {
       return request;
     },
     [applyBootstrap],
+  );
+
+  const refreshBootstrap = useCallback(
+    async (nextToken?: string, showError?: boolean) => {
+      await refreshBootstrapSnapshot(nextToken, showError);
+    },
+    [refreshBootstrapSnapshot],
+  );
+
+  const refreshGroupChat = useCallback(
+    async (
+      groupId: string,
+      receipt?: GroupChatDetailsDTO | GroupChatLeaveResult,
+    ) => {
+      if (!token || tokenRef.current !== token || !isCurrentSession()) return;
+
+      const details = receipt && 'id' in receipt ? receipt : undefined;
+      if (details && details.id !== groupId) return;
+      const revision =
+        details?.revision ??
+        (receipt && 'ok' in receipt
+          ? receipt.groupManagementRevision
+          : undefined);
+      if (revision !== undefined) {
+        setSessionThreads(current =>
+          current.map(thread => {
+            if (thread.groupId !== groupId) return thread;
+            return applyThreadState(thread, {
+              groupManagementRevision: revision,
+              groupMembershipStatus: details ? 'active' : 'left',
+              groupRole: details?.role ?? null,
+              ...(details && { title: details.title }),
+              ...(details?.announcementVersion !== undefined &&
+                typeof details.announcementUnread === 'boolean' && {
+                  groupAnnouncementVersion: details.announcementVersion,
+                  groupAnnouncementUnread: details.announcementUnread,
+                }),
+              status: details
+                ? `${details.members.length} 人群聊`
+                : '已退出群聊',
+            });
+          }),
+        );
+      }
+
+      // An earlier refresh can finish after the receipt. Fetch from a new
+      // snapshot to confirm membership after an access error or legacy leave.
+      const pending = bootstrapPromiseRef.current;
+      if (pending?.token === token)
+        await pending.promise.catch(() => undefined);
+      if (tokenRef.current === token && isCurrentSession())
+        await refreshBootstrap(token, false);
+    },
+    [isCurrentSession, refreshBootstrap, setSessionThreads, token],
+  );
+
+  const applyGroupAnnouncementState = useCallback(
+    (groupId: string, version: number, unread: boolean) => {
+      if (tokenRef.current !== token || !isCurrentSession()) return;
+      setSessionThreads(current =>
+        current.map(thread =>
+          thread.groupId === groupId &&
+          thread.groupMembershipStatus === 'active' &&
+          (thread.groupAnnouncementVersion !== version ||
+            thread.groupAnnouncementUnread !== unread)
+            ? applyThreadState(thread, {
+                groupAnnouncementVersion: version,
+                groupAnnouncementUnread: unread,
+              })
+            : thread,
+        ),
+      );
+    },
+    [isCurrentSession, setSessionThreads, token],
+  );
+
+  const loadApprovedGroupThread = useCallback(
+    async (threadId: string) => {
+      const version = sessionVersionRef.current;
+      const isCurrent = () =>
+        Boolean(token) &&
+        tokenRef.current === token &&
+        sessionVersionRef.current === version &&
+        isCurrentSession();
+      if (!chatGroupJoinApprovalEnabled || !isCurrent()) return null;
+
+      // An in-flight bootstrap may have captured a snapshot before approval.
+      const pending = bootstrapPromiseRef.current;
+      if (pending?.token === token)
+        await pending.promise.catch(() => undefined);
+      if (!isCurrent()) return null;
+      const currentThreads = await refreshBootstrapSnapshot(token, false);
+      if (!isCurrent()) return null;
+      return (
+        currentThreads?.find(
+          thread =>
+            thread.id === threadId &&
+            thread.kind === 'group' &&
+            Boolean(thread.groupId) &&
+            !thread.agentId &&
+            thread.groupMembershipStatus === 'active',
+        ) ?? null
+      );
+    },
+    [
+      chatGroupJoinApprovalEnabled,
+      isCurrentSession,
+      refreshBootstrapSnapshot,
+      token,
+    ],
   );
 
   const restoreSession = useCallback(async () => {
@@ -620,31 +1060,76 @@ export function useMiaoxunSession() {
     [applyBootstrap, updateToken],
   );
 
+  const applySyncedThreads = useCallback(
+    (
+      sync: Pick<
+        AppSyncDTO,
+        | 'threads'
+        | 'messagesByThread'
+        | 'updatedMessagesByThread'
+        | 'deletedMessageIdsByThread'
+      >,
+      replaceLatestWindow = false,
+    ) => {
+      rememberDeletedMessages(sync.deletedMessageIdsByThread ?? {});
+      if (
+        sync.threads.some(
+          thread => thread.groupManagementRevision !== undefined,
+        )
+      )
+        groupThreadsSyncRevisionRef.current += 1;
+      setThreads(current => {
+        const updatedMessages = sync.updatedMessagesByThread ?? {};
+        return mergeThreads(
+          current,
+          buildThreadsFromSync(sync.threads, sync.messagesByThread),
+          replaceLatestWindow,
+        ).map(thread => {
+          const corrections = updatedMessages[thread.id];
+          return corrections?.length
+            ? rememberHistoryCorrections(thread, corrections.map(mapMessage))
+            : thread;
+        });
+      });
+    },
+    [rememberDeletedMessages, setThreads],
+  );
+
   const incrementalSync = useCallback(
-    (showError = false) => {
+    function syncSession(
+      showError = false,
+      syncAfterPending = false,
+    ): Promise<void> {
       const currentToken = tokenRef.current;
       if (!currentToken) {
         return Promise.resolve();
       }
 
-      if (syncPromiseRef.current) {
-        return syncPromiseRef.current;
+      const version = sessionVersionRef.current;
+      const isCurrent = () =>
+        sessionVersionRef.current === version && isCurrentSession();
+      const pending = syncPromiseRef.current;
+      if (pending) {
+        if (!syncAfterPending) return pending;
+        // A thread-change event may commit after the pending sync selected its
+        // rows. Read the new cursor once the pending request finishes.
+        return pending.then(() => {
+          if (isCurrent()) return syncSession(showError);
+        });
       }
 
+      clearChatSyncRetry();
+      const useChatSync = chatSyncCursorRef.current !== null;
       const request = (async () => {
         try {
-          const sync = await apiClient.sync(
-            lastSyncAtRef.current,
-            currentToken,
-          );
-          if (tokenRef.current !== currentToken) {
-            return;
-          }
-          setThreads(current =>
-            mergeThreads(
-              current,
-              buildThreadsFromSync(sync.threads, sync.messagesByThread),
-            ),
+          const updatedAfter = lastSyncAtRef.current;
+          const sync = await (useChatSync
+            ? apiClient.sync(updatedAfter, currentToken, { chatSync: true })
+            : apiClient.sync(updatedAfter, currentToken));
+          if (!isCurrent()) return;
+          applySyncedThreads(
+            sync,
+            !updatedAfter && sync.chatHistoryPaginationEnabled === true,
           );
           setNotices(sync.notices);
           setUnreadNoticeCount(sync.unreadNoticeCount);
@@ -661,13 +1146,83 @@ export function useMiaoxunSession() {
           setCatalogRevision(sync.catalogRevision);
           setChatMessageText(sync.chatMessageText);
           setChatVideoEnabled(sync.chatVideoEnabled === true);
+          setChatLocationEnabled(sync.chatLocationEnabled === true);
+          setChatImageAIEnabled(sync.chatImageAIEnabled === true);
+          setChatBatchDeleteEnabled(sync.chatBatchDeleteEnabled === true);
+          setChatMergedForwardEnabled(sync.chatMergedForwardEnabled === true);
+          setChatConversationManagementEnabled(
+            sync.chatThreadManagementEnabled === true,
+          );
+          setChatGroupManagementEnabled(
+            sync.chatGroupManagementEnabled === true,
+          );
+          setChatGroupJoinApprovalEnabled(
+            sync.chatGroupJoinApprovalEnabled === true,
+          );
+          setChatGroupMentionsEnabled(sync.chatGroupMentionsEnabled === true);
+          setChatGroupUnreadMentionNavigationEnabled(
+            sync.chatGroupUnreadMentionNavigationEnabled === true,
+          );
+          setChatGroupMentionAllEnabled(
+            sync.chatGroupMentionAllEnabled === true,
+          );
+          setChatGroupModeratedRecallEnabled(
+            sync.chatGroupModeratedRecallEnabled === true,
+          );
+          setChatTypingEnabled(sync.chatTypingEnabled === true);
+          setChatHistoryPaginationEnabled(
+            sync.chatHistoryPaginationEnabled === true,
+          );
+          setChatHistoryFiltersEnabled(sync.chatHistoryFiltersEnabled === true);
           setChatVoiceCalls(sync.chatVoiceCalls);
           setChatMessageReceipts(sync.chatMessageReceipts);
           lastSyncAtRef.current = sync.serverTime;
-        } catch (error) {
-          if (tokenRef.current !== currentToken) {
-            return;
+          applyGroupMessagePinCapability(
+            sync.chatGroupMessagePinEnabled === true,
+          );
+          applyGroupAnnouncementCapability(
+            sync.chatGroupAnnouncementReadEnabled === true,
+          );
+
+          // The feed cursor only advances after the page enters the same
+          // guarded state queue as realtime mutations and legacy sync.
+          let resetAttempted = false;
+          for (let cursor = chatSyncCursorRef.current; cursor; ) {
+            const page = await apiClient
+              .chatSyncPage(cursor, currentToken)
+              .catch(async error => {
+                if (!isCurrent()) return undefined;
+                if (
+                  resetAttempted ||
+                  !(error instanceof MiaoxunApiError) ||
+                  error.code !== 'CHAT_SYNC_CURSOR_RESET'
+                )
+                  throw error;
+                resetAttempted = true;
+                await refreshBootstrapSnapshot(currentToken, false, true);
+                return undefined;
+              });
+            if (!isCurrent()) return;
+            if (!page) {
+              cursor = chatSyncCursorRef.current;
+              continue;
+            }
+            applySyncedThreads(page);
+            chatSyncCursorRef.current = page.nextCursor;
+            cursor = page.nextCursor;
+            if (page.hasMore) continue;
+            setChatSyncFailed(false);
+            if (page.retryAfterMs !== undefined) {
+              chatSyncRetryRef.current = setTimeout(() => {
+                chatSyncRetryRef.current = null;
+                if (isCurrent() && AppState.currentState === 'active')
+                  syncSession();
+              }, page.retryAfterMs);
+            }
+            break;
           }
+        } catch (error) {
+          if (!isCurrent()) return;
           if (isAuthSessionError(error)) {
             await expireSession(currentToken);
             return;
@@ -677,6 +1232,7 @@ export function useMiaoxunSession() {
               error instanceof Error ? error.message : '增量同步失败。',
             );
           }
+          if (useChatSync) setChatSyncFailed(true);
         }
       })();
 
@@ -695,8 +1251,26 @@ export function useMiaoxunSession() {
       );
       return request;
     },
-    [expireSession],
+    [
+      applyGroupAnnouncementCapability,
+      applyGroupMessagePinCapability,
+      applySyncedThreads,
+      clearChatSyncRetry,
+      expireSession,
+      isCurrentSession,
+      refreshBootstrapSnapshot,
+    ],
   );
+
+  useEffect(() => {
+    if (!chatSyncCursorRef.current) return undefined;
+    const subscription = AppState.addEventListener('change', state => {
+      if (!chatSyncCursorRef.current) return;
+      if (state === 'active') incrementalSync(false, true);
+      else clearChatSyncRetry();
+    });
+    return () => subscription.remove();
+  }, [clearChatSyncRetry, incrementalSync]);
 
   const { refreshNotifications, markNotificationsRead, markNotificationRead } =
     useNotificationActions({
@@ -746,17 +1320,30 @@ export function useMiaoxunSession() {
     setSearchHistory: setSessionSearchHistory,
   });
 
-  const realtimeStatus = useRealtimeChannel({
-    token,
-    userId: user?.id,
-    refreshNotifications,
-    refreshRelationships,
-    incrementalSync,
-    setThreads: setSessionThreads,
-    setRelationships: setSessionRelationships,
-    setUserPresenceMode,
-    setRealtimeNotificationNotice: setSessionNotificationNotice,
-  });
+  const canPublishTyping =
+    user?.presenceMode !== 'offline' && user?.presenceMode !== 'hidden';
+  const isCurrentRealtimeSession = useCallback(
+    () => tokenRef.current === token && isCurrentSession(),
+    [isCurrentSession, token],
+  );
+  const { realtimeStatus, typingSnapshot, setTypingThread, reportTyping } =
+    useRealtimeChannel({
+      token,
+      userId: user?.id,
+      chatTypingEnabled,
+      chatHistoryPaginationEnabled,
+      canPublishTyping,
+      isCurrentSession: isCurrentRealtimeSession,
+      refreshNotifications,
+      refreshRelationships,
+      incrementalSync,
+      invalidateGroupChatDetails,
+      applyDeletedMessages,
+      setThreads: setSessionThreads,
+      setRelationships: setSessionRelationships,
+      setUserPresenceMode,
+      setRealtimeNotificationNotice: setSessionNotificationNotice,
+    });
 
   const makeButlerContext = useCallback(
     (currentPage: string): ButlerClientContextPayload => ({
@@ -950,18 +1537,36 @@ export function useMiaoxunSession() {
     ],
   );
 
+  const loadConversationHistory = useConversationHistory({
+    token,
+    enabled: chatHistoryPaginationEnabled,
+    threads,
+    isCurrentSession: isCurrentRealtimeSession,
+    historyRecoveryGenerationRef,
+    getDeletedMessageIds,
+    setThreads: setSessionThreads,
+  });
+
   const {
     sendMessage,
+    isMessageSendInFlight,
     applyForwardReceipt,
     refreshThreadMessages,
-    deleteMessage,
     recallMessage,
     markThreadRead,
     setThreadMuted,
+    setConversationPreferences,
+    markConversationRead,
+    hideConversation,
+    clearConversationHistory,
     openFriendThread,
   } = useMessageActions({
     token,
     threads,
+    chatConversationManagementEnabled,
+    chatGroupMentionsEnabled,
+    chatHistoryPaginationEnabled,
+    loadConversationHistory,
     currentUserName: user?.displayName,
     makeButlerContext,
     setThreads: setSessionThreads,
@@ -1201,6 +1806,27 @@ export function useMiaoxunSession() {
     threads,
     chatMessageText,
     chatVideoEnabled,
+    chatLocationEnabled,
+    chatImageAIEnabled,
+    chatBatchDeleteEnabled,
+    chatMergedForwardEnabled,
+    chatConversationManagementEnabled,
+    chatGroupManagementEnabled,
+    chatGroupJoinApprovalEnabled,
+    chatGroupMentionsEnabled,
+    chatGroupMentionAllEnabled,
+    chatGroupModeratedRecallEnabled,
+    chatGroupMessagePinEnabled: groupMessagePinSync.enabled,
+    chatGroupAnnouncementReadEnabled: groupAnnouncementSync.enabled,
+    groupAnnouncementSyncVersion: groupAnnouncementSync.version,
+    applyGroupAnnouncementState,
+    chatGroupUnreadMentionNavigationEnabled,
+    groupMessagePinSyncVersion: groupMessagePinSync.version,
+    chatHistoryPaginationEnabled,
+    chatHistoryFiltersEnabled,
+    chatSyncFailed,
+    chatTypingEnabled,
+    canPublishTyping,
     chatVoiceCalls,
     chatMessageReceipts,
     modules,
@@ -1229,6 +1855,9 @@ export function useMiaoxunSession() {
     errorMessage,
     accountDeletionStatus,
     realtimeStatus,
+    typingSnapshot,
+    setTypingThread,
+    reportTyping,
     realtimeNotificationNotice,
     butlerThread,
     signIn,
@@ -1238,14 +1867,24 @@ export function useMiaoxunSession() {
     recheckAccountDeletion,
     retryRestoreSession,
     refreshBootstrap,
+    refreshGroupChat,
+    loadApprovedGroupThread,
     incrementalSync,
     sendMessage,
+    isMessageSendInFlight,
     applyForwardReceipt,
     refreshThreadMessages,
+    loadConversationHistory,
+    getDeletedMessageIds,
     deleteMessage,
+    batchDeleteMessages,
     recallMessage,
     markThreadRead,
     setThreadMuted,
+    setConversationPreferences,
+    markConversationRead,
+    hideConversation,
+    clearConversationHistory,
     setActiveThreadId,
     setLanguage: setLanguageAndSync,
     setAppearance: setAppearanceAndSync,

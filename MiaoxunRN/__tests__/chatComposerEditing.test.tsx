@@ -1,9 +1,16 @@
 import React from 'react';
-import { Keyboard, ScrollView, StyleSheet, TextInput } from 'react-native';
+import {
+  AppState,
+  Keyboard,
+  ScrollView,
+  StyleSheet,
+  TextInput,
+} from 'react-native';
 import * as ReactNative from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatComposerPanels } from '../src/features/messages/ChatComposerPanels';
+import { useChatTyping } from '../src/features/messages/useChatTyping';
 import { palettes, type Palette } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import type { ChatAttachmentDraft } from '../src/features/messages/useChatAttachments';
@@ -26,6 +33,11 @@ function ControlledComposer({
   isRecognizingSpeech = false,
   attachments = [],
   attachmentBlockReason,
+  ordinaryChat = false,
+  agentLocationEnabled,
+  chatVideoEnabled,
+  typingScope = 'friend',
+  onTypingChange,
 }: {
   initialDraft: string;
   palette: Palette;
@@ -35,13 +47,22 @@ function ControlledComposer({
   isRecognizingSpeech?: boolean;
   attachments?: ChatAttachmentDraft[];
   attachmentBlockReason?: string;
+  ordinaryChat?: boolean;
+  agentLocationEnabled?: boolean;
+  chatVideoEnabled?: boolean;
+  typingScope?: string;
+  onTypingChange?: (active: boolean) => void;
 }) {
   const [draft, setDraft] = React.useState(initialDraft);
+  const { editTyping, stopTyping } = useChatTyping(typingScope, onTypingChange);
   return (
     <ChatComposer
       palette={palette}
       language="zh"
       threadTitle="朋友"
+      ordinaryChat={ordinaryChat}
+      agentLocationEnabled={agentLocationEnabled}
+      chatVideoEnabled={chatVideoEnabled}
       draft={draft}
       isSending={isSending}
       isRecognizingSpeech={isRecognizingSpeech}
@@ -54,6 +75,8 @@ function ControlledComposer({
         changed(value);
         setDraft(value);
       }}
+      onTypingEdit={editTyping}
+      onTypingStop={stopTyping}
       onClearReplyTarget={jest.fn()}
       onFocusInput={focused}
       onStartLongSpeech={startLongSpeech}
@@ -84,6 +107,20 @@ afterEach(async () => {
   jest.clearAllMocks();
 });
 
+test('the ordinary chat editor uses a short hint independently of the conversation title', async () => {
+  await act(async () => {
+    tree = Renderer.create(
+      <ControlledComposer
+        initialDraft=""
+        palette={palettes.light}
+        ordinaryChat
+      />,
+    );
+  });
+  expect(input().props.placeholder).toBe('输入消息');
+  expect(input().props.accessibilityLabel).toBe('消息输入框');
+});
+
 test('moves Miao Guess into More and keeps its existing local action', async () => {
   await mount();
   const row = tree!.root.findByProps({ testID: 'chat-composer-actions' });
@@ -95,6 +132,124 @@ test('moves Miao Guess into More and keeps its existing local action', async () 
   expect(assistant).toHaveBeenCalledTimes(1);
   expect(input().props.value).toBe('保留这段文字');
   expect(send).not.toHaveBeenCalled();
+});
+
+test.each([
+  {
+    ordinaryChat: true,
+    chatVideoEnabled: true,
+    extraTool: '视频',
+  },
+  {
+    ordinaryChat: false,
+    agentLocationEnabled: true,
+    extraTool: '位置',
+  },
+])('keeps the common tools in identical slots before %j', async settings => {
+  const { extraTool, ...capabilities } = settings;
+  await act(async () => {
+    tree = Renderer.create(
+      <ControlledComposer
+        initialDraft=""
+        palette={palettes.light}
+        {...capabilities}
+      />,
+    );
+  });
+  act(() => button('更多功能').props.onPress());
+  expect(tree!.root.findByType(ChatComposerPanels).props.tools).toEqual([
+    '妙猜猜',
+    '相册',
+    '拍摄',
+    '文件',
+    extraTool,
+  ]);
+  expect(button('添加' + extraTool)).toBeDefined();
+});
+
+test('only native edits start typing, with a throttled refresh and an idle stop', async () => {
+  jest.useFakeTimers({ doNotFake: ['setImmediate', 'clearImmediate'] });
+  const appState = AppState.currentState;
+  AppState.currentState = 'active';
+  const report = jest.fn();
+  try {
+    await act(async () => {
+      tree = Renderer.create(
+        <ControlledComposer
+          initialDraft="本地草稿"
+          palette={palettes.light}
+          onTypingChange={report}
+        />,
+      );
+    });
+    act(() => input().props.onChangeText('本地草稿'));
+    expect(report).not.toHaveBeenCalled();
+
+    act(() => input().props.onChangeText('第一次键盘编辑'));
+    act(() => jest.advanceTimersByTime(2000));
+    act(() => input().props.onChangeText('第二次键盘编辑'));
+    expect(report.mock.calls).toEqual([[true]]);
+    act(() => jest.advanceTimersByTime(500));
+    act(() => input().props.onChangeText('第三次键盘编辑'));
+    expect(report.mock.calls).toEqual([[true], [true]]);
+    act(() => jest.advanceTimersByTime(3499));
+    expect(report.mock.calls).toEqual([[true], [true]]);
+    act(() => jest.advanceTimersByTime(1));
+    expect(report.mock.calls).toEqual([[true], [true], [false]]);
+  } finally {
+    AppState.currentState = appState;
+    jest.useRealTimers();
+  }
+});
+
+test('stops typing on empty edits, send, blur, background and conversation change', async () => {
+  const appState = AppState.currentState;
+  AppState.currentState = 'active';
+  const report = jest.fn();
+  const listener = jest.spyOn(AppState, 'addEventListener');
+  const composer = (typingScope: string) => (
+    <ControlledComposer
+      initialDraft=""
+      palette={palettes.light}
+      onTypingChange={report}
+      typingScope={typingScope}
+    />
+  );
+  try {
+    await act(async () => {
+      tree = Renderer.create(composer('friend'));
+    });
+    act(() => input().props.onChangeText('清空前'));
+    act(() => input().props.onChangeText(' '));
+    act(() => input().props.onChangeText('发送前'));
+    act(() =>
+      input().props.onSubmitEditing({ nativeEvent: { text: '发送前' } }),
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    act(() => input().props.onChangeText('失焦前'));
+    act(() => input().props.onBlur());
+    act(() => input().props.onChangeText('切后台前'));
+    AppState.currentState = 'background';
+    act(() => listener.mock.calls[0][1]('background'));
+    act(() => input().props.onChangeText('后台迟到的编辑'));
+    AppState.currentState = 'active';
+    act(() => input().props.onChangeText('换会话前'));
+    act(() => tree!.update(composer('group')));
+    expect(report.mock.calls).toEqual([
+      [true],
+      [false],
+      [true],
+      [false],
+      [true],
+      [false],
+      [true],
+      [false],
+      [true],
+      [false],
+    ]);
+  } finally {
+    AppState.currentState = appState;
+  }
 });
 
 test('custom stickers and emoji categories have one selected tab', async () => {
@@ -323,7 +478,7 @@ test('switches between text and hold-to-talk modes without losing the draft', as
   expect(
     tree!.root.findAllByProps({ accessibilityLabel: '消息输入框' }),
   ).toHaveLength(0);
-  expect(button('按住说话')).toBeDefined();
+  expect(button('按住转文字')).toBeDefined();
   expect(button('切换键盘输入')).toBeDefined();
   expect(
     tree!.root.findAllByProps({ accessibilityLabel: '切换语音输入' }),
@@ -363,8 +518,8 @@ test('restores keyboard focus only after the text input is remounted', async () 
 test('voice mode starts and finishes one hold-to-talk session', async () => {
   await mount();
   act(() => button('切换语音输入').props.onPress());
-  const talk = button('按住说话');
-  act(() => talk.props.onPressIn());
+  const talk = button('按住转文字');
+  act(() => talk.props.onLongPress());
   expect(startLongSpeech).toHaveBeenCalledTimes(1);
   act(() => talk.props.onPressOut());
   expect(finishLongSpeech).toHaveBeenCalledTimes(1);
@@ -382,25 +537,25 @@ test('iOS accessibility activation starts and stops voice without a physical hol
     tree = Renderer.create(composer(false));
   });
   act(() => button('切换语音输入').props.onPress());
-  const talk = button('按住说话').props;
-  expect(talk.accessibilityHint).toBe('双击开始录音，再双击结束。');
+  const talk = button('按住转文字').props;
+  expect(talk.accessibilityHint).toBe('双击开始转写，再双击结束。');
   act(() => {
     talk.onAccessibilityTap();
-    talk.onPressIn();
+    talk.onLongPress();
     talk.onPressOut();
     tree!.update(composer(true));
   });
   expect(startLongSpeech).toHaveBeenCalledTimes(1);
   expect(finishLongSpeech).not.toHaveBeenCalled();
 
-  act(() => button('结束录音').props.onAccessibilityTap());
+  act(() => button('结束转写').props.onAccessibilityTap());
   expect(finishLongSpeech).toHaveBeenCalledTimes(1);
-  act(() => button('按住说话').props.onAccessibilityTap());
+  act(() => button('按住转文字').props.onAccessibilityTap());
   expect(startLongSpeech).toHaveBeenCalledTimes(1);
 
   act(() => tree!.update(composer(false)));
   act(() => {
-    const idleTalk = button('按住说话').props;
+    const idleTalk = button('按住转文字').props;
     idleTalk.onAccessibilityTap();
     idleTalk.onAccessibilityTap();
   });
@@ -408,14 +563,14 @@ test('iOS accessibility activation starts and stops voice without a physical hol
   expect(finishLongSpeech).toHaveBeenCalledTimes(2);
 
   act(() => {
-    button('按住说话').props.onPressIn();
+    button('按住转文字').props.onLongPress();
     tree!.update(composer(true));
   });
   // Recognition can be cancelled by the app before the original touch ends.
   act(() => tree!.update(composer(false)));
   act(() => {
-    const idleTalk = button('按住说话').props;
-    idleTalk.onPressIn();
+    const idleTalk = button('按住转文字').props;
+    idleTalk.onLongPress();
     idleTalk.onPressOut();
   });
   expect(startLongSpeech).toHaveBeenCalledTimes(4);

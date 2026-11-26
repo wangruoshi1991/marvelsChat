@@ -5,6 +5,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { useMessageActions } from '../src/features/session/useMessageActions';
 import { ChatThread } from '../src/features/session/sessionTypes';
 import { apiClient } from '../src/services/apiClient';
+import type { GroupMentionInput } from '../src/models/api';
 import { MiaoxunApiError } from '../src/services/api/http';
 import {
   clearAIContractSession,
@@ -28,9 +29,11 @@ let currentThreads: ChatThread[] = [];
 
 function Harness({
   agentId = null,
+  kind = 'direct',
   onError = () => undefined,
 }: {
   agentId?: string | null;
+  kind?: string;
   onError?: (message: unknown) => void;
 }) {
   const [threads, setThreads] = useState<ChatThread[]>([
@@ -39,7 +42,8 @@ function Harness({
       agentId,
       title: 'Test thread',
       avatarText: 'T',
-      kind: 'direct',
+      kind,
+      ...(kind === 'group' ? { groupId: 'group-1' } : {}),
       pinned: false,
       lastContent: '',
       unreadCount: 0,
@@ -51,6 +55,7 @@ function Harness({
     token: 'test-token',
     threads,
     currentUserName: 'Tester',
+    chatGroupMentionsEnabled: true,
     makeButlerContext: currentPage => ({
       currentPage,
       language: 'zh',
@@ -995,5 +1000,108 @@ test('a failed comic revision retries its captured preview and original message 
   expect(sendMessage.mock.calls).toHaveLength(2);
   expect(sendMessage.mock.calls[0][11]).toEqual(context);
   expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
+  await ReactTestRenderer.act(async () => renderer.unmount());
+});
+
+test('a failed group mention retries the original spans and idempotency key', async () => {
+  const content = '😀 @小乔 请看一下';
+  const mentions: GroupMentionInput[] = [
+    { userId: 'person', start: 3, end: 6 },
+  ];
+  sendMessage.mockReset();
+  sendMessage
+    .mockRejectedValueOnce(new Error('response lost'))
+    .mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'server-mention',
+          threadId: 'thread-1',
+          senderType: 'user',
+          senderName: '本群昵称',
+          content,
+          metadata: { groupMentions: mentions },
+          createdAt: '2026-11-25T05:20:00.000Z',
+        },
+      ],
+    });
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(<Harness kind="group" />);
+  });
+
+  const submit = (text: string, spans?: GroupMentionInput[], retry?: string) =>
+    actions.sendMessage(
+      'thread-1',
+      text,
+      retry,
+      null,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      spans,
+    );
+  await ReactTestRenderer.act(async () => {
+    expect(await submit(content, mentions)).toBe(false);
+  });
+  const failed = currentThreads[0].messages[0];
+  expect(failed.localStatus).toBe('failed');
+  expect(failed.metadata?.groupMentions).toEqual(mentions);
+  await ReactTestRenderer.act(async () => {
+    expect(
+      await submit(
+        'modified',
+        [{ userId: 'another', start: 0, end: 2 }],
+        failed.id,
+      ),
+    ).toBe(true);
+  });
+  expect(sendMessage).toHaveBeenCalledTimes(2);
+  expect(sendMessage.mock.calls[0][5]).toBe(failed.clientMessageId);
+  expect(sendMessage.mock.calls[1]).toEqual(sendMessage.mock.calls[0]);
+  expect(sendMessage.mock.calls[1][14]).toEqual(mentions);
+  expect(currentThreads[0].messages).toMatchObject([
+    {
+      id: 'server-mention',
+      senderName: '本群昵称',
+      metadata: { groupMentions: mentions },
+    },
+  ]);
+  await ReactTestRenderer.act(async () => renderer.unmount());
+});
+
+test('structured mentions cannot be sent to a direct conversation', async () => {
+  sendMessage.mockReset();
+  const onError = jest.fn();
+  let renderer!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => {
+    renderer = ReactTestRenderer.create(<Harness onError={onError} />);
+  });
+  await ReactTestRenderer.act(async () => {
+    expect(
+      await actions.sendMessage(
+        'thread-1',
+        '@小乔',
+        undefined,
+        null,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        [{ userId: 'person', start: 0, end: 3 }],
+      ),
+    ).toBe(false);
+  });
+  expect(onError).toHaveBeenCalledWith('仅普通群聊支持提及成员。');
+  expect(sendMessage).not.toHaveBeenCalled();
+  expect(currentThreads[0].messages).toEqual([]);
   await ReactTestRenderer.act(async () => renderer.unmount());
 });

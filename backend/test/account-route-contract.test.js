@@ -12,13 +12,15 @@ test("account deletion route is authenticated and requires explicit confirmation
     },
   };
   const calls = [];
+  const events = [];
   registerAccountRoutes(app, {
     authenticate,
     asyncHandler: (handler) => handler,
+    sendRealtimeToUser: (userId, event) => events.push({ userId, event }),
     service: {
       deleteAccount: async (input) => {
         calls.push(input);
-        return { deleted: true };
+        return { deleted: true, changedGroupUserIds: ["group-peer"] };
       },
     },
   });
@@ -38,6 +40,7 @@ test("account deletion route is authenticated and requires explicit confirmation
     ),
     (error) => error?.name === "ZodError",
   );
+  assert.deepEqual(events, []);
   await handler(
     { body: { password: "Password1", confirmation: "DELETE" }, user: { id: "user-1" } },
     response,
@@ -45,4 +48,5 @@ test("account deletion route is authenticated and requires explicit confirmation
 
   assert.deepEqual(calls, [{ userId: "user-1", password: "Password1" }]);
   assert.deepEqual(response.body, { data: { deleted: true } });
+  assert.deepEqual(events, [{ userId: "group-peer", event: { type: "threads.changed" } }]);
 });

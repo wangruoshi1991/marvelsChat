@@ -1,16 +1,18 @@
 import crypto from "node:crypto";
+import { historyCreatedAtColumn } from "./chat-message-history.js";
 import { copyForwardedChatAttachments } from "./chat-attachment-service.js";
 import { withTransaction } from "./db.js";
-import { listActiveGroupMessageRecipients } from "./group-chat-repository.js";
+import { listActiveGroupMessageRecipients, lockGroupRecipientThreads } from "./group-chat-repository.js";
 import { HttpError } from "./http-error.js";
 import {
   directConversationLockKey,
   ensureDirectFriendThread,
+  getMessageForUser,
   insertHumanMessageCopy,
   lockDirectConversation,
 } from "./message-repository.js";
 import { assertMatchingMessageRetry } from "./message-request.js";
-import { mapMessage } from "./repository-mappers.js";
+import { mapMessage, toIso } from "./repository-mappers.js";
 
 const unavailable = () => new HttpError(404, "会话或消息不存在。", { code: "CHAT_FORWARD_NOT_FOUND" });
 const sameKeyConflict = () => new HttpError(409, "此消息标识已被其他请求使用。", { code: "CHAT_FORWARD_KEY_CONFLICT" });
@@ -48,10 +50,11 @@ async function directRecipients(connection, thread) {
   return [{ id, user_id: userId }, { id: peerThreadId, user_id: peerId }];
 }
 
-async function forwardInTransaction(connection, { user, threadId, messageId, targetThreadId, clientMessageId }) {
-  const requestFingerprint = crypto.createHash("sha256")
-    .update(JSON.stringify(["chat-forward", threadId, messageId, targetThreadId]))
-    .digest("hex");
+async function forwardInTransaction(connection, { user, threadId, messageIds, targetThreadId, clientMessageId, merged }) {
+  const fingerprintInput = merged
+    ? ["chat-forward-merged", threadId, messageIds, targetThreadId]
+    : ["chat-forward", threadId, messageIds[0], targetThreadId];
+  const requestFingerprint = crypto.createHash("sha256").update(JSON.stringify(fingerprintInput)).digest("hex");
   const threads = await connection.query(`SELECT id, user_id, kind, peer_user_id, group_id FROM chat_threads
     WHERE user_id = ? AND id = ANY(?::text[]) AND agent_id IS NULL
       AND ((kind = 'direct' AND peer_user_id IS NOT NULL) OR (kind = 'group' AND group_id IS NOT NULL))`,
@@ -61,7 +64,7 @@ async function forwardInTransaction(connection, { user, threadId, messageId, tar
   if (!target) throw unavailable();
   await lockConversations(connection, threads);
 
-  const [previous] = await connection.query(`SELECT * FROM chat_messages
+  const [previous] = await connection.query(`SELECT *, ${historyCreatedAtColumn} FROM chat_messages
     WHERE user_id = ? AND client_message_id = ? AND sender_type = 'user'
       AND metadata ->> 'source' = 'app'`, [user.id, clientMessageId]);
   if (previous) {
@@ -78,22 +81,36 @@ async function forwardInTransaction(connection, { user, threadId, messageId, tar
   const recipients = target.group_id
     ? await listActiveGroupMessageRecipients(connection, target.group_id)
     : await directRecipients(connection, target);
-  if (!recipients.some(recipient => recipient.user_id === user.id))
+  const sender = recipients.find(recipient => recipient.user_id === user.id);
+  if (!sender)
     throw new HttpError(403, "你已退出群聊，无法转发。", { code: "CHAT_FORWARD_GROUP_LEFT" });
 
-  const [source] = await connection.query(`SELECT id, content, metadata FROM chat_messages
-    WHERE id = ? AND thread_id = ? AND user_id = ? AND sender_type = 'user'
-      AND deleted_at IS NULL AND recalled_at IS NULL FOR SHARE`,
-  [messageId, threadId, user.id]);
-  if (!source) throw unavailable();
-  if (source.metadata?.sticker || source.metadata?.workspaceContext || source.metadata?.agentWorkspace ||
-      source.metadata?.contentPreview || source.metadata?.contentPreviewContext)
+  const sources = await connection.query(`SELECT id, sender_name, content, metadata, created_at FROM chat_messages
+    WHERE id = ANY(?::bpchar[]) AND thread_id = ? AND user_id = ? AND sender_type = 'user'
+      AND deleted_at IS NULL AND recalled_at IS NULL ORDER BY id FOR SHARE`,
+  [messageIds, threadId, user.id]);
+  if (sources.length !== messageIds.length) throw unavailable();
+  if (sources.some(({ metadata }) => metadata?.sticker || metadata?.workspaceContext || metadata?.agentWorkspace ||
+      metadata?.contentPreview || metadata?.contentPreviewContext || metadata?.mergedForward))
     throw new HttpError(400, "仅支持转发文字、图片、录音、视频和文件。", { code: "CHAT_FORWARD_KIND_UNSUPPORTED" });
-  const attachments = await copyForwardedChatAttachments(connection, {
-    userId: user.id, targetThreadId, sourceMessage: source,
+  const sourceById = new Map(sources.map(source => [source.id, source]));
+  const orderedSources = messageIds.map(id => sourceById.get(id));
+  const attachmentsByMessage = await copyForwardedChatAttachments(connection, {
+    userId: user.id, targetThreadId, sourceMessages: orderedSources,
   });
-  if (!source.content && !attachments.length) throw unavailable();
+  if (orderedSources.some((source, index) => !source.content && !attachmentsByMessage[index].length)) throw unavailable();
+  const items = merged ? orderedSources.map((source, index) => ({
+    senderName: source.sender_name,
+    content: source.content,
+    createdAt: toIso(source.created_at),
+    attachments: attachmentsByMessage[index],
+  })) : null;
+  const content = merged ? "聊天记录" : orderedSources[0].content;
+  // The existing message trigger maintains private download references for
+  // each visible destination copy. Public merged cards omit this flat list.
+  const attachments = [...new Map(attachmentsByMessage.flat().map(item => [item.id, item])).values()];
 
+  if (target.group_id) await lockGroupRecipientThreads(connection, recipients);
   let message;
   const deliveries = [];
   for (const recipient of recipients) {
@@ -101,8 +118,8 @@ async function forwardInTransaction(connection, { user, threadId, messageId, tar
     const copy = await insertHumanMessageCopy(connection, {
       userId: recipient.user_id,
       threadId: recipient.id,
-      senderName: user.displayName,
-      content: source.content,
+      senderName: sender.display_name ?? user.displayName,
+      content,
       clientMessageId,
       countUnread: !own,
       metadata: {
@@ -110,6 +127,7 @@ async function forwardInTransaction(connection, { user, threadId, messageId, tar
         senderUserId: user.id,
         requestFingerprint,
         forwarded: true,
+        ...(items ? { mergedForward: { items } } : {}),
         ...(target.group_id ? { groupId: target.group_id } : {}),
         ...(attachments.length ? { attachments } : {}),
       },
@@ -120,7 +138,7 @@ async function forwardInTransaction(connection, { user, threadId, messageId, tar
   return { message, deliveries, reused: false };
 }
 
-export async function forwardChatMessage(input) {
+async function forwardChatMessages(input) {
   try {
     return await withTransaction(connection => forwardInTransaction(connection, input));
   } catch (error) {
@@ -132,4 +150,19 @@ export async function forwardChatMessage(input) {
     }
     throw error;
   }
+}
+
+export function forwardChatMessage({ messageId, ...input }) {
+  return forwardChatMessages({ ...input, messageIds: [messageId], merged: false });
+}
+
+export function forwardMergedChatMessages(input) {
+  return forwardChatMessages({ ...input, merged: true });
+}
+
+export async function getMergedChatForward({ userId, threadId, messageId }) {
+  const message = await getMessageForUser({ userId, threadId, messageId });
+  if (!message || message.recalledAt || message.senderType !== "user" || message.metadata?.forwarded !== true)
+    throw unavailable();
+  return message.metadata.mergedForward;
 }

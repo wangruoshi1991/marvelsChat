@@ -20,11 +20,14 @@ describe('group chat API contract', () => {
 
     await groupChatApi.create(payload, 'token');
 
-    expect(requestMock).toHaveBeenCalledWith('/api/chat-groups', {
-      method: 'POST',
-      token: 'token',
-      body: payload,
-    });
+    expect(requestMock).toHaveBeenCalledWith(
+      '/api/chat-groups?history=windowed',
+      {
+        method: 'POST',
+        token: 'token',
+        body: payload,
+      },
+    );
   });
 
   test('reads members and leaves by group id', async () => {
@@ -41,5 +44,124 @@ describe('group chat API contract', () => {
       '/api/chat-groups/group-1/membership',
       { method: 'DELETE', token: 'token' },
     );
+  });
+
+  test('reads and updates the canonical group profile with revisioned actions', async () => {
+    const details = {
+      id: 'group/1',
+      title: '周末计划',
+      announcement: '周六集合',
+      revision: 8,
+      role: 'owner',
+      members: [],
+      maxMembers: 50,
+    };
+    requestMock.mockResolvedValue(details as never);
+    const token = 'token';
+    const input = { baseRevision: 7 };
+
+    await expect(groupChatApi.details('group/1', token)).resolves.toBe(details);
+    await groupChatApi.updateDetails(
+      'group/1',
+      { ...input, title: '周末计划' },
+      token,
+    );
+    await groupChatApi.invite(
+      'group/1',
+      { ...input, memberUserIds: ['friend'] },
+      token,
+    );
+    await groupChatApi.removeMember('group/1', 'user/1', input, token);
+    await groupChatApi.setMemberRole(
+      'group/1',
+      'user/1',
+      { ...input, role: 'admin' },
+      token,
+    );
+    await groupChatApi.transferOwnership(
+      'group/1',
+      { ...input, userId: 'friend' },
+      token,
+    );
+
+    expect(requestMock.mock.calls).toEqual([
+      ['/api/chat-groups/group%2F1', { token }],
+      [
+        '/api/chat-groups/group%2F1',
+        { method: 'PATCH', token, body: { ...input, title: '周末计划' } },
+      ],
+      [
+        '/api/chat-groups/group%2F1/members',
+        {
+          method: 'POST',
+          token,
+          body: { ...input, memberUserIds: ['friend'] },
+        },
+      ],
+      [
+        '/api/chat-groups/group%2F1/members/user%2F1',
+        { method: 'DELETE', token, body: input },
+      ],
+      [
+        '/api/chat-groups/group%2F1/members/user%2F1',
+        { method: 'PATCH', token, body: { ...input, role: 'admin' } },
+      ],
+      [
+        '/api/chat-groups/group%2F1/ownership',
+        { method: 'POST', token, body: { ...input, userId: 'friend' } },
+      ],
+    ]);
+  });
+
+  test('sets or clears only the authenticated member nickname through the revisioned route', async () => {
+    requestMock.mockResolvedValue({} as never);
+    await groupChatApi.updateNickname(
+      'group/1',
+      { baseRevision: 5, nickname: '小乔' },
+      'token',
+    );
+    await groupChatApi.updateNickname(
+      'group/1',
+      { baseRevision: 6, nickname: '' },
+      'token',
+    );
+
+    expect(requestMock.mock.calls).toEqual([
+      [
+        '/api/chat-groups/group%2F1/nickname',
+        {
+          method: 'PATCH',
+          token: 'token',
+          body: { baseRevision: 5, nickname: '小乔' },
+        },
+      ],
+      [
+        '/api/chat-groups/group%2F1/nickname',
+        {
+          method: 'PATCH',
+          token: 'token',
+          body: { baseRevision: 6, nickname: '' },
+        },
+      ],
+    ]);
+  });
+
+  test('preserves the error code and details from a rejected mutation', async () => {
+    const conflict = {
+      status: 409,
+      code: 'GROUP_STATE_CHANGED',
+      details: { revision: 9 },
+    };
+    requestMock.mockRejectedValueOnce(conflict);
+    await expect(
+      groupChatApi.updateDetails(
+        'group-1',
+        {
+          baseRevision: 7,
+          title: '群聊名称',
+        },
+        'token',
+      ),
+    ).rejects.toBe(conflict);
   });
 });

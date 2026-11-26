@@ -3,6 +3,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { SettingsScreen } from '../src/features/settings/SettingsScreen';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
 import { palettes } from '../src/shared/theme';
+import { SettingsRow } from '../src/shared/settingsUi';
 
 const before = defaultUIPreferences();
 const preview = {
@@ -73,6 +74,15 @@ async function renderSettings() {
   );
   return { generate, confirm, reset, undo };
 }
+
+test('settings distinguish system push availability from in-app notifications', async () => {
+  await renderSettings();
+  const rows = tree.root.findAllByType(SettingsRow).map(node => node.props);
+  expect(rows).toContainEqual(
+    expect.objectContaining({ title: '系统推送', value: '暂未接入' }),
+  );
+  expect(rows.some(row => row.title === '允许妙讯通知')).toBe(false);
+});
 
 const actionLabels = {
   generate: '生成预览',

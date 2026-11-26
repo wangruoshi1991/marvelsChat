@@ -381,6 +381,7 @@ validateAdminBootstrapConfig({
 });
 
 export const config = {
+  chatSyncCursorEpoch: process.env.CHAT_SYNC_CURSOR_EPOCH || "initial",
   agentWorkspace: createAgentWorkspaceConfig(),
   env: nodeEnv,
   isProduction,

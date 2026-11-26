@@ -1,4 +1,5 @@
 import { HttpError } from "../http-error.js";
+import { chatHistoryMode } from "../chat-message-history.js";
 import { ensureFriendThreadForUser } from "../message-repository.js";
 import { publicMessage } from "../public-message.js";
 import {
@@ -206,7 +207,8 @@ export function registerSocialRoutes(
     "/api/social/friends/:friendUserId/thread",
     authenticate,
     asyncHandler(async (req, res) => {
-      const bundle = await openFriendThread(req.user.id, req.params.friendUserId, getOnlineUserIds());
+      const windowed = chatHistoryMode.parse(req.query?.history) === "windowed";
+      const bundle = await openFriendThread(req.user.id, req.params.friendUserId, getOnlineUserIds(), windowed);
       await recordFriendThreadOpen({
         userId: req.user.id,
         eventType: "social.friend_thread.open",

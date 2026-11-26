@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Alert, Linking } from 'react-native';
 import { PublicProfileDTO, UserDTO } from '../../models/api';
 import { scanQRCode } from '../../services/qrScanner';
+import { parseGroupJoinQRCode } from '../../services/groupJoinQRCode';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Language } from '../session/useMiaoxunSession';
 
@@ -15,6 +16,7 @@ type ProfileFlowsOptions = {
   user: UserDTO | null;
   loadPublicProfileByAiId: (aiId: string) => Promise<PublicProfileDTO>;
   resolveScanPayload: (payload: string) => Promise<PublicProfileDTO>;
+  openGroupJoinCode: (code: string) => void;
   showToast: (message: string) => void;
   openModal: (route: 'qr-code' | 'public-profile') => void;
   closePublicProfileModal: () => void;
@@ -27,6 +29,7 @@ export function useProfileFlows({
   user,
   loadPublicProfileByAiId,
   resolveScanPayload,
+  openGroupJoinCode,
   showToast,
   openModal,
   closePublicProfileModal,
@@ -134,12 +137,17 @@ export function useProfileFlows({
     try {
       const value = await scanQRCode();
       if (generation.current !== request) return;
+      const groupJoinCode = parseGroupJoinQRCode(value);
+      if (groupJoinCode) {
+        openGroupJoinCode(groupJoinCode);
+        return;
+      }
       if (!miaoxunScanPayloadPattern.test(value.trim())) {
         showToast(
           textFor(
             language,
-            '这不是妙讯主页二维码',
-            'This is not a Miaoxun profile code',
+            '无法识别此妙讯二维码',
+            'Unrecognized Miaoxun QR code',
           ),
         );
         return;
@@ -198,6 +206,7 @@ export function useProfileFlows({
     language,
     openModal,
     resolveScanPayload,
+    openGroupJoinCode,
     showToast,
   ]);
 

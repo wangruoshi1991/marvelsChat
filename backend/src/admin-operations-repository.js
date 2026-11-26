@@ -7,7 +7,7 @@ import { defaultComicRenderRepository } from "./comic-render-repository.js";
 const daysSchema = z.coerce.number().int().refine(value => [7, 30, 90].includes(value), "Window must be 7, 30 or 90 days").default(30);
 const idSchema = z.string().uuid();
 const taskStatusSchema = z.enum([
-  "queued", "running", "waiting_input", "awaiting_confirmation", "succeeded", "failed", "interrupted", "cancelling", "cancelled",
+  "queued", "running", "waiting_input", "awaiting_confirmation", "succeeded", "partially_succeeded", "failed", "interrupted", "cancelling", "cancelled",
 ]);
 const taskFilterSchema = z.object({
   agentId: z.string().trim().min(1).max(120).optional(),

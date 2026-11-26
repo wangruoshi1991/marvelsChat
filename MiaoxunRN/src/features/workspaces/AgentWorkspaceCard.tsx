@@ -22,6 +22,7 @@ import {
   workspaceStatusLabel,
 } from './workspacePresentation';
 import { workspaceAssistContext } from '../assist/workspaceAssistContext';
+import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
 import { textFor } from '../../shared/i18n';
 import { WorkspaceTextResult } from './WorkspaceTextResult';
 import {
@@ -39,6 +40,7 @@ export function AgentWorkspaceCard({
   language,
   onOpen,
   onOpenParticipant,
+  onKeyboard,
   grid,
   uiPreferences,
   viewState,
@@ -52,6 +54,7 @@ export function AgentWorkspaceCard({
   language: Language;
   onOpen: () => void;
   onOpenParticipant?: (step: AgentWorkspace['steps'][number]) => void;
+  onKeyboard?: (object: AIAssistObjectReference) => void;
   grid: boolean;
   uiPreferences?: UIPreferences;
   viewState?: MiaoCardViewState;
@@ -132,6 +135,7 @@ export function AgentWorkspaceCard({
           .filter(Boolean)
           .join(' · ')}
         onOpen={onOpen}
+        onKeyboard={onKeyboard}
         renderState={state => {
           if (state === 'agents') {
             return (

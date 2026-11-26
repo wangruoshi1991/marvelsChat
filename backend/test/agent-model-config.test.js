@@ -15,6 +15,7 @@ test("recommended profiles never supply an implicit provider, model or credentia
     apiKey: "",
     model: "",
     planningModel: "",
+    butlerImageModel: "",
     timeoutMs: 30000,
     workspaceTimeoutMs: 180000,
   });
@@ -28,6 +29,7 @@ test("recommended profiles never supply an implicit provider, model or credentia
     NEW_API_KEY: "one-test-key",
     NEW_API_MODEL: "chosen-chat",
     NEW_API_PLANNING_MODEL: " chosen-planner ",
+    NEW_API_BUTLER_IMAGE_MODEL: " chosen-vision ",
     NEW_API_TIMEOUT_MS: "1234",
     NEW_API_WORKSPACE_TIMEOUT_MS: "2345",
   });
@@ -36,6 +38,7 @@ test("recommended profiles never supply an implicit provider, model or credentia
     apiKey: "one-test-key",
     model: "chosen-chat",
     planningModel: "chosen-planner",
+    butlerImageModel: "chosen-vision",
     timeoutMs: 1234,
     workspaceTimeoutMs: 2345,
   });

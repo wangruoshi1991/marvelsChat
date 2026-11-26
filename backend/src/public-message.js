@@ -12,6 +12,7 @@ function contextReferences(value) {
       {
         kind: item.kind,
         id: item.id,
+        ...(item.kind === "chat-image" && text(item.messageId) ? { messageId: item.messageId } : {}),
         ...(text(item.version) ? { version: item.version } : {}),
         ...(text(item.title) ? { title: item.title } : {}),
       },
@@ -37,6 +38,24 @@ function publicAttachments(value) {
   });
 }
 
+function mergedForwardCount(value) {
+  return record(value) && Array.isArray(value.items) &&
+    value.items.length >= 2 && value.items.length <= 20 ? value.items.length : 0;
+}
+
+export function publicMergedForwardItems(value) {
+  if (!mergedForwardCount(value) || !value.items.every(item =>
+    record(item) && text(item.senderName) && text(item.content) &&
+      (item.createdAt === null || text(item.createdAt)) && Array.isArray(item.attachments)
+  )) return null;
+  return value.items.map(item => ({
+    senderName: item.senderName,
+    content: item.content,
+    createdAt: item.createdAt,
+    attachments: publicAttachments(item.attachments),
+  }));
+}
+
 function publicMetadata(value, suppressAttachments = false, isAgent = false) {
   if (!record(value)) return {};
   const metadata = {};
@@ -50,7 +69,7 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
       metadata.sticker = { id:s.id, mimeType:s.mimeType, byteSize:s.byteSize, width:s.width, height:s.height, downloadPath:`/api/custom-stickers/${s.id}/content` };
     }
   }
-  if (!suppressAttachments) {
+  if (!suppressAttachments && !value.mergedForward) {
     const attachments = publicAttachments(value.attachments);
     if (attachments?.length) metadata.attachments = attachments;
   }
@@ -61,7 +80,27 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
     metadata.contributionDiscussion = { state: "available" };
   }
   if (text(value.senderUserId)) metadata.senderUserId = value.senderUserId;
+  if (suppressAttachments && !isAgent && text(value.groupId) && value.groupModeratedRecall === true)
+    metadata.groupModeratedRecall = true;
+  if (!suppressAttachments && !isAgent && text(value.groupId) &&
+      (value.source === "app" || value.source === "group") &&
+      Array.isArray(value.groupMentions) && value.groupMentions.length <= 20) {
+    const spans = value.groupMentions.filter(span =>
+      record(span) && (span.userId === "all" || /^[a-f0-9-]{36}$/.test(span.userId || "")) &&
+      Number.isInteger(span.start) && Number.isInteger(span.end) &&
+      span.start >= 0 && span.end > span.start && span.end <= 2000,
+    ).map(({ userId, start, end }) => ({ userId, start, end }));
+    if (spans.length) {
+      metadata.groupMentions = spans;
+      if (value.source === "group" && value.mentionedCurrentUser === true)
+        metadata.mentionedCurrentUser = true;
+    }
+  }
   if (!suppressAttachments && !isAgent && value.forwarded === true) metadata.forwarded = true;
+  if (metadata.forwarded) {
+    const itemCount = mergedForwardCount(value.mergedForward);
+    if (itemCount) metadata.mergedForward = { itemCount };
+  }
   if (value.butlerContextReset === true) metadata.butlerContextReset = true;
   if (value.agentContextReset === true) metadata.agentContextReset = true;
   if (record(value.agentDispatch) && value.agentDispatch.version === 1 &&
@@ -78,6 +117,7 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
         .filter((key) => text(value.replyTo[key]))
         .map((key) => [key, value.replyTo[key]]),
     );
+    if (value.replyTo.unavailable === true) metadata.replyTo.unavailable = true;
   }
   const references = contextReferences(value.contextRefs);
   if (references) metadata.contextRefs = references;
@@ -131,6 +171,9 @@ export function publicMessage(message) {
     senderName: message.senderName,
     content: message.content,
     ...(message.unreadSequence !== undefined ? { unreadSequence: message.unreadSequence } : {}),
+    ...(message.historyRevision !== undefined ? { historyRevision: message.historyRevision } : {}),
+    ...(message.threadPreferencesRevision !== undefined ? { threadPreferencesRevision: message.threadPreferencesRevision } : {}),
+    ...(message.timelineCreatedAt ? { timelineCreatedAt: message.timelineCreatedAt } : {}),
     metadata: publicMetadata(message.metadata, Boolean(message.deletedAt || message.recalledAt), message.senderType === "agent"),
     clientMessageId: message.clientMessageId || null,
     deletedAt: message.deletedAt || null,

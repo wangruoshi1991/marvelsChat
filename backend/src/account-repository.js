@@ -188,11 +188,24 @@ export function createAccountRepository({
       );
       await connection.execute("DELETE FROM user_entitlements WHERE user_id = ?", [userId]);
       const [rows] = await connection.execute(
-        "DELETE FROM users WHERE id = ? RETURNING id",
+        `DELETE FROM users WHERE id = ?
+        RETURNING id, ARRAY(
+          SELECT DISTINCT peer.user_id
+          FROM chat_group_members own
+          JOIN chat_group_members peer ON peer.group_id = own.group_id AND peer.user_id <> own.user_id
+          JOIN users account ON account.id = peer.user_id AND account.status = 'active'
+          WHERE own.user_id = users.id AND own.left_at IS NULL AND peer.left_at IS NULL
+        ) AS changed_group_user_ids`,
         [userId],
       );
       if (!rows.length) throw new HttpError(404, "Account not found.");
-      return durable ? { deleted: true, cleanupStatus } : { deleted: true };
+      if (!durable) return { deleted: true };
+      const changedGroupUserIds = rows[0].changed_group_user_ids;
+      return {
+        deleted: true,
+        cleanupStatus,
+        ...(changedGroupUserIds?.length && { changedGroupUserIds }),
+      };
     });
     // A worker may hold a run lock while its event needs the user foreign key.
     // Retry only rolled-back database transactions, never storage/provider calls.

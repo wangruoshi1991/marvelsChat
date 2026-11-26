@@ -33,6 +33,7 @@ export function ChatVoiceMessage({
   language,
   onActionMessage,
   standalone = true,
+  focused = false,
   onOpenMessageActions,
 }: {
   attachment: ChatAttachmentDTO;
@@ -41,6 +42,7 @@ export function ChatVoiceMessage({
   language: Language;
   onActionMessage: (message: string) => void;
   standalone?: boolean;
+  focused?: boolean;
   onOpenMessageActions?: (
     event?: GestureResponderEvent,
     attachmentId?: string,
@@ -101,7 +103,10 @@ export function ChatVoiceMessage({
         largeText && s.bubbleLargeText,
         standalone && [
           s.standalone,
-          { backgroundColor: palette.soft, borderColor: palette.border },
+          {
+            backgroundColor: palette.soft,
+            borderColor: focused ? palette.mint : palette.border,
+          },
         ],
       ]}
     >

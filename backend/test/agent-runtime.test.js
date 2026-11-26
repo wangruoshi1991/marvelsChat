@@ -71,6 +71,53 @@ test("a missing chat method cannot execute an available generation plan or conta
   assert.equal(provider.mock.calls.length, 0);
 });
 
+test("Butler sends only the explicit question and single selected image to configured vision adapters", async (t) => {
+  configure(t);
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const response = body.system
+      ? { stop_reason: "end_turn", content: [{ type: "text", text: '{"type":"reply","reply":"Seen"}' }] }
+      : { choices: [{ finish_reason: "stop", message: { content: '{"type":"reply","reply":"Seen"}' } }] };
+    return new Response(JSON.stringify(response));
+  });
+  const question = "What is visible?";
+  const bytes = Buffer.from([1, 2, 3, 4]);
+  let loaded = 0;
+  const request = {
+    agentId: "miaoxun-butler", mode: "dispatch", input: question,
+    user: { displayName: "Unselected profile" },
+    messages: [{ senderType: "user", content: "Unselected history" }],
+    appContext: { client: { language: "en" }, resolvedReferences: [{ title: "Private filename" }] },
+    loadImage: async () => { loaded++; return { bytes, mimeType: "image/png" }; },
+  };
+  await assert.rejects(runAgent(request), error => error.details.code === "AI_CHAT_IMAGE_UNAVAILABLE");
+  assert.equal(loaded, 0);
+  config.newApi.butlerImageModel = "selected-vision";
+  await assert.rejects(runAgent({
+    ...request, beforeModelCall: () => { throw new Error("Access revoked"); },
+  }), /Access revoked/);
+  assert.equal(loaded, 0);
+  assert.equal(requests.length, 0);
+  assert.match((await runAgent(request)).reply, /Seen/);
+  config.newApi.baseUrl = "https://provider.invalid/anthropic";
+  assert.match((await runAgent(request)).reply, /Seen/);
+  assert.equal(loaded, 2);
+  assert.equal(requests[0].model, "selected-vision");
+  assert.deepEqual(requests[0].messages.at(-1).content, [
+    { type: "text", text: question },
+    { type: "image_url", image_url: { url: "data:image/png;base64,AQIDBA==" } },
+  ]);
+  assert.deepEqual(requests[1].messages, [{
+    role: "user", content: [
+      { type: "text", text: question },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "AQIDBA==" } },
+    ],
+  }]);
+  assert.doesNotMatch(JSON.stringify(requests), /Unselected|Private filename/);
+});
+
 test("virtual character chat keeps conversation history and has no generation mode", async (t) => {
   configure(t);
   const requests = [];

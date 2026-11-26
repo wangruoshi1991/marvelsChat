@@ -35,6 +35,7 @@ export function ContextReference({
 }) {
   const names: Record<AIContextReference['kind'], [string, string]> = {
     'chat-message': ['消息', 'Message'],
+    'chat-image': ['图片', 'Image'],
     'station-album': ['相册', 'Album'],
     'station-diary': ['日记', 'Diary'],
     'station-photo': ['素材', 'Media'],
@@ -49,6 +50,8 @@ export function ContextReference({
           testID={
             token && reference.kind === 'station-photo'
               ? 'context-reference-photo'
+              : token && reference.kind === 'chat-image'
+              ? 'context-reference-chat-image'
               : undefined
           }
           accessibilityLabel={
@@ -61,7 +64,10 @@ export function ContextReference({
           }
           style={[
             s.reference,
-            token && reference.kind === 'station-photo' && s.referencePhoto,
+            token &&
+              (reference.kind === 'station-photo' ||
+                reference.kind === 'chat-image') &&
+              s.referencePhoto,
             { backgroundColor: palette.soft, borderColor: palette.border },
           ]}
         >
@@ -76,6 +82,17 @@ export function ContextReference({
               onPress={
                 onPressReference ? () => onPressReference(reference) : undefined
               }
+            />
+          ) : token && reference.kind === 'chat-image' ? (
+            <PrivateReferenceImage
+              token={token}
+              chatImageId={reference.id}
+              label={
+                reference.title || textFor(language, '聊天图片', 'Chat image')
+              }
+              palette={palette}
+              language={language}
+              style={s.referenceThumbnail}
             />
           ) : null}
           <Text

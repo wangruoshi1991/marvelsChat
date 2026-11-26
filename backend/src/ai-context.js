@@ -4,13 +4,48 @@ import { z } from "zod";
 import { query } from "./db.js";
 import { HttpError } from "./http-error.js";
 
-export const aiContextReferenceSchema = z.object({
-  kind: z.enum(["chat-message", "station-album", "station-diary", "station-photo", "station-file"]),
+const referenceFields = {
   id: z.string().uuid(),
   version: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   title: z.string().max(160).optional(),
+};
+export const aiContextReferenceSchema = z.object({
+  ...referenceFields,
+  kind: z.enum(["chat-message", "station-album", "station-diary", "station-photo", "station-file"]),
 }).strict();
 export const aiContextReferencesSchema = z.array(aiContextReferenceSchema).max(6).default([]);
+const chatImageReferenceSchema = z.object({
+  ...referenceFields, kind: z.literal("chat-image"), messageId: z.string().uuid(),
+}).strict();
+export const messageContextReferencesSchema = z.array(
+  z.discriminatedUnion("kind", [aiContextReferenceSchema, chatImageReferenceSchema]),
+).max(6).default([]);
+
+const chatImageSource = `FROM chat_messages m
+  JOIN chat_threads t ON t.id = m.thread_id
+  JOIN chat_attachment_references r ON r.message_id = m.id
+  JOIN chat_attachments a ON a.id = r.attachment_id
+  WHERE a.id = ? AND t.user_id = ? AND m.id = ? AND m.user_id = t.user_id
+    AND t.agent_id IS NULL AND t.kind IN ('direct', 'group')
+    AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+    AND a.kind = 'image' AND a.mime_type IN ('image/jpeg', 'image/png', 'image/webp')
+    AND a.content IS NOT NULL`;
+const readChatImageSource = async ({ ref, userId, queryFn, lock = false, includeBytes = false }) => {
+  const [row] = await queryFn(`SELECT a.id, m.id AS message_id, a.filename, a.mime_type, a.checksum_sha256
+    ${includeBytes ? ", a.content AS image_bytes" : ""} ${chatImageSource}${lock ? " FOR SHARE OF m, a, r" : ""}`,
+  [ref.id, userId, ref.messageId]);
+  if (!row) throw new HttpError(404, "引用图片所在的消息已删除、撤回或不可访问。", { code: "AI_CONTEXT_NOT_FOUND" });
+  return row;
+};
+const chatImageSourceVersion = ({ id, message_id, mime_type, checksum_sha256 }) =>
+  crypto.createHash("sha256").update(JSON.stringify([id, message_id, mime_type, checksum_sha256])).digest("hex");
+
+export async function readAIChatImage({ ref, userId, queryFn = query }) {
+  const row = await readChatImageSource({ ref, userId, queryFn, includeBytes: true });
+  if (chatImageSourceVersion(row) !== ref.version)
+    throw new HttpError(409, "引用图片已变化，请重新长按选择。", { code: "AI_CONTEXT_CHANGED" });
+  return { mimeType: row.mime_type, bytes: row.image_bytes };
+}
 
 const definitions = {
   "station-file": {
@@ -45,11 +80,23 @@ const definitions = {
 // Client titles and bodies never grant access or become model context. Resolve
 // the selected resource under the current owner and declared/granted scopes.
 export async function resolveAIContextReferences({ userId, refs, grantedScopes, queryFn = query, lock = false }) {
-  const parsed = aiContextReferencesSchema.parse(refs);
+  const parsed = messageContextReferencesSchema.parse(refs);
   const references = [];
   const context = [];
   // Stable lock order prevents two multi-reference completions from deadlocking.
-  for (const ref of [...parsed].sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`))) {
+  for (const ref of [...parsed].sort((a, b) => `${a.kind}:${a.id}:${a.messageId ?? ""}`.localeCompare(`${b.kind}:${b.id}:${b.messageId ?? ""}`))) {
+    if (ref.kind === "chat-image") {
+      if (!grantedScopes.includes("messages:read"))
+        throw new HttpError(403, "此 Agent 尚未获准读取所选图片。", { code: "AI_CONTEXT_SCOPE_REQUIRED" });
+      const row = await readChatImageSource({ ref, userId, queryFn, lock });
+      const version = chatImageSourceVersion(row);
+      if (ref.version && version !== ref.version)
+        throw new HttpError(409, "引用图片已变化，请重新长按选择。", { code: "AI_CONTEXT_CHANGED" });
+      const title = canonicalReferenceTitle(row.filename || "聊天图片");
+      references.push({ kind: ref.kind, id: ref.id, messageId: ref.messageId, version, title });
+      context.push({ kind: ref.kind, title, mediaKind: "image" });
+      continue;
+    }
     const definition = definitions[ref.kind];
     if (!grantedScopes.includes(definition.scope)) {
       throw new HttpError(403, "此 Agent 尚未获准读取所选上下文。请在“我 → 我的 Agent”确认授权范围后新建任务，或移除引用。", { code: "AI_CONTEXT_SCOPE_REQUIRED" });

@@ -1,184 +1,660 @@
-import React from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type KeyboardMetrics,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { FileText, Film, X } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  Camera,
+  Check,
+  CircleAlert,
+  FileText,
+  Film,
+  MapPin,
+  Play,
+  X,
+} from 'lucide-react-native';
+import Video from 'react-native-video';
+import {
+  isVoiceCallActive,
+  voiceCallConflictCopy,
+} from '../../services/voiceCall/voiceCallResources';
 import { textFor } from '../../shared/i18n';
+import { chatLocationCoordinates } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
-import { useReduceMotion } from '../../shared/useReduceMotion';
+import { ChatPageModal } from './ChatPageModal';
+import { androidKeyboardOverlap } from './keyboardGeometry';
 import type { Language } from '../session/sessionTypes';
+import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
 import type { ChatAttachmentDraft } from './useChatAttachments';
 
 export function ChatAttachmentReview({
   items,
   draft,
+  replyName,
   palette,
   language,
   busy,
   sendBlockReason,
+  sendError,
+  photoSelection = false,
+  photoCaption = '',
+  onChangePhotoCaption,
+  photoReplySelected = false,
+  onTogglePhotoReply,
+  choosing = false,
+  chooseMoreLabel,
+  onChooseMore,
+  onRetakePhoto,
   onClose,
-  onRetry,
   onRemove,
   onSend,
 }: {
   items: ChatAttachmentDraft[];
   draft: string;
+  replyName?: string;
   palette: Palette;
   language: Language;
   busy: boolean;
   sendBlockReason: string;
+  sendError?: string;
+  photoSelection?: boolean;
+  photoCaption?: string;
+  onChangePhotoCaption?: (text: string) => void;
+  photoReplySelected?: boolean;
+  onTogglePhotoReply?: () => void;
+  choosing?: boolean;
+  chooseMoreLabel?: string;
+  onChooseMore?: () => void;
+  onRetakePhoto?: (key: string) => void;
   onClose: () => void;
-  onRetry: (key: string) => void;
   onRemove: (key: string) => void;
   onSend: () => void;
 }) {
-  const reduceMotion = useReduceMotion();
   const t = (zh: string, en: string) => textFor(language, zh, en);
-  const blocked = busy || !!sendBlockReason || !items.length;
+  const locked = busy || choosing;
+  const blocked = locked || !!sendBlockReason || !items.length;
+  const location = items[0]?.location;
+  const reviewFrame = useRef<View>(null);
+  const androidKeyboardFrame = useRef<KeyboardMetrics | undefined>(undefined);
+  const [androidInset, setAndroidInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !photoSelection) return;
+    let measurement = 0;
+    const measure = (metrics: KeyboardMetrics | undefined) => {
+      androidKeyboardFrame.current = metrics;
+      const frame = reviewFrame.current;
+      const request = ++measurement;
+      if (!metrics || !frame) {
+        setAndroidInset(0);
+        return;
+      }
+      frame.measureInWindow((_x, y, _width, height) => {
+        if (request === measurement)
+          setAndroidInset(androidKeyboardOverlap(metrics, y + height));
+      });
+    };
+    const show = Keyboard.addListener('keyboardDidShow', event =>
+      measure(event.endCoordinates),
+    );
+    const hide = Keyboard.addListener('keyboardDidHide', () =>
+      measure(undefined),
+    );
+    measure(Keyboard.metrics());
+    return () => {
+      measurement++;
+      androidKeyboardFrame.current = undefined;
+      show.remove();
+      hide.remove();
+    };
+  }, [photoSelection]);
+  const close = () => {
+    if (locked) return;
+    if (Platform.OS === 'android' && androidKeyboardFrame.current) {
+      Keyboard.dismiss();
+      return;
+    }
+    onClose();
+  };
   return (
-    <Modal
-      presentationStyle="fullScreen"
-      animationType={reduceMotion ? 'none' : 'slide'}
-      onRequestClose={onClose}
+    <ChatPageModal
+      backgroundColor={palette.background}
+      onBack={close}
+      backGestureEnabled={!locked}
+      testID="chat-attachment-review"
     >
-      <SafeAreaProvider>
-        <SafeAreaView
-          testID="chat-attachment-review"
-          style={[s.screen, { backgroundColor: palette.background }]}
+      <KeyboardAvoidingView
+        style={s.screen}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View
+          ref={reviewFrame}
+          testID="chat-attachment-keyboard-frame"
+          style={[
+            s.screen,
+            androidInset ? { paddingBottom: androidInset } : undefined,
+          ]}
         >
           <View style={[s.header, { borderBottomColor: palette.border }]}>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t('返回聊天', 'Return to chat')}
-              onPress={onClose}
+              disabled={locked}
+              onPress={close}
               style={s.hit}
             >
-              <X color={palette.text} size={22} />
+              <ArrowLeft color={palette.text} size={22} />
             </Pressable>
             <Text
               accessibilityRole="header"
               style={[s.title, { color: palette.text }]}
             >
-              {t('发送预览', 'Review attachments')}
+              {location
+                ? t('确认发送位置', 'Confirm location')
+                : photoSelection
+                ? t('照片预览', 'Review photos')
+                : t('发送预览', 'Review attachments')}
             </Text>
             <View style={s.hit} />
           </View>
-          <ScrollView contentContainerStyle={s.list}>
-            {items.map(item => (
+          {photoSelection ? (
+            <PhotoReviewSequence
+              {...{ items, palette, t, locked, onRemove, onRetakePhoto }}
+            />
+          ) : location ? (
+            <ScrollView contentContainerStyle={s.list}>
               <View
-                key={item.clientKey}
-                style={[s.card, { backgroundColor: palette.surface }]}
-              >
-                {item.kind === 'image' && item.localUri ? (
-                  <Image
-                    source={{ uri: item.localUri }}
-                    resizeMode="contain"
-                    accessibilityLabel={item.filename}
-                    style={[s.image, { backgroundColor: palette.soft }]}
-                  />
-                ) : null}
-                <View style={s.row}>
-                  {item.kind === 'video' ? (
-                    <Film color={palette.secondaryText} size={20} />
-                  ) : null}
-                  {item.kind === 'file' ? (
-                    <FileText color={palette.secondaryText} size={20} />
-                  ) : null}
-                  <Text
-                    numberOfLines={1}
-                    style={[s.filename, { color: palette.text }]}
-                  >
-                    {item.filename}
-                  </Text>
-                  {item.status === 'uploading' ? (
-                    <ActivityIndicator
-                      color={palette.mint}
-                      accessibilityLabel={t('上传中', 'Uploading')}
-                    />
-                  ) : null}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t(
-                      `移除${item.filename}`,
-                      `Remove ${item.filename}`,
-                    )}
-                    onPress={() => onRemove(item.clientKey)}
-                    style={s.hit}
-                  >
-                    <X color={palette.secondaryText} size={18} />
-                  </Pressable>
-                </View>
-                {item.status === 'failed' ? (
-                  <View style={s.row}>
-                    <Text style={[s.filename, { color: palette.rose }]}>
-                      {item.error || t('上传失败', 'Upload failed')}
-                    </Text>
-                    <Pressable
-                      accessibilityRole="button"
-                      onPress={() => onRetry(item.clientKey)}
-                      style={s.hit}
-                    >
-                      <Text style={{ color: palette.mint }}>
-                        {t('重试', 'Retry')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                ) : null}
-              </View>
-            ))}
-            {draft.trim() ? (
-              <Text
+                testID="chat-location-preview"
                 style={[
-                  s.draft,
-                  { backgroundColor: palette.surface, color: palette.text },
+                  s.locationPreview,
+                  { backgroundColor: palette.surface },
                 ]}
               >
-                {draft.trim()}
-              </Text>
-            ) : null}
-            {!items.length ? (
-              <Text style={{ color: palette.secondaryText }}>
-                {t('未选择附件', 'No attachments selected')}
-              </Text>
-            ) : null}
-          </ScrollView>
+                <MapPin color={palette.mint} size={28} />
+                <Text style={[s.title, { color: palette.text }]}>
+                  {t('当前位置', 'Current location')}
+                </Text>
+                <Text style={{ color: palette.secondaryText }}>
+                  {chatLocationCoordinates(location)}
+                </Text>
+                <Text style={{ color: palette.secondaryText }}>
+                  {t(
+                    '发送后，会话成员可查看此位置。',
+                    'Conversation members can view this location after you send it.',
+                  )}
+                </Text>
+              </View>
+            </ScrollView>
+          ) : (
+            <ScrollView contentContainerStyle={s.list}>
+              {items.map(item => (
+                <View
+                  key={item.clientKey}
+                  style={[s.card, { backgroundColor: palette.surface }]}
+                >
+                  {item.kind === 'image' && item.localUri ? (
+                    <Image
+                      source={{ uri: item.localUri }}
+                      resizeMode="contain"
+                      accessibilityLabel={item.filename}
+                      style={[s.image, { backgroundColor: palette.soft }]}
+                    />
+                  ) : null}
+                  {item.kind === 'video' && item.localUri ? (
+                    <LocalVideoPreview
+                      uri={item.localUri}
+                      locked={locked}
+                      palette={palette}
+                      language={language}
+                    />
+                  ) : null}
+                  <View style={s.row}>
+                    {item.kind === 'video' ? (
+                      <Film color={palette.secondaryText} size={20} />
+                    ) : null}
+                    {item.kind === 'file' ? (
+                      <FileText color={palette.secondaryText} size={20} />
+                    ) : null}
+                    <View style={s.filename}>
+                      <Text numberOfLines={1} style={{ color: palette.text }}>
+                        {item.filename}
+                      </Text>
+                      {item.byteSize > 0 ? (
+                        <Text style={{ color: palette.secondaryText }}>
+                          {item.byteSize >= 1024 * 1024
+                            ? `${(item.byteSize / (1024 * 1024)).toFixed(1)} MB`
+                            : `${Math.max(
+                                1,
+                                Math.round(item.byteSize / 1024),
+                              )} KB`}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {item.status === 'uploading' ? (
+                      <ActivityIndicator
+                        color={palette.mint}
+                        accessibilityLabel={t('上传中', 'Uploading')}
+                      />
+                    ) : null}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t(
+                        `移除${item.filename}`,
+                        `Remove ${item.filename}`,
+                      )}
+                      disabled={locked}
+                      onPress={() => onRemove(item.clientKey)}
+                      style={s.hit}
+                    >
+                      <X color={palette.secondaryText} size={18} />
+                    </Pressable>
+                  </View>
+                  {item.status === 'failed' ? (
+                    <View style={s.row}>
+                      <Text style={[s.filename, { color: palette.rose }]}>
+                        {item.error || t('上传失败', 'Upload failed')}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+              {draft.trim() || replyName ? (
+                <View style={[s.draft, { backgroundColor: palette.surface }]}>
+                  {replyName ? (
+                    <Text style={{ color: palette.secondaryText }}>
+                      {t(`回复 ${replyName}`, `Reply to ${replyName}`)}
+                    </Text>
+                  ) : null}
+                  {draft.trim() ? (
+                    <Text style={{ color: palette.text }}>{draft.trim()}</Text>
+                  ) : null}
+                </View>
+              ) : null}
+              {!items.length ? (
+                <Text style={{ color: palette.secondaryText }}>
+                  {t('未选择附件', 'No attachments selected')}
+                </Text>
+              ) : null}
+            </ScrollView>
+          )}
           <View style={[s.footer, { borderTopColor: palette.border }]}>
-            {sendBlockReason ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={{ color: palette.secondaryText }}
+            {photoSelection && onChangePhotoCaption ? (
+              <TextInput
+                testID="chat-photo-caption"
+                value={photoCaption}
+                onChangeText={onChangePhotoCaption}
+                editable={!locked}
+                multiline
+                maxLength={1000}
+                accessibilityLabel={t('添加照片说明', 'Add a photo caption')}
+                placeholder={t('添加照片说明', 'Add a photo caption')}
+                placeholderTextColor={palette.secondaryText}
+                style={[
+                  s.caption,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    color: palette.text,
+                  },
+                ]}
+              />
+            ) : null}
+            {photoSelection && replyName && onTogglePhotoReply ? (
+              <Pressable
+                testID="chat-photo-include-reply"
+                accessibilityRole="checkbox"
+                accessibilityState={{
+                  checked: photoReplySelected,
+                  disabled: locked,
+                }}
+                disabled={locked}
+                onPress={onTogglePhotoReply}
+                style={s.replyOption}
               >
-                {sendBlockReason}
+                <View
+                  style={[
+                    s.checkbox,
+                    {
+                      borderColor: photoReplySelected
+                        ? palette.mint
+                        : palette.secondaryText,
+                      backgroundColor: photoReplySelected
+                        ? palette.mint
+                        : palette.surface,
+                    },
+                  ]}
+                >
+                  {photoReplySelected ? (
+                    <Check size={14} color="#092522" />
+                  ) : null}
+                </View>
+                <Text style={[s.replyLabel, { color: palette.text }]}>
+                  {t(`回复 ${replyName}`, `Reply to ${replyName}`)}
+                </Text>
+              </Pressable>
+            ) : null}
+            {sendError || sendBlockReason ? (
+              <Text
+                accessibilityRole={sendError ? 'alert' : undefined}
+                accessibilityLiveRegion="polite"
+                style={{
+                  color: sendError ? palette.rose : palette.secondaryText,
+                }}
+              >
+                {sendError || sendBlockReason}
               </Text>
             ) : null}
+            <View style={s.footerActions}>
+              {!!onChooseMore && !!chooseMoreLabel ? (
+                <Pressable
+                  testID="chat-attachment-review-choose"
+                  accessibilityRole="button"
+                  disabled={locked}
+                  onPress={onChooseMore}
+                  style={[
+                    s.choose,
+                    { borderColor: palette.border },
+                    locked && s.disabled,
+                  ]}
+                >
+                  <Text style={{ color: palette.text }}>{chooseMoreLabel}</Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                testID="chat-attachment-review-send"
+                accessibilityRole="button"
+                accessibilityState={{ disabled: blocked, busy }}
+                disabled={blocked}
+                onPress={() => {
+                  if (blocked) return;
+                  Keyboard.dismiss();
+                  onSend();
+                }}
+                style={[
+                  s.send,
+                  { backgroundColor: palette.mint },
+                  blocked && s.disabled,
+                ]}
+              >
+                <Text style={s.sendText}>
+                  {busy
+                    ? t('发送中…', 'Sending…')
+                    : sendError || items.some(item => item.status === 'failed')
+                    ? t(
+                        `重试发送（${items.length}）`,
+                        `Retry send (${items.length})`,
+                      )
+                    : location
+                    ? t('发送位置', 'Send location')
+                    : t(`发送（${items.length}）`, `Send (${items.length})`)}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </ChatPageModal>
+  );
+}
+
+function PhotoReviewSequence({
+  items,
+  palette,
+  t,
+  locked,
+  onRemove,
+  onRetakePhoto,
+}: {
+  items: ChatAttachmentDraft[];
+  palette: Palette;
+  t: (zh: string, en: string) => string;
+  locked: boolean;
+  onRemove: (key: string) => void;
+  onRetakePhoto?: (key: string) => void;
+}) {
+  const [active, setActive] = useState({ index: 0, key: items[0]?.clientKey });
+  const [width, setWidth] = useState(0);
+  const pager = useRef<ScrollView>(null);
+  const thumbnails = useRef<ScrollView>(null);
+  const activeKeyIndex = items.findIndex(item => item.clientKey === active.key);
+  const position =
+    activeKeyIndex >= 0
+      ? activeKeyIndex
+      : Math.min(active.index, items.length - 1);
+  const current = items[position];
+  const currentKey = current?.clientKey;
+  useLayoutEffect(() => {
+    if (!currentKey || !width) return;
+    setActive(previous =>
+      previous.index === position && previous.key === currentKey
+        ? previous
+        : { index: position, key: currentKey },
+    );
+    pager.current?.scrollTo({ x: position * width, animated: false });
+    thumbnails.current?.scrollTo({
+      x: Math.max(0, position - 2) * 54,
+      animated: false,
+    });
+  }, [currentKey, position, width]);
+  if (!current) return null;
+  const onSwipeEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (!width) return;
+    const index = Math.max(
+      0,
+      Math.min(
+        items.length - 1,
+        Math.round(event.nativeEvent.contentOffset.x / width),
+      ),
+    );
+    setActive({ index, key: items[index].clientKey });
+  };
+  const photoLabel = (item: ChatAttachmentDraft, index: number) =>
+    t(
+      `照片 ${index + 1}，${item.filename}`,
+      `Photo ${index + 1}, ${item.filename}`,
+    ) + (item.status === 'failed' ? t('，上传失败', ', upload failed') : '');
+  return (
+    <View style={s.photoSequence}>
+      <View
+        testID="chat-photo-viewport"
+        style={s.photoViewport}
+        onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      >
+        {width > 0 ? (
+          <ScrollView
+            ref={pager}
+            testID="chat-photo-carousel"
+            horizontal
+            pagingEnabled
+            scrollEnabled={!locked && items.length > 1}
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={onSwipeEnd}
+            style={{ backgroundColor: palette.soft }}
+          >
+            {items.map((item, index) => (
+              <View
+                key={item.clientKey}
+                style={[s.photoPage, { width }]}
+                accessibilityElementsHidden={index !== position}
+                importantForAccessibility={
+                  index === position ? 'auto' : 'no-hide-descendants'
+                }
+              >
+                <Image
+                  testID="chat-photo-preview"
+                  accessible
+                  accessibilityRole="image"
+                  accessibilityLabel={photoLabel(item, index)}
+                  source={{ uri: item.localUri }}
+                  resizeMode="contain"
+                  style={s.photoImage}
+                />
+              </View>
+            ))}
+          </ScrollView>
+        ) : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t(
+            `移除${current.filename}`,
+            `Remove ${current.filename}`,
+          )}
+          disabled={locked}
+          onPress={() => onRemove(current.clientKey)}
+          style={s.removePhoto}
+        >
+          <X color="#FFFFFF" size={20} />
+        </Pressable>
+      </View>
+      {items.length > 1 ? (
+        <ScrollView
+          ref={thumbnails}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          style={s.thumbnails}
+          contentContainerStyle={s.thumbnailContent}
+        >
+          {items.map((item, index) => (
             <Pressable
-              testID="chat-attachment-review-send"
+              key={item.clientKey}
+              testID="chat-photo-thumbnail"
               accessibilityRole="button"
-              accessibilityState={{ disabled: blocked, busy }}
-              disabled={blocked}
-              onPress={onSend}
+              accessibilityLabel={photoLabel(item, index)}
+              accessibilityState={{
+                selected: index === position,
+                disabled: locked,
+              }}
+              disabled={locked}
+              onPress={() => setActive({ index, key: item.clientKey })}
               style={[
-                s.send,
-                { backgroundColor: palette.mint },
-                blocked && s.disabled,
+                s.thumbnail,
+                {
+                  borderColor:
+                    index === position ? palette.mint : palette.border,
+                },
               ]}
             >
-              <Text style={s.sendText}>
-                {t(`发送（${items.length}）`, `Send (${items.length})`)}
-              </Text>
+              <Image
+                source={{ uri: item.localUri }}
+                resizeMode="cover"
+                style={s.photoImage}
+              />
+              {item.status === 'failed' ? (
+                <View
+                  style={[s.thumbnailError, { backgroundColor: palette.rose }]}
+                >
+                  <CircleAlert size={12} color={palette.surface} />
+                </View>
+              ) : null}
             </Pressable>
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+          ))}
+        </ScrollView>
+      ) : null}
+      <View style={s.photoStatusRow}>
+        {current.status === 'failed' ? (
+          <Text
+            accessibilityRole="alert"
+            style={[s.photoStatus, { color: palette.rose }]}
+          >
+            {current.error || t('上传失败', 'Upload failed')}
+          </Text>
+        ) : items.length > 1 ? (
+          <Text style={[s.photoStatus, { color: palette.secondaryText }]}>
+            {position + 1} / {items.length}
+          </Text>
+        ) : (
+          <View style={s.photoStatus} />
+        )}
+        {current.photoSource === '拍摄' && onRetakePhoto ? (
+          <Pressable
+            testID="chat-photo-retake"
+            accessibilityRole="button"
+            accessibilityLabel={t('重拍当前照片', 'Retake current photo')}
+            disabled={locked}
+            onPress={() => onRetakePhoto(current.clientKey)}
+            style={s.retake}
+          >
+            <Camera size={17} color={palette.text} />
+            <Text style={{ color: palette.text }}>{t('重拍', 'Retake')}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function LocalVideoPreview({
+  uri,
+  locked,
+  palette,
+  language,
+}: {
+  uri: string;
+  locked: boolean;
+  palette: Palette;
+  language: Language;
+}) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState(false);
+  const callActive = useVoiceCallActivity();
+  const t = (zh: string, en: string) => textFor(language, zh, en);
+  useEffect(() => {
+    if (locked || callActive) setOpen(false);
+  }, [locked, callActive]);
+  if (open && !locked && !callActive) {
+    return (
+      <Video
+        testID="chat-attachment-local-video"
+        source={{ uri }}
+        controls
+        paused
+        resizeMode="contain"
+        playInBackground={false}
+        playWhenInactive={false}
+        style={s.video}
+        onError={() => {
+          setOpen(false);
+          setError(true);
+        }}
+      />
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={locked || callActive}
+      onPress={() => {
+        if (isVoiceCallActive()) return;
+        setError(false);
+        setOpen(true);
+      }}
+      style={[s.videoButton, { backgroundColor: palette.soft }]}
+    >
+      <Play color={palette.text} size={20} />
+      <Text style={{ color: error ? palette.rose : palette.text }}>
+        {callActive
+          ? t(...voiceCallConflictCopy.playback)
+          : error
+          ? t(
+              '视频预览失败，点按重试',
+              'Could not preview video. Tap to retry.',
+            )
+          : t('预览视频', 'Preview video')}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -200,15 +676,99 @@ const s = StyleSheet.create({
     paddingHorizontal: 8,
   },
   list: { gap: 12, padding: 16 },
+  locationPreview: { borderRadius: 14, gap: 10, padding: 16 },
+  photoSequence: { flex: 1, gap: 6, paddingHorizontal: 16, paddingTop: 12 },
+  photoViewport: { flex: 1, borderRadius: 16, overflow: 'hidden' },
+  photoPage: { height: '100%' },
+  photoImage: { width: '100%', height: '100%' },
+  thumbnails: { flexGrow: 0 },
+  thumbnailContent: { gap: 6 },
+  thumbnail: {
+    width: 48,
+    height: 48,
+    borderWidth: 2,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  thumbnailError: {
+    position: 'absolute',
+    right: 2,
+    bottom: 2,
+    borderRadius: 8,
+    padding: 2,
+  },
+  photoStatusRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  photoStatus: { flex: 1 },
+  retake: {
+    minHeight: 44,
+    minWidth: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+  },
+  removePhoto: {
+    position: 'absolute',
+    right: 3,
+    top: 3,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#13171BC2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   card: { borderRadius: 14, overflow: 'hidden' },
   image: { width: '100%', aspectRatio: 1.6 },
+  video: { width: '100%', aspectRatio: 1.6, backgroundColor: '#101416' },
+  videoButton: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 6,
+    justifyContent: 'center',
+    minHeight: 72,
+    paddingHorizontal: 12,
+  },
   row: { alignItems: 'center', flexDirection: 'row', gap: 8, paddingLeft: 12 },
   filename: { flex: 1 },
-  draft: { borderRadius: 14, padding: 12 },
+  draft: { borderRadius: 14, gap: 6, padding: 12 },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, gap: 8, padding: 16 },
+  caption: {
+    minHeight: 44,
+    maxHeight: 104,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  replyOption: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderWidth: 1,
+    borderRadius: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  replyLabel: { flex: 1 },
+  footerActions: { flexDirection: 'row', gap: 10 },
+  choose: {
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 16,
+  },
   send: {
     alignItems: 'center',
     borderRadius: 12,
+    flex: 1,
     justifyContent: 'center',
     minHeight: 48,
   },

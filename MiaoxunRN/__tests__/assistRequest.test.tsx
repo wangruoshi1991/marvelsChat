@@ -1,7 +1,13 @@
 import React from 'react';
-import { Text, TextInput } from 'react-native';
+import { Keyboard, Platform, StyleSheet, Text, TextInput } from 'react-native';
+import type { KeyboardEvent, KeyboardEventName } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import {
+  AIRequestComposer,
+  type AIRequestComposerHandle,
+} from '../src/features/ai/AIRequestComposer';
+import { MiaoShortcutCard } from '../src/features/miao/MiaoShortcutCard';
 import { persistentAssistReference } from '../src/features/ai/assistContext';
 import {
   assistContextSummary,
@@ -12,6 +18,104 @@ import { WorkspaceButton } from '../src/shared/workspaceUi';
 import { palettes } from '../src/shared/theme';
 import { workspaceAssistContext } from '../src/features/assist/workspaceAssistContext';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+
+test('a chat image carries its exact source message reference without adding content to the user question', () => {
+  const image: AIAssistObjectReference = {
+    kind: 'chat-image',
+    id: '0b37d688-547e-4d21-9b20-3053732ef181',
+    title: '聊天图片',
+    metadata: { messageId: '26062fe6-dfea-4275-896e-68d86fa43ba0' },
+  };
+  expect(persistentAssistReference(image)).toEqual({
+    kind: 'chat-image',
+    id: image.id,
+    title: image.title,
+    messageId: image.metadata!.messageId,
+  });
+  expect(buildAssistMessage('图里有什么？', undefined, image, 'zh')).toBe(
+    '图里有什么？',
+  );
+  expect(
+    persistentAssistReference({ ...image, metadata: undefined }),
+  ).toBeNull();
+});
+
+test('Android request footer moves above the keyboard while Back preserves the draft', () => {
+  const originalOS = Platform.OS;
+  Object.defineProperty(Platform, 'OS', {
+    configurable: true,
+    value: 'android',
+  });
+  const listeners = new Map<
+    KeyboardEventName,
+    (event: KeyboardEvent) => void
+  >();
+  const remove = jest.fn();
+  const listen = jest
+    .spyOn(Keyboard, 'addListener')
+    .mockImplementation((event, callback) => {
+      listeners.set(event, callback);
+      return { remove } as unknown as ReturnType<typeof Keyboard.addListener>;
+    });
+  const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
+  const ref = React.createRef<AIRequestComposerHandle>();
+  const onClose = jest.fn();
+  const onContinue = jest.fn();
+  let renderer: TestRenderer.ReactTestRenderer | undefined;
+  try {
+    act(() => {
+      renderer = TestRenderer.create(
+        <AIRequestComposer
+          ref={ref}
+          palette={palettes.light}
+          language="zh"
+          draft="图里有什么？"
+          onChangeDraft={jest.fn()}
+          onClose={onClose}
+          onContinue={onContinue}
+        />,
+      );
+    });
+    const frame = () =>
+      renderer!.root.findByProps({ testID: 'ai-request-keyboard-frame' });
+    frame().instance.measureInWindow.mockImplementation(
+      (
+        callback: (x: number, y: number, width: number, height: number) => void,
+      ) => callback(0, 20, 360, 800),
+    );
+    const keyboardEvent: KeyboardEvent = {
+      duration: 0,
+      easing: 'keyboard',
+      endCoordinates: { screenY: 560, screenX: 0, width: 360, height: 280 },
+    };
+    act(() => listeners.get('keyboardDidShow')?.(keyboardEvent));
+    expect(StyleSheet.flatten(frame().props.style).paddingBottom).toBe(260);
+    act(() => expect(ref.current?.dismissAndroidKeyboard()).toBe(true));
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findByType(TextInput).props.value).toBe(
+      '图里有什么？',
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onContinue).not.toHaveBeenCalled();
+    act(() => listeners.get('keyboardDidHide')?.(keyboardEvent));
+    expect(
+      StyleSheet.flatten(frame().props.style).paddingBottom,
+    ).toBeUndefined();
+    expect(ref.current?.dismissAndroidKeyboard()).toBe(false);
+  } finally {
+    act(() => renderer?.unmount());
+    const registered = listen.mock.calls.length;
+    const removed = remove.mock.calls.length;
+    dismiss.mockRestore();
+    listen.mockRestore();
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: originalOS,
+    });
+    expect(registered).toBeGreaterThanOrEqual(2);
+    expect(removed).toBe(registered);
+  }
+});
 
 test('workspace context includes only persisted participants and is independent from later mutations', () => {
   const workspace = agentWorkspace({
@@ -87,6 +191,68 @@ test('workspace context includes only persisted participants and is independent 
   expect(content).not.toContain('Changed later');
   expect(content).not.toContain('changed-later');
   expect(persistentAssistReference(object)).toBeNull();
+});
+
+test('Miao request composer uses the shared shortcut card and preserves the draft if Butler cannot open', async () => {
+  const onClose = jest.fn();
+  const onContinue = jest.fn(() => false);
+  const onChangeDraft = jest.fn();
+  const render = (draft: string) => (
+    <SafeAreaInsetsContext.Provider
+      value={{ top: 59, bottom: 34, left: 0, right: 0 }}
+    >
+      <AIRequestComposer
+        palette={palettes.light}
+        language="zh"
+        presentation="miaoCard"
+        draft={draft}
+        scene={{ page: 'miao.feed', label: '妙' }}
+        onChangeDraft={onChangeDraft}
+        onClose={onClose}
+        onContinue={onContinue}
+      />
+    </SafeAreaInsetsContext.Provider>
+  );
+  let renderer!: TestRenderer.ReactTestRenderer;
+  act(() => {
+    renderer = TestRenderer.create(render(''));
+  });
+  const text = () =>
+    renderer.root
+      .findAllByType(Text)
+      .map(node => node.props.children)
+      .flat()
+      .join(' ');
+  expect(renderer.root.findByType(MiaoShortcutCard).props.testID).toBe(
+    'miao-keyboard-card',
+  );
+  expect(text()).toContain('告诉我，你想做什么');
+  expect(text()).toContain('写下你的想法，再交给 Agent 帮你安排。');
+  const input = () => renderer.root.findByType(TextInput);
+  const submit = () =>
+    renderer.root
+      .findAllByType(WorkspaceButton)
+      .find(node => node.props.label === '理解并安排')!;
+  expect(input().props.multiline).toBe(true);
+  expect(input().props.autoFocus).toBe(true);
+  expect(submit().props.disabled).toBe(true);
+
+  const draft = '帮我安排周六吃饭';
+  act(() => input().props.onChangeText(draft));
+  expect(onChangeDraft).toHaveBeenCalledWith(draft);
+  act(() => renderer.update(render(draft)));
+  expect(submit().props.disabled).toBe(false);
+  await act(async () => submit().props.onPress());
+  expect(onContinue).toHaveBeenCalledWith(draft);
+  expect(text()).toContain('草稿已保留');
+  expect(input().props.value).toBe(draft);
+
+  const close = renderer.root.findAllByProps({
+    accessibilityLabel: '关闭需求面板',
+  })[0];
+  act(() => close.props.onPress());
+  expect(onClose).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
 });
 
 test('a workspace keeps its full display summary without copying that snapshot into the discussion body', () => {

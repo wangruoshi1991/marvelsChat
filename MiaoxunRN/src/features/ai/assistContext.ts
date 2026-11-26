@@ -4,6 +4,7 @@ import { AIAssistObjectReference } from '../assist/aiAssistTypes';
 export const contextReferenceScope: Record<AIContextReference['kind'], string> =
   {
     'chat-message': 'messages:read',
+    'chat-image': 'messages:read',
     'station-album': 'album:read',
     'station-photo': 'album:read',
     'station-diary': 'station:read',
@@ -35,6 +36,19 @@ export function persistentAssistReference(
   object: AIAssistObjectReference,
 ): AIContextReference | null {
   if (!object.id || object.id.startsWith('local-')) return null;
+  if (object.kind === 'chat-image') {
+    const messageId = object.metadata?.messageId;
+    return typeof messageId === 'string' &&
+      messageId &&
+      !messageId.startsWith('local-')
+      ? {
+          kind: 'chat-image',
+          id: object.id,
+          messageId,
+          title: referenceTitle(object.title),
+        }
+      : null;
+  }
   if (object.kind === 'station-file') {
     const version = object.metadata?.version;
     return typeof version === 'string' && version

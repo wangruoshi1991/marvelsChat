@@ -83,6 +83,69 @@ test('a failed read merges server state after another delivery and retries on la
   expect(threads[0].unreadCount).toBe(0);
 });
 
+test('a directed mention read reports an unconfirmed write and accepts a reconciled receipt', async () => {
+  const error = new Error('Response lost');
+  const write = jest
+    .spyOn(apiClient, 'markThreadRead')
+    .mockRejectedValue(error);
+  const read = jest
+    .spyOn(apiClient, 'threadState')
+    .mockResolvedValueOnce(state())
+    .mockResolvedValueOnce(
+      state({ unreadSequence: 5, readSequence: 2, unreadMentionCount: 1 }),
+    );
+  const report = jest.fn();
+  let actions!: ReturnType<typeof useMessageActions>;
+  let threads!: ChatThread[];
+  function Harness() {
+    const [current, setThreads] = useState<ChatThread[]>([
+      {
+        id: 'thread',
+        title: 'Group',
+        kind: 'group',
+        groupId: 'group',
+        pinned: false,
+        avatarText: 'G',
+        lastContent: '',
+        unreadCount: 3,
+        ...state(),
+        messages: [],
+      },
+    ]);
+    threads = current;
+    actions = useMessageActions({
+      token: 'account',
+      threads,
+      setThreads,
+      setErrorMessage: report,
+      makeButlerContext: jest.fn(),
+    });
+    return null;
+  }
+  await act(async () => {
+    renderer = TestRenderer.create(<Harness />);
+  });
+  const readTarget = () =>
+    actions.markThreadRead('thread', 2, () => true, { requireReceipt: true });
+  await act(async () => {
+    await expect(readTarget()).rejects.toBe(error);
+  });
+  await act(async () => {
+    await expect(readTarget()).resolves.toBeUndefined();
+  });
+  expect(write.mock.calls).toEqual([
+    ['thread', 'account', 2],
+    ['thread', 'account', 2],
+  ]);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(report).not.toHaveBeenCalled();
+  expect(threads[0]).toMatchObject({
+    readSequence: 2,
+    unreadCount: 3,
+    unreadMentionCount: 1,
+  });
+});
+
 test('a slow mute receipt cannot overwrite a newer switch intent', async () => {
   const first = deferred<{ muted: boolean; preferencesRevision: number }>();
   const write = jest

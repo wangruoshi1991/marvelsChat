@@ -1,69 +1,134 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { historyTimestampSql, ordinaryHistoryThreadSql } from "./chat-message-history.js";
 import { withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { publicMessage } from "./public-message.js";
 import { mapMessage } from "./repository-mappers.js";
 
-const cursorPayload = z.tuple([
-  z.literal(1),
-  z.string(),
-  z.iso.datetime({ precision: 6 }).refine((date) => !date.startsWith("0000-")),
-  z.uuid(),
-]);
+const cursorDate = z.iso.datetime({ precision: 6 }).refine((date) => !date.startsWith("0000-"));
+const cursorRevision = z.int().nonnegative();
+const messageCursor = z.tuple([z.literal(2), z.string(), cursorRevision, cursorDate, z.uuid()]);
+const senderCursor = z.tuple([z.literal(2), z.string(), cursorRevision, z.uuid()]);
+const legacyMessageCursor = z.tuple([z.literal(1), z.string(), cursorDate, z.uuid()]);
+const uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
 
-function decodeCursor(cursor, scope) {
+const visibleMessages = `m.thread_id = ? AND m.history_revision = ? AND m.user_id = ?
+  AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+  AND m.sender_type <> 'agent'
+  AND m.metadata -> 'workspaceContext' ->> 'nodeId' IS NULL
+  AND m.metadata -> 'agentWorkspace' ->> 'id' IS NULL`;
+const senderIdSql = "lower(m.metadata ->> 'senderUserId')";
+
+const cursorScope = (...parts) => createHash("sha256").update(JSON.stringify(parts)).digest("base64url");
+const encode = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+
+function decode(cursor, schema, scope, legacyScope) {
+  if (!cursor) return null;
+
   try {
-    const [, cursorScope, createdAt, id] = cursorPayload.parse(
-      JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")),
-    );
-    if (cursorScope === scope) return { createdAt, id };
+    const payload = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    const parsed = schema.safeParse(payload);
+    if (parsed.success && parsed.data[1] === scope) return parsed.data.slice(2);
+    if (legacyScope) {
+      const legacy = legacyMessageCursor.safeParse(payload);
+      if (legacy.success && legacy.data[1] === legacyScope) return [0, ...legacy.data.slice(2)];
+    }
   } catch {
-    // The cursor is supplied by the client and may be malformed.
+    // Malformed cursors and cursors for different filters have the same response.
   }
   throw new HttpError(400, "Invalid message search cursor");
 }
 
-export async function searchChatMessages({ userId, threadId, q, cursor, limit }) {
-  const scope = createHash("sha256")
-    .update(JSON.stringify([userId, threadId, q]))
-    .digest("base64url");
-  const before = cursor ? decodeCursor(cursor, scope) : null;
-  const rows = await withTransaction(async (connection) => {
+function validateGeneration(cursor, historyRevision) {
+  if (cursor && cursor[0] !== historyRevision) {
+    throw new HttpError(409, "Chat history has changed", { code: "CHAT_HISTORY_CHANGED" });
+  }
+}
+
+function withSearchSnapshot(userId, threadId, read) {
+  return withTransaction(async (connection) => {
+    await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
     await connection.query("SET LOCAL statement_timeout = '1500ms'");
-    return connection.query(
-      `SELECT match.*,
-        to_char(match.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_created_at
-      FROM chat_threads t
-      LEFT JOIN LATERAL (
-        SELECT m.* FROM chat_messages m
-        WHERE m.thread_id = t.id
-          AND m.deleted_at IS NULL AND m.recalled_at IS NULL
-          AND m.sender_type <> 'agent'
-          AND m.metadata -> 'workspaceContext' ->> 'nodeId' IS NULL
-          AND m.metadata -> 'agentWorkspace' ->> 'id' IS NULL
-          AND strpos(lower(m.content), lower(?::text)) > 0
-          ${before ? "AND (m.created_at, m.id) < (?::timestamptz, ?::char(36))" : ""}
-        ORDER BY m.created_at DESC, m.id DESC
-        LIMIT ?
-      ) match ON true
-      WHERE t.user_id = ? AND t.id = ? AND t.kind IN ('direct', 'group') AND t.agent_id IS NULL
-      ORDER BY match.created_at DESC, match.id DESC`,
-      [q, ...(before ? [before.createdAt, before.id] : []), limit + 1, userId, threadId],
+    const [thread] = await connection.query(
+      `SELECT t.id, t.kind, t.history_revision FROM chat_threads t
+      WHERE t.user_id = ? AND t.id = ? AND ${ordinaryHistoryThreadSql}`,
+      [userId, threadId],
     );
+    if (!thread) throw new HttpError(404, "Thread not found");
+    return read(connection, thread, Number(thread.history_revision));
   }).catch((error) => {
     if (error.code === "57014") {
       throw new HttpError(503, "Message search timed out", { code: "CHAT_SEARCH_TIMEOUT" });
     }
     throw error;
   });
+}
 
-  if (!rows.length) throw new HttpError(404, "Thread not found");
-  if (!rows[0].id) return { items: [], nextCursor: null };
+export function searchChatMessages({
+  userId, threadId, q, startAt, endBefore, senderUserId, attachmentKind, cursor, limit,
+}) {
+  const scope = cursorScope("messages", userId, threadId, q, startAt, endBefore, senderUserId, attachmentKind);
+  const legacyScope = q && !startAt && !endBefore && !senderUserId && !attachmentKind
+    ? cursorScope(userId, threadId, q)
+    : undefined;
+  return withSearchSnapshot(userId, threadId, async (connection, thread, revision) => {
+    if (senderUserId && thread.kind !== "group") {
+      throw new HttpError(400, "Sender filtering is available for group conversations");
+    }
+    const before = decode(cursor, messageCursor, scope, legacyScope);
+    validateGeneration(before, revision);
+    const rows = await connection.query(
+      `SELECT m.*, ${historyTimestampSql("m.created_at")} AS cursor_created_at
+      FROM chat_messages m WHERE ${visibleMessages}
+      ${q ? "AND strpos(lower(m.content), lower(?::text)) > 0" : ""}
+      ${startAt ? "AND m.created_at >= ?::timestamptz" : ""}
+      ${endBefore ? "AND m.created_at < ?::timestamptz" : ""}
+      ${senderUserId ? `AND m.sender_type = 'user' AND ${senderIdSql} = ?` : ""}
+      ${attachmentKind ? `AND m.metadata -> 'mergedForward' IS NULL AND EXISTS (
+        SELECT 1 FROM chat_attachment_references r
+        JOIN chat_attachments a ON a.id = r.attachment_id
+        WHERE r.message_id = m.id AND a.kind = ? AND a.content IS NOT NULL
+          AND m.metadata -> 'attachments' @> jsonb_build_array(jsonb_build_object('id', a.id::text, 'kind', a.kind))
+      )` : ""}
+      ${before ? "AND (m.created_at, m.id) < (?::timestamptz, ?::char(36))" : ""}
+      ORDER BY m.created_at DESC, m.id DESC LIMIT ?`,
+      [thread.id, revision, userId, ...[q, startAt, endBefore, senderUserId, attachmentKind].filter(Boolean),
+        ...(before ? before.slice(1) : []), limit + 1],
+    );
+    const last = rows[limit - 1];
+    return {
+      items: rows.slice(0, limit).map(mapMessage).map(publicMessage),
+      nextCursor: rows.length > limit ? encode([2, scope, revision, last.cursor_created_at, last.id]) : null,
+    };
+  });
+}
 
-  const last = rows[limit - 1];
-  const nextCursor = rows.length > limit
-    ? Buffer.from(JSON.stringify([1, scope, last.cursor_created_at, last.id])).toString("base64url")
-    : null;
-  return { items: rows.slice(0, limit).map(mapMessage).map(publicMessage), nextCursor };
+export function listChatSearchSenders({ userId, threadId, q, cursor, limit }) {
+  const scope = cursorScope("senders", userId, threadId, q);
+  return withSearchSnapshot(userId, threadId, async (connection, thread, revision) => {
+    if (thread.kind !== "group") throw new HttpError(404, "Thread not found");
+    const after = decode(cursor, senderCursor, scope);
+    validateGeneration(after, revision);
+    const rows = await connection.query(
+      `SELECT s.sender_id, s.sender_name FROM (
+        SELECT DISTINCT ON (${senderIdSql}) ${senderIdSql} AS sender_id, m.sender_name
+        FROM chat_messages m WHERE ${visibleMessages}
+          AND m.sender_type = 'user' AND ${senderIdSql} ~ ?
+          AND btrim(m.sender_name) <> ''
+          ${after ? `AND ${senderIdSql} > ?` : ""}
+        ORDER BY ${senderIdSql}, m.created_at DESC, m.id DESC
+      ) s
+      ${q ? "WHERE strpos(lower(s.sender_name), lower(?::text)) > 0" : ""}
+      ORDER BY s.sender_id LIMIT ?`,
+      [thread.id, revision, userId, uuidPattern, ...(after ? [after[1]] : []), ...(q ? [q] : []), limit + 1],
+    );
+    return {
+      items: rows.slice(0, limit).map(row => ({
+        userId: row.sender_id,
+        displayName: row.sender_name,
+      })),
+      nextCursor: rows.length > limit ? encode([2, scope, revision, rows[limit - 1].sender_id]) : null,
+    };
+  });
 }

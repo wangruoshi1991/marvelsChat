@@ -1,6 +1,7 @@
-import React, { useLayoutEffect, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Modal, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ApplicantGroupJoinSheet } from '../features/messages/ApplicantGroupJoinSheet';
 import { MessageActionSheet } from '../features/messages/MessageActionSheet';
 import {
   ChatThread,
@@ -60,6 +61,10 @@ type AppModalsProps = {
   ) => Promise<void>;
   onStartChat: () => void;
   onCreateGroup: () => void;
+  groupJoin: { code?: string } | null;
+  onCloseGroupJoin: () => void;
+  onOpenGroupJoinRequests: () => void;
+  onOpenApprovedGroupThread: (threadId: string) => Promise<void>;
   onRequestMessageQRCodeScan: () => void;
   onConsumePendingScanRequest: () => void;
   onToast: (message: string) => void;
@@ -86,11 +91,22 @@ export function AppModals({
   onOpenFriendThread,
   onStartChat,
   onCreateGroup,
+  groupJoin,
+  onCloseGroupJoin,
+  onOpenGroupJoinRequests,
+  onOpenApprovedGroupThread,
   onRequestMessageQRCodeScan,
   onConsumePendingScanRequest,
   onToast,
 }: AppModalsProps) {
   const reduceMotion = useReduceMotion();
+  const groupJoinConfirmationBack = useRef<(() => void) | undefined>(undefined);
+  const rememberGroupJoinConfirmationBack = useCallback(
+    (cancel?: () => void) => {
+      groupJoinConfirmationBack.current = cancel;
+    },
+    [],
+  );
   const [presentedRoute, setPresentedRoute] = useState<ModalRoute>(null);
   useLayoutEffect(() => {
     setPresentedRoute(null);
@@ -228,25 +244,27 @@ export function AppModals({
         visible={modalRoute === 'create-group'}
         onShow={() => setPresentedRoute('create-group')}
         onRequestClose={onCloseModal}
-        animationType="slide"
-        presentationStyle="pageSheet"
+        animationType={reduceMotion ? 'none' : 'fade'}
+        presentationStyle="fullScreen"
       >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          <GroupChatCreateScreen
-            token={session.token}
-            palette={resolveMessagePalette(palette)}
-            language={session.language}
-            onBack={onCloseModal}
-            onActionError={onToast}
-            onCreated={result => {
-              onCloseModal();
-              onOpenThread({ ...result.thread, messages: result.messages });
-            }}
-          />
-          {modalRoute === 'create-group' ? callOverlay : null}
-        </SafeAreaView>
+        <SafeAreaProvider>
+          <SafeAreaView
+            style={[styles.safeArea, { backgroundColor: palette.background }]}
+          >
+            <GroupChatCreateScreen
+              token={session.token}
+              palette={resolveMessagePalette(palette)}
+              language={session.language}
+              onBack={onCloseModal}
+              onActionError={onToast}
+              onCreated={result => {
+                onCloseModal();
+                onOpenThread({ ...result.thread, messages: result.messages });
+              }}
+            />
+            {modalRoute === 'create-group' ? callOverlay : null}
+          </SafeAreaView>
+        </SafeAreaProvider>
       </Modal>
 
       <Modal
@@ -297,6 +315,40 @@ export function AppModals({
       </Modal>
 
       <Modal
+        visible={modalRoute === 'group-join' && groupJoin !== null}
+        onShow={() => setPresentedRoute('group-join')}
+        onRequestClose={() => {
+          const cancelConfirmation = groupJoinConfirmationBack.current;
+          if (cancelConfirmation) cancelConfirmation();
+          else onCloseGroupJoin();
+        }}
+        animationType={reduceMotion ? 'none' : 'fade'}
+        presentationStyle="fullScreen"
+      >
+        <SafeAreaProvider>
+          <SafeAreaView
+            style={[
+              styles.safeArea,
+              { backgroundColor: resolvedSearchPalette.background },
+            ]}
+          >
+            {modalRoute === 'group-join' && groupJoin ? (
+              <ApplicantGroupJoinSheet
+                token={session.token}
+                palette={resolvedSearchPalette}
+                language={session.language}
+                code={groupJoin.code}
+                onClose={onCloseGroupJoin}
+                onOpenThread={onOpenApprovedGroupThread}
+                onConfirmationBackChange={rememberGroupJoinConfirmationBack}
+              />
+            ) : null}
+            {modalRoute === 'group-join' ? callOverlay : null}
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </Modal>
+
+      <Modal
         visible={modalRoute === 'message-actions'}
         onShow={() => setPresentedRoute('message-actions')}
         onRequestClose={onCloseModal}
@@ -314,6 +366,11 @@ export function AppModals({
             onStartChat={onStartChat}
             onCreateGroup={onCreateGroup}
             onScanQRCode={onRequestMessageQRCodeScan}
+            onOpenGroupJoinRequests={
+              session.chatGroupJoinApprovalEnabled
+                ? onOpenGroupJoinRequests
+                : undefined
+            }
           />
           {modalRoute === 'message-actions' ? callOverlay : null}
         </View>

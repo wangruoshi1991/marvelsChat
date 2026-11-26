@@ -1,5 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react';
 import {
+  BackHandler,
+  Keyboard,
+  KeyboardMetrics,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -9,7 +18,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ArrowLeft, ArrowUpRight } from 'lucide-react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ArrowLeft, ArrowUpRight, X } from 'lucide-react-native';
 import { Palette } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {
@@ -20,6 +30,8 @@ import {
 } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 import { workspacePalette } from '../../shared/workspacePalette';
+import { isV6Palette } from '../../shared/v6Palette';
+import { xunPalette } from '../../shared/xunPalette';
 import {
   AIAssistObjectReference,
   AIAssistScene,
@@ -32,22 +44,20 @@ import {
 import { persistentAssistReference } from './assistContext';
 import { ContextReference } from './AIInteraction';
 import { AIContextReference } from '../../models/aiTask';
+import { MiaoShortcutCard } from '../miao/MiaoShortcutCard';
+import { androidKeyboardOverlap } from '../messages/keyboardGeometry';
 
-export function AIRequestComposer({
-  palette,
-  language,
-  token,
-  draft,
-  scene,
-  context,
-  references = [],
-  onRemoveReference,
-  onRemoveContext,
-  onChangeDraft,
-  onClose,
-  onContinue,
-  recovery,
-}: {
+export function requestComposerPalette(palette: Palette, miaoCard: boolean) {
+  return miaoCard && isV6Palette(palette)
+    ? xunPalette(palette)
+    : workspacePalette(palette);
+}
+
+export type AIRequestComposerHandle = {
+  dismissAndroidKeyboard: () => boolean;
+};
+
+type AIRequestComposerProps = {
   palette: Palette;
   language: Language;
   token?: string;
@@ -61,10 +71,80 @@ export function AIRequestComposer({
   onClose: () => void;
   onContinue: (draft: string) => boolean | Promise<boolean>;
   recovery?: React.ReactNode;
-}) {
-  const colors = workspacePalette(palette);
+  presentation?: 'miaoCard';
+};
+
+export const AIRequestComposer = forwardRef<
+  AIRequestComposerHandle,
+  AIRequestComposerProps
+>(function AIRequestComposerView(
+  {
+    palette,
+    language,
+    token,
+    draft,
+    scene,
+    context,
+    references = [],
+    onRemoveReference,
+    onRemoveContext,
+    onChangeDraft,
+    onClose,
+    onContinue,
+    recovery,
+    presentation,
+  },
+  ref,
+) {
+  const miaoCard = presentation === 'miaoCard';
+  const colors = requestComposerPalette(palette, miaoCard);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const requestFrame = useRef<View>(null);
+  const androidKeyboardFrame = useRef<KeyboardMetrics | undefined>(undefined);
+  const [androidInset, setAndroidInset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || miaoCard) return;
+    let measurement = 0;
+    const measure = (metrics: KeyboardMetrics | undefined) => {
+      androidKeyboardFrame.current = metrics;
+      const frame = requestFrame.current;
+      const request = ++measurement;
+      if (!metrics || !frame) {
+        setAndroidInset(0);
+        return;
+      }
+      frame.measureInWindow((_x, y, _width, height) => {
+        if (request === measurement)
+          setAndroidInset(androidKeyboardOverlap(metrics, y + height));
+      });
+    };
+    const show = Keyboard.addListener('keyboardDidShow', event =>
+      measure(event.endCoordinates),
+    );
+    const hide = Keyboard.addListener('keyboardDidHide', () =>
+      measure(undefined),
+    );
+    measure(Keyboard.metrics());
+    return () => {
+      measurement += 1;
+      androidKeyboardFrame.current = undefined;
+      show.remove();
+      hide.remove();
+    };
+  }, [miaoCard]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      dismissAndroidKeyboard: () => {
+        if (Platform.OS !== 'android' || !androidKeyboardFrame.current)
+          return false;
+        Keyboard.dismiss();
+        return true;
+      },
+    }),
+    [],
+  );
   const alive = useRef(true);
   const submitting = useRef(false);
   useEffect(() => {
@@ -77,39 +157,72 @@ export function AIRequestComposer({
   const reference = context ? persistentAssistReference(context) : null;
   const message = buildAssistMessage(draft, scene, context, language);
   const tooLong = message.length > assistMessageLimit;
-  return (
-    <KeyboardAvoidingView
-      style={[s.screen, { backgroundColor: colors.background }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+  const closeButton = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={
+        miaoCard
+          ? textFor(language, '关闭需求面板', 'Close request panel')
+          : textFor(language, '收起需求草稿', 'Close request draft')
+      }
+      onPress={onClose}
+      style={miaoCard ? s.cardClose : s.back}
     >
-      <View style={[s.header, { borderBottomColor: colors.border }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={textFor(
-            language,
-            '收起需求草稿',
-            'Close request draft',
-          )}
-          onPress={onClose}
-          style={s.back}
-        >
-          <ArrowLeft size={22} color={colors.text} />
-        </Pressable>
+      {miaoCard ? (
+        <View style={[s.closeCircle, { backgroundColor: colors.soft }]}>
+          <X size={17} color={colors.text} />
+        </View>
+      ) : (
+        <ArrowLeft size={22} color={colors.text} />
+      )}
+    </Pressable>
+  );
+  const form = (
+    <>
+      <View
+        style={
+          miaoCard
+            ? s.cardHeader
+            : [s.header, { borderBottomColor: colors.border }]
+        }
+      >
+        {miaoCard ? null : closeButton}
         <Text
           accessibilityRole="header"
           style={[
             workspaceTokens.typography.heading,
             s.title,
+            miaoCard && s.cardTitle,
             { color: colors.text },
           ]}
         >
-          {textFor(language, '说说你想做的事', 'What would you like to do?')}
+          {textFor(
+            language,
+            miaoCard ? '告诉我，你想做什么' : '说说你想做的事',
+            'What would you like to do?',
+          )}
         </Text>
+        {miaoCard ? closeButton : null}
       </View>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={s.content}
+        style={miaoCard ? s.cardScroll : undefined}
+        contentContainerStyle={miaoCard ? s.cardContent : s.content}
       >
+        {miaoCard ? (
+          <Text
+            style={[
+              workspaceTokens.typography.body,
+              { color: colors.secondaryText },
+            ]}
+          >
+            {textFor(
+              language,
+              '写下你的想法，再交给 Agent 帮你安排。',
+              'Write down your idea and let the agent help you plan it.',
+            )}
+          </Text>
+        ) : null}
         {recovery}
         {summary ? (
           <WorkspacePanel palette={colors}>
@@ -165,11 +278,19 @@ export function AIRequestComposer({
         <TextInput
           testID="miao-request-input"
           accessibilityLabel={textFor(language, '需求草稿', 'Request draft')}
-          placeholder={textFor(
-            language,
-            '输入需求，或修改刚才说的话…',
-            'Describe your request, or edit your transcript…',
-          )}
+          placeholder={
+            miaoCard
+              ? textFor(
+                  language,
+                  '例如：帮我约小满周六吃饭',
+                  'For example, help me arrange dinner with Xiaoman on Saturday',
+                )
+              : textFor(
+                  language,
+                  '输入需求，或修改刚才说的话…',
+                  'Describe your request, or edit your transcript…',
+                )
+          }
           placeholderTextColor={colors.secondaryText}
           value={draft}
           onChangeText={text => {
@@ -178,11 +299,19 @@ export function AIRequestComposer({
           }}
           multiline
           editable={!busy}
-          autoFocus={!context}
+          autoFocus={miaoCard || !context}
           maxLength={
             draft.length > assistMessageLimit ? undefined : assistMessageLimit
           }
-          style={[s.input, { color: colors.text }]}
+          style={[
+            s.input,
+            { color: colors.text },
+            miaoCard && s.cardInput,
+            miaoCard && {
+              backgroundColor: colors.input,
+              borderColor: colors.mint,
+            },
+          ]}
         />
         {tooLong ? (
           <WorkspaceState
@@ -196,26 +325,43 @@ export function AIRequestComposer({
           />
         ) : null}
       </ScrollView>
-      <View style={s.footer}>
+      <View style={miaoCard ? s.cardFooter : s.footer}>
         {error ? (
           <WorkspaceState palette={colors} tone="error" title={error} />
         ) : null}
-        <Text
-          style={[
-            workspaceTokens.typography.caption,
-            { color: colors.secondaryText },
-          ]}
-        >
-          {textFor(
-            language,
-            '妙管家会按需邀请你的 AI 伙伴协作。',
-            'Butler will involve your AI partners as needed.',
-          )}
-        </Text>
+        {miaoCard ? null : (
+          <Text
+            style={[
+              workspaceTokens.typography.caption,
+              { color: colors.secondaryText },
+            ]}
+          >
+            {reference?.kind === 'chat-image'
+              ? textFor(
+                  language,
+                  '发送后，妙管家会读取这张图片来回答。',
+                  'After you send, Butler will use this image to answer.',
+                )
+              : textFor(
+                  language,
+                  '妙管家会按需邀请你的 AI 伙伴协作。',
+                  'Butler will involve your AI partners as needed.',
+                )}
+          </Text>
+        )}
         <WorkspaceButton
           palette={colors}
-          label={textFor(language, '交给妙管家', 'Review with Butler')}
-          icon={<ArrowUpRight color={colors.surface} size={19} />}
+          label={
+            miaoCard
+              ? textFor(language, '理解并安排', 'Understand and plan')
+              : textFor(language, '交给妙管家', 'Review with Butler')
+          }
+          icon={
+            miaoCard ? undefined : (
+              <ArrowUpRight color={colors.surface} size={19} />
+            )
+          }
+          style={miaoCard ? s.cardButton : undefined}
           disabled={!draft.trim() || tooLong || busy}
           busy={busy}
           onPress={async () => {
@@ -251,7 +397,79 @@ export function AIRequestComposer({
           }}
         />
       </View>
+    </>
+  );
+  if (miaoCard) {
+    return (
+      <MiaoKeyboardCard palette={palette} onClose={onClose}>
+        {form}
+      </MiaoKeyboardCard>
+    );
+  }
+  return (
+    <KeyboardAvoidingView
+      style={[s.screen, { backgroundColor: colors.background }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <View
+        ref={requestFrame}
+        collapsable={false}
+        testID="ai-request-keyboard-frame"
+        style={[
+          s.screen,
+          androidInset ? { paddingBottom: androidInset } : undefined,
+        ]}
+      >
+        {form}
+      </View>
     </KeyboardAvoidingView>
+  );
+});
+
+function MiaoKeyboardCard({
+  children,
+  onClose,
+  palette,
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+  palette: Palette;
+}) {
+  const { top } = useSafeAreaInsets();
+  useEffect(() => {
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => back.remove();
+  }, [onClose]);
+
+  return (
+    <View style={s.cardLayer} accessibilityViewIsModal>
+      <Pressable
+        accessible={false}
+        importantForAccessibility="no"
+        onPress={onClose}
+        style={s.scrim}
+      />
+      <KeyboardAvoidingView
+        style={s.screen}
+        pointerEvents="box-none"
+        behavior={Platform.OS === 'ios' ? 'height' : undefined}
+        keyboardVerticalOffset={top}
+      >
+        <View pointerEvents="box-none" style={s.cardBounds}>
+          <MiaoShortcutCard
+            palette={palette}
+            onAccessibilityEscape={onClose}
+            testID="miao-keyboard-card"
+            style={s.card}
+          >
+            {children}
+          </MiaoShortcutCard>
+        </View>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 const s = StyleSheet.create({
@@ -283,4 +501,53 @@ const s = StyleSheet.create({
     textAlignVertical: 'top',
   },
   footer: { padding: workspaceTokens.space.lg, gap: workspaceTokens.space.md },
+  cardLayer: { ...StyleSheet.absoluteFill, zIndex: 3 },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(6,8,16,0.28)' },
+  cardBounds: { flex: 1, marginBottom: workspaceTokens.space.sm },
+  card: {
+    maxHeight: '100%',
+    paddingVertical: workspaceTokens.space.md,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: workspaceTokens.space.xl,
+    paddingRight: workspaceTokens.space.md,
+  },
+  cardTitle: { fontSize: 22, lineHeight: 30, fontWeight: '700' },
+  cardClose: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  closeCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardScroll: { flexGrow: 0, flexShrink: 1 },
+  cardContent: {
+    paddingHorizontal: workspaceTokens.space.xl,
+    paddingTop: workspaceTokens.space.sm,
+    paddingBottom: workspaceTokens.space.sm,
+    gap: workspaceTokens.space.md,
+  },
+  cardInput: {
+    flexGrow: 0,
+    minHeight: 96,
+    fontSize: 15,
+    lineHeight: 22,
+    padding: workspaceTokens.space.md,
+    borderRadius: 16,
+    borderWidth: 2,
+  },
+  cardFooter: {
+    paddingHorizontal: workspaceTokens.space.xl,
+    paddingTop: workspaceTokens.space.sm,
+    gap: workspaceTokens.space.sm,
+  },
+  cardButton: { minHeight: 44, borderRadius: 12 },
 });

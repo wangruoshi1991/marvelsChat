@@ -2,6 +2,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
   ContactRound,
+  ClipboardCheck,
   MessageCirclePlus,
   UsersRound,
 } from 'lucide-react-native';
@@ -32,6 +33,7 @@ export function MessageActionSheet({
   onStartChat,
   onCreateGroup,
   onScanQRCode,
+  onOpenGroupJoinRequests,
 }: {
   palette: Palette;
   anchorTop?: number;
@@ -41,6 +43,7 @@ export function MessageActionSheet({
   onStartChat: () => void;
   onCreateGroup: () => void;
   onScanQRCode: () => void;
+  onOpenGroupJoinRequests?: () => void;
 }) {
   const xunTheme = isXunPalette(palette);
   // The V15 prototype omits the pull hint while state 04 is open. The
@@ -105,11 +108,26 @@ export function MessageActionSheet({
           icon={ContactRound}
           symbol="card"
           palette={palette}
-          title={textFor(language, '扫描名片', 'Scan card')}
+          title={
+            onOpenGroupJoinRequests
+              ? textFor(language, '扫一扫', 'Scan QR code')
+              : textFor(language, '扫描名片', 'Scan card')
+          }
           onPress={onScanQRCode}
           xunTheme={xunTheme}
-          last
+          last={!onOpenGroupJoinRequests}
         />
+        {onOpenGroupJoinRequests ? (
+          <ActionSheetRow
+            icon={ClipboardCheck}
+            symbol="check"
+            palette={palette}
+            title={textFor(language, '入群申请', 'Join requests')}
+            onPress={onOpenGroupJoinRequests}
+            xunTheme={xunTheme}
+            last
+          />
+        ) : null}
       </View>
     </View>
   );
@@ -179,11 +197,11 @@ function ActionSheetRow({
   );
 }
 
-type XunMenuSymbol = 'dot' | 'phone' | 'card';
+const xunMenuGlyphs = { dot: '●', phone: '☏', card: '▣', check: '✓' };
+type XunMenuSymbol = keyof typeof xunMenuGlyphs;
 
-/** The V15 prototype uses these compact glyphs for the three new actions. */
 function XunMenuIcon({ symbol }: { symbol: XunMenuSymbol }) {
-  const glyph = symbol === 'dot' ? '●' : symbol === 'phone' ? '☏' : '▣';
+  const glyph = xunMenuGlyphs[symbol];
   return (
     <Text accessibilityElementsHidden style={styles.xunActionSheetSymbol}>
       {glyph}

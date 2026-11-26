@@ -1816,11 +1816,3 @@ export function ProductsPage({ user: providedUser }) {
     </>
   );
 }
-export function PublishingPages({ resource, user }) {
-  return resource === "products" ? (
-    <ProductsPage user={user} />
-  ) : (
-    <AgentReleasesPage user={user} />
-  );
-}
-export default PublishingPages;

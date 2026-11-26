@@ -5,6 +5,7 @@ export type ModalRoute =
   | 'delete-account'
   | 'qr-code'
   | 'message-actions'
+  | 'group-join'
   | 'create-group'
   | 'search'
   | 'public-profile'

@@ -1,29 +1,49 @@
-import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
-  Bot,
   Captions,
+  ChevronLeft,
   Copy,
   Download,
+  Ellipsis,
   Eye,
   FileText,
   Forward,
   Languages,
   ListChecks,
+  Pin,
+  PinOff,
   RefreshCw,
   Share2,
+  ShieldOff,
   Trash2,
   Undo2,
 } from 'lucide-react-native';
 
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
-import { MessageInlineAction } from '../../shared/ui';
+import { isLightPalette, Palette } from '../../shared/theme';
+import { MessageInlineAction, type IconComponent } from '../../shared/ui';
 import { ChatMessage, Language } from '../session/useMiaoxunSession';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
+import { isChatLocationAttachment } from '../../services/chatLocation';
+import {
+  messageMenuHeight,
+  messageMenuMinimumTargetSize,
+} from './messageMenuGeometry';
+
+type MenuAction = {
+  icon: IconComponent;
+  title: string;
+  onPress: () => void;
+  danger?: boolean;
+};
+
+const actionGap = 2;
+const actionPadding = 4;
+const overflowPadding = 3;
 
 export function ChatMessageMenu({
   palette,
@@ -37,6 +57,9 @@ export function ChatMessageMenu({
   onReply,
   onDeleteMessage,
   onRecallMessage,
+  onModerateRecall,
+  pinAction,
+  onGroupPin,
   onActionMessage,
   onViewAttachments,
   onPreviewAttachment,
@@ -46,7 +69,6 @@ export function ChatMessageMenu({
   onSelectMessages,
   onTranslate,
   onTranscribe,
-  onAskButler,
   translationVisible = false,
   transcriptionVisible = false,
 }: {
@@ -60,16 +82,21 @@ export function ChatMessageMenu({
     arrowPlacement: 'top' | 'bottom';
     anchored?: boolean;
     menuWidth?: number;
-    maxHeight?: number;
-    bottom?: number;
+    height?: number;
+    viewportHeight?: number;
+    anchorSpace?: number;
+    fontScale?: number;
   };
   arrowLeft: number;
   canRecall: boolean;
   onClose: () => void;
   attachmentId?: string;
   onReply: (message: ChatMessage) => void;
-  onDeleteMessage: (messageId: string) => void | Promise<void>;
+  onDeleteMessage: (messageId: string) => void;
   onRecallMessage: (messageId: string) => void | Promise<void>;
+  onModerateRecall?: (message: ChatMessage) => void;
+  pinAction?: 'set' | 'clear';
+  onGroupPin?: (message: ChatMessage) => void;
   onActionMessage: (message: string) => void;
   onViewAttachments?: (message: ChatMessage, attachmentId?: string) => void;
   onPreviewAttachment?: (attachment: ChatAttachmentDTO) => void;
@@ -79,14 +106,18 @@ export function ChatMessageMenu({
   onSelectMessages?: (message: ChatMessage) => void;
   onTranslate?: (message: ChatMessage) => void;
   onTranscribe?: (message: ChatMessage) => void;
-  onAskButler?: (message: ChatMessage) => void;
   translationVisible?: boolean;
   transcriptionVisible?: boolean;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const hasText =
     selectedMessage.content.trim().length > 0 &&
-    selectedMessage.content !== chatVoiceMessageContent;
+    selectedMessage.content !== chatVoiceMessageContent &&
+    !(
+      ['[位置]', '[Location]'].includes(selectedMessage.content.trim()) &&
+      Array.isArray(selectedMessage.metadata?.attachments) &&
+      selectedMessage.metadata.attachments.some(isChatLocationAttachment)
+    );
   const isFailed = selectedMessage.localStatus === 'failed';
   const attachments =
     !selectedMessage.deletedAt &&
@@ -110,18 +141,215 @@ export function ChatMessageMenu({
     onClose();
     action(selectedMessage);
   };
-  const divider = (
-    <View
-      importantForAccessibility="no"
-      style={[menuStyles.divider, { backgroundColor: palette.border }]}
-    />
+  const actionScope = JSON.stringify([selectedMessage.id, attachmentId]);
+  const [expandedScope, setExpandedScope] = useState<string>();
+  const toolbarRef = useRef<ScrollView>(null);
+  const primaryActions: MenuAction[] = [];
+  const secondaryActions: MenuAction[] = [];
+  if (canReply) {
+    primaryActions.push({
+      icon: Undo2,
+      title: t('回复', 'Reply'),
+      onPress: () => {
+        onReply(selectedMessage);
+        onClose();
+      },
+    });
+    if (hasText) {
+      primaryActions.push({
+        icon: Copy,
+        title: t('复制', 'Copy'),
+        onPress: () => {
+          Clipboard.setString(selectedMessage.content);
+          onActionMessage(t('消息已复制', 'Message copied'));
+          onClose();
+        },
+      });
+    }
+    if (onForward)
+      primaryActions.push({
+        icon: Forward,
+        title: t('转发', 'Forward'),
+        onPress: () => run(onForward),
+      });
+  }
+  if (onSelectMessages)
+    primaryActions.push({
+      icon: ListChecks,
+      title: t('多选', 'Select'),
+      onPress: () => run(onSelectMessages),
+    });
+  primaryActions.push({
+    icon: Trash2,
+    title: t('删除', 'Delete'),
+    danger: true,
+    onPress: () => {
+      onClose();
+      onDeleteMessage(selectedMessage.id);
+    },
+  });
+  if (canReply && canRecall)
+    secondaryActions.push({
+      icon: RefreshCw,
+      title: t('撤回', 'Recall'),
+      danger: true,
+      onPress: () => {
+        onClose();
+        Promise.resolve(onRecallMessage(selectedMessage.id)).catch(error => {
+          onActionMessage(
+            error instanceof Error
+              ? error.message
+              : t('撤回失败', 'Recall failed'),
+          );
+        });
+      },
+    });
+  if (canReply && pinAction && onGroupPin)
+    secondaryActions.push({
+      icon: pinAction === 'clear' ? PinOff : Pin,
+      title:
+        pinAction === 'clear' ? t('取消置顶', 'Unpin') : t('置顶消息', 'Pin'),
+      onPress: () => run(onGroupPin),
+    });
+  if (canReply && onModerateRecall)
+    secondaryActions.push({
+      icon: ShieldOff,
+      title: t('管理撤回', 'Moderator recall'),
+      danger: true,
+      onPress: () => run(onModerateRecall),
+    });
+  if (imageAttachment && onViewAttachments)
+    secondaryActions.push({
+      icon: Eye,
+      title: t('查看图片', 'View images'),
+      onPress: () => {
+        onViewAttachments(selectedMessage, imageAttachment.id);
+        onClose();
+      },
+    });
+  if (imageAttachment && onSaveAttachment)
+    secondaryActions.push({
+      icon: Download,
+      title: t('保存图片', 'Save image'),
+      onPress: () => {
+        onSaveAttachment(imageAttachment);
+        onClose();
+      },
+    });
+  if (fileAttachment && onPreviewAttachment)
+    secondaryActions.push({
+      icon: FileText,
+      title: t('预览文件', 'Preview file'),
+      onPress: () => {
+        onPreviewAttachment(fileAttachment);
+        onClose();
+      },
+    });
+  if (canReply && hasText && onTranslate)
+    secondaryActions.push({
+      icon: Languages,
+      title: translationVisible
+        ? t('收起译文', 'Hide translation')
+        : t('翻译', 'Translate'),
+      onPress: () => run(onTranslate),
+    });
+  if (canReply && hasVoice && onTranscribe)
+    secondaryActions.push({
+      icon: Captions,
+      title: transcriptionVisible
+        ? t('收起转写', 'Hide transcription')
+        : t('转文字', 'Transcribe'),
+      onPress: () => run(onTranscribe),
+    });
+  if (canReply && hasText && onShare)
+    secondaryActions.push({
+      icon: Share2,
+      title: t('分享', 'Share'),
+      onPress: () => run(onShare),
+    });
+  const menuWidth = position.menuWidth ?? 320;
+  const menuHeight = position.height ?? messageMenuHeight;
+  const fontScale = position.fontScale ?? 1;
+  const minimumActionWidth = Math.ceil(56 + (fontScale - 1) * 28);
+  const overflowWidth = Math.min(
+    minimumActionWidth,
+    Math.max(
+      messageMenuMinimumTargetSize,
+      Math.floor(menuWidth / 2) - overflowPadding,
+    ),
   );
-  const hasSecondaryActions =
-    (hasText && onTranslate) ||
-    onAskButler ||
-    (hasVoice && onTranscribe) ||
-    (imageAttachment && (onViewAttachments || onSaveAttachment)) ||
-    (fileAttachment && onPreviewAttachment);
+  const contentWidth = menuWidth - 2 - actionPadding * 2;
+  const withOverflow =
+    secondaryActions.length > 0 ||
+    minimumActionWidth * primaryActions.length +
+      actionGap * (primaryActions.length - 1) >
+      contentWidth;
+  const actionsWidth = withOverflow
+    ? contentWidth - overflowWidth - overflowPadding - StyleSheet.hairlineWidth
+    : contentWidth;
+  const visibleCount = Math.max(
+    1,
+    Math.floor((actionsWidth + actionGap) / (minimumActionWidth + actionGap)),
+  );
+  secondaryActions.unshift(...primaryActions.splice(visibleCount));
+  const hasSecondaryActions = secondaryActions.length > 0;
+  const expanded = hasSecondaryActions && expandedScope === actionScope;
+  const menuActions = expanded ? secondaryActions : primaryActions;
+  const viewportHeight = position.viewportHeight ?? 320;
+  const gridColumns = Math.max(
+    1,
+    Math.min(
+      fontScale >= 1.5 ? 2 : 3,
+      Math.floor(
+        (actionsWidth + actionGap) / (messageMenuMinimumTargetSize + actionGap),
+      ),
+    ),
+  );
+  const rowHeight = messageMenuHeight + Math.ceil((fontScale - 1) * 28);
+  const gridHeightLimit = position.anchorSpace ?? viewportHeight - 16;
+  const expandedHeight =
+    Math.ceil(menuActions.length / gridColumns) * rowHeight + 8;
+  const useGrid =
+    expanded &&
+    actionsWidth >= messageMenuMinimumTargetSize &&
+    expandedHeight <= gridHeightLimit;
+  const scrollsHorizontally = expanded && !useGrid;
+  const panelHeight = useGrid ? expandedHeight : menuHeight;
+  // Grow toward the selected side when possible, then fit within the viewport.
+  const expandedTop =
+    position.arrowPlacement === 'bottom'
+      ? position.y + menuHeight - panelHeight
+      : position.y;
+  const panelTop = useGrid
+    ? Math.max(8, Math.min(expandedTop, viewportHeight - panelHeight - 8))
+    : position.y;
+  const gridActionWidth = Math.floor(
+    (actionsWidth - actionGap * (gridColumns - 1)) / gridColumns,
+  );
+  const usableActionWidth = Math.max(
+    messageMenuMinimumTargetSize,
+    actionsWidth,
+  );
+  const verticalInset = Math.max(
+    0,
+    (menuHeight - messageMenuMinimumTargetSize - 2) / 2,
+  );
+  const actionStyle = {
+    minWidth: Math.min(usableActionWidth, minimumActionWidth),
+    maxWidth: Math.min(usableActionWidth, Math.ceil(104 * fontScale)),
+    width: expanded ? undefined : minimumActionWidth,
+  };
+  const gridActionStyle = {
+    width: gridActionWidth,
+    maxWidth: gridActionWidth,
+    minWidth: 0,
+    minHeight: rowHeight,
+    flexGrow: 0,
+  };
+  const actionPalette = {
+    ...palette,
+    rose: isLightPalette(palette) ? '#ad2333' : '#ffa1ab',
+  };
   return (
     <View
       accessibilityViewIsModal
@@ -144,14 +372,14 @@ export function ChatMessageMenu({
             borderColor: palette.border,
             left: position.x,
             shadowColor: palette.shadow,
-            width: position.menuWidth ?? (position.isMine ? 284 : 220),
-            maxHeight: position.maxHeight,
-            top: position.bottom === undefined ? position.y : undefined,
-            bottom: position.bottom,
+            width: menuWidth,
+            height: panelHeight,
+            top: panelTop,
           },
         ]}
       >
-        {position.anchored !== false ? (
+        {position.anchored !== false &&
+        (!useGrid || panelTop === expandedTop) ? (
           <View
             pointerEvents="none"
             style={[
@@ -168,200 +396,60 @@ export function ChatMessageMenu({
           />
         ) : null}
         <ScrollView
-          contentContainerStyle={menuStyles.actions}
+          key={expanded ? 'secondary' : 'primary'}
+          ref={toolbarRef}
+          testID="chat-message-toolbar"
+          horizontal={!useGrid}
+          showsHorizontalScrollIndicator={scrollsHorizontally}
+          persistentScrollbar={scrollsHorizontally}
+          onLayout={
+            scrollsHorizontally
+              ? () => toolbarRef.current?.flashScrollIndicators()
+              : undefined
+          }
+          style={menuStyles.actionViewport}
+          contentContainerStyle={[
+            menuStyles.actions,
+            useGrid && menuStyles.grid,
+            { paddingVertical: Math.min(actionPadding, verticalInset) },
+          ]}
           keyboardShouldPersistTaps="always"
         >
-          {canReply ? (
+          {menuActions.map(action => (
             <MessageInlineAction
-              layout="row"
-              icon={Undo2}
-              title={textFor(language, '回复', 'Reply')}
-              palette={palette}
-              onPress={() => {
-                onReply(selectedMessage);
-                onClose();
-              }}
+              key={action.title}
+              palette={actionPalette}
+              style={useGrid ? gridActionStyle : actionStyle}
+              {...action}
             />
-          ) : null}
-          {hasText && canReply ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Copy}
-              title={textFor(language, '复制', 'Copy')}
-              palette={palette}
-              onPress={() => {
-                Clipboard.setString(selectedMessage.content);
-                onActionMessage(
-                  textFor(language, '消息已复制', 'Message copied'),
-                );
-                onClose();
-              }}
-            />
-          ) : null}
-          {canReply && hasText && onShare ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Share2}
-              title={t('分享', 'Share')}
-              palette={palette}
-              onPress={() => run(onShare)}
-            />
-          ) : null}
-          {canReply && onForward ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Forward}
-              title={t('转发', 'Forward')}
-              palette={palette}
-              onPress={() => run(onForward)}
-            />
-          ) : null}
-          {canReply && onSelectMessages ? (
-            <MessageInlineAction
-              layout="row"
-              icon={ListChecks}
-              title={t('多选', 'Select messages')}
-              palette={palette}
-              onPress={() => run(onSelectMessages)}
-            />
-          ) : null}
-          {canReply && hasSecondaryActions ? divider : null}
-          {canReply && hasText && onTranslate ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Languages}
-              title={
-                translationVisible
-                  ? t('收起译文', 'Hide translation')
-                  : t('翻译', 'Translate')
-              }
-              palette={palette}
-              onPress={() => run(onTranslate)}
-            />
-          ) : null}
-          {canReply && hasVoice && onTranscribe ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Captions}
-              title={
-                transcriptionVisible
-                  ? t('收起转写', 'Hide transcription')
-                  : t('转文字', 'Transcribe')
-              }
-              palette={palette}
-              onPress={() => run(onTranscribe)}
-            />
-          ) : null}
-          {imageAttachment && onViewAttachments ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Eye}
-              title={textFor(language, '查看图片', 'View images')}
-              accessibilityLabel={textFor(language, '查看图片', 'View images')}
-              palette={palette}
-              onPress={() => {
-                onViewAttachments(selectedMessage, imageAttachment.id);
-                onClose();
-              }}
-            />
-          ) : null}
-          {imageAttachment && onSaveAttachment ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Download}
-              title={textFor(language, '保存图片', 'Save image')}
-              accessibilityLabel={textFor(language, '保存图片', 'Save image')}
-              palette={palette}
-              onPress={() => {
-                onSaveAttachment(imageAttachment);
-                onClose();
-              }}
-            />
-          ) : null}
-          {fileAttachment && onPreviewAttachment ? (
-            <MessageInlineAction
-              layout="row"
-              icon={FileText}
-              title={textFor(language, '预览文件', 'Preview file')}
-              accessibilityLabel={textFor(language, '预览文件', 'Preview file')}
-              palette={palette}
-              onPress={() => {
-                onPreviewAttachment(fileAttachment);
-                onClose();
-              }}
-            />
-          ) : null}
-          {canReply && onAskButler ? (
-            <MessageInlineAction
-              layout="row"
-              icon={Bot}
-              title={t('妙讯工具', 'Miaoxun tools')}
-              palette={palette}
-              onPress={() => run(onAskButler)}
-            />
-          ) : null}
-          {canReply ? divider : null}
-          <MessageInlineAction
-            layout="row"
-            icon={Trash2}
-            title={textFor(language, '删除', 'Delete')}
-            palette={palette}
-            danger
-            onPress={() => {
-              const messageId = selectedMessage.id;
-              onClose();
-              Alert.alert(
-                textFor(language, '删除消息', 'Delete message'),
-                textFor(
-                  language,
-                  '仅从你的聊天记录中删除这条消息，无法恢复。',
-                  'Delete this message from your chat history. This cannot be undone.',
-                ),
-                [
-                  {
-                    text: textFor(language, '取消', 'Cancel'),
-                    style: 'cancel',
-                  },
-                  {
-                    text: textFor(language, '删除', 'Delete'),
-                    style: 'destructive',
-                    onPress: () => {
-                      Promise.resolve(onDeleteMessage(messageId)).catch(
-                        error => {
-                          onActionMessage(
-                            error instanceof Error
-                              ? error.message
-                              : textFor(language, '删除失败', 'Delete failed'),
-                          );
-                        },
-                      );
-                    },
-                  },
-                ],
-              );
-            }}
-          />
-          {canReply && canRecall ? (
-            <MessageInlineAction
-              layout="row"
-              icon={RefreshCw}
-              title={textFor(language, '撤回', 'Recall')}
-              palette={palette}
-              danger
-              onPress={() => {
-                const messageId = selectedMessage.id;
-                onClose();
-                Promise.resolve(onRecallMessage(messageId)).catch(error => {
-                  onActionMessage(
-                    error instanceof Error
-                      ? error.message
-                      : textFor(language, '撤回失败', 'Recall failed'),
-                  );
-                });
-              }}
-            />
-          ) : null}
+          ))}
         </ScrollView>
+        {hasSecondaryActions ? (
+          <View
+            style={[
+              menuStyles.overflow,
+              {
+                borderColor: palette.border,
+                marginVertical: Math.min(6, verticalInset),
+              },
+            ]}
+          >
+            <MessageInlineAction
+              icon={expanded ? ChevronLeft : Ellipsis}
+              title={expanded ? t('返回', 'Back') : t('其他', 'Other')}
+              accessibilityLabel={
+                expanded
+                  ? t('返回常用消息操作', 'Back to common message actions')
+                  : t('其他消息操作', 'Other message actions')
+              }
+              palette={actionPalette}
+              style={{ minWidth: overflowWidth, width: overflowWidth }}
+              onPress={() =>
+                setExpandedScope(expanded ? undefined : actionScope)
+              }
+            />
+          </View>
+        ) : null}
       </View>
     </View>
   );
@@ -369,16 +457,26 @@ export function ChatMessageMenu({
 
 const menuStyles = StyleSheet.create({
   panel: {
-    flexDirection: 'column',
-    minHeight: 0,
-    minWidth: 0,
-    paddingHorizontal: 0,
-    paddingVertical: 0,
+    elevation: 6,
   },
-  actions: { padding: 4 },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-    marginHorizontal: 8,
-    marginVertical: 2,
+  actionViewport: {
+    flex: 1,
+    minWidth: 0,
+  },
+  actions: {
+    alignItems: 'stretch',
+    flexGrow: 1,
+    gap: actionGap,
+    paddingHorizontal: actionPadding,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignContent: 'flex-start',
+  },
+  overflow: {
+    flexShrink: 0,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    paddingRight: overflowPadding,
   },
 });

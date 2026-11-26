@@ -176,14 +176,16 @@ integration("direct recall updates only the validated peer mirror and emits one 
   assert.equal(savedMirror.content, "");
   assert.equal(savedMirror.recalled_at.toISOString(), first.data.message.recalledAt);
   assert.equal((await stored(unrelated)).recalled_at, null);
-  assert.equal(realtime.length, 1);
-  assert.equal(realtime[0].userId, peer);
-  assert.equal(realtime[0].event.type, "thread.message.updated");
-  assert.equal(realtime[0].event.message.id, mirror.id);
-  assert.equal(realtime[0].event.message.metadata.senderUserId, owner);
-  assert.equal(realtime[0].event.message.userId, undefined);
-  assert.equal(realtime[0].event.message.metadata.source, undefined);
-  assert.equal(realtime[0].event.message.metadata.recalledByUserId, undefined);
+  assert.deepEqual(realtime.map(({ userId, event }) => [userId, event.type, event.message.id]), [
+    [owner, "thread.message.updated", original.id],
+    [peer, "thread.message.updated", mirror.id],
+  ]);
+  for (const { event: { message } } of realtime) {
+    assert.equal(message.metadata.senderUserId, owner);
+    assert.equal(message.userId, undefined);
+    assert.equal(message.metadata.source, undefined);
+    assert.equal(message.metadata.recalledByUserId, undefined);
+  }
 });
 
 integration("a reused peer client ID with a different original author is never recalled", async () => {
@@ -192,7 +194,9 @@ integration("a reused peer client ID with a different original author is never r
   const notMirror = await insertMessage({ userId: peer, threadId: peerThread, clientMessageId, metadata: { source: "direct", senderUserId: outsider } });
   assert.equal((await recall(input, directThread)).status, 200);
   assert.equal((await stored(notMirror)).recalled_at, null);
-  assert.equal(realtime.length, 0);
+  assert.deepEqual(realtime.map(({ userId, event }) => [userId, event.type, event.message.id]), [
+    [owner, "thread.message.updated", input],
+  ]);
 });
 
 integration("recall enforces the one-minute limit and refuses deleted or untracked inputs", async () => {

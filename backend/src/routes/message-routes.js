@@ -2,9 +2,10 @@ import crypto from "crypto";
 import { z } from "zod";
 import { getAgent, listAgents } from "../../../agents/registry.js";
 import { listRegisteredAgentsWithCatalogue } from "../agent-catalog-repository.js";
-import { assertAgentExecutionMode, runAgent } from "../agent-runtime.js";
+import { assertAgentExecutionMode, chatImageAIAvailable, runAgent } from "../agent-runtime.js";
 import { config } from "../config.js";
 import { HttpError } from "../http-error.js";
+import { chatHistoryQuerySchema, listChatHistory } from "../chat-message-history.js";
 import {
   requireChatContentContract,
   requireAIClientContract,
@@ -20,7 +21,7 @@ import {
   agentScopesMatchDeclaration,
   assertAgentProductEntitlement,
 } from "../ai-agent-access.js";
-import { resolveAIContextReferences } from "../ai-context.js";
+import { readAIChatImage, resolveAIContextReferences } from "../ai-context.js";
 import { getAITask } from "../ai-task-repository.js";
 import { submitAgentWorkspace } from "../agent-workspace-service.js";
 import { createWorkspaceDiscussionService } from "../workspace-discussion-service.js";
@@ -45,6 +46,7 @@ import { resolveCustomStickerForMessage } from "../custom-sticker-service.js";
 import { resolveChatAttachmentsForMessage } from "../chat-attachment-service.js";
 import { sendGroupMessage } from "../group-chat-repository.js";
 import { registerChatForwardRoutes } from "./chat-forward-routes.js";
+import { notifyMessageRevival, notifyThreadManagement, notifyThreadMessage } from "../thread-management-events.js";
 import { uiPreferenceService } from "../ui-preference-service.js";
 export {
   assertAgentAvailable,
@@ -54,13 +56,16 @@ import { mediaRetrievalRepository } from "../media-retrieval-default-service.js"
 import { listStationMediaAssetsByIdsForUser } from "../station-library-repository.js";
 import {
   addMessageToThreadOnce,
+  clearThreadHistoryForUser,
   completeAgentMessageOnce,
   deleteMessageForUser,
+  deleteMessagesForUser,
   getAgentResultForInput,
   getMessageByClientId,
   getMessageForUser,
   getThreadForUser,
   getThreadStateForUser,
+  hideThreadForUser,
   listMessagesForThreadSince,
   listMessagesForThreads,
   listAgentHistoryBeforeInput,
@@ -69,7 +74,7 @@ import {
   mirrorDirectMessageToPeer,
   recallMessageForUser,
   recordDiscardedUIAgentMessageReceipt,
-  setThreadMutedForUser,
+  setThreadPreferencesForUser,
 } from "../message-repository.js";
 import {
   createUsageEvent,
@@ -85,6 +90,17 @@ import {
 const defaultLogger = {
   error: (entry) => console.error(JSON.stringify(entry)),
 };
+const batchDeleteParams = z.object({ threadId: z.uuid() });
+const stateRevision = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const destructiveThreadBody = z.object({ baseRevision: stateRevision }).strict();
+const batchDeleteBody = z.object({
+  messageIds: z.array(z.uuid()).min(1).max(20).refine(
+    (ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length,
+    "Message IDs must be distinct",
+  ),
+}).strict();
+const recallBody = z.object({ mode: z.literal("moderation").optional() }).strict();
+
 const agentRuntimeFailureCode = "AGENT_RUNTIME_FAILED";
 const hour = 60 * 60 * 1000;
 const staleAgentMessageMs = Math.max(
@@ -222,6 +238,10 @@ export function registerMessageRoutes(
   },
 ) {
   registerChatForwardRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser });
+  const broadcastDeletedMessages = (userId, threadId, messageIds) => {
+    if (!messageIds.length) return;
+    sendRealtimeToUser(userId, { type: "thread.messages.deleted", threadId, messageIds });
+  };
   const discussWorkspace = createWorkspaceDiscussionService({
     runAgentRuntime,
   });
@@ -247,6 +267,23 @@ export function registerMessageRoutes(
         threadId: req.params.threadId,
         messageId: req.params.messageId,
         retrievalRepository,
+      });
+      res.json({ data });
+    }),
+  );
+
+  app.get(
+    "/api/threads/:threadId/messages/history",
+    (_req, res, next) => {
+      res.set("Cache-Control", "private, no-store");
+      next();
+    },
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const threadId = z.uuid().parse(req.params.threadId).toLowerCase();
+      const input = chatHistoryQuerySchema.parse(req.query);
+      const data = await listChatHistory({
+        userId: req.user.id, threadId, ...input, around: input.around?.toLowerCase(),
       });
       res.json({ data });
     }),
@@ -288,10 +325,12 @@ export function registerMessageRoutes(
     "/api/threads/:threadId/read",
     authenticate,
     asyncHandler(async (req, res) => {
-      const { readThrough } = z.object({
-        readThrough: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+      const { readThrough, baseRevision } = z.object({
+        readThrough: stateRevision.optional(),
+        baseRevision: stateRevision.optional(),
       }).strict().parse(req.body ?? {});
-      const state = await markThreadReadForUser(req.user.id, req.params.threadId, readThrough);
+      const { state, changed } = await markThreadReadForUser(req.user.id, req.params.threadId, readThrough, baseRevision);
+      if (changed) notifyThreadManagement(sendRealtimeToUser, req.user.id, req.params.threadId, state);
       res.json({ data: { ok: true, ...state } });
     }),
   );
@@ -300,29 +339,73 @@ export function registerMessageRoutes(
     "/api/threads/:threadId/preferences",
     authenticate,
     asyncHandler(async (req, res) => {
-      const preferences = threadPreferencesSchema.extend({
-        baseRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
-      }).parse(req.body);
-      const result = await setThreadMutedForUser(
+      const preferences = threadPreferencesSchema.parse(req.body);
+      const state = await setThreadPreferencesForUser(
         req.user.id,
         req.params.threadId,
-        preferences.muted,
-        preferences.baseRevision,
+        preferences,
       );
-      res.json({ data: result });
+      notifyThreadManagement(sendRealtimeToUser, req.user.id, req.params.threadId, state);
+      res.set("Cache-Control", "private, no-store").json({ data: state });
     }),
   );
+
+  for (const [action, mutate] of [
+    ["hide", hideThreadForUser],
+    ["clear-history", clearThreadHistoryForUser],
+  ]) {
+    app.post(
+      `/api/threads/:threadId/${action}`,
+      authenticate,
+      asyncHandler(async (req, res) => {
+        const threadId = z.uuid().parse(req.params.threadId).toLowerCase();
+        const { baseRevision } = destructiveThreadBody.parse(req.body);
+        const state = await mutate(req.user.id, threadId, baseRevision);
+        notifyThreadManagement(sendRealtimeToUser, req.user.id, threadId, state);
+        res.set("Cache-Control", "private, no-store").json({ data: state });
+      }),
+    );
+  }
 
   app.delete(
     "/api/threads/:threadId/messages/:messageId",
     authenticate,
     asyncHandler(async (req, res) => {
-      await deleteMessageForUser({
+      const removed = await deleteMessageForUser({
         userId: req.user.id,
         threadId: req.params.threadId,
         messageId: req.params.messageId,
       });
+      if (!removed.already_deleted && !removed.agent_id && (removed.kind === "direct" || removed.kind === "group")) {
+        broadcastDeletedMessages(req.user.id, removed.thread_id, [removed.id]);
+        if (removed.was_mention)
+          sendRealtimeToUser(req.user.id, { type: "threads.changed" });
+      }
       res.json({ data: { ok: true } });
+    }),
+  );
+
+  app.post(
+    "/api/threads/:threadId/messages/batch-delete",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { threadId } = batchDeleteParams.parse(req.params);
+      const { messageIds } = batchDeleteBody.parse(req.body);
+      const normalizedThreadId = threadId.toLowerCase();
+      const results = await deleteMessagesForUser({
+        userId: req.user.id,
+        threadId: normalizedThreadId,
+        messageIds: messageIds.map((id) => id.toLowerCase()),
+      });
+      const deletedIds = results.filter(({ status }) => status === "deleted").map(({ messageId }) => messageId);
+      broadcastDeletedMessages(req.user.id, normalizedThreadId, deletedIds);
+      if (results.some(result => result.wasMention))
+        sendRealtimeToUser(req.user.id, { type: "threads.changed" });
+      res.set("Cache-Control", "no-store").json({
+        data: {
+          results: results.map(({ status }, index) => ({ messageId: messageIds[index], status })),
+        },
+      });
     }),
   );
 
@@ -330,17 +413,23 @@ export function registerMessageRoutes(
     "/api/threads/:threadId/messages/:messageId/recall",
     authenticate,
     asyncHandler(async (req, res) => {
+      const { mode } = recallBody.parse(req.body === undefined ? {} : req.body);
       const result = await recallMessageForUser({
         userId: req.user.id,
         threadId: req.params.threadId,
         messageId: req.params.messageId,
+        mode,
       });
+      const mentionedUsers = new Set(result.mentionedUserIds);
+      const changedThreads = new Set(result.groupPinChangedUserIds);
       if (result.originalChanged) {
         sendRealtimeToUser(req.user.id, {
           type: "thread.message.updated",
           threadId: result.message.threadId,
           message: publicMessage(result.message),
         });
+        if (mentionedUsers.has(req.user.id))
+          changedThreads.add(req.user.id);
       }
       if (result.peerUserId && result.peerMessage) {
         sendRealtimeToUser(result.peerUserId, {
@@ -355,6 +444,8 @@ export function registerMessageRoutes(
           threadId: delivery.message.threadId,
           message: publicMessage(delivery.message),
         });
+        if (mentionedUsers.has(delivery.userId))
+          changedThreads.add(delivery.userId);
       }
       for (const delivery of result.quoteDeliveries || []) {
         sendRealtimeToUser(delivery.userId, {
@@ -363,6 +454,7 @@ export function registerMessageRoutes(
           message: publicMessage(delivery.message),
         });
       }
+      for (const userId of changedThreads) sendRealtimeToUser(userId, { type: "threads.changed" });
       res.json({ data: { message: publicMessage(result.message) } });
     }),
   );
@@ -371,13 +463,21 @@ export function registerMessageRoutes(
     "/api/threads/:threadId/messages",
     authenticate,
     asyncHandler(async (req, res) => {
-      const body = messageSchema.parse(req.body);
+      const parsed = messageSchema.safeParse(req.body);
+      if (!parsed.success) {
+        if (parsed.error.issues.some(issue => issue.path[0] === "mentions"))
+          throw new HttpError(400, "群聊提及的格式无效。", { code: "GROUP_MENTION_INVALID" });
+        throw parsed.error;
+      }
+      const body = parsed.data;
       const thread = await getThreadForUser(
         req.user.id,
         req.params.threadId,
         getOnlineUserIds(),
       );
       if (!thread) throw new HttpError(404, "Thread not found");
+      if (body.mentions?.length && (thread.kind !== "group" || thread.agentId))
+        throw new HttpError(400, "提及成员仅支持普通群聊。", { code: "GROUP_MENTION_UNSUPPORTED" });
       if (thread.agentId && body.stickerId) {
         throw new HttpError(400, "自定义表情仅支持普通聊天。", { code: "CUSTOM_STICKER_AGENT_UNSUPPORTED" });
       }
@@ -424,20 +524,19 @@ export function registerMessageRoutes(
           : null;
         const result = await sendGroupMessage({
           userId: req.user.id,
-          senderName: req.user.displayName,
           threadId: thread.id,
           content: body.content,
           clientMessageId,
           requestFingerprint,
+          mentions: body.mentions,
           metadata: { ...replyMetadata, ...(attachments.length ? { attachments } : {}), ...(sticker ? {sticker} : {}) },
         });
         if (!result.reused) {
+          notifyMessageRevival(sendRealtimeToUser, req.user.id, result.message);
           for (const delivery of result.deliveries) {
-            sendRealtimeToUser(delivery.userId, {
-              type: "thread.message",
-              threadId: delivery.message.threadId,
-              message: publicMessage(delivery.message),
-            });
+            notifyThreadMessage(sendRealtimeToUser, delivery.userId, delivery.message);
+            if (delivery.message.metadata.mentionedCurrentUser)
+              sendRealtimeToUser(delivery.userId, { type: "threads.changed" });
           }
         }
         return res.status(result.reused ? 200 : 201).json({
@@ -521,11 +620,7 @@ export function registerMessageRoutes(
               req.user.id,
             );
           if (peer?.created) {
-            sendRealtimeToUser(thread.peerUserId, {
-              type: "thread.message",
-              threadId: peer.message.threadId,
-              message: publicMessage(peer.message),
-            });
+            notifyThreadMessage(sendRealtimeToUser, thread.peerUserId, peer.message);
           }
         }
         const messages = [message];
@@ -560,7 +655,8 @@ export function registerMessageRoutes(
               metadata: {
                 provider: "runtime-error",
                 errorCode: agentRuntimeFailureCode,
-                ...(thread.agentId === "miaoxun-butler"
+                ...(thread.agentId === "miaoxun-butler" &&
+                  !message.metadata?.contextRefs?.some(ref => ref.kind === "chat-image")
                   ? {
                       butlerClarification: {
                         requestMessageIds: [
@@ -639,6 +735,13 @@ export function registerMessageRoutes(
         return existing.metadata?.specialistMessage
           ? specialist()
           : replay(existing);
+      const hasSelectedImage = body.contextRefs.some(ref => ref.kind === "chat-image");
+      if (hasSelectedImage) {
+        if (thread.agentId !== "miaoxun-butler" || body.contextRefs.length !== 1 || body.workspaceContext)
+          throw new HttpError(422, "妙讯管家每次只读取一张明确选中的聊天图片。", { code: "AI_CHAT_IMAGE_UNSUPPORTED" });
+        if (!chatImageAIAvailable())
+          throw new HttpError(503, "妙讯管家读图暂未启用。", { code: "AI_CHAT_IMAGE_UNAVAILABLE" });
+      }
       if (thread.agentId && thread.agentId !== "miaoxun-butler" && !isUIAgent)
         return specialist();
       if (body.butlerContextReset && thread.agentId !== "miaoxun-butler") {
@@ -806,6 +909,7 @@ export function registerMessageRoutes(
       });
       if (!userInsert.created) return replay(userInsert.message);
       const userMessage = userInsert.message;
+      notifyMessageRevival(sendRealtimeToUser, req.user.id, userMessage);
       const requestContinuation =
         thread.agentId === "miaoxun-butler"
           ? {
@@ -844,11 +948,7 @@ export function registerMessageRoutes(
             req.user.id,
           );
         if (peerMessage?.created) {
-          sendRealtimeToUser(thread.peerUserId, {
-            type: "thread.message",
-            threadId: peerMessage.message.threadId,
-            message: publicMessage(peerMessage.message),
-          });
+          notifyThreadMessage(sendRealtimeToUser, thread.peerUserId, peerMessage.message);
         }
       } else if (thread.agentId) {
         const startedAt = Date.now();
@@ -922,6 +1022,12 @@ export function registerMessageRoutes(
               resolvedReferences: resolvedContext.context,
               ...(isButler ? { dispatch: dispatchContext } : {}),
             },
+            ...(hasSelectedImage ? {
+              loadImage: () => readAIChatImage({
+                userId: req.user.id,
+                ref: resolvedContext.references[0],
+              }),
+            } : {}),
             beforeModelCall: async () => {
               await assertPendingInput();
               if (isButler)
@@ -944,6 +1050,8 @@ export function registerMessageRoutes(
               result.reply,
               dispatchContext,
             );
+          if (hasSelectedImage && !["reply", "clarify"].includes(dispatchDecision?.type))
+            throw new HttpError(422, "图片问答支持读图和讨论。", { code: "AI_CHAT_IMAGE_UNSUPPORTED" });
           if (["workspace", "ui_preference"].includes(dispatchDecision?.type) && pendingContextMissing) {
             dispatchDecision = {
               type: "clarify",
@@ -985,8 +1093,9 @@ export function registerMessageRoutes(
               },
             });
           }
-          const clarification =
-            dispatchDecision?.type === "reply" && continuesPendingContext
+          const clarification = hasSelectedImage
+            ? null
+            : dispatchDecision?.type === "reply" && continuesPendingContext
               ? pendingClarification
               : dispatchDecision?.type === "clarify"
                 ? {
@@ -1008,7 +1117,11 @@ export function registerMessageRoutes(
               dispatchDecision?.type === "reply"
                 ? dispatchDecision.reply
                 : dispatchDecision?.type === "clarify"
-                  ? dispatchDecision.question
+                  ? hasSelectedImage
+                    ? `${dispatchDecision.question}\n${body.clientContext?.language === "en"
+                        ? "Select the image again to continue."
+                        : "要继续讨论这张图，请再长按选择。"}`
+                    : dispatchDecision.question
                   : dispatchDecision
                     ? ""
                     : result.reply,
@@ -1038,6 +1151,8 @@ export function registerMessageRoutes(
             content:
               error?.details?.code === "BUTLER_GOAL_LIMIT" || error?.details?.code === "UI_PREFERENCE_INSTRUCTION_TOO_LONG"
                 ? error.message
+                : hasSelectedImage && ["AI_CONTEXT_NOT_FOUND", "AI_CONTEXT_CHANGED", "AI_CHAT_IMAGE_UNSUPPORTED", "AI_CHAT_IMAGE_UNAVAILABLE"].includes(error?.details?.code)
+                  ? error.message
                 : error?.details?.code === "UI_PREFERENCES_CLIENT_UPDATE_REQUIRED"
                   ? "当前客户端不支持界面调整预览，请更新后重试。"
                   : dispatchDecision?.type === "ui_preference" && uiPreferenceFailureReply(error, body.clientContext?.language)
@@ -1048,7 +1163,7 @@ export function registerMessageRoutes(
             metadata: {
               provider: uiModelReceipt?.provider || "runtime-error",
               errorCode: failure.code,
-              ...(requestContinuation
+              ...(requestContinuation && !hasSelectedImage
                 ? { butlerClarification: requestContinuation }
                 : {}),
             },
@@ -1161,7 +1276,7 @@ export function registerMessageRoutes(
               metadata: {
                 provider: uiModelReceipt?.provider || "runtime-error",
                 errorCode: "AI_CONTEXT_CHANGED",
-                ...(requestContinuation
+                ...(requestContinuation && !hasSelectedImage
                   ? { butlerClarification: requestContinuation }
                   : {}),
               },

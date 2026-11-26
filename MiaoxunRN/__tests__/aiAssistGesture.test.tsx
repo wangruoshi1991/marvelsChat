@@ -132,7 +132,10 @@ describe('global content actions', () => {
     });
   };
 
-  const mount = (kind: AIAssistObjectKind = 'avatar-3d') => {
+  const mount = (
+    kind: AIAssistObjectKind = 'avatar-3d',
+    keepOpenOnStationaryRelease = false,
+  ) => {
     const onSelect = jest.fn();
     const onPress = jest.fn();
     const onAskButler = jest.fn();
@@ -182,6 +185,7 @@ describe('global content actions', () => {
         {visible ? (
           <AIAssistGestureSurface
             actions={actions}
+            keepOpenOnStationaryRelease={keepOpenOnStationaryRelease}
             object={object}
             onPress={onPress}
             palette={palettes.light}
@@ -487,7 +491,10 @@ describe('global content actions', () => {
       ).toBe(true);
       act(() => view.surface().props.onTouchEnd(touch(rightTarget)));
       expect(view.onSelect).toHaveBeenCalledTimes(1);
-      expect(view.onSelect).toHaveBeenCalledWith(view.object);
+      expect(view.onSelect).toHaveBeenCalledWith(
+        view.object,
+        expect.any(Object),
+      );
       expect(view.overlay()).toHaveLength(0);
     },
   );
@@ -518,6 +525,20 @@ describe('global content actions', () => {
     expect(view.overlay()).toHaveLength(0);
     expect(view.onSelect).not.toHaveBeenCalled();
     act(() => view.surface().props.onTouchEnd(touch(anchor)));
+    expect(view.overlay()).toHaveLength(0);
+  });
+
+  it('keeps opted-in chat tools open so More can be tapped after releasing', () => {
+    const view = mount('chat-message', true);
+    view.open();
+    act(() => view.surface().props.onTouchEnd(touch(anchor)));
+    expect(view.overlay()).not.toHaveLength(0);
+    expect(view.onSelect).not.toHaveBeenCalled();
+    const more = view.renderer.root
+      .findAllByProps({ testID: 'content-action-left' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    act(() => more.props.onPress());
+    expect(view.onSelect).toHaveBeenCalledWith(view.object, anchor);
     expect(view.overlay()).toHaveLength(0);
   });
 
@@ -582,7 +603,7 @@ describe('global content actions', () => {
     expect(NativeModules.MiaoxunHapticsModule.trigger).toHaveBeenCalledWith(
       'confirmation',
     );
-    expect(view.onSelect).toHaveBeenCalledWith(view.object);
+    expect(view.onSelect).toHaveBeenCalledWith(view.object, expect.any(Object));
     expect(view.onSelect).toHaveBeenCalledTimes(1);
     expect(view.overlay()).toHaveLength(0);
   });
@@ -616,7 +637,7 @@ describe('global content actions', () => {
     const view = mount();
     view.open();
     act(() => view.surface().props.onTouchEnd(touch(view.target)));
-    expect(view.onSelect).toHaveBeenCalledWith(view.object);
+    expect(view.onSelect).toHaveBeenCalledWith(view.object, expect.any(Object));
     expect(view.overlay()).toHaveLength(0);
     expect(NativeModules.MiaoxunHapticsModule.trigger.mock.calls).toEqual([
       ['activation'],
@@ -657,7 +678,7 @@ describe('global content actions', () => {
       view.api().release(view.target);
     });
     expect(view.onSelect).toHaveBeenCalledTimes(1);
-    expect(view.onSelect).toHaveBeenCalledWith(view.object);
+    expect(view.onSelect).toHaveBeenCalledWith(view.object, expect.any(Object));
     expect(view.overlay()).toHaveLength(0);
     expect(NativeModules.MiaoxunHapticsModule.trigger.mock.calls).toEqual([
       ['activation'],
@@ -725,7 +746,10 @@ describe('global content actions', () => {
       expect(view.onSelect).not.toHaveBeenCalled();
       flushMeasurement();
       expect(view.onSelect).toHaveBeenCalledTimes(1);
-      expect(view.onSelect).toHaveBeenCalledWith(view.object);
+      expect(view.onSelect).toHaveBeenCalledWith(
+        view.object,
+        expect.any(Object),
+      );
       expect(view.overlay()).toHaveLength(0);
       expect(
         NativeModules.MiaoxunHapticsModule.trigger,

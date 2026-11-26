@@ -3,9 +3,36 @@ import type {
   ChatThread,
   Language,
 } from '../session/sessionTypes';
+import { groupMembershipForThread } from '../session/sessionMappers';
 import { textFor } from '../../shared/i18n';
 
 export const maxForwardSelection = 20;
+
+export function canSelectDeleteMessage(message: ChatMessage) {
+  return (
+    !message.id.startsWith('local-') &&
+    !message.localStatus &&
+    !message.deletedAt
+  );
+}
+
+export function selectableChatMessages(
+  messages: ChatMessage[],
+  threadId: string,
+  canSelect: (message: ChatMessage) => boolean,
+) {
+  const seen = new Set<string>();
+  return messages.filter(message => {
+    if (
+      seen.has(message.id) ||
+      message.threadId !== threadId ||
+      !canSelect(message)
+    )
+      return false;
+    seen.add(message.id);
+    return true;
+  });
+}
 
 export function canSelectForwardMessage(message: ChatMessage) {
   const metadata = message.metadata;
@@ -16,12 +43,13 @@ export function canSelectForwardMessage(message: ChatMessage) {
     !message.deletedAt &&
     !message.recalledAt &&
     !metadata?.sticker &&
+    !metadata?.mergedForward &&
     !metadata?.contentPreview &&
     !metadata?.contentPreviewContext &&
     !metadata?.workspaceContext &&
     !metadata?.agentWorkspace &&
     (metadata?.attachments?.every(item =>
-      ['image', 'audio', 'file', 'video'].includes(item.kind),
+      ['image', 'audio', 'file', 'video', 'location'].includes(item.kind),
     ) ??
       true) &&
     Boolean(message.content.trim() || metadata?.attachments?.length)
@@ -32,17 +60,7 @@ export function selectableForwardMessages(
   messages: ChatMessage[],
   threadId: string,
 ) {
-  const seen = new Set<string>();
-  return messages.filter(message => {
-    if (
-      seen.has(message.id) ||
-      message.threadId !== threadId ||
-      !canSelectForwardMessage(message)
-    )
-      return false;
-    seen.add(message.id);
-    return true;
-  });
+  return selectableChatMessages(messages, threadId, canSelectForwardMessage);
 }
 
 export function selectableForwardTargets(
@@ -53,7 +71,8 @@ export function selectableForwardTargets(
     thread =>
       thread.id !== sourceThreadId &&
       !thread.agentId &&
-      (thread.kind === 'direct' || thread.kind === 'group'),
+      (thread.kind === 'direct' ||
+        groupMembershipForThread(thread) === 'active'),
   );
 }
 
@@ -68,6 +87,12 @@ export function selectedForwardMessages(
 
 export function forwardMessageLabel(message: ChatMessage, language: Language) {
   const attachments = message.metadata?.attachments || [];
+  if (message.recalledAt)
+    return textFor(language, '已撤回的消息', 'Recalled message');
+  if (message.metadata?.mergedForward)
+    return textFor(language, '聊天记录', 'Chat record');
+  if (message.metadata?.sticker)
+    return textFor(language, '表情消息', 'Sticker message');
   if (
     attachments.some(item => item.kind === 'audio') &&
     message.content === '[语音]'
@@ -78,6 +103,8 @@ export function forwardMessageLabel(message: ChatMessage, language: Language) {
     return textFor(language, '视频消息', 'Video message');
   if (attachments.some(item => item.kind === 'image'))
     return textFor(language, '图片消息', 'Image message');
+  if (attachments.some(item => item.kind === 'location'))
+    return textFor(language, '位置消息', 'Location message');
   if (attachments.some(item => item.kind === 'file'))
     return attachments.map(item => item.filename).join('、');
   return textFor(language, '附件消息', 'Message with attachments');

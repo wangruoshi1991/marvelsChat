@@ -2,8 +2,12 @@ import { listAgents } from "../../../agents/registry.js";
 import { listRegisteredAgentsWithCatalogue } from "../agent-catalog-repository.js";
 import { aiClientContracts } from "../ai-client-contract.js";
 import { publicMessagesByThread } from "../public-message.js";
+import { config } from "../config.js";
+import { chatImageAIAvailable } from "../agent-runtime.js";
 import { checkDatabase } from "../db.js";
 import { HttpError } from "../http-error.js";
+import { chatHistoryMode, listWindowedMessagesForThreads } from "../chat-message-history.js";
+import { openChatSyncCursor, readChatSyncPage } from "../chat-sync-repository.js";
 import {
   createUsageEvent,
   getBootstrapForUser,
@@ -15,7 +19,13 @@ import {
   resolveAgentGrantedScopes,
   updateUserPresenceMode,
 } from "../repositories.js";
-import { listMessagesForThreads, listThreadIdsUpdatedSince, listThreadsForUser } from "../message-repository.js";
+import {
+  listDeletedMessageIdsForUserSince,
+  listMessagesForThreads,
+  listThreadIdsUpdatedSince,
+  listThreadsForUser,
+  messagesInThreadHistory,
+} from "../message-repository.js";
 import { buildPublicStationView } from "../public-station-service.js";
 import {
   clearSearchHistory,
@@ -43,6 +53,16 @@ import { getPublishedProductCatalog } from "../product-catalog-projection.js";
 import { agentPublishingService } from "../agent-publishing-service.js";
 import { withUserAgentPresentation } from "../agent-user-presentation.js";
 
+function publicThreadHistories(threads, messagesByThread) {
+  const threadsById = new Map(threads.map((thread) => [thread.id, thread]));
+  return publicMessagesByThread(Object.fromEntries(
+    Object.entries(messagesByThread).flatMap(([threadId, messages]) => {
+      const thread = threadsById.get(threadId);
+      return thread ? [[threadId, messagesInThreadHistory(thread, messages)]] : [];
+    }),
+  ));
+}
+
 export function registerAppRoutes(
   app,
   {
@@ -61,6 +81,10 @@ export function registerAppRoutes(
     listUpdatedThreadIds = listThreadIdsUpdatedSince,
     listUserThreads = listThreadsForUser,
     listUserMessages = listMessagesForThreads,
+    listWindowedUserMessages = listWindowedMessagesForThreads,
+    listDeletedUserMessages = listDeletedMessageIdsForUserSince,
+    openOrdinaryChatSyncCursor = openChatSyncCursor,
+    readOrdinaryChatSyncPage = readChatSyncPage,
     listUserNotifications = listNotificationsForUser,
     getUnreadNotices = unreadNotificationCount,
     chatMessageText = { translate: false, transcribe: false },
@@ -151,6 +175,11 @@ export function registerAppRoutes(
     "/api/app/bootstrap",
     authenticate,
     asyncHandler(async (req, res) => {
+      const windowed = chatHistoryMode.parse(req.query?.history) === "windowed";
+      // The cursor must precede the bootstrap reads so a concurrent commit
+      // can still be reconciled from the authoritative initial window.
+      const chatSyncCursor = windowed && req.query?.chatSync === "1" && config.db.configured
+        ? await openOrdinaryChatSyncCursor(req.user.id) : null;
       const sourceAgents = resolveRegisteredAgents
         ? await resolveRegisteredAgents()
         : getBootstrap === getBootstrapForUser
@@ -166,6 +195,7 @@ export function registerAppRoutes(
         registeredAgents,
         getOnlineUserIds(),
         allRegisteredAgents,
+        windowed,
       );
       if (data.agents?.owned && Array.isArray(data.agents.registered)) {
         const ownedKeys = new Set(data.agents.owned.map((agent) => agent.id));
@@ -176,11 +206,28 @@ export function registerAppRoutes(
       res.json({
         data: {
           ...data,
-          messagesByThread: publicMessagesByThread(data.messagesByThread),
+          ...(chatSyncCursor ? { chatSyncCursor } : {}),
+          messagesByThread: publicThreadHistories(data.threads, data.messagesByThread),
           contracts: aiClientContracts,
           chatMessageText,
           chatVoiceCalls: getChatVoiceCalls(),
           chatVideoEnabled: true,
+          chatLocationEnabled: true,
+          chatImageAIEnabled: chatImageAIAvailable(),
+          chatBatchDeleteEnabled: true,
+          chatMergedForwardEnabled: true,
+          chatTypingEnabled: true,
+          chatThreadManagementEnabled: true,
+          chatHistoryPaginationEnabled: true,
+          chatHistoryFiltersEnabled: true,
+          chatGroupManagementEnabled: true,
+          chatGroupModeratedRecallEnabled: config.db.configured,
+          chatGroupJoinApprovalEnabled: config.db.configured,
+          chatGroupMentionsEnabled: config.db.configured,
+          chatGroupMentionAllEnabled: config.db.configured,
+          chatGroupUnreadMentionNavigationEnabled: config.db.configured,
+          chatGroupMessagePinEnabled: config.db.configured,
+          chatGroupAnnouncementReadEnabled: config.db.configured,
           chatMessageReceipts: { directDelivery: 1, readDisclosure: false },
           products: catalog.products,
           entitlements: catalog.entitlements,
@@ -197,6 +244,8 @@ export function registerAppRoutes(
     authenticate,
     asyncHandler(async (req, res) => {
       const { updatedAfter } = incrementalSyncSchema.parse(req.query);
+      const windowed = chatHistoryMode.parse(req.query?.history) === "windowed";
+      const pagedChat = windowed && req.query?.chatSync === "1" && config.db.configured;
       // Capture the cursor before database reads. Changes committed while this
       // snapshot is being assembled must remain eligible for the next sync.
       const serverTime = new Date().toISOString();
@@ -212,13 +261,20 @@ export function registerAppRoutes(
         registeredAgents,
         allRegisteredAgents,
       );
-      const threadIds = await listUpdatedThreadIds(req.user.id, updatedAfter || null);
+      const [updatedThreadIds, deletedMessageIdsByThread] = await Promise.all([
+        listUpdatedThreadIds(req.user.id, updatedAfter || null),
+        // Deletion has a separate timestamp and preserves the conversation's activity.
+        pagedChat ? {} : listDeletedUserMessages(req.user.id, updatedAfter),
+      ]);
+      const threadIds = new Set([...updatedThreadIds, ...Object.keys(deletedMessageIdsByThread)]);
+      const selectedMessages = windowed
+        ? await listWindowedUserMessages(req.user.id, [...threadIds], updatedAfter, { includeOrdinary: !pagedChat })
+        : { messagesByThread: await listUserMessages(req.user.id, [...threadIds]) };
+      // Reading history revisions last lets a concurrent clear supersede the
+      // selected messages without leaking a previous generation in this response.
       const allThreads = await listUserThreads(req.user.id, onlineUserIds);
-      const threads = allThreads.filter((thread) => threadIds.includes(thread.id));
-      const selectedMessages = await listUserMessages(req.user.id, threadIds);
-      const messagesByThread = publicMessagesByThread(
-        Object.fromEntries(Object.entries(selectedMessages).filter(([threadId]) => threadIds.includes(threadId))),
-      );
+      const threads = allThreads.filter((thread) => threadIds.has(thread.id));
+      const messagesByThread = publicThreadHistories(threads, selectedMessages.messagesByThread);
       const [notices, unreadNotices] = await Promise.all([
         listUserNotifications(req.user.id),
         getUnreadNotices(req.user.id),
@@ -229,9 +285,29 @@ export function registerAppRoutes(
           serverTime,
           threads,
           messagesByThread,
+          ...(windowed ? {
+            updatedMessagesByThread: publicThreadHistories(threads, selectedMessages.updatedMessagesByThread),
+          } : {}),
+          deletedMessageIdsByThread,
           chatMessageText,
           chatVoiceCalls: getChatVoiceCalls(),
           chatVideoEnabled: true,
+          chatLocationEnabled: true,
+          chatImageAIEnabled: chatImageAIAvailable(),
+          chatBatchDeleteEnabled: true,
+          chatMergedForwardEnabled: true,
+          chatTypingEnabled: true,
+          chatThreadManagementEnabled: true,
+          chatHistoryPaginationEnabled: true,
+          chatHistoryFiltersEnabled: true,
+          chatGroupManagementEnabled: true,
+          chatGroupModeratedRecallEnabled: config.db.configured,
+          chatGroupJoinApprovalEnabled: config.db.configured,
+          chatGroupMentionsEnabled: config.db.configured,
+          chatGroupMentionAllEnabled: config.db.configured,
+          chatGroupUnreadMentionNavigationEnabled: config.db.configured,
+          chatGroupMessagePinEnabled: config.db.configured,
+          chatGroupAnnouncementReadEnabled: config.db.configured,
           chatMessageReceipts: { directDelivery: 1, readDisclosure: false },
           notices,
           unreadNoticeCount: unreadNotices,
@@ -245,6 +321,24 @@ export function registerAppRoutes(
           catalogStatus: catalog.catalogStatus,
         },
       });
+    }),
+  );
+
+  app.get(
+    "/api/app/chat-sync",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { threadIds, messagesByThread, updatedMessagesByThread, ...page } =
+        await readOrdinaryChatSyncPage(req.user.id, req.query?.cursor);
+      // A clear committed during projection can supersede this page's rows.
+      const threads = threadIds.length
+        ? await listUserThreads(req.user.id, getOnlineUserIds(), threadIds) : [];
+      res.set("Cache-Control", "private, no-store").json({ data: {
+        ...page,
+        threads,
+        messagesByThread: publicThreadHistories(threads, messagesByThread),
+        updatedMessagesByThread: publicThreadHistories(threads, updatedMessagesByThread),
+      } });
     }),
   );
 

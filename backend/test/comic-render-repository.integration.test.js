@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { once } from "node:events";
 import test, { after, before } from "node:test";
+import express from "express";
 import { query, withTransaction, closeDatabase } from "../src/db.js";
+import { authenticate, hashToken, requireAdmin } from "../src/auth.js";
 import { createComicRenderRepository } from "../src/comic-render-repository.js";
 import { mutateAdminTask } from "../src/admin-operations-repository.js";
 import { createAITaskRepository } from "../src/ai-task-repository.js";
@@ -9,6 +12,8 @@ import { createComicRenderExecutor } from "../src/comic-render-executor.js";
 import { createComicRenderStorage } from "../src/comic-render-storage.js";
 import { createAITaskRunner } from "../src/ai-task-runner.js";
 import { HttpError } from "../src/http-error.js";
+import { createRequestErrorHandler } from "../src/request-observability.js";
+import { registerAdminRoutes } from "../src/routes/admin-routes.js";
 import sharp from "sharp";
 import { Readable } from "node:stream";
 import { seedPublishedAgentConsent, cleanupPublishedAgentConsent } from "./helpers/agent-publishing-fixture.js";
@@ -162,13 +167,35 @@ integration("real queue executor stores multiple private image outputs and emits
   await query("UPDATE station_media_assets SET deleted_at=clock_timestamp(),status='deleted' WHERE id=?",[media[0].id]);
   assert.equal((await repository.getComicRenderTask({userId:f.userId,taskId:task.id})).frames.find(frame=>frame.mediaAssetId===media[0].id),undefined);
 });
-integration("deterministic frame failure preserves delivered images as a partial result", async () => {
+integration("deterministic frame failure preserves delivered images and can be filtered in the admin task list", async (t) => {
   const f=await fixture(),worker=await workerFixture(f,n=>{if(n===2)throw new HttpError(422,"fixture deterministic rejection");});
   const {task}=await repository.createComicRenderTask(f);await worker.runner.runOnce();
   assert.deepEqual(worker.logs,[]);
   const result=await repository.getComicRenderTask({userId:f.userId,taskId:task.id});
   assert.equal(result.status,"partially_succeeded");assert.deepEqual(result.frames.map(frame=>frame.status),["succeeded","failed"]);
   assert.equal(result.progress.succeeded,1);assert.equal(worker.objects.size,1);
+
+  const app = express();
+  const asyncHandler = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+  registerAdminRoutes(app, { authenticate, requireAdmin, asyncHandler });
+  app.use(createRequestErrorHandler({ production: true, logger: { error() {} } }));
+  const server = app.listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())));
+  await once(server, "listening");
+
+  const token = crypto.randomBytes(32).toString("hex");
+  await query("INSERT INTO auth_sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,CURRENT_TIMESTAMP + INTERVAL '1 hour')",
+    [crypto.randomUUID(), f.userId, hashToken(token)]);
+  const url = `http://127.0.0.1:${server.address().port}/api/admin/tasks?status=partially_succeeded&userId=${f.userId}`;
+  const loadTasks = () => fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal((await loadTasks()).status, 403);
+  await query("UPDATE users SET role='admin', admin_permissions='[\"tasks:read\"]'::jsonb WHERE id=?", [f.userId]);
+  const response = await loadTasks();
+  assert.equal(response.status, 200);
+  const { data } = await response.json();
+  assert.deepEqual(data.items.map(({ id, status, allowedOperations }) => ({ id, status, allowedOperations })), [
+    { id: task.id, status: "partially_succeeded", allowedOperations: [] },
+  ]);
 });
 integration("unknown provider outcome interrupts once and skips later frames without replay", async () => {
   const f=await fixture(3),worker=await workerFixture(f,n=>{if(n===2)throw Object.assign(new Error("fixture timeout"),{outcomeUnknown:true});});

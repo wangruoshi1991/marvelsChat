@@ -1,4 +1,5 @@
 import { WorkspaceContribution } from '../../models/agentWorkspace';
+import { compareChatMessages } from '../session/sessionMappers';
 import { ChatMessage } from '../session/sessionTypes';
 
 export type ChatTimelineItem =
@@ -28,7 +29,9 @@ export function buildChatTimeline(
     const parsed = value ? Date.parse(value) : NaN;
     return Number.isFinite(parsed) ? parsed : Number.MAX_SAFE_INTEGER;
   };
-  return [...items.values()].sort(
-    (a, b) => timestamp(a) - timestamp(b) || a.key.localeCompare(b.key),
+  return [...items.values()].sort((a, b) =>
+    a.kind === 'message' && b.kind === 'message'
+      ? compareChatMessages(a.message, b.message)
+      : timestamp(a) - timestamp(b) || a.key.localeCompare(b.key),
   );
 }

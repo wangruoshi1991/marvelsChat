@@ -8,9 +8,17 @@ import {
 } from '../../models/workspaceContext';
 import { Dispatch, SetStateAction, useCallback, useRef } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { ButlerClientContextPayload, MessageDTO } from '../../models/api';
+import {
+  ButlerClientContextPayload,
+  ChatMessageRecallMode,
+  ConversationPreferences,
+  GroupMentionInput,
+  MessageDTO,
+  ThreadStateDTO,
+} from '../../models/api';
 import { apiClient } from '../../services/apiClient';
 import { MiaoxunApiError } from '../../services/api/http';
+import { isConversationState } from '../../services/api/messageApi';
 import {
   assertAgentWorkspaceContract,
   assertAIContract,
@@ -23,11 +31,12 @@ import {
 } from '../assist/assistMessageSource';
 import { appErrorMessage } from './sessionDefaults';
 import {
+  applyThreadState,
+  isOrdinaryConversation,
   mapMessage,
-  mergeMessages,
   mergeThreads,
   mergeThreadMessageActivity,
-  mergeThreadState,
+  rememberHistoryCorrections,
   sortThreadsByActivity,
 } from './sessionMappers';
 import { ChatMessage, ChatThread } from './sessionTypes';
@@ -36,6 +45,10 @@ type UseMessageActionsOptions = {
   token: string;
   threads: ChatThread[];
   currentUserName?: string;
+  chatConversationManagementEnabled?: boolean;
+  chatGroupMentionsEnabled?: boolean;
+  chatHistoryPaginationEnabled?: boolean;
+  loadConversationHistory?: (threadId: string) => Promise<unknown>;
   makeButlerContext: (currentPage: string) => ButlerClientContextPayload;
   setThreads: Dispatch<SetStateAction<ChatThread[]>>;
   setErrorMessage: Dispatch<SetStateAction<string | null>>;
@@ -45,6 +58,10 @@ export function useMessageActions({
   token,
   threads,
   currentUserName,
+  chatConversationManagementEnabled = false,
+  chatGroupMentionsEnabled = false,
+  chatHistoryPaginationEnabled = false,
+  loadConversationHistory,
   makeButlerContext,
   setThreads,
   setErrorMessage,
@@ -52,8 +69,16 @@ export function useMessageActions({
   const refreshes = useRef(new Map<string, Promise<void>>());
   const isCurrentSession = useCurrentScope(token);
   const inFlightSends = useRef(new Set<string>());
+  const isMessageSendInFlight = useCallback(
+    (threadId: string) => inFlightSends.current.has(threadId),
+    [],
+  );
   const threadReads = useRef(new Map<string, Set<number>>());
-  const threadMuteWrites = useRef(new Map<string, Promise<void>>());
+  const threadPreferenceWrites = useRef(new Map<string, Promise<void>>());
+  const pendingMuteOperations = useRef(new Map<string, Promise<void>>());
+  const conversationWrites = useRef(new Set<string>());
+  const threadsRef = useRef(threads);
+  threadsRef.current = threads;
   const applyForwardReceipt = useCallback(
     (threadId: string, messages: MessageDTO[]) => {
       if (!isCurrentSession()) return;
@@ -83,6 +108,7 @@ export function useMessageActions({
       contentPreviewContext?: ContentPreviewContext,
       attachmentIds?: string[],
       stickerId?: string,
+      mentions?: GroupMentionInput[],
     ) => {
       if (inFlightSends.current.has(threadId)) return false;
       const thread = threads.find(item => item.id === threadId);
@@ -124,7 +150,13 @@ export function useMessageActions({
           ? originalReply.messageId
           : null
         : replyToMessageId;
-      const submittedContent = retryMessage?.content ?? content;
+      const submittedMentions = (
+        retryMessage ? retryMessage.metadata?.groupMentions : mentions
+      )?.map(mention => ({ ...mention }));
+      const originalContent = retryMessage?.content ?? content;
+      const submittedContent = submittedMentions?.length
+        ? originalContent.trim()
+        : originalContent;
       const submittedReferences = (
         retryMessage ? retryMessage.metadata?.contextRefs || [] : contextRefs
       ).map(reference => ({ ...reference }));
@@ -156,6 +188,13 @@ export function useMessageActions({
       let submittedSource: AssistMessageSource | undefined;
       try {
         if (
+          submittedMentions?.length &&
+          (thread?.kind !== 'group' || !thread.groupId || thread.agentId)
+        )
+          throw new Error('仅普通群聊支持提及成员。');
+        if (submittedMentions?.length && !chatGroupMentionsEnabled)
+          throw new Error('当前服务暂不支持群聊提及，请刷新后再试。');
+        if (
           retryMessage &&
           attachmentIds !== undefined &&
           (attachmentIds.length !== originalAttachmentIds.length ||
@@ -182,6 +221,7 @@ export function useMessageActions({
           if (
             submittedContent.trim() ||
             submittedAttachmentIds.length ||
+            submittedMentions?.length ||
             submittedReferences.length ||
             submittedReplyToMessageId ||
             submittedResetValue !== undefined ||
@@ -238,6 +278,7 @@ export function useMessageActions({
       const optimistic: ChatMessage = {
         id: optimisticId,
         threadId,
+        historyRevision: thread?.historyRevision,
         senderType: 'user',
         senderName: currentUserName || '我',
         content: submittedContent,
@@ -251,6 +292,9 @@ export function useMessageActions({
             : {}),
           ...(submittedStickerId
             ? { sticker: { id: submittedStickerId } }
+            : {}),
+          ...(submittedMentions?.length
+            ? { groupMentions: submittedMentions }
             : {}),
           contextRefs: submittedReferences,
           ...(submittedReset ? { butlerContextReset: true } : {}),
@@ -348,6 +392,7 @@ export function useMessageActions({
           submittedPreview,
           submittedAttachmentIds.length ? submittedAttachmentIds : undefined,
           submittedStickerId,
+          ...(submittedMentions?.length ? ([submittedMentions] as const) : []),
         );
         const incoming = response.messages.map(mapMessage);
         setThreads(current =>
@@ -406,6 +451,7 @@ export function useMessageActions({
       }
     },
     [
+      chatGroupMentionsEnabled,
       currentUserName,
       makeButlerContext,
       setErrorMessage,
@@ -421,89 +467,60 @@ export function useMessageActions({
       const key = `${token}:${threadId}`;
       const running = refreshes.current.get(key);
       if (running) return running;
-      const refresh = apiClient
-        .messages(threadId, token)
-        .then(messages => {
-          setThreads(current =>
-            sortThreadsByActivity(
-              current.map(thread =>
-                thread.id === threadId
-                  ? mergeThreadMessageActivity(thread, messages.map(mapMessage))
-                  : thread,
-              ),
-            ),
-          );
-        })
-        .finally(() => refreshes.current.delete(key));
+      const thread = threadsRef.current.find(item => item.id === threadId);
+      const bounded =
+        thread &&
+        chatHistoryPaginationEnabled &&
+        loadConversationHistory &&
+        isOrdinaryConversation(thread);
+      const refresh = (
+        bounded
+          ? loadConversationHistory(threadId).then(() => undefined)
+          : apiClient.messages(threadId, token).then(messages => {
+              setThreads(current =>
+                sortThreadsByActivity(
+                  current.map(item =>
+                    item.id === threadId
+                      ? mergeThreadMessageActivity(
+                          item,
+                          messages.map(mapMessage),
+                        )
+                      : item,
+                  ),
+                ),
+              );
+            })
+      ).finally(() => refreshes.current.delete(key));
       refreshes.current.set(key, refresh);
       return refresh;
     },
-    [setThreads, token],
-  );
-
-  const deleteMessage = useCallback(
-    async (threadId: string, messageId: string) => {
-      const removeMessage = (thread: ChatThread) => {
-        const messages = thread.messages.filter(
-          message => message.id !== messageId,
-        );
-        return {
-          ...thread,
-          messages,
-          lastContent: messages.at(-1)?.content || '',
-          lastMessageAt: messages.at(-1)?.createdAt || thread.lastMessageAt,
-        };
-      };
-
-      if (messageId.startsWith('local-')) {
-        setThreads(current =>
-          current.map(thread =>
-            thread.id === threadId ? removeMessage(thread) : thread,
-          ),
-        );
-        return;
-      }
-      if (!token) {
-        throw new Error('请先登录。');
-      }
-      await apiClient.deleteMessage(threadId, messageId, token);
-      setThreads(current =>
-        current.map(thread =>
-          thread.id === threadId ? removeMessage(thread) : thread,
-        ),
-      );
-    },
-    [setThreads, token],
+    [chatHistoryPaginationEnabled, loadConversationHistory, setThreads, token],
   );
 
   const recallMessage = useCallback(
-    async (threadId: string, messageId: string) => {
-      if (!token) {
+    async (
+      threadId: string,
+      messageId: string,
+      mode?: ChatMessageRecallMode,
+    ) => {
+      if (!token || !isCurrentSession()) {
         throw new Error('请先登录。');
       }
-      try {
-        const response = await apiClient.recallMessage(
-          threadId,
-          messageId,
-          token,
-        );
-        const message = mapMessage(response.message);
-        setThreads(current =>
-          current.map(thread =>
-            thread.id === threadId
-              ? {
-                  ...thread,
-                  messages: mergeMessages(thread.messages, [message]),
-                  lastContent: '',
-                }
-              : thread,
-          ),
-        );
-      } catch (error) {
-        throw new Error(appErrorMessage(error, 'Recall failed.'));
-      }
+      const response = mode
+        ? await apiClient.recallMessage(threadId, messageId, token, mode)
+        : await apiClient.recallMessage(threadId, messageId, token);
+      if (!isCurrentSession()) return;
+      const message = mapMessage(response.message);
+      setThreads(current =>
+        current.map(thread => {
+          if (thread.id !== threadId) return thread;
+          return chatHistoryPaginationEnabled && isOrdinaryConversation(thread)
+            ? rememberHistoryCorrections(thread, [message])
+            : mergeThreadMessageActivity(thread, [message]);
+        }),
+      );
     },
-    [setThreads, token],
+    [chatHistoryPaginationEnabled, isCurrentSession, setThreads, token],
   );
 
   const markThreadRead = useCallback(
@@ -511,20 +528,32 @@ export function useMessageActions({
       threadId: string,
       readThrough: number,
       isCurrentScreen: () => boolean,
+      {
+        clearManualUnread = false,
+        requireReceipt = false,
+      }: { clearManualUnread?: boolean; requireReceipt?: boolean } = {},
     ) => {
-      if (!token || !isCurrentSession()) return;
+      if (
+        !token ||
+        !isCurrentSession() ||
+        (requireReceipt && !isCurrentScreen())
+      )
+        return;
       const key = JSON.stringify([token, threadId]);
       const positions = threadReads.current.get(key) || new Set<number>();
-      if (positions.has(readThrough)) return;
+      if (positions.has(readThrough)) {
+        if (requireReceipt) throw new Error('已读状态正在同步，请重试。');
+        return;
+      }
       positions.add(readThrough);
       threadReads.current.set(key, positions);
-      const applyReadState = ({
-        unreadSequence,
-        readSequence,
-      }: {
-        unreadSequence: number;
-        readSequence: number;
-      }) => {
+      const applyReadState = (state: ThreadStateDTO) => {
+        const {
+          unreadSequence,
+          readSequence,
+          unreadMentionCount,
+          unreadMentionsUpdatedAt,
+        } = state;
         if (
           !Number.isSafeInteger(unreadSequence) ||
           !Number.isSafeInteger(readSequence) ||
@@ -534,31 +563,57 @@ export function useMessageActions({
           throw new Error('服务器未返回有效的聊天已读位置。');
         if (isCurrentSession()) {
           setThreads(current =>
-            current.map(thread =>
-              thread.id === threadId
-                ? {
-                    ...thread,
-                    ...mergeThreadState(thread, {
-                      unreadSequence,
-                      readSequence,
-                    }),
-                  }
-                : thread,
+            sortThreadsByActivity(
+              current.map(thread =>
+                thread.id === threadId
+                  ? applyThreadState(
+                      thread,
+                      chatConversationManagementEnabled &&
+                        isConversationState(state)
+                        ? state
+                        : {
+                            unreadSequence,
+                            readSequence,
+                            unreadMentionCount,
+                            unreadMentionsUpdatedAt,
+                          },
+                    )
+                  : thread,
+              ),
             ),
           );
         }
       };
       try {
-        applyReadState(
-          await apiClient.markThreadRead(threadId, token, readThrough),
+        const currentThread = threadsRef.current.find(
+          thread => thread.id === threadId,
         );
+        const base =
+          chatConversationManagementEnabled && clearManualUnread
+            ? currentThread?.preferencesRevision
+            : undefined;
+        const state =
+          base === undefined
+            ? await apiClient.markThreadRead(threadId, token, readThrough)
+            : await apiClient.markThreadRead(
+                threadId,
+                token,
+                readThrough,
+                base,
+              );
+        applyReadState(state);
+        if (requireReceipt && state.readSequence < readThrough)
+          throw new Error('服务器未确认提及的已读状态。');
       } catch (error) {
         if (!isCurrentSession()) return;
         try {
-          applyReadState(await apiClient.threadState(threadId, token));
+          const state = await apiClient.threadState(threadId, token);
+          applyReadState(state);
+          if (requireReceipt && state.readSequence >= readThrough) return;
         } catch {
           // Keep the known position if the authoritative read also fails.
         }
+        if (requireReceipt) throw error;
         if (isCurrentSession() && isCurrentScreen())
           setErrorMessage(appErrorMessage(error, '已读状态同步失败。'));
       } finally {
@@ -566,61 +621,81 @@ export function useMessageActions({
         if (!positions.size) threadReads.current.delete(key);
       }
     },
-    [isCurrentSession, setErrorMessage, setThreads, token],
+    [
+      chatConversationManagementEnabled,
+      isCurrentSession,
+      setErrorMessage,
+      setThreads,
+      token,
+    ],
   );
 
-  const setThreadMuted = useCallback(
-    async (threadId: string, muted: boolean) => {
-      if (!token || !isCurrentSession()) throw new Error('请先登录。');
-      const key = JSON.stringify([token, threadId]);
-      const previous = threadMuteWrites.current.get(key);
+  const applyConversationState = useCallback(
+    (threadId: string, state: Partial<ThreadStateDTO>) => {
+      if (!isCurrentSession()) return;
       setThreads(current =>
-        current.map(thread =>
-          thread.id === threadId ? { ...thread, pendingMuted: muted } : thread,
+        sortThreadsByActivity(
+          current.map(thread =>
+            thread.id === threadId ? applyThreadState(thread, state) : thread,
+          ),
         ),
       );
-      const applyPreferences = (preferences?: {
-        muted: boolean;
-        preferencesRevision: number;
-      }) => {
-        if (!isCurrentSession()) return;
-        const isLatest = threadMuteWrites.current.get(key) === operation;
+    },
+    [isCurrentSession, setThreads],
+  );
+
+  const writeThreadPreferences = useCallback(
+    async (
+      threadId: string,
+      patch: ConversationPreferences,
+      managementRequired: boolean,
+    ) => {
+      if (!token || !isCurrentSession()) throw new Error('请先登录。');
+      if (managementRequired && !chatConversationManagementEnabled)
+        throw new Error('当前服务暂不支持会话管理。');
+      const key = JSON.stringify([token, threadId]);
+      const previous = threadPreferenceWrites.current.get(key);
+      if (patch.muted !== undefined) {
         setThreads(current =>
           current.map(thread =>
             thread.id === threadId
-              ? {
-                  ...thread,
-                  ...(preferences ? mergeThreadState(thread, preferences) : {}),
-                  pendingMuted: isLatest ? undefined : thread.pendingMuted,
-                }
+              ? { ...thread, pendingMuted: patch.muted }
               : thread,
           ),
         );
-      };
+      }
+
       const operation = Promise.resolve().then(async () => {
         if (previous) await previous.catch(() => undefined);
-        if (!isCurrentSession()) return;
+        if (!isCurrentSession()) throw new Error('登录账号已切换。');
         const write = async () => {
           const { preferencesRevision } = await apiClient.threadState(
             threadId,
             token,
           );
-          if (
-            !isCurrentSession() ||
-            threadMuteWrites.current.get(key) !== operation
-          )
-            return;
+          if (!isCurrentSession()) throw new Error('登录账号已切换。');
           if (
             !Number.isSafeInteger(preferencesRevision) ||
             preferencesRevision < 0
           )
-            throw new Error('服务器未返回有效的免打扰版本。');
+            throw new Error('服务器未返回有效的会话设置版本。');
           const preferences = await apiClient.updateThreadPreferences(
             threadId,
-            { muted, baseRevision: preferencesRevision },
+            { ...patch, baseRevision: preferencesRevision },
             token,
           );
-          applyPreferences(preferences);
+          if (!isCurrentSession()) throw new Error('登录账号已切换。');
+          if (
+            (managementRequired && !isConversationState(preferences)) ||
+            !Number.isSafeInteger(preferences?.preferencesRevision) ||
+            preferences.preferencesRevision < preferencesRevision ||
+            Object.entries(patch).some(
+              ([field, value]) =>
+                preferences[field as keyof ConversationPreferences] !== value,
+            )
+          )
+            throw new Error('服务器未确认会话设置。');
+          applyConversationState(threadId, preferences);
         };
         try {
           try {
@@ -634,30 +709,149 @@ export function useMessageActions({
             await write();
           }
         } catch (error) {
-          if (!isCurrentSession()) return;
+          if (!isCurrentSession()) throw new Error('登录账号已切换。');
           try {
-            const { muted: serverMuted, preferencesRevision } =
-              await apiClient.threadState(threadId, token);
-            applyPreferences({ muted: serverMuted, preferencesRevision });
+            const state = await apiClient.threadState(threadId, token);
+            if (isConversationState(state) || !managementRequired)
+              applyConversationState(threadId, state);
           } catch {
-            applyPreferences();
+            // Keep the last confirmed settings if the replacement fetch fails.
           }
-          if (
-            isCurrentSession() &&
-            threadMuteWrites.current.get(key) === operation
-          )
-            throw new Error(appErrorMessage(error, '免打扰设置同步失败。'));
+          throw new Error(appErrorMessage(error, '会话设置同步失败。'));
         }
       });
-      threadMuteWrites.current.set(key, operation);
+      threadPreferenceWrites.current.set(key, operation);
+      if (patch.muted !== undefined)
+        pendingMuteOperations.current.set(key, operation);
       try {
         await operation;
       } finally {
-        if (threadMuteWrites.current.get(key) === operation)
-          threadMuteWrites.current.delete(key);
+        if (threadPreferenceWrites.current.get(key) === operation)
+          threadPreferenceWrites.current.delete(key);
+        if (pendingMuteOperations.current.get(key) === operation) {
+          pendingMuteOperations.current.delete(key);
+          if (isCurrentSession()) {
+            setThreads(current =>
+              current.map(thread =>
+                thread.id === threadId
+                  ? { ...thread, pendingMuted: undefined }
+                  : thread,
+              ),
+            );
+          }
+        }
       }
     },
-    [isCurrentSession, setThreads, token],
+    [
+      applyConversationState,
+      chatConversationManagementEnabled,
+      isCurrentSession,
+      setThreads,
+      token,
+    ],
+  );
+
+  const setThreadMuted = useCallback(
+    (threadId: string, muted: boolean) =>
+      writeThreadPreferences(threadId, { muted }, false),
+    [writeThreadPreferences],
+  );
+
+  const setConversationPreferences = useCallback(
+    (threadId: string, patch: ConversationPreferences) =>
+      writeThreadPreferences(threadId, patch, true),
+    [writeThreadPreferences],
+  );
+
+  const changeConversation = useCallback(
+    async (threadId: string, operation: 'read' | 'hide' | 'clear') => {
+      if (!token || !isCurrentSession()) throw new Error('请先登录。');
+      if (!chatConversationManagementEnabled)
+        throw new Error('当前服务暂不支持会话管理。');
+      const key = JSON.stringify([token, threadId]);
+      if (conversationWrites.current.has(key))
+        throw new Error('会话操作正在处理，请稍候。');
+      conversationWrites.current.add(key);
+      let current: Partial<ThreadStateDTO> | undefined =
+        threadsRef.current.find(thread => thread.id === threadId);
+      try {
+        if (operation === 'read') {
+          const state = await apiClient.threadState(threadId, token);
+          if (!isCurrentSession()) throw new Error('登录账号已切换。');
+          if (!isConversationState(state))
+            throw new Error('会话未读状态尚未同步，请刷新后再试。');
+          current = state;
+        }
+        const baseRevision = current?.preferencesRevision;
+        if (!current || baseRevision === undefined)
+          throw new Error('会话设置尚未同步，请刷新后再试。');
+        const readThrough = current.unreadSequence ?? 0;
+        const state =
+          operation === 'read'
+            ? await apiClient.markThreadRead(
+                threadId,
+                token,
+                readThrough,
+                baseRevision,
+              )
+            : operation === 'hide'
+            ? await apiClient.hideConversation(threadId, baseRevision, token)
+            : await apiClient.clearConversationHistory(
+                threadId,
+                baseRevision,
+                token,
+              );
+        if (!isCurrentSession()) throw new Error('登录账号已切换。');
+        if (
+          !isConversationState(state) ||
+          state.preferencesRevision < baseRevision ||
+          (operation === 'read' && state.readSequence < readThrough) ||
+          (operation === 'hide' && !state.hidden) ||
+          (operation === 'clear' &&
+            state.historyRevision <= (current.historyRevision ?? 0))
+        )
+          throw new Error('服务器未确认会话操作，请刷新后核对。');
+        applyConversationState(threadId, state);
+        if (operation === 'read' && state.manualUnread)
+          throw new Error('其他设备已更新未读状态，请刷新后再试。');
+      } catch (error) {
+        if (
+          isCurrentSession() &&
+          error instanceof MiaoxunApiError &&
+          (error.code === 'THREAD_PREFERENCES_CHANGED' || error.isNetworkError)
+        ) {
+          try {
+            const latest = await apiClient.threadState(threadId, token);
+            if (isConversationState(latest))
+              applyConversationState(threadId, latest);
+          } catch {
+            // Preserve the original failure when refreshing state also fails.
+          }
+        }
+        throw error;
+      } finally {
+        conversationWrites.current.delete(key);
+      }
+    },
+    [
+      applyConversationState,
+      chatConversationManagementEnabled,
+      isCurrentSession,
+      token,
+    ],
+  );
+
+  const markConversationRead = useCallback(
+    (threadId: string) => changeConversation(threadId, 'read'),
+    [changeConversation],
+  );
+  const hideConversation = useCallback(
+    (threadId: string) => changeConversation(threadId, 'hide'),
+    [changeConversation],
+  );
+  const clearConversationHistory = useCallback(
+    (threadId: string) => changeConversation(threadId, 'clear'),
+    [changeConversation],
   );
 
   const openFriendThread = useCallback(
@@ -672,21 +866,27 @@ export function useMessageActions({
         messages: bundle.messages.map(mapMessage),
       };
       setThreads(current =>
-        isCurrentSession() ? mergeThreads(current, [thread]) : current,
+        isCurrentSession()
+          ? mergeThreads(current, [thread], chatHistoryPaginationEnabled)
+          : current,
       );
       return thread;
     },
-    [isCurrentSession, setThreads, token],
+    [chatHistoryPaginationEnabled, isCurrentSession, setThreads, token],
   );
 
   return {
     applyForwardReceipt,
+    isMessageSendInFlight,
     sendMessage,
     refreshThreadMessages,
-    deleteMessage,
     recallMessage,
     markThreadRead,
     setThreadMuted,
+    setConversationPreferences,
+    markConversationRead,
+    hideConversation,
+    clearConversationHistory,
     openFriendThread,
   };
 }

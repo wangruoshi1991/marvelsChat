@@ -2,6 +2,7 @@ import type { AIContextReference } from '../../models/aiTask';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
 import {
   ChatAttachmentDTO,
+  GroupMentionInput,
   MessageStickerDTO,
   RelationshipProfileDTO,
   ThreadDTO,
@@ -13,6 +14,8 @@ export type ChatMessage = {
   id: string;
   threadId: string;
   unreadSequence?: number;
+  historyRevision?: number;
+  threadPreferencesRevision?: number;
   senderType: string;
   senderName: string;
   content: string;
@@ -21,6 +24,9 @@ export type ChatMessage = {
     attachmentIds?: string[];
     sticker?: MessageStickerDTO;
     forwarded?: true;
+    groupMentions?: GroupMentionInput[];
+    mentionedCurrentUser?: true;
+    groupModeratedRecall?: true;
     contentPreview?: import('../../models/chatContentPreview').ContentPreviewRef;
     contentPreviewContext?: import('../../models/chatContentPreview').ContentPreviewContext;
     contextRefs?: AIContextReference[];
@@ -49,6 +55,7 @@ export type ChatMessage = {
   deletedAt?: string | null;
   recalledAt?: string | null;
   createdAt?: string | null;
+  timelineCreatedAt?: string;
   localStatus?: 'sending' | 'failed';
   localFailure?: { message: string; code?: string };
 };
@@ -56,6 +63,10 @@ export type ChatMessage = {
 export type ChatThread = ThreadDTO & {
   messages: ChatMessage[];
   pendingMuted?: boolean;
+  observedMessagePreferencesRevision?: number;
+  historyRecoveryGeneration?: number;
+  historyPage?: { nextCursor: string | null; historyRevision: number };
+  historyCorrections?: ReadonlyMap<string, ChatMessage>;
 };
 
 export type RelationshipsState = {

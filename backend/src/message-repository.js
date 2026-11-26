@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { historyCreatedAtColumn, historyTimestampSql, listWindowedMessagesForThreads, ordinaryHistoryThreadSql } from "./chat-message-history.js";
 import {
   displayInitial,
   mapAgentRun,
@@ -85,6 +86,43 @@ const threadActivityColumns = `GREATEST(t.updated_at, workspace_activity.updated
       CASE WHEN last_message.sender_type = 'agent' THEN '协作讨论已回复' ELSE '正在讨论协作成果' END
     ELSE last_message.content END AS last_content,
   GREATEST(last_message.created_at, workspace_activity.updated_at) AS last_message_at`;
+
+const threadSyncTime = "GREATEST(t.updated_at, workspace_activity.updated_at, t.management_updated_at)";
+const threadGroupMembershipJoin = `LEFT JOIN chat_group_members group_membership
+  ON group_membership.group_id = t.group_id AND group_membership.user_id = t.user_id
+  LEFT JOIN chat_groups thread_group ON thread_group.id = t.group_id`;
+const threadGroupMembershipColumn = `CASE
+  WHEN group_membership.user_id IS NULL THEN NULL
+  WHEN group_membership.left_at IS NULL THEN 'active'
+  ELSE group_membership.departure_reason
+END AS group_membership_status,
+CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL THEN
+  CASE WHEN thread_group.owner_user_id = t.user_id THEN 'owner' ELSE group_membership.role END
+END AS group_role,
+CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL
+  THEN thread_group.announcement_version END AS group_announcement_version,
+CASE WHEN group_membership.left_at IS NULL AND group_membership.user_id IS NOT NULL
+  THEN thread_group.announcement <> '' AND thread_group.announcement_version > group_membership.announcement_read_version
+END AS group_announcement_unread`;
+const manageableThread = `agent_id IS NULL AND (
+  (kind = 'direct' AND peer_user_id IS NOT NULL) OR
+  (kind = 'group' AND group_id IS NOT NULL)
+)`;
+const unreadGroupMention = `mention.thread_id = t.id AND mention.user_id = t.user_id
+        AND mention.history_revision = t.history_revision
+        AND mention.unread_sequence IS NOT NULL
+        AND mention.unread_sequence > t.unread_delivered - t.unread_count
+        AND mention.deleted_at IS NULL AND mention.recalled_at IS NULL
+        AND mention.metadata @> '{"mentionedCurrentUser":true}'::jsonb`;
+const groupMentionProjection = `CASE WHEN t.kind = 'group' AND t.group_id IS NOT NULL THEN
+    CASE WHEN t.hidden_at IS NOT NULL OR t.unread_count = 0 THEN 0 ELSE (
+      SELECT count(*) FROM chat_messages mention WHERE ${unreadGroupMention}
+    ) END
+  END AS unread_mention_count,
+  CASE WHEN t.kind = 'group' AND t.group_id IS NOT NULL
+    THEN ${historyTimestampSql("COALESCE(t.management_updated_at, t.updated_at)")} END AS unread_mentions_updated_at`;
+const threadStateColumns = `t.unread_delivered, t.unread_count, t.pinned, t.muted, t.manual_unread, t.hidden_at,
+  t.history_revision, t.preferences_revision, ${groupMentionProjection}`;
 
 async function getUserProfileSummary(connection, userId) {
   const [rows] = await connection.execute(
@@ -176,16 +214,16 @@ export async function ensureFriendThreadPair(connection, userId, friendUserId) {
   return ownerThreadId;
 }
 
-export async function ensureFriendThreadForUser(userId, friendUserId, onlineUserIds = []) {
-  let threadId = null;
-  await withTransaction(async (connection) => {
+async function ensureAuthorizedFriendThread(userId, friendUserId) {
+  return withTransaction(async (connection) => {
     await assertActiveFriendship(connection, userId, friendUserId);
-    threadId = await ensureFriendThreadPair(connection, userId, friendUserId);
+    return ensureFriendThreadPair(connection, userId, friendUserId);
   });
+}
 
-  const thread = await getThreadForUser(userId, threadId, onlineUserIds);
-  const messages = await listMessagesForThreads(userId, [thread.id]);
-  return { thread, messages: messages[thread.id] || [] };
+export async function ensureFriendThreadForUser(userId, friendUserId, onlineUserIds = [], windowed = false) {
+  const threadId = await ensureAuthorizedFriendThread(userId, friendUserId);
+  return getThreadWithMessagesForUser(userId, threadId, onlineUserIds, windowed);
 }
 
 export async function mirrorDirectMessageToPeer({ thread, senderUser, content, metadata = {}, clientMessageId }) {
@@ -193,10 +231,10 @@ export async function mirrorDirectMessageToPeer({ thread, senderUser, content, m
     return null;
   }
 
-  const peerThreadBundle = await ensureFriendThreadForUser(thread.peerUserId, senderUser.id);
+  const peerThreadId = await ensureAuthorizedFriendThread(thread.peerUserId, senderUser.id);
   return addMessageToThreadOnce({
     userId: thread.peerUserId,
-    threadId: peerThreadBundle.thread.id,
+    threadId: peerThreadId,
     senderType: "user",
     senderName: senderUser.displayName,
     content,
@@ -208,7 +246,9 @@ export async function mirrorDirectMessageToPeer({ thread, senderUser, content, m
 
 export async function getMessageByClientId({ userId, threadId, clientMessageId, source }) {
   const rows = await query(
-    `SELECT m.* FROM chat_messages m
+    `SELECT m.*, CASE WHEN ${ordinaryHistoryThreadSql}
+      THEN ${historyTimestampSql("m.created_at")} END AS timeline_created_at
+    FROM chat_messages m
     JOIN chat_threads t ON t.id = m.thread_id
     WHERE t.user_id = ? AND t.id = ? AND m.client_message_id = ?
       ${source ? "AND m.metadata ->> 'source' = ?" : ''}
@@ -374,7 +414,8 @@ export async function recordDiscardedUIAgentMessageReceipt({
   });
 }
 
-export async function listThreadsForUser(userId, onlineUserIds = []) {
+export async function listThreadsForUser(userId, onlineUserIds = [], threadIds = null) {
+  if (threadIds?.length === 0) return [];
   const onlineIds = normalizeOnlineUserIds(onlineUserIds);
   const rows = await query(
     `SELECT
@@ -383,18 +424,21 @@ export async function listThreadsForUser(userId, onlineUserIds = []) {
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,
+      ${threadGroupMembershipColumn},
+      ${groupMentionProjection},
       ${threadActivityColumns}
     FROM chat_threads t
     LEFT JOIN users peer_user
       ON peer_user.id = t.peer_user_id
     LEFT JOIN user_profiles peer_profile
       ON peer_profile.user_id = t.peer_user_id
+    ${threadGroupMembershipJoin}
     ${lastThreadMessageJoin}
     ${workspaceThreadActivityJoin}
-    WHERE t.user_id = ?
+    WHERE t.user_id = ? ${threadIds ? "AND t.id = ANY(?::bpchar[])" : ""}
     ORDER BY t.pinned DESC,
       COALESCE(GREATEST(last_message.created_at, workspace_activity.updated_at), t.updated_at) DESC, t.id DESC`,
-    [onlineIds, userId],
+    [onlineIds, userId, ...(threadIds ? [threadIds] : [])],
   );
 
   return rows.map(mapThread);
@@ -406,7 +450,7 @@ export async function listThreadIdsUpdatedSince(userId, updatedAfter) {
       `SELECT t.id FROM chat_threads t
       ${workspaceThreadActivityJoin}
       WHERE t.user_id = ?
-      ORDER BY GREATEST(t.updated_at, workspace_activity.updated_at) ASC, t.id ASC`,
+      ORDER BY ${threadSyncTime} ASC, t.id ASC`,
       [userId],
     );
     return rows.map((row) => row.id);
@@ -415,30 +459,67 @@ export async function listThreadIdsUpdatedSince(userId, updatedAfter) {
   const rows = await query(
     `SELECT t.id FROM chat_threads t
     ${workspaceThreadActivityJoin}
-    WHERE t.user_id = ? AND GREATEST(t.updated_at, workspace_activity.updated_at) >= ?
-    ORDER BY GREATEST(t.updated_at, workspace_activity.updated_at) ASC, t.id ASC`,
-    [userId, updatedAfter],
+    WHERE t.user_id = ? AND (GREATEST(t.updated_at, workspace_activity.updated_at) >= ? OR
+      t.management_updated_at >= (?::timestamptz - INTERVAL '5 seconds'))
+    ORDER BY ${threadSyncTime} ASC, t.id ASC`,
+    [userId, updatedAfter, updatedAfter],
   );
   return rows.map((row) => row.id);
 }
 
-export async function listMessagesForThreads(userId, threadIds) {
-  if (!threadIds.length) return {};
+export async function listMessagesForThreads(userId, threadIds = null) {
+  if (threadIds?.length === 0) return {};
 
-  const placeholders = threadIds.map(() => "?").join(",");
   const rows = await query(
     `SELECT m.*
     FROM chat_messages m
     JOIN chat_threads t ON t.id = m.thread_id
-    WHERE t.user_id = ? AND m.thread_id IN (${placeholders}) AND m.deleted_at IS NULL
+    WHERE t.user_id = ? AND m.deleted_at IS NULL
+      ${threadIds ? "AND m.thread_id = ANY(?::bpchar[])" : ""}
     ORDER BY m.created_at ASC, m.id ASC`,
-    [userId, ...threadIds],
+    threadIds ? [userId, threadIds] : [userId],
   );
 
   return rows.reduce((groups, row) => {
     const message = mapMessage(row);
     groups[message.threadId] ||= [];
     groups[message.threadId].push(message);
+    return groups;
+  }, {});
+}
+
+export function messagesInThreadHistory(thread, messages) {
+  const revision = thread.historyRevision ?? 0;
+  return messages.filter((message) => (message.historyRevision ?? 0) === revision);
+}
+
+export async function getThreadWithMessagesForUser(userId, threadId, onlineUserIds = [], windowed = false) {
+  const messagesByThread = windowed
+    ? (await listWindowedMessagesForThreads(userId, [threadId])).messagesByThread
+    : await listMessagesForThreads(userId, [threadId]);
+  const thread = await getThreadForUser(userId, threadId, onlineUserIds);
+  if (!thread) throw new HttpError(404, "Thread not found");
+  const messages = messagesInThreadHistory(thread, messagesByThread[threadId] || []);
+  return { thread, messages };
+}
+
+export async function listDeletedMessageIdsForUserSince(userId, deletedAfter) {
+  if (!deletedAfter) return {};
+
+  // Replay a short overlap across read/commit ordering. IDs are idempotent,
+  // and the query uses the existing (thread_id, deleted_at, created_at) index.
+  const rows = await query(
+    `SELECT m.id, m.thread_id
+    FROM chat_messages m
+    JOIN chat_threads t ON t.id = m.thread_id
+    WHERE t.user_id = ? AND t.kind IN ('direct', 'group') AND t.agent_id IS NULL
+      AND m.history_revision = t.history_revision
+      AND m.deleted_at >= (?::timestamptz - INTERVAL '5 seconds')`,
+    [userId, deletedAfter],
+  );
+  return rows.reduce((groups, row) => {
+    groups[row.thread_id] ||= [];
+    groups[row.thread_id].push(row.id);
     return groups;
   }, {});
 }
@@ -522,12 +603,15 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,
+      ${threadGroupMembershipColumn},
+      ${groupMentionProjection},
       ${threadActivityColumns}
     FROM chat_threads t
     LEFT JOIN users peer_user
       ON peer_user.id = t.peer_user_id
     LEFT JOIN user_profiles peer_profile
       ON peer_profile.user_id = t.peer_user_id
+    ${threadGroupMembershipJoin}
     ${lastThreadMessageJoin}
     ${workspaceThreadActivityJoin}
     WHERE t.user_id = ? AND t.id = ?
@@ -561,19 +645,50 @@ export async function lockDirectConversation(connection, userId, peerUserId) {
   await connection.query("SELECT pg_advisory_xact_lock(hashtextextended(?::text, 0))", [directConversationLockKey(userId, peerUserId)]);
 }
 
+async function lockThreadConversation(connection, userId, thread) {
+  if (thread.group_id) {
+    await connection.query("SELECT id FROM chat_groups WHERE id = ? FOR UPDATE", [thread.group_id]);
+  } else {
+    await lockDirectConversation(connection, userId, thread.peer_user_id);
+  }
+}
+
+async function updateThreadForMessage(connection, threadId, countUnread, canRevive, ordinary) {
+  const increment = Number(countUnread);
+  const [row] = await connection.query(
+    `WITH prior AS (
+      SELECT id, hidden_at IS NOT NULL AND ?::boolean AS revived
+      FROM chat_threads WHERE id = ? FOR NO KEY UPDATE
+    )
+    UPDATE chat_threads t SET
+      updated_at = clock_timestamp(),
+      unread_count = t.unread_count + ?,
+      unread_delivered = t.unread_delivered + ?,
+      hidden_at = CASE WHEN prior.revived THEN NULL ELSE t.hidden_at END,
+      preferences_revision = t.preferences_revision + prior.revived::integer,
+      management_updated_at = CASE WHEN ?::boolean THEN clock_timestamp() ELSE t.management_updated_at END
+    FROM prior WHERE t.id = prior.id RETURNING t.*, prior.revived`,
+    [canRevive, threadId, increment, increment, ordinary],
+  );
+  if (!row) throw new HttpError(404, "Thread not found");
+  return row;
+}
+
 export async function insertHumanMessageCopy(connection, {
   userId, threadId, senderName, content, metadata, clientMessageId, countUnread,
 }) {
-  const increment = Number(countUnread);
-  const [delivery] = await connection.query(`UPDATE chat_threads SET updated_at = CURRENT_TIMESTAMP,
-    unread_count = unread_count + ?, unread_delivered = unread_delivered + ?
-    WHERE id = ? RETURNING unread_delivered`, [increment, increment, threadId]);
+  const delivery = await updateThreadForMessage(connection, threadId, countUnread, true, true);
   const [row] = await connection.query(`INSERT INTO chat_messages
-    (id, thread_id, user_id, sender_type, sender_name, content, metadata, client_message_id, unread_sequence)
-    VALUES (?, ?, ?, 'user', ?, ?, ?::jsonb, ?, ?) RETURNING *`,
+    (id, thread_id, user_id, sender_type, sender_name, content, metadata, client_message_id,
+      unread_sequence, history_revision, thread_preferences_revision, created_at)
+    VALUES (?, ?, ?, 'user', ?, ?, ?::jsonb, ?, ?, ?, ?, clock_timestamp())
+    RETURNING *, ${historyCreatedAtColumn}`,
   [crypto.randomUUID(), threadId, userId, senderName, content, JSON.stringify(metadata),
-    clientMessageId, countUnread ? delivery.unread_delivered : null]);
-  return mapMessage(row);
+    clientMessageId, countUnread ? delivery.unread_delivered : null, delivery.history_revision, delivery.preferences_revision]);
+  return {
+    ...mapMessage(row),
+    ...(delivery.revived ? { threadManagementState: await threadState(connection.query, userId, threadId) } : {}),
+  };
 }
 
 async function addMessageToThread({
@@ -589,7 +704,7 @@ async function addMessageToThread({
   const messageId = crypto.randomUUID();
   const shouldIncreaseUnread = countUnread ?? senderType !== "user";
 
-  await withTransaction(async (connection) => {
+  return withTransaction(async (connection) => {
     const [threads] = await connection.execute(
       "SELECT id, peer_user_id FROM chat_threads WHERE user_id = ? AND id = ? LIMIT 1",
       [userId, threadId],
@@ -639,54 +754,160 @@ async function addMessageToThread({
       } };
     }
 
-    const [delivery] = await connection.query(
-      `UPDATE chat_threads
-      SET
-        updated_at = CURRENT_TIMESTAMP,
-        unread_count = unread_count + ?,
-        unread_delivered = unread_delivered + ?
-      WHERE id = ? RETURNING unread_delivered`,
-      [Number(shouldIncreaseUnread), Number(shouldIncreaseUnread), threadId],
+    const ordinary = Boolean(threads[0].peer_user_id);
+    const delivery = await updateThreadForMessage(
+      connection, threadId, shouldIncreaseUnread, senderType === 'user' && !recalledAt, ordinary,
     );
-    await connection.execute(
+    const [row] = await connection.query(
       `INSERT INTO chat_messages
-        (id, thread_id, user_id, sender_type, sender_name, content, metadata, client_message_id, recalled_at, unread_sequence)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, thread_id, user_id, sender_type, sender_name, content, metadata, client_message_id, recalled_at,
+          unread_sequence, history_revision, thread_preferences_revision, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${ordinary ? "clock_timestamp()" : "CURRENT_TIMESTAMP"})
+      RETURNING *${ordinary ? `, ${historyCreatedAtColumn}` : ""}`,
       [messageId, threadId, userId, senderType, senderName, deliveredContent, JSON.stringify(resolvedMetadata), clientMessageId, recalledAt,
-        shouldIncreaseUnread ? delivery.unread_delivered : null],
+        shouldIncreaseUnread ? delivery.unread_delivered : null, delivery.history_revision, delivery.preferences_revision],
     );
+    return {
+      ...mapMessage(row),
+      ...(delivery.revived ? { threadManagementState: mapThreadState(delivery) } : {}),
+    };
   });
-
-  const rows = await query("SELECT * FROM chat_messages WHERE id = ? LIMIT 1", [messageId]);
-  return mapMessage(rows[0]);
 }
 
-export async function deleteMessageForUser({ userId, threadId, messageId }) {
-  const rows = await query(
-    `SELECT m.id
-    FROM chat_messages m
-    JOIN chat_threads t ON t.id = m.thread_id
-    WHERE t.user_id = ? AND t.id = ? AND m.id = ? AND m.deleted_at IS NULL
-    LIMIT 1`,
-    [userId, threadId, messageId],
-  );
-  if (!rows.length) throw new HttpError(404, "Message not found");
-
-  await query(
-    `UPDATE chat_messages
-    SET deleted_at = CURRENT_TIMESTAMP
-    WHERE id = ?`,
-    [messageId],
-  );
+export function deleteMessageForUser({ userId, threadId, messageId }) {
+  return withTransaction(async connection => {
+    const [thread] = await connection.query(
+      "SELECT group_id FROM chat_threads WHERE user_id = ? AND id = ?", [userId, threadId]);
+    if (!thread) throw new HttpError(404, "Message not found");
+    if (thread.group_id) await lockThreadConversation(connection, userId, thread);
+    const [removed] = await connection.query(
+      `UPDATE chat_messages m
+      SET deleted_at = clock_timestamp()
+      FROM chat_threads t
+      WHERE t.user_id = ? AND t.id = ? AND m.thread_id = t.id
+        AND m.id = ? AND m.deleted_at IS NULL
+      RETURNING m.id, m.thread_id, t.kind, t.agent_id,
+        m.metadata @> '{"mentionedCurrentUser":true}'::jsonb AS was_mention`,
+      [userId, threadId, messageId],
+    );
+    if (!removed) {
+      const [existing] = await connection.query(
+        `SELECT m.id FROM chat_messages m
+         JOIN chat_threads t ON t.id = m.thread_id
+         WHERE t.user_id = ? AND t.id = ? AND m.id = ? AND m.deleted_at IS NOT NULL`,
+        [userId, threadId, messageId],
+      );
+      if (existing) return { already_deleted: true };
+      throw new HttpError(404, "Message not found");
+    }
+    if (thread.group_id && removed.was_mention) await markMentionVisibilityChanged(connection, threadId);
+    return removed;
+  });
 }
 
-export async function recallMessageForUser({ userId, threadId, messageId }) {
+function markMentionVisibilityChanged(connection, threadId) {
+  return connection.query(
+    "UPDATE chat_threads SET management_updated_at = clock_timestamp() WHERE id = ?", [threadId]);
+}
+
+export async function deleteMessagesForUser({ userId, threadId, messageIds }) {
   return withTransaction(async (connection) => {
-    const [conversation] = await connection.query("SELECT group_id, peer_user_id FROM chat_threads WHERE id = ? AND user_id = ?", [threadId, userId]);
+    const [thread] = await connection.query(
+      `SELECT group_id, peer_user_id FROM chat_threads
+      WHERE id = ? AND user_id = ? AND kind IN ('direct', 'group') AND agent_id IS NULL`,
+      [threadId, userId],
+    );
+    if (!thread) throw new HttpError(404, "Thread not found");
+
+    // Use the same lock order as delivery, forwarding and recall.
+    await lockThreadConversation(connection, userId, thread);
+
+    const rows = await connection.query(
+      `SELECT id, deleted_at, metadata @> '{"mentionedCurrentUser":true}'::jsonb AS was_mention FROM chat_messages
+      WHERE thread_id = ? AND id = ANY(?::bpchar[])
+      ORDER BY id FOR NO KEY UPDATE`,
+      [threadId, messageIds],
+    );
+    const pendingIds = rows.filter((row) => !row.deleted_at).map((row) => row.id);
+    if (pendingIds.length) {
+      await connection.query(
+        `UPDATE chat_messages SET deleted_at = clock_timestamp()
+        WHERE thread_id = ? AND id = ANY(?::bpchar[]) AND deleted_at IS NULL`,
+        [threadId, pendingIds],
+      );
+    }
+    if (thread.group_id && rows.some(row => !row.deleted_at && row.was_mention))
+      await markMentionVisibilityChanged(connection, threadId);
+    const statusById = new Map(rows.map(row => [row.id, row]));
+    return messageIds.map(messageId => {
+      const row = statusById.get(messageId);
+      return {
+        messageId,
+        status: row ? row.deleted_at ? "already_deleted" : "deleted" : "unavailable",
+        ...(row?.was_mention && !row.deleted_at ? { wasMention: true } : {}),
+      };
+    });
+  });
+}
+
+const groupModerationRecallWindowMs = 24 * 60 * 60 * 1000;
+const groupModeratedRecallPermission = () => new HttpError(403, "你没有权限撤回这条群消息。", {
+  code: "GROUP_MODERATED_RECALL_PERMISSION_REQUIRED",
+});
+const groupModeratedRecallUnsupported = () => new HttpError(400, "仅支持撤回本群成员发送的群聊消息。", {
+  code: "GROUP_MODERATED_RECALL_UNSUPPORTED",
+});
+
+async function withdrawQuotedSnapshots(connection, recalledCopies, recalledAt, groupId) {
+  const copyThreadIds = [...new Set(recalledCopies.map(copy => copy.thread_id))];
+  const copyIds = recalledCopies.map(copy => copy.id);
+  // Some group replies have no local target ID because the recipient joined
+  // later or deleted their own history. A linked sibling identifies those
+  // replies by group, request key and original reply author.
+  return connection.query(`WITH quote_threads AS (
+      SELECT id, group_id FROM chat_threads WHERE group_id = ? OR id = ANY(?::text[])
+    ), group_replies AS (
+      SELECT DISTINCT quote.client_message_id, quote.metadata ->> 'senderUserId' AS sender_user_id
+      FROM chat_messages quote JOIN quote_threads thread ON thread.id = quote.thread_id
+      WHERE thread.group_id IS NOT NULL AND quote.metadata -> 'replyTo' ->> 'messageId' = ANY(?::text[])
+    )
+    UPDATE chat_messages m
+    SET metadata = jsonb_set(m.metadata, '{replyTo}', (m.metadata -> 'replyTo') ||
+      jsonb_build_object('content', '', 'recalledAt', ?::text))
+    FROM quote_threads t
+    WHERE t.id = m.thread_id AND m.metadata -> 'replyTo' IS NOT NULL
+      AND (m.metadata -> 'replyTo' ->> 'messageId' = ANY(?::text[])
+        OR EXISTS (
+          SELECT 1 FROM group_replies reply WHERE m.client_message_id = reply.client_message_id
+            AND m.metadata ->> 'senderUserId' = reply.sender_user_id
+            AND m.metadata -> 'replyTo' ->> 'unavailable' IS DISTINCT FROM 'true'
+        ))
+      AND (m.metadata -> 'replyTo' ->> 'content' IS DISTINCT FROM ''
+        OR m.metadata -> 'replyTo' ->> 'recalledAt' IS DISTINCT FROM ?::text)
+    RETURNING m.*`, [groupId, copyThreadIds, copyIds, recalledAt, copyIds, recalledAt]);
+}
+
+export async function recallMessageForUser({ userId, threadId, messageId, mode }) {
+  return withTransaction(async (connection) => {
+    const moderation = mode === "moderation";
+    const [conversation] = await connection.query(
+      "SELECT kind, agent_id, group_id, peer_user_id FROM chat_threads WHERE id = ? AND user_id = ?",
+      [threadId, userId],
+    );
     if (!conversation) throw new HttpError(404, "Message not found");
+    if (moderation && (conversation.kind !== "group" || !conversation.group_id || conversation.agent_id))
+      throw groupModeratedRecallUnsupported();
     // Group sends lock the group before reading reply targets. Recall must use
     // the same order, before taking any original or mirror message lock.
-    if (conversation.group_id) await connection.query("SELECT id FROM chat_groups WHERE id = ? FOR UPDATE", [conversation.group_id]);
+    let group;
+    if (conversation.group_id)
+      [group] = await connection.query("SELECT owner_user_id FROM chat_groups WHERE id = ? FOR UPDATE", [conversation.group_id]);
+    if (moderation) {
+      const [member] = await connection.query(`SELECT m.role FROM chat_group_members m JOIN users u ON u.id = m.user_id
+        WHERE m.group_id = ? AND m.user_id = ? AND m.left_at IS NULL AND u.status = 'active'`, [conversation.group_id, userId]);
+      if (!group || !member || (group.owner_user_id !== userId && member.role !== "admin"))
+        throw groupModeratedRecallPermission();
+    }
     await lockDirectConversation(connection, userId, conversation.peer_user_id);
     const [row] = await connection.query(
       `SELECT m.*, t.peer_user_id, t.group_id
@@ -704,43 +925,78 @@ export async function recallMessageForUser({ userId, threadId, messageId }) {
     // incoming mirror must never inherit authorship from its local owner.
     const authoredByUser = senderUserId === userId ||
       (message.metadata?.source === "app" && senderUserId == null);
-    if (message.senderType !== "user" || !authoredByUser) {
+    if (moderation) {
+      if (authoredByUser) throw groupModeratedRecallPermission();
+      if (message.senderType !== "user" || message.metadata?.source !== "group" ||
+          message.metadata.groupId !== conversation.group_id || typeof senderUserId !== "string" || !senderUserId)
+        throw groupModeratedRecallUnsupported();
+      if (group.owner_user_id !== userId) {
+        const [sender] = await connection.query(`SELECT role FROM chat_group_members
+          WHERE group_id = ? AND user_id = ? AND left_at IS NULL`, [conversation.group_id, senderUserId]);
+        if (senderUserId === group.owner_user_id || sender?.role === "admin") throw groupModeratedRecallPermission();
+      }
+    } else if (message.senderType !== "user" || !authoredByUser) {
       throw new HttpError(403, "Only the sender can recall this message");
     }
     if (!row.client_message_id) {
+      if (moderation) throw new HttpError(409, "这条历史消息没有撤回记录标识。", { code: "GROUP_MODERATED_RECALL_UNTRACKED" });
       throw new HttpError(409, "This message was created before recall tracking was enabled");
     }
 
+    const firstRecallWasModerated = row.recalled_at ? message.metadata.groupModeratedRecall === true : moderation;
+    const recallMetadata = JSON.stringify({
+      recalledByUserId: row.recalled_at ? message.metadata.recalledByUserId || userId : userId,
+      ...(firstRecallWasModerated ? { groupModeratedRecall: true } : {}),
+    });
     const [ownRow] = row.recalled_at ? [row] : await connection.query(
       `UPDATE chat_messages
        SET recalled_at = clock_timestamp(), content = '',
-         metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('recalledByUserId', ?::text)
+         metadata = (COALESCE(metadata, '{}'::jsonb) - 'mergedForward' - 'groupMentions' - 'mentionedCurrentUser') || ?::jsonb
        WHERE id = ? AND user_id = ? AND recalled_at IS NULL
          AND created_at >= clock_timestamp() - (? * INTERVAL '1 second')
        RETURNING *`,
-      [userId, messageId, userId, Math.floor(recallWindowMs / 1000)],
+      [recallMetadata, messageId, userId, (moderation ? groupModerationRecallWindowMs : recallWindowMs) / 1000],
     );
-    if (!ownRow) throw new HttpError(409, "消息发出超过 1 分钟，不能撤回");
+    if (!ownRow) {
+      if (moderation) throw new HttpError(409, "消息发出超过 24 小时，不能撤回。", { code: "GROUP_MODERATED_RECALL_EXPIRED" });
+      throw new HttpError(409, "消息发出超过 1 分钟，不能撤回");
+    }
 
     let peerRow = null;
-    const groupDeliveries = [];
-    const recalledCopies = [ownRow];
+    let groupDeliveries = [];
+    let groupPinChangedUserIds = [];
+    const recalledCopies = [row];
     if (row.group_id) {
-      const mirrors = await connection.query(`UPDATE chat_messages m
+      const copies = await connection.query(`SELECT m.id, m.thread_id, m.user_id, m.recalled_at, m.deleted_at,
+        m.metadata @> '{"mentionedCurrentUser":true}'::jsonb AS was_mention FROM chat_messages m
+        JOIN chat_threads t ON t.id = m.thread_id AND t.user_id = m.user_id
+        WHERE t.group_id = ? AND m.id <> ? AND m.client_message_id = ? AND m.sender_type = 'user'
+          AND m.metadata ->> 'senderUserId' = ? AND (
+            m.metadata ->> 'source' = 'group' OR (m.metadata ->> 'source' = 'app' AND m.user_id = ?)
+          )`, [row.group_id, messageId, row.client_message_id, senderUserId, senderUserId]);
+      const pendingIds = copies.filter(copy => !copy.recalled_at).map(copy => copy.id);
+      const changedCopies = pendingIds.length ? await connection.query(`UPDATE chat_messages m
         SET recalled_at = ?::timestamptz, content = '',
-          metadata = COALESCE(m.metadata, '{}'::jsonb) || jsonb_build_object('recalledByUserId', ?::text)
-        FROM chat_threads t
-        WHERE t.id = m.thread_id AND t.group_id = ? AND m.id <> ?
-          AND m.client_message_id = ? AND m.sender_type = 'user'
-          AND m.metadata ->> 'senderUserId' = ? AND m.metadata ->> 'source' = 'group'
-          AND m.recalled_at IS NULL RETURNING m.*`,
-      [ownRow.recalled_at, userId, row.group_id, messageId, row.client_message_id, userId]);
-      for (const mirror of mirrors) groupDeliveries.push({ userId: mirror.user_id, message: mapMessage(mirror) });
-      const allMirrors = await connection.query(`SELECT m.* FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
-        WHERE t.group_id = ? AND m.client_message_id = ? AND m.sender_type = 'user'
-          AND m.metadata ->> 'senderUserId' = ? AND m.metadata ->> 'source' = 'group'`,
-      [row.group_id, row.client_message_id, userId]);
-      recalledCopies.push(...allMirrors);
+          metadata = (COALESCE(m.metadata, '{}'::jsonb) - 'mergedForward' - 'groupMentions' - 'mentionedCurrentUser') || ?::jsonb
+        WHERE m.id = ANY(?::bpchar[]) AND m.recalled_at IS NULL RETURNING m.*`,
+      [ownRow.recalled_at, recallMetadata, pendingIds]) : [];
+      groupDeliveries = changedCopies.filter(copy => !copy.deleted_at)
+        .map(copy => ({ userId: copy.user_id, message: mapMessage(copy) }));
+      recalledCopies.push(...copies);
+      // The group lock serializes this invalidation with pin writes and expiry
+      // replacement. Personal history deletion does not clear the shared pin.
+      const affected = await connection.query(`WITH cleared AS (
+        UPDATE chat_group_message_pins
+        SET revision = revision + 1, sender_user_id = NULL, client_message_id = NULL,
+          duration = NULL, pinned_at = NULL, expires_at = NULL
+        WHERE group_id = ? AND sender_user_id = ? AND client_message_id = ?
+        RETURNING group_id
+      )
+      SELECT m.user_id FROM cleared
+      JOIN chat_group_members m ON m.group_id = cleared.group_id AND m.left_at IS NULL
+      JOIN users u ON u.id = m.user_id AND u.status = 'active'`,
+      [row.group_id, senderUserId, row.client_message_id]);
+      groupPinChangedUserIds = affected.map(({ user_id }) => user_id);
     }
     if (row.peer_user_id) {
       // Match the reciprocal conversation and original author, not a global
@@ -758,7 +1014,7 @@ export async function recallMessageForUser({ userId, threadId, messageId }) {
       if (mirror && !mirror.recalled_at) {
         [peerRow] = await connection.query(
           `UPDATE chat_messages SET recalled_at = ?::timestamptz, content = '',
-             metadata = COALESCE(metadata, '{}'::jsonb) || jsonb_build_object('recalledByUserId', ?::text)
+             metadata = (COALESCE(metadata, '{}'::jsonb) - 'mergedForward') || jsonb_build_object('recalledByUserId', ?::text)
            WHERE id = ? AND user_id = ? AND client_message_id = ?
              AND metadata ->> 'senderUserId' = ? AND recalled_at IS NULL
            RETURNING *`,
@@ -767,25 +1023,25 @@ export async function recallMessageForUser({ userId, threadId, messageId }) {
       }
     }
     const recalledAt = new Date(ownRow.recalled_at).toISOString();
-    const quotedRows = await connection.query(`UPDATE chat_messages m
-      SET metadata = jsonb_set(m.metadata, '{replyTo}', (m.metadata -> 'replyTo') ||
-        jsonb_build_object('content', '', 'recalledAt', ?::text))
-      WHERE m.thread_id = ANY(?::text[])
-        AND m.metadata -> 'replyTo' ->> 'messageId' = ANY(?::text[])
-        AND (m.metadata -> 'replyTo' ->> 'content' IS DISTINCT FROM ''
-          OR m.metadata -> 'replyTo' ->> 'recalledAt' IS DISTINCT FROM ?::text)
-      RETURNING m.*`, [recalledAt, [...new Set(recalledCopies.map(copy => copy.thread_id))], recalledCopies.map(copy => copy.id), recalledAt]);
+    const quotedRows = await withdrawQuotedSnapshots(connection, recalledCopies, recalledAt, row.group_id);
     // Offline/reconnecting clients retrieve these changed snapshots through
     // the existing per-thread incremental sync as well as realtime delivery.
-    await connection.query("UPDATE chat_threads SET updated_at = CURRENT_TIMESTAMP WHERE id = ANY(?::text[])",
-      [[...new Set([...recalledCopies, ...quotedRows].map(copy => copy.thread_id))]]);
+    if (!row.recalled_at || peerRow || groupDeliveries.length || quotedRows.length)
+      await connection.query(
+        "UPDATE chat_threads SET management_updated_at = clock_timestamp() WHERE id = ANY(?::text[])",
+        [[...new Set([...recalledCopies, ...quotedRows].map(copy => copy.thread_id))]]);
     return {
       message: mapMessage(ownRow),
       originalChanged: !row.recalled_at,
+      groupPinChangedUserIds,
+      mentionedUserIds: [...new Set(recalledCopies
+        .filter(copy => !copy.recalled_at && !copy.deleted_at && (copy.was_mention || copy.metadata?.mentionedCurrentUser === true))
+        .map(copy => copy.user_id))],
       peerUserId: peerRow ? row.peer_user_id : null,
       peerMessage: peerRow ? mapMessage(peerRow) : null,
       groupDeliveries,
-      quoteDeliveries: quotedRows.map(quoted => ({ userId: quoted.user_id, message: mapMessage(quoted) })),
+      quoteDeliveries: quotedRows.filter(quoted => !quoted.deleted_at)
+        .map(quoted => ({ userId: quoted.user_id, message: mapMessage(quoted) })),
     };
   });
 }
@@ -794,42 +1050,151 @@ function mapThreadState(row) {
   return {
     unreadSequence: Number(row.unread_delivered),
     readSequence: Number(row.unread_delivered) - Number(row.unread_count),
+    pinned: Boolean(row.pinned),
     muted: Boolean(row.muted),
+    manualUnread: Boolean(row.manual_unread),
+    hidden: Boolean(row.hidden_at),
+    historyRevision: Number(row.history_revision),
     preferencesRevision: Number(row.preferences_revision),
+    ...(row.unread_mention_count != null ? {
+      unreadMentionCount: Number(row.unread_mention_count),
+      unreadMentionsUpdatedAt: row.unread_mentions_updated_at,
+    } : {}),
   };
 }
 
-export async function getThreadStateForUser(userId, threadId) {
-  const [row] = await query(`SELECT unread_delivered, unread_count, muted, preferences_revision
-    FROM chat_threads WHERE user_id = ? AND id = ?`, [userId, threadId]);
+async function threadState(runQuery, userId, threadId) {
+  const [row] = await runQuery(`SELECT ${threadStateColumns}
+    FROM chat_threads t WHERE t.user_id = ? AND t.id = ?`, [userId, threadId]);
   if (!row) throw new HttpError(404, "Thread not found");
   return mapThreadState(row);
 }
 
-export async function markThreadReadForUser(userId, threadId, readThrough) {
-  const [row] = await query(
-    `UPDATE chat_threads
-    SET unread_count = LEAST(unread_count, unread_delivered - COALESCE(?::bigint, unread_delivered))
-    WHERE user_id = ? AND id = ? AND (?::bigint IS NULL OR ?::bigint <= unread_delivered)
-    RETURNING unread_delivered, unread_count, muted, preferences_revision`,
-    [readThrough ?? null, userId, threadId, readThrough ?? null, readThrough ?? null],
-  );
-  if (row) return mapThreadState(row);
-  await getThreadStateForUser(userId, threadId);
-  throw new HttpError(409, "Thread read position is ahead of delivery");
+export function getThreadStateForUser(userId, threadId) {
+  return threadState(query, userId, threadId);
 }
 
-export async function setThreadMutedForUser(userId, threadId, muted, baseRevision) {
-  const rows = await query(
-    `UPDATE chat_threads
-    SET muted = ?, preferences_revision = preferences_revision + 1
-    WHERE user_id = ? AND id = ? AND (?::bigint IS NULL OR preferences_revision = ?::bigint)
-    RETURNING muted, preferences_revision`,
-    [muted, userId, threadId, baseRevision ?? null, baseRevision ?? null],
-  );
-  if (!rows.length) {
-    await getThreadStateForUser(userId, threadId);
-    throw new HttpError(409, "Thread preferences have changed", { code: "THREAD_PREFERENCES_CHANGED" });
-  }
-  return { muted: Boolean(rows[0].muted), preferencesRevision: Number(rows[0].preferences_revision) };
+export async function getFirstUnreadGroupMention({ userId, threadId }) {
+  // The unread cursor, history revision and target come from one snapshot.
+  const [row] = await query(`SELECT t.history_revision, first_mention.id AS message_id, first_mention.unread_sequence
+    FROM chat_threads t
+    LEFT JOIN LATERAL (
+      SELECT mention.id, mention.unread_sequence FROM chat_messages mention
+      WHERE t.hidden_at IS NULL AND t.unread_count > 0 AND ${unreadGroupMention}
+      ORDER BY mention.unread_sequence LIMIT 1
+    ) first_mention ON TRUE
+    WHERE t.user_id = ? AND t.id = ? AND t.kind = 'group'
+      AND t.group_id IS NOT NULL AND t.agent_id IS NULL`, [userId, threadId]);
+  if (!row) throw new HttpError(404, "Thread not found");
+  return {
+    historyRevision: Number(row.history_revision),
+    target: row.message_id ? {
+      messageId: row.message_id,
+      unreadSequence: Number(row.unread_sequence),
+    } : null,
+  };
+}
+
+export async function markThreadReadForUser(userId, threadId, readThrough, baseRevision) {
+  return withTransaction(async connection => {
+    const [prior] = await connection.query(
+      "SELECT id FROM chat_threads WHERE user_id = ? AND id = ? FOR NO KEY UPDATE",
+      [userId, threadId],
+    );
+    if (!prior) throw new HttpError(404, "Thread not found");
+    const state = await threadState(connection.query, userId, threadId);
+    const nextRead = readThrough ?? state.unreadSequence;
+    if (nextRead > state.unreadSequence) throw new HttpError(409, "Thread read position is ahead of delivery");
+
+    const clearManual = state.manualUnread && baseRevision === state.preferencesRevision;
+    if (nextRead <= state.readSequence && !clearManual) return { state, changed: false };
+    await connection.query(
+      `UPDATE chat_threads SET
+        unread_count = ?,
+        manual_unread = manual_unread AND NOT ?::boolean,
+        preferences_revision = preferences_revision + ?,
+        management_updated_at = clock_timestamp()
+      WHERE id = ?`,
+      [state.unreadSequence - Math.max(state.readSequence, nextRead), clearManual, Number(clearManual), threadId],
+    );
+    return { state: await threadState(connection.query, userId, threadId), changed: true };
+  });
+}
+
+function preferencesChanged() {
+  return new HttpError(409, "Thread preferences have changed", { code: "THREAD_PREFERENCES_CHANGED" });
+}
+
+export function setThreadPreferencesForUser(userId, threadId, {
+  muted, pinned, manualUnread, baseRevision,
+}) {
+  const ordinaryOnly = pinned !== undefined || manualUnread !== undefined;
+  return withTransaction(async connection => {
+    const [row] = await connection.query(
+      `UPDATE chat_threads
+      SET muted = COALESCE(?::boolean, muted), pinned = COALESCE(?::boolean, pinned),
+        manual_unread = COALESCE(?::boolean, manual_unread),
+        preferences_revision = preferences_revision + 1, management_updated_at = clock_timestamp()
+      WHERE user_id = ? AND id = ? AND (?::bigint IS NULL OR preferences_revision = ?::bigint)
+      ${ordinaryOnly ? `AND ${manageableThread}` : ""}
+      RETURNING id`,
+      [muted ?? null, pinned ?? null, manualUnread ?? null, userId, threadId, baseRevision ?? null, baseRevision ?? null],
+    );
+    if (row) return threadState(connection.query, userId, threadId);
+    const [exists] = await connection.query(
+      `SELECT id FROM chat_threads WHERE user_id = ? AND id = ? ${ordinaryOnly ? `AND ${manageableThread}` : ""}`,
+      [userId, threadId],
+    );
+    if (!exists) throw new HttpError(404, "Thread not found");
+    throw preferencesChanged();
+  });
+}
+
+export function hideThreadForUser(userId, threadId, baseRevision) {
+  return withTransaction(async connection => {
+    const [row] = await connection.query(
+      `UPDATE chat_threads SET
+        management_updated_at = CASE WHEN hidden_at IS NULL THEN clock_timestamp() ELSE management_updated_at END,
+        preferences_revision = preferences_revision + (hidden_at IS NULL)::integer,
+        hidden_at = COALESCE(hidden_at, clock_timestamp())
+      WHERE user_id = ? AND id = ? AND ${manageableThread} AND preferences_revision = ?
+      RETURNING id`,
+      [userId, threadId, baseRevision],
+    );
+    if (row) return threadState(connection.query, userId, threadId);
+    const [exists] = await connection.query(
+      `SELECT id FROM chat_threads WHERE user_id = ? AND id = ? AND ${manageableThread}`,
+      [userId, threadId],
+    );
+    if (!exists) throw new HttpError(404, "Thread not found");
+    throw preferencesChanged();
+  });
+}
+
+export async function clearThreadHistoryForUser(userId, threadId, baseRevision) {
+  return withTransaction(async connection => {
+    const [thread] = await connection.query(
+      `SELECT group_id, peer_user_id FROM chat_threads WHERE user_id = ? AND id = ? AND ${manageableThread}`,
+      [userId, threadId],
+    );
+    if (!thread) throw new HttpError(404, "Thread not found");
+    // Share the established conversation lock with sends, recalls and forwards.
+    await lockThreadConversation(connection, userId, thread);
+    const [row] = await connection.query(
+      `UPDATE chat_threads SET
+        unread_count = 0, manual_unread = false, history_revision = history_revision + 1,
+        preferences_revision = preferences_revision + 1, management_updated_at = clock_timestamp()
+      WHERE user_id = ? AND id = ? AND ${manageableThread} AND preferences_revision = ?
+      RETURNING id`,
+      [userId, threadId, baseRevision],
+    );
+    if (!row) throw preferencesChanged();
+    // Keep the rows and request keys so retries cannot recreate cleared data.
+    await connection.query(
+      `UPDATE chat_messages SET deleted_at = clock_timestamp()
+       WHERE thread_id = ? AND deleted_at IS NULL`,
+      [threadId],
+    );
+    return threadState(connection.query, userId, threadId);
+  });
 }

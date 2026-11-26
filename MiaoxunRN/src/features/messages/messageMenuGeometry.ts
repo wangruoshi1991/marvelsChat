@@ -1,26 +1,41 @@
+export const messageMenuHeight = 72;
+export const messageMenuMinimumTargetSize = 44;
+
+export type MessageMenuFrame = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type MeasureMessageMenuSource = (
+  report: (frame: MessageMenuFrame | null) => void,
+) => void;
+
 export function messageMenuGeometry(
   point: { x: number; y: number },
   isMine: boolean,
-  message: { x: number; y: number; width: number; height: number },
-  frame: { x: number; y: number; width: number; height: number },
+  message: MessageMenuFrame,
+  frame: MessageMenuFrame,
+  fontScale = 1,
 ) {
-  const edgeInset = 8;
+  const minimumHeight = messageMenuMinimumTargetSize + 2;
+  const edgeInset = Math.min(
+    8,
+    Math.max(0, (frame.height - minimumHeight) / 2),
+  );
   const horizontalInset = 12;
   const menuWidth = Math.min(
-    isMine ? 284 : 220,
+    360,
     Math.max(0, frame.width - horizontalInset * 2),
   );
-  const minimumMenuHeight = 56;
-  // Leave room for the common multi-row menu before honoring the anchor side.
-  const preferredMenuHeight = 320;
+  const toolbarHeight =
+    messageMenuHeight + Math.ceil(Math.max(0, fontScale - 1) * 32);
   // Keep the menu visually attached to the bubble while leaving room for the
   // arrow. A larger gap makes reply/delete appear detached on compact phones.
   const menuGap = 8;
   const x = Math.min(
-    Math.max(
-      point.x - frame.x - (isMine ? menuWidth - 42 : 42),
-      horizontalInset,
-    ),
+    Math.max(point.x - frame.x - menuWidth / 2, horizontalInset),
     Math.max(horizontalInset, frame.width - menuWidth - horizontalInset),
   );
   const messageTop = message.y - frame.y;
@@ -30,16 +45,17 @@ export function messageMenuGeometry(
   const prefersBelow = point.y - frame.y >= frame.height / 2;
   const preferredSpace = prefersBelow ? spaceBelow : spaceAbove;
   const otherSpace = prefersBelow ? spaceAbove : spaceBelow;
-  const fitsEnoughRows =
-    preferredSpace >= Math.min(preferredMenuHeight, otherSpace);
-  const below = fitsEnoughRows ? prefersBelow : !prefersBelow;
+  const usePreferredSide =
+    preferredSpace >= toolbarHeight || preferredSpace >= otherSpace;
+  const below = usePreferredSide ? prefersBelow : !prefersBelow;
   const arrowPlacement: 'top' | 'bottom' = below ? 'top' : 'bottom';
   const availableSpace = below ? spaceBelow : spaceAbove;
-  const anchored = availableSpace >= minimumMenuHeight;
-  const preferredY = below
-    ? messageBottom + menuGap
-    : messageTop - menuGap - minimumMenuHeight;
-  const menuY = Math.max(edgeInset, preferredY);
+  const anchored = availableSpace >= toolbarHeight;
+  const height = Math.max(
+    0,
+    Math.min(toolbarHeight, frame.height - edgeInset * 2),
+  );
+  const menuY = below ? messageBottom + menuGap : messageTop - menuGap - height;
   return {
     x,
     y: anchored ? menuY : edgeInset,
@@ -47,12 +63,10 @@ export function messageMenuGeometry(
     arrowPlacement,
     anchored,
     menuWidth,
-    maxHeight: Math.max(
-      0,
-      anchored ? availableSpace : frame.height - edgeInset * 2,
-    ),
-    bottom:
-      anchored && !below ? frame.height - messageTop + menuGap : undefined,
+    height,
+    viewportHeight: frame.height,
+    anchorSpace: anchored ? availableSpace : undefined,
+    fontScale: Math.max(1, fontScale),
     arrowLeft: Math.min(
       Math.max(point.x - frame.x - x - 6.5, 14),
       Math.max(0, menuWidth - 20),

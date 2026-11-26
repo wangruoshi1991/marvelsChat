@@ -118,7 +118,7 @@ class QRCodeScannerActivity : ComponentActivity() {
     ))
 
     val hint = TextView(this).apply {
-      text = "将镜头对准妙讯身份码"
+      text = "将镜头对准妙讯二维码"
       textSize = 16f
       setTextColor(Color.WHITE)
       gravity = Gravity.CENTER

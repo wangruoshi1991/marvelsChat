@@ -73,6 +73,7 @@ const AnimatedKeyboardAvoidingView =
   Animated.createAnimatedComponent(KeyboardAvoidingView);
 const returnTapMovementTolerance = 4;
 const scrollEndTolerance = 3;
+type ExitDrag = { base: number | null; movement: number };
 
 /**
  * The prototype's floor holds six tools. `publish` and `settings` are the
@@ -152,7 +153,7 @@ export function SecondFloorScreen({
   ) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const colors = useMemo(() => secondFloorPalette(palette), [palette]);
   const v6 = isV6Palette(colors);
   const xun = isXunPalette(colors);
@@ -202,14 +203,29 @@ export function SecondFloorScreen({
   }, [session.uiPreferences]);
   const [toolsWidth, setToolsWidth] = useState(width);
   const [landingViewportHeight, setLandingViewportHeight] = useState(0);
-  // V15 shows six floor tools in the first viewport; legacy palettes keep the
-  // existing five-card strip and its snap geometry.
-  const toolSlots = xun ? 6 : 5;
+  const toolLabelSize = uiFontSize(session.uiPreferences, xun ? 10 : 12);
+  const scaledToolLabelSize = toolLabelSize * fontScale;
+  const largeToolLabels = xun && scaledToolLabelSize > 12;
   const toolHorizontalPadding = v6 || xun ? 12 : 24;
   const toolGap =
     v6 || xun
       ? Math.max(3, Math.min(10, Math.round(secondFloorRowGap * 0.45)))
       : Math.max(6, Math.min(12, Math.round(secondFloorRowGap * 0.75)));
+  // Reserve space for a three-character label, its side bearings and padding.
+  const minimumToolWidth = Math.ceil(scaledToolLabelSize * 3.4) + 12;
+  const defaultToolSlots = xun ? 6 : 5;
+  const toolSlots = largeToolLabels
+    ? Math.max(
+        1,
+        Math.min(
+          defaultToolSlots,
+          Math.floor(
+            (toolsWidth - toolHorizontalPadding + toolGap) /
+              (minimumToolWidth + toolGap),
+          ),
+        ),
+      )
+    : defaultToolSlots;
   const toolWidth =
     (toolsWidth - toolHorizontalPadding - toolGap * (toolSlots - 1)) /
     toolSlots;
@@ -229,18 +245,52 @@ export function SecondFloorScreen({
   const closing = useRef(false);
   const exitTransition = useRef<object | null>(null);
   const exitProgress = useRef(new Animated.Value(0)).current;
-  const exitDrag = useRef<{ base: number | null; movement: number } | null>(
-    null,
-  );
+  const exitDrag = useRef<ExitDrag | null>(null);
   const exitOrigin = useRef<ReturnType<typeof singleTouch>>(null);
   const returnTouchStart = useRef<{ x: number; y: number } | null>(null);
   const returnTapCancelled = useRef(false);
+  const pending = useRef(false);
   const exitActive = useRef(active);
   exitActive.current = active;
   // Prototype `.xun-floor-panel` runs `xun-floor-panel-in .24s
   // cubic-bezier(.2,.8,.2,1)` — `opacity 0 → 1` with `translateY(12px) → 0`.
   const panelEntrance = useRef(new Animated.Value(1)).current;
   const reduceMotion = useReduceMotion();
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
+  const horizontalExit =
+    exitGestureDirection === 'left' || exitGestureDirection === 'right';
+  const reverseExit =
+    exitGestureDirection === 'up' || exitGestureDirection === 'left';
+  const exitExtent = horizontalExit ? width : height;
+  const moveExit = useCallback(
+    (touch: ExitDrag) => {
+      if (
+        touch.base === null ||
+        reduceMotion ||
+        closing.current ||
+        pending.current
+      )
+        return;
+      const directed = reverseExit ? -touch.movement : touch.movement;
+      exitProgress.setValue(
+        Math.max(0, Math.min(0.4, touch.base + (directed * 0.9) / exitExtent)),
+      );
+    },
+    [exitExtent, exitProgress, reduceMotion, reverseExit],
+  );
+  const restoreExitProgress = useCallback(() => {
+    if (reduceMotionRef.current) {
+      exitProgress.setValue(0);
+      return;
+    }
+    Animated.spring(exitProgress, {
+      toValue: 0,
+      useNativeDriver: true,
+      speed: 22,
+      bounciness: 3,
+    }).start();
+  }, [exitProgress]);
   useEffect(() => {
     if (selected === null) {
       // Closing during the entrance animation must restore the landing state.
@@ -273,15 +323,15 @@ export function SecondFloorScreen({
   }, [selected, visibleTools, xun]);
   const [visited, setVisited] = useState<SecondFloorTool[]>(['albums']);
   const [busy, setBusy] = useState(false);
-  const pending = useRef(false);
   // Observe the scroller's own touch stream: after native scrolling starts,
   // ScrollView refuses responder termination, so a parent PanResponder cannot
   // reliably take over a bottom-edge swipe on a device.
   const android = Platform.OS === 'android';
   const pageStartAtBottom = useRef<boolean | null>(null);
+  const measuredPage = useMemo(() => ({ selected, xun }), [selected, xun]);
   const pageScrollScope = useMemo(
-    () => ({ active, selected, xun }),
-    [active, selected, xun],
+    () => ({ active, measuredPage }),
+    [active, measuredPage],
   );
   const currentPageScrollScope = useRef(pageScrollScope);
   currentPageScrollScope.current = pageScrollScope;
@@ -290,29 +340,40 @@ export function SecondFloorScreen({
     x: number;
     y: number;
     distance: number;
+    identifier?: NonNullable<ReturnType<typeof singleTouch>>['identifier'];
+    preview: ExitDrag | null;
   } | null>(null);
   const pageNativeDragging = useRef(false);
   const pageContentHeight = useRef(0);
   const pageViewportHeight = useRef(0);
   const pageOffsetY = useRef(0);
-  const clearPageScrollState = useCallback(() => {
-    pageStartAtBottom.current = null;
-    setExitReady(false);
-    pageTouch.current = null;
-    pageNativeDragging.current = false;
-  }, []);
+  const clearPageScrollState = useCallback(
+    (restore = true) => {
+      const hadPreview = Boolean(pageTouch.current?.preview);
+      pageStartAtBottom.current = null;
+      setExitReady(false);
+      pageTouch.current = null;
+      pageNativeDragging.current = false;
+      if (restore && hadPreview && !closing.current) restoreExitProgress();
+    },
+    [restoreExitProgress],
+  );
   useEffect(() => {
     clearPageScrollState();
+  }, [pageScrollScope, clearPageScrollState]);
+  // The landing scroll view may finish layout while the floor is still a
+  // passive entrance preview. Keep those measurements when it becomes active.
+  useEffect(() => {
     pageContentHeight.current = 0;
     pageViewportHeight.current = 0;
     pageOffsetY.current = 0;
-  }, [pageScrollScope, clearPageScrollState]);
+  }, [measuredPage]);
   const ownsPageScroll = useCallback(
     (source: SecondFloorTool | null, scope: typeof pageScrollScope) =>
       currentPageScrollScope.current === scope &&
       scope.active &&
-      scope.xun &&
-      scope.selected === source &&
+      scope.measuredPage.xun &&
+      scope.measuredPage.selected === source &&
       (source === null || swipeReturnTools.has(source)),
     [],
   );
@@ -388,7 +449,7 @@ export function SecondFloorScreen({
   }, []);
   const closeFloor = useCallback(() => {
     if (!active || pending.current || closing.current) return false;
-    clearPageScrollState();
+    clearPageScrollState(false);
     Keyboard.dismiss();
     closing.current = true;
     exitDrag.current = null;
@@ -426,22 +487,15 @@ export function SecondFloorScreen({
     reduceMotion,
   ]);
   const closeBySwipe = useCallback(() => {
-    if (closeFloor()) triggerHaptic('hover');
+    if (!closeFloor()) return false;
+    triggerHaptic('hover');
+    return true;
   }, [closeFloor]);
   const resetExitDrag = () => {
     exitDrag.current = null;
     exitOrigin.current = null;
     setExitReady(false);
-    if (reduceMotion) {
-      exitProgress.setValue(0);
-      return;
-    }
-    Animated.spring(exitProgress, {
-      toValue: 0,
-      useNativeDriver: true,
-      speed: 22,
-      bounciness: 3,
-    }).start();
+    restoreExitProgress();
   };
   const trackReturnTapMovement = useCallback(
     (event: GestureResponderEvent, release = false) => {
@@ -491,6 +545,62 @@ export function SecondFloorScreen({
     },
     [exitProgress],
   );
+  type PageTouch = NonNullable<typeof pageTouch.current>;
+  const movePageExit = useCallback(
+    (origin: PageTouch, dx: number, dy: number, atBottom: boolean) => {
+      const moved = Math.hypot(dx, dy) >= 12;
+      if (moved && !isDirectedDrag('up', dx, dy, 10)) {
+        clearPageScrollState();
+        return;
+      }
+      setExitReady(atBottom && isDirectedDrag('up', dx, dy, origin.distance));
+      if (!atBottom) {
+        if (origin.preview) {
+          origin.preview = null;
+          restoreExitProgress();
+        }
+        return;
+      }
+      if (reduceMotion || (!moved && !origin.preview)) return;
+      if (origin.preview) {
+        origin.preview.movement = dy;
+        moveExit(origin.preview);
+        return;
+      }
+      const preview: ExitDrag = { base: null, movement: dy };
+      origin.preview = preview;
+      exitProgress.stopAnimation(value => {
+        if (
+          !exitActive.current ||
+          pageTouch.current !== origin ||
+          origin.preview !== preview
+        )
+          return;
+        preview.base = value;
+        moveExit(preview);
+      });
+    },
+    [
+      clearPageScrollState,
+      exitProgress,
+      moveExit,
+      reduceMotion,
+      restoreExitProgress,
+    ],
+  );
+  const finishPageExit = useCallback(
+    (origin: PageTouch, dx: number, dy: number, atBottom: boolean) => {
+      if (atBottom && isDirectedDrag('up', dx, dy, origin.distance)) {
+        if (origin.preview) {
+          origin.preview.movement = dy;
+          moveExit(origin.preview);
+        }
+        if (closeBySwipe()) return;
+      }
+      clearPageScrollState();
+    },
+    [clearPageScrollState, closeBySwipe, moveExit],
+  );
   const pageScrollProps = useMemo(() => {
     if (!xun) return undefined;
     const sources: (SecondFloorTool | null)[] = [
@@ -500,13 +610,16 @@ export function SecondFloorScreen({
     return Object.fromEntries(
       sources.map(source => {
         const isCurrent = () => ownsPageScroll(source, pageScrollScope);
+        const measuresCurrent = () =>
+          currentPageScrollScope.current.measuredPage === measuredPage &&
+          measuredPage.selected === source;
         const props: SecondFloorPageScrollProps = {
           alwaysBounceVertical: true,
           onContentSizeChange: (_width, contentHeight) => {
-            if (isCurrent()) pageContentHeight.current = contentHeight;
+            if (measuresCurrent()) pageContentHeight.current = contentHeight;
           },
           onLayout: event => {
-            if (isCurrent())
+            if (measuresCurrent())
               pageViewportHeight.current = event.nativeEvent.layout.height;
           },
           onScroll: event => {
@@ -542,44 +655,36 @@ export function SecondFloorScreen({
               exitGestureDirection !== 'up'
             )
               return;
-            const { touches } = event.nativeEvent;
-            const firstTouch = touches[0];
-            const pageX = firstTouch?.pageX ?? event.nativeEvent.pageX;
-            const pageY = firstTouch?.pageY ?? event.nativeEvent.pageY;
-            if (
-              touches.length !== 1 ||
-              !Number.isFinite(pageX) ||
-              !Number.isFinite(pageY)
-            ) {
+            const touch = singleTouch(event);
+            if (!touch) {
               clearPageScrollState();
               return;
             }
+            clearPageScrollState();
             pageTouch.current = {
               scope: pageScrollScope,
-              x: pageX,
-              y: pageY,
+              x: touch.pageX,
+              y: touch.pageY,
+              identifier: touch.identifier,
               distance: contentExitDistance,
+              preview: null,
             };
             pageStartAtBottom.current = readPageBottom();
           },
           onTouchMove: event => {
             if (!isCurrent()) return;
             const origin = pageTouch.current;
-            const { touches } = event.nativeEvent;
             if (!origin) return;
-            if (touches.length !== 1) {
+            const touch = singleTouch(event);
+            if (!touch || touch.identifier !== origin.identifier) {
               clearPageScrollState();
               return;
             }
-            const dx = touches[0].pageX - origin.x;
-            const dy = touches[0].pageY - origin.y;
-            if (Math.hypot(dx, dy) >= 12 && !isDirectedDrag('up', dx, dy, 10)) {
-              clearPageScrollState();
-              return;
-            }
-            setExitReady(
-              pageStartAtBottom.current === true &&
-                isDirectedDrag('up', dx, dy, origin.distance),
+            movePageExit(
+              origin,
+              touch.pageX - origin.x,
+              touch.pageY - origin.y,
+              pageStartAtBottom.current === true && readPageBottom() === true,
             );
           },
           onTouchStartCapture: event => {
@@ -588,29 +693,24 @@ export function SecondFloorScreen({
           onTouchEnd: event => {
             if (!isCurrent()) return;
             const origin = pageTouch.current;
-            const { touches, changedTouches } = event.nativeEvent;
-            const changedTouch =
-              changedTouches.length === 1 ? changedTouches[0] : undefined;
-            const pageX = changedTouch?.pageX;
-            const pageY = changedTouch?.pageY;
-            const hasValidReleasePoint =
-              changedTouches.length === 1 &&
-              Number.isFinite(pageX) &&
-              Number.isFinite(pageY);
-            const dx =
-              hasValidReleasePoint && origin ? (pageX as number) - origin.x : 0;
-            const dy =
-              hasValidReleasePoint && origin ? (pageY as number) - origin.y : 0;
-            const shouldClose =
-              origin?.scope === pageScrollScope &&
-              touches.length === 0 &&
-              hasValidReleasePoint &&
-              exitGesture.enabled &&
-              pageStartAtBottom.current === true &&
-              readPageBottom() === true &&
-              isDirectedDrag('up', dx, dy, origin.distance);
-            clearPageScrollState();
-            if (shouldClose) closeBySwipe();
+            const touch = singleTouch(event, true);
+            if (
+              !origin ||
+              origin.scope !== pageScrollScope ||
+              !touch ||
+              touch.identifier !== origin.identifier ||
+              !exitGesture.enabled ||
+              exitGestureDirection !== 'up'
+            ) {
+              clearPageScrollState();
+              return;
+            }
+            finishPageExit(
+              origin,
+              touch.pageX - origin.x,
+              touch.pageY - origin.y,
+              pageStartAtBottom.current === true && readPageBottom() === true,
+            );
           },
           onTouchEndCapture: event => {
             props.onTouchEnd?.(event);
@@ -641,6 +741,7 @@ export function SecondFloorScreen({
                     x,
                     y,
                     distance: contentExitDistance,
+                    preview: null,
                   };
                   return;
                 }
@@ -652,24 +753,13 @@ export function SecondFloorScreen({
                 }
                 const dx = x - origin.x;
                 const dy = y - origin.y;
-                const ready =
-                  atBottom && isDirectedDrag('up', dx, dy, origin.distance);
                 if (phase === 'end') {
-                  clearPageScrollState();
-                  if (
-                    ready &&
-                    exitGesture.enabled &&
-                    exitGestureDirection === 'up'
-                  )
-                    closeBySwipe();
+                  if (exitGesture.enabled && exitGestureDirection === 'up')
+                    finishPageExit(origin, dx, dy, atBottom);
+                  else clearPageScrollState();
                   return;
                 }
-                if (
-                  Math.hypot(dx, dy) >= 12 &&
-                  !isDirectedDrag('up', dx, dy, 10)
-                )
-                  clearPageScrollState();
-                else setExitReady(ready);
+                movePageExit(origin, dx, dy, atBottom);
               },
             } satisfies SecondFloorPageScrollProps,
           ];
@@ -680,7 +770,9 @@ export function SecondFloorScreen({
   }, [
     android,
     clearPageScrollState,
-    closeBySwipe,
+    finishPageExit,
+    measuredPage,
+    movePageExit,
     ownsPageScroll,
     pageScrollScope,
     readPageBottom,
@@ -692,7 +784,7 @@ export function SecondFloorScreen({
     contentExitDistance,
   ]);
   const selectTool = (key: SecondFloorTool) => {
-    if (!active || pending.current) return;
+    if (!active || pending.current || closing.current) return;
     clearPageScrollState();
     Keyboard.dismiss();
     setVisited(current =>
@@ -703,7 +795,7 @@ export function SecondFloorScreen({
     setSelected(current => (xun ? key : current === key ? null : key));
   };
   useEffect(() => {
-    if (!xun) return;
+    if (!xun || largeToolLabels) return;
     const selectedIndex = selected
       ? visibleTools.findIndex(tool => tool.key === selected)
       : 0;
@@ -711,7 +803,14 @@ export function SecondFloorScreen({
       x: selectedIndex < toolSlots ? 0 : trailingToolOffset,
       animated: false,
     });
-  }, [selected, toolSlots, trailingToolOffset, visibleTools, xun]);
+  }, [
+    largeToolLabels,
+    selected,
+    toolSlots,
+    trailingToolOffset,
+    visibleTools,
+    xun,
+  ]);
   useEffect(() => {
     if (!active) return;
     const listener = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -720,24 +819,6 @@ export function SecondFloorScreen({
     });
     return () => listener.remove();
   }, [active, closeFloor]);
-  const moveExit = (touch: NonNullable<typeof exitDrag.current>) => {
-    if (
-      touch.base === null ||
-      reduceMotion ||
-      closing.current ||
-      pending.current
-    )
-      return;
-    const horizontal =
-      exitGesture.direction === 'left' || exitGesture.direction === 'right';
-    const directed = ['up', 'left'].includes(exitGesture.direction)
-      ? -touch.movement
-      : touch.movement;
-    const extent = horizontal ? width : height;
-    exitProgress.setValue(
-      Math.max(0, Math.min(0.4, touch.base + (directed * 0.9) / extent)),
-    );
-  };
   const canStartReturnSwipe = (event: GestureResponderEvent) => {
     const origin = exitOrigin.current;
     const point = singleTouch(event);
@@ -875,8 +956,8 @@ export function SecondFloorScreen({
         { backgroundColor: colors.background, paddingBottom: insets.bottom },
         {
           opacity: exitProgress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [1, 0],
+            inputRange: [0, 0.75, 1],
+            outputRange: [1, 1, 0],
           }),
           transform: [
             exitGestureDirection === 'left' || exitGestureDirection === 'right'
@@ -1145,15 +1226,17 @@ export function SecondFloorScreen({
           testID="floor-tools"
           horizontal
           keyboardShouldPersistTaps="handled"
-          showsHorizontalScrollIndicator={false}
+          showsHorizontalScrollIndicator={largeToolLabels}
           contentContainerStyle={[
             s.tools,
             (v6 || xun) && s.toolsV6,
             { gap: toolGap },
           ]}
           decelerationRate="fast"
-          snapToInterval={xun ? undefined : toolStep}
-          snapToOffsets={xun ? [0, trailingToolOffset] : undefined}
+          snapToInterval={xun && !largeToolLabels ? undefined : toolStep}
+          snapToOffsets={
+            xun && !largeToolLabels ? [0, trailingToolOffset] : undefined
+          }
           snapToAlignment="start"
           bounces={false}
           scrollEventThrottle={16}
@@ -1196,6 +1279,7 @@ export function SecondFloorScreen({
                 style={[
                   s.tool,
                   xun && s.toolXun,
+                  largeToolLabels && s.toolLargeLabels,
                   busy && selected !== key && s.disabled,
                   toolThemeStyle(key),
                   session.uiPreferences && {
@@ -1206,6 +1290,7 @@ export function SecondFloorScreen({
               >
                 {xun && symbol ? (
                   <Text
+                    allowFontScaling={false}
                     accessibilityElementsHidden
                     style={[
                       s.toolSymbol,
@@ -1231,7 +1316,7 @@ export function SecondFloorScreen({
                   />
                 )}
                 <Text
-                  numberOfLines={2}
+                  numberOfLines={largeToolLabels ? undefined : 2}
                   style={[
                     s.toolLabel,
                     xun && s.toolLabelXun,
@@ -1244,10 +1329,7 @@ export function SecondFloorScreen({
                             ? '#073b3d'
                             : colors.surface
                           : colors.secondaryText,
-                      fontSize: uiFontSize(
-                        session.uiPreferences,
-                        xun ? 10 : 12,
-                      ),
+                      fontSize: toolLabelSize,
                     },
                   ]}
                 >
@@ -1468,6 +1550,7 @@ const s = StyleSheet.create({
     gap: 5,
   },
   toolXun: { gap: 7, height: 67, minHeight: 67, paddingVertical: 10 },
+  toolLargeLabels: { height: 'auto' },
   return: {
     height: 44,
     alignItems: 'center',

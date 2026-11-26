@@ -155,6 +155,31 @@ test("readiness returns 200 when configured workers are ready", async () => {
   assert.equal(res.body.dependencies.mediaRetrievalWorker.ready, true);
 });
 
+test("readiness returns 503 when the media worker heartbeat is stale or missing", async () => {
+  for (const state of ["unhealthy", "unknown"]) {
+    const routes = registerHealthRoutes(async () => ({
+      configured: true,
+      connected: true,
+      migrationsCurrent: true,
+    }), { state: "ready", capabilities: ["agent_message"] }, {
+      readiness: { state: "ready" },
+      liveness: { state },
+    });
+    const res = response();
+
+    await routes.get("/api/ready")({}, res);
+
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.ok, false);
+    assert.equal(res.body.dependencies.aiTaskWorker.ready, true);
+    assert.deepEqual(res.body.dependencies.mediaRetrievalWorker, {
+      state,
+      readiness: "ready",
+      ready: false,
+    });
+  }
+});
+
 test("readiness stays available when optional media retrieval is disabled but its worker is healthy", async () => {
   const routes = registerHealthRoutes(async () => ({
     configured: true,

@@ -95,7 +95,9 @@ export const socialApi = {
 
   friendThread(friendUserId: string, token: string) {
     return request<FriendThreadDTO>(
-      `/api/social/friends/${friendUserId}/thread`,
+      `/api/social/friends/${encodeURIComponent(
+        friendUserId,
+      )}/thread?history=windowed`,
       {
         method: 'POST',
         token,

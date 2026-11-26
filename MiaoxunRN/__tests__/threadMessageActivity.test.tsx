@@ -7,7 +7,11 @@ import {
   setAIContractSession,
   clearAIContractSession,
 } from '../src/services/aiContract';
-import { mergeThreadMessageActivity } from '../src/features/session/sessionMappers';
+import {
+  applyThreadState,
+  mergeThreadMessageActivity,
+  mergeThreads,
+} from '../src/features/session/sessionMappers';
 
 jest.mock('../src/services/apiClient', () => ({
   apiClient: { sendMessage: jest.fn(), messages: jest.fn() },
@@ -234,3 +238,67 @@ test.each(['send', 'refresh'] as const)(
     ]);
   },
 );
+
+test('a stale sync cannot restore a recalled or read group mention badge', () => {
+  const earlier = '2026-11-25T05:59:54.123456Z';
+  const later = '2026-11-25T05:59:54.123457Z';
+  const group: ChatThread = {
+    ...thread('group-thread', earlier),
+    kind: 'group',
+    groupId: 'group',
+    unreadCount: 5,
+    unreadSequence: 11,
+    readSequence: 6,
+    unreadMentionCount: 1,
+    unreadMentionsUpdatedAt: earlier,
+  };
+  const recalled = applyThreadState(group, {
+    unreadSequence: 11,
+    readSequence: 6,
+    unreadMentionCount: 0,
+    unreadMentionsUpdatedAt: later,
+  });
+  expect(recalled.unreadMentionCount).toBe(0);
+  expect(mergeThreads([recalled], [group])[0].unreadMentionCount).toBe(0);
+
+  const read = applyThreadState(group, {
+    unreadSequence: 11,
+    readSequence: 11,
+    unreadMentionCount: 0,
+    unreadMentionsUpdatedAt: later,
+  });
+  expect(read.unreadMentionCount).toBe(0);
+  expect(mergeThreads([read], [group])[0]).toMatchObject({
+    unreadCount: 0,
+    unreadMentionCount: 0,
+    unreadMentionsUpdatedAt: later,
+  });
+});
+
+test('stale history cannot restore an unlinked group quote after moderator redaction', () => {
+  const staleReply = {
+    id: 'quote',
+    threadId: 'group-thread',
+    senderType: 'user',
+    senderName: 'Group member',
+    content: 'My reply',
+    createdAt: '2026-11-25T05:59:54.123Z',
+    metadata: {
+      replyTo: { senderName: 'Group member', content: 'Old original' },
+    },
+  };
+  const corrected = {
+    ...staleReply,
+    metadata: { replyTo: { recalledAt: '2026-11-25T06:01:00Z' } },
+  };
+  const group: ChatThread = {
+    ...thread('group-thread', staleReply.createdAt),
+    kind: 'group',
+    groupId: 'group',
+    messages: [corrected],
+  };
+  expect(
+    mergeThreads([group], [{ ...group, messages: [staleReply] }])[0]
+      .messages[0],
+  ).toMatchObject({ metadata: corrected.metadata });
+});

@@ -1,14 +1,19 @@
 import type { AIContextReference, AITaskDTO } from './models/aiTask';
-import { persistentAssistReference } from './features/ai/assistContext';
+import {
+  missingContextScopes,
+  persistentAssistReference,
+} from './features/ai/assistContext';
 import { useCurrentScope } from './shared/useCurrentScope';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
+  Animated,
   AppState,
   Modal,
   Platform,
@@ -27,6 +32,10 @@ import {
   ChatThread,
   useMiaoxunSession,
 } from './features/session/useMiaoxunSession';
+import {
+  groupMembershipForThread,
+  isOrdinaryConversation,
+} from './features/session/sessionMappers';
 import { AuthScreen } from './features/auth/AuthScreen';
 import { UserAvatar } from './features/avatar/AvatarBadges';
 import {
@@ -36,6 +45,7 @@ import {
   MessagesScreen,
 } from './features/messages/MessagesScreen';
 import type { ComposerPreparationResult } from './features/messages/MessagesScreen';
+import { ChatGroupAnnouncementSheet } from './features/messages/ChatGroupAnnouncementSheet';
 import type { ComposerTool } from './features/messages/ChatComposer';
 import type { ComposerToolTarget } from './features/messages/MessagesScreen';
 import { resolveMessagePalette } from './features/messages/messagePalette';
@@ -68,19 +78,30 @@ import { MiaoTaskFeed } from './features/miao/MiaoTaskFeed';
 import { isV6Palette, v6Palette } from './shared/v6Palette';
 import { isXunPalette, xunPalette, xunV3Palette } from './shared/xunPalette';
 import { MiaoTaskWorkspace } from './features/miao/MiaoTaskWorkspace';
-import { AIRequestComposer } from './features/ai/AIRequestComposer';
+import {
+  AIRequestComposer,
+  type AIRequestComposerHandle,
+  requestComposerPalette,
+} from './features/ai/AIRequestComposer';
 import {
   assistMessageLimit,
   buildAssistMessage,
 } from './features/assist/assistRequest';
 import type { AssistMessageSource } from './features/assist/assistMessageSource';
 import { VoiceShortcutDock } from './features/agents/VoiceShortcutDock';
+import { agentScopeListLabel } from './features/agents/agentPresentation';
 import {
   SecondFloorScreen,
   SecondFloorTool,
 } from './features/second-floor/SecondFloorScreen';
+import { SecondFloorEntranceLayer } from './features/second-floor/SecondFloorEntranceLayer';
+import type { SecondFloorPullPreview } from './shared/gestures/secondFloorGesture';
 import { workspacePalette } from './shared/workspacePalette';
 import { agentWorkspaceApi } from './services/api/agentWorkspaceApi';
+import type {
+  GroupChatDetailsDTO,
+  GroupChatLeaveResult,
+} from './services/api/groupChatApi';
 import type { WorkspaceContribution } from './features/messages/WorkspaceContributionCard';
 import {
   pickStationPhotoFromLibrary,
@@ -128,16 +149,25 @@ function App(): React.JSX.Element {
   // Station retain the dark canvas used by their existing flows.
   const [selectedTab, setSelectedTab] = useState<RootTab>('messages');
   const [secondFloorOpen, setSecondFloorOpen] = useState(false);
+  const [secondFloorPreview, setSecondFloorPreview] =
+    useState<SecondFloorPullPreview | null>(null);
+  const [secondFloorViewport, setSecondFloorViewport] = useState({
+    width: 0,
+    height: 0,
+  });
+  const secondFloorPullOffset = useRef(new Animated.Value(0)).current;
+  const openSecondFloor = useCallback(() => setSecondFloorOpen(true), []);
   const basePalette = palettes[session.appearance];
   const conversationPalette = useMemo(
     () => xunV3Palette(basePalette),
     [basePalette],
   );
+  const floorPalette = useMemo(() => xunPalette(basePalette), [basePalette]);
   const palette = session.token
     ? selectedTab === 'agents' || selectedTab === 'station'
       ? v6Palette(basePalette)
       : secondFloorOpen
-      ? xunPalette(basePalette)
+      ? floorPalette
       : conversationPalette
     : basePalette;
   const messagePalette = resolveMessagePalette(palette);
@@ -148,6 +178,7 @@ function App(): React.JSX.Element {
     useState<SecondFloorTool | null>(null);
   const closeSecondFloor = useCallback(() => {
     setSecondFloorTool(null);
+    setSecondFloorPreview(null);
     setSecondFloorOpen(false);
   }, []);
   const [selectedStationTab, setSelectedStationTab] =
@@ -161,6 +192,15 @@ function App(): React.JSX.Element {
   const [activeThreadOwner, setActiveThreadOwner] = useState<string | null>(
     null,
   );
+  const [unreadMentionEntry, setUnreadMentionEntry] = useState<{
+    owner: string;
+    threadId: string;
+  } | null>(null);
+  const [announcementEntry, setAnnouncementEntry] = useState<{
+    owner: string;
+    threadId: string;
+    groupId: string;
+  } | null>(null);
   const [workspaceContribution, setWorkspaceContribution] = useState<{
     owner: string;
     threadId: string;
@@ -173,7 +213,7 @@ function App(): React.JSX.Element {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMessageTab, setSelectedMessageTab] =
     useState<MessageTab>('chat');
-  const [pendingScanRequest, setPendingScanRequest] = useState(false);
+  const [pendingScanOwner, setPendingScanOwner] = useState<string | null>(null);
   const [stationVisited, setStationVisited] = useState(false);
   const [butlerDraft, setButlerDraft] = useState('');
   const [butlerDraftOwner, setButlerDraftOwner] = useState('');
@@ -181,6 +221,11 @@ function App(): React.JSX.Element {
   const [butlerWorkspaceContext, setButlerWorkspaceContext] =
     useState<WorkspaceDiscussionContext>();
   const [miaoVoiceExpanded, setMiaoVoiceExpanded] = useState(false);
+  const [miaoVoiceRequest, setMiaoVoiceRequest] = useState<{
+    owner: string;
+    object: AIAssistObjectReference;
+  } | null>(null);
+  const voiceHandoff = useRef<AbortSignal | null>(null);
   const [miaoWaterfall, setMiaoWaterfall] = useState(false);
   // V15 uses one fixed 89pt navigation surface for every root tab. Keeping
   // this as a constant avoids the voice dock and page content jumping when
@@ -189,6 +234,14 @@ function App(): React.JSX.Element {
   const workspaceOwner = `${session.user?.id || ''}:${session.token || ''}`;
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
+  const [groupJoin, setGroupJoin] = useState<{
+    owner: string;
+    code?: string;
+  } | null>(null);
+  const groupJoinRef = useRef(groupJoin);
+  const activeGroupJoin =
+    groupJoin?.owner === workspaceOwner ? groupJoin : null;
+  const pendingScanRequest = pendingScanOwner === workspaceOwner;
   const profileReturn = useRef<{
     owner: string;
     threadId: string;
@@ -225,8 +278,15 @@ function App(): React.JSX.Element {
   const requestReferences =
     selectedRequest?.references ||
     (selectedReference ? [selectedReference] : []);
-  const [composerOwner, setComposerOwner] = useState<string | null>(null);
-  const requestComposerOpen = composerOwner === workspaceOwner;
+  const [requestComposer, setRequestComposer] = useState<{
+    owner: string;
+    presentation?: 'miaoCard';
+  } | null>(null);
+  const requestComposerHandle = useRef<AIRequestComposerHandle>(null);
+  const requestComposerOpen = requestComposer?.owner === workspaceOwner;
+  const miaoKeyboardComposer =
+    requestComposerOpen && requestComposer?.presentation === 'miaoCard';
+  const closeRequestComposer = useCallback(() => setRequestComposer(null), []);
   useEffect(() => {
     return () => {
       requestHandoffGeneration.current += 1;
@@ -275,8 +335,11 @@ function App(): React.JSX.Element {
     setRequestDraftState({ owner: workspaceOwner, text });
   useEffect(() => {
     profileReturn.current = null;
+    setUnreadMentionEntry(null);
+    setAnnouncementEntry(null);
     setAccessDrafts({ owner: '', threads: {} });
-    setComposerOwner(null);
+    setRequestComposer(null);
+    setMiaoVoiceRequest(null);
     setRequestContext(null);
     setButlerSource(undefined);
     setButlerWorkspaceContext(undefined);
@@ -309,7 +372,7 @@ function App(): React.JSX.Element {
     setWorkspaceContribution(null);
     setModalRoute(null);
     setIsPostComposerOpen(false);
-    setPendingScanRequest(false);
+    setPendingScanOwner(null);
     setSearchQuery('');
   }, [closeSecondFloor, session.user?.id]);
 
@@ -391,6 +454,21 @@ function App(): React.JSX.Element {
   }:${agentWorkspace?.id || ''}:${requestComposerOpen}`;
   const workspaceChatScopeRef = useRef(workspaceChatScope);
   workspaceChatScopeRef.current = workspaceChatScope;
+  const miaoVoiceActive =
+    selectedTab === 'agents' &&
+    !voiceCallOpen &&
+    !modalRoute &&
+    !requestComposerOpen &&
+    !miaoTask &&
+    !agentWorkspace &&
+    !isPostComposerOpen;
+  const isCurrentMiaoVoice = useCurrentScope(
+    miaoVoiceActive ? workspaceOwner : null,
+  );
+  const activeMiaoVoiceRequest =
+    miaoVoiceActive && miaoVoiceRequest?.owner === workspaceOwner
+      ? miaoVoiceRequest
+      : undefined;
   const composerPickerEpoch = useRef(0);
   useEffect(
     () => () => {
@@ -493,18 +571,28 @@ function App(): React.JSX.Element {
     [palette],
   );
   const openThread = useCallback(
-    (thread: ChatThread) => {
+    (thread: ChatThread, locateUnreadMention = false) => {
       profileReturn.current = null;
+      setUnreadMentionEntry(
+        locateUnreadMention
+          ? { owner: workspaceOwner, threadId: thread.id }
+          : null,
+      );
       setActiveThread(thread);
       setActiveThreadOwner(session.user?.id || null);
       session.setActiveThreadId(thread.id);
       setModalRoute(thread.agentId === 'miaoxun-butler' ? 'butler' : 'chat');
     },
-    [session],
+    [session, workspaceOwner],
+  );
+  const openUnreadMention = useCallback(
+    (thread: ChatThread) => openThread(thread, true),
+    [openThread],
   );
 
   const closeThread = () => {
     profileReturn.current = null;
+    setUnreadMentionEntry(null);
     setModalRoute(null);
     setActiveThread(null);
     setWorkspaceContribution(null);
@@ -517,6 +605,49 @@ function App(): React.JSX.Element {
       setToastMessage(current => (current === message ? null : current));
     }, 1600);
   }, []);
+
+  const openedGroupId = openedThread?.groupId;
+  const announcementThread =
+    announcementEntry?.owner === workspaceOwner &&
+    session.chatGroupAnnouncementReadEnabled
+      ? session.threads.find(
+          thread =>
+            thread.id === announcementEntry.threadId &&
+            thread.groupId === announcementEntry.groupId &&
+            thread.groupMembershipStatus === 'active' &&
+            !thread.hidden,
+        )
+      : undefined;
+  const { refreshGroupChat, language } = session;
+  const refreshOpenedGroup = useCallback(
+    async (receipt?: GroupChatDetailsDTO | GroupChatLeaveResult) => {
+      if (!openedGroupId || workspaceOwnerRef.current !== workspaceOwner)
+        return;
+      await refreshGroupChat(openedGroupId, receipt);
+    },
+    [openedGroupId, refreshGroupChat, workspaceOwner],
+  );
+  const applyOpenedGroupLeave = useCallback(
+    async (revision?: number) => {
+      try {
+        await refreshOpenedGroup({
+          ok: true,
+          groupManagementRevision: revision,
+        });
+      } catch (error) {
+        if (workspaceOwnerRef.current !== workspaceOwner) return;
+        showToast(
+          appErrorText(
+            language,
+            error,
+            '群聊状态同步失败',
+            'Could not refresh the group status',
+          ),
+        );
+      }
+    },
+    [language, refreshOpenedGroup, showToast, workspaceOwner],
+  );
 
   useEffect(() => {
     if (!callMinimized || canMinimizeVoiceCall(callDisplay)) return;
@@ -593,6 +724,65 @@ function App(): React.JSX.Element {
       source?.owner === workspaceOwnerRef.current ? source.route : null;
     setModalRoute(current => (current === 'public-profile' ? route : current));
   }, []);
+  const closeGroupJoin = useCallback(() => {
+    groupJoinRef.current = null;
+    setGroupJoin(null);
+    setModalRoute(current => (current === 'group-join' ? null : current));
+  }, []);
+  useEffect(() => {
+    closeGroupJoin();
+  }, [closeGroupJoin, workspaceOwner]);
+
+  const { chatGroupJoinApprovalEnabled, loadApprovedGroupThread } = session;
+  const openGroupJoin = useCallback(
+    (code?: string) => {
+      if (workspaceOwnerRef.current !== workspaceOwner) return;
+      if (!chatGroupJoinApprovalEnabled) {
+        showToast(
+          textFor(
+            language,
+            '当前无法使用入群申请',
+            'Group join requests are unavailable',
+          ),
+        );
+        return;
+      }
+      const route = { owner: workspaceOwner, code };
+      groupJoinRef.current = route;
+      setGroupJoin(route);
+      setModalRoute('group-join');
+    },
+    [chatGroupJoinApprovalEnabled, language, showToast, workspaceOwner],
+  );
+  const openApprovedGroupThread = useCallback(
+    async (threadId: string) => {
+      const route = activeGroupJoin;
+      if (!route || groupJoinRef.current !== route) return;
+      const thread = await loadApprovedGroupThread(threadId);
+      if (
+        workspaceOwnerRef.current !== route.owner ||
+        groupJoinRef.current !== route
+      )
+        return;
+      if (!thread)
+        throw new Error(
+          textFor(
+            language,
+            '当前无法打开群聊，请刷新入群申请',
+            'Cannot open the group. Refresh your join requests.',
+          ),
+        );
+      closeGroupJoin();
+      openThread(thread);
+    },
+    [
+      activeGroupJoin,
+      closeGroupJoin,
+      language,
+      loadApprovedGroupThread,
+      openThread,
+    ],
+  );
   const profileFlows = useProfileFlows({
     sessionOwner: workspaceOwner,
     profileVisible: modalRoute === 'public-profile',
@@ -600,6 +790,7 @@ function App(): React.JSX.Element {
     user: session.user,
     loadPublicProfileByAiId: session.loadPublicProfileByAiId,
     resolveScanPayload: session.resolveScanPayload,
+    openGroupJoinCode: openGroupJoin,
     showToast,
     openModal: setModalRoute,
     closePublicProfileModal,
@@ -781,22 +972,30 @@ function App(): React.JSX.Element {
       currentScene.page,
     ],
   );
+  const readRequestWorkspace = (
+    object: AIAssistObjectReference,
+    references: AIContextReference[],
+  ) => {
+    const selected = object.scene?.workspace;
+    if (!session.token || !selected)
+      throw new Error('任务关联无效，请重新打开原任务。');
+    if (references.length)
+      throw new Error('任务讨论不能同时带入其他素材，请移除引用后重试。');
+    return agentWorkspaceApi.get(session.token, selected.id).then(latest => ({
+      latest,
+      stale:
+        latest.revision !== selected.revision ||
+        latest.currentRound !== selected.currentRound,
+    }));
+  };
   const continueRequestWithButler = async (message: string) => {
-    const selectedWorkspaceContext =
-      selectedRequest?.object?.kind === 'agent-workspace'
-        ? selectedRequest.object.scene?.workspace
-        : undefined;
     let taskContext: WorkspaceDiscussionContext | undefined;
     if (selectedRequest?.object?.kind === 'agent-workspace') {
-      if (!session.token || !selectedWorkspaceContext)
-        throw new Error('任务关联无效，请重新打开原任务。');
-      if (requestReferences.length)
-        throw new Error('任务讨论不能同时带入其他素材，请移除引用后重试。');
       const scope = workspaceChatScope;
       const generation = requestHandoffGeneration.current;
-      const latest = await agentWorkspaceApi.get(
-        session.token,
-        selectedWorkspaceContext.id,
+      const { latest, stale } = await readRequestWorkspace(
+        selectedRequest.object,
+        requestReferences,
       );
       if (
         workspaceOwnerRef.current !== workspaceOwner ||
@@ -807,10 +1006,7 @@ function App(): React.JSX.Element {
       // This read supplies display facts and permission. The selected version
       // is retained so a later change is never silently treated as reviewed.
       taskContext = workspaceDiscussionContext(latest);
-      if (
-        latest.revision !== selectedWorkspaceContext.revision ||
-        latest.currentRound !== selectedWorkspaceContext.currentRound
-      ) {
+      if (stale) {
         setRequestContext(current =>
           current?.owner === workspaceOwner && current.object?.id === latest.id
             ? {
@@ -845,10 +1041,111 @@ function App(): React.JSX.Element {
       )
     )
       return false;
-    setComposerOwner(null);
+    setRequestComposer(null);
     updateRequestDraft('');
     setRequestContext(null);
     return true;
+  };
+  const submitMiaoVoice = async (
+    transcript: string,
+    request: object | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (
+      signal.aborted ||
+      !isCurrentMiaoVoice() ||
+      (request && request !== activeMiaoVoiceRequest) ||
+      (voiceHandoff.current && !voiceHandoff.current.aborted)
+    )
+      return;
+    const spoken = transcript.trim();
+    if (!spoken) return;
+    voiceHandoff.current = signal;
+    const task = request ? activeMiaoVoiceRequest?.object : undefined;
+    const scene = task?.scene || currentScene;
+    const reference = task ? persistentAssistReference(task) : null;
+    const references = reference ? [reference] : [];
+    const message = buildAssistMessage(spoken, scene, task, session.language);
+    const t = (zh: string, en: string) => textFor(session.language, zh, en);
+    try {
+      if (message.length > assistMessageLimit)
+        throw new Error(
+          t(
+            `需求和上下文最多 ${assistMessageLimit} 字，请精简后重试。`,
+            `Shorten the request and context to ${assistMessageLimit} characters and try again.`,
+          ),
+        );
+      const thread = session.threads.find(
+        candidate => candidate.agentId === 'miaoxun-butler',
+      );
+      if (!thread)
+        throw new Error(
+          t(
+            '请先在我页的 Agent 中添加妙讯管家。',
+            'Add the Miao assistant in Me first.',
+          ),
+        );
+      const scopes =
+        session.ownedAgents.find(
+          agent => agent.id === thread.agentId && agent.enabled,
+        )?.grantedScopes || [];
+      const missing = missingContextScopes(references, scopes);
+      if (missing.length)
+        throw new Error(
+          t(
+            `读取所选内容需要${agentScopeListLabel(
+              missing,
+              session.language,
+            )}授权。`,
+            `Selected content requires access: ${agentScopeListLabel(
+              missing,
+              session.language,
+            )}.`,
+          ),
+        );
+      let taskContext: WorkspaceDiscussionContext | undefined;
+      if (task?.kind === 'agent-workspace') {
+        const { latest, stale } = await readRequestWorkspace(task, references);
+        if (signal.aborted || !isCurrentMiaoVoice()) return;
+        if (stale)
+          throw new Error(
+            t(
+              '任务已更新，请重新选择任务后再说一次。',
+              'The task changed. Select it again and speak again.',
+            ),
+          );
+        taskContext = workspaceDiscussionContext(latest);
+      }
+      if (signal.aborted || !isCurrentMiaoVoice()) return;
+      if (session.isMessageSendInFlight(thread.id))
+        throw new Error(
+          t(
+            '上一条需求仍在发送，请稍后再试。',
+            'The previous request is still sending. Try again shortly.',
+          ),
+        );
+      setMiaoVoiceRequest(null);
+      openThread(thread);
+      const sent = await session.sendMessage(
+        thread.id,
+        message,
+        undefined,
+        null,
+        references,
+        { currentPage: scene.page },
+        taskContext ? undefined : true,
+        taskContext,
+      );
+      if (!sent && workspaceOwnerRef.current === workspaceOwner)
+        showToast(
+          t(
+            '语音需求发送未完成，请在妙讯管家聊天中核对。',
+            'The voice request was not sent. Check the Butler conversation.',
+          ),
+        );
+    } finally {
+      if (voiceHandoff.current === signal) voiceHandoff.current = null;
+    }
   };
   const openTaskInbox = useCallback(() => {
     closeSecondFloor();
@@ -858,8 +1155,9 @@ function App(): React.JSX.Element {
   const openAgentManagement = () => {
     setSelectedWorkspace(null);
     setSelectedMiaoTask(null);
-    setComposerOwner(null);
+    setRequestComposer(null);
     setModalRoute(null);
+    setUnreadMentionEntry(null);
     setActiveThread(null);
     session.setActiveThreadId(null);
     closeSecondFloor();
@@ -886,8 +1184,8 @@ function App(): React.JSX.Element {
     [openThread, session.language, session.threads, showToast, workspaceOwner],
   );
 
-  const askButler = useCallback(
-    (object: AIAssistObjectReference) => {
+  const openObjectRequest = useCallback(
+    (object: AIAssistObjectReference, presentation?: 'miaoCard') => {
       const scene = object.scene || currentScene;
       setRequestContext({
         owner: workspaceOwner,
@@ -898,12 +1196,24 @@ function App(): React.JSX.Element {
         owner: workspaceOwner,
         text: '',
       });
-      setComposerOwner(workspaceOwner);
+      setRequestComposer({ owner: workspaceOwner, presentation });
     },
     [currentScene, workspaceOwner],
   );
+  const askButler = (object: AIAssistObjectReference) => {
+    if (miaoVoiceActive && object.scene?.page === 'miao.feed') {
+      setMiaoVoiceRequest({ owner: workspaceOwner, object });
+    } else {
+      openObjectRequest(object);
+    }
+  };
 
   const openedThreadId = openedThread?.id;
+  const openedUnreadMention =
+    unreadMentionEntry?.owner === workspaceOwner &&
+    unreadMentionEntry.threadId === openedThreadId
+      ? unreadMentionEntry
+      : null;
   const readSequence = openedThread?.readSequence ?? 0;
   const readableSequence =
     openedThread?.messages.reduce(
@@ -911,29 +1221,130 @@ function App(): React.JSX.Element {
       activeThread?.unreadSequence ?? 0,
     ) ?? 0;
   const markThreadRead = session.markThreadRead;
+  const manualUnreadOnEntry =
+    session.chatConversationManagementEnabled &&
+    openedThread?.manualUnread === true;
+  const readEntry = useRef<string | null>(null);
+  const useViewportRead = Boolean(
+    openedThread && isOrdinaryConversation(openedThread),
+  );
+  const ordinaryChatInFront =
+    modalRoute === 'chat' &&
+    !callExpanded &&
+    !secondFloorOpen &&
+    !isPostComposerOpen &&
+    !requestComposerOpen &&
+    !miaoTask &&
+    !agentWorkspace &&
+    launchDismissed;
   const readScope = useMemo(
-    () => ({ workspaceOwner, modalRoute, openedThreadId, callExpanded }),
-    [workspaceOwner, modalRoute, openedThreadId, callExpanded],
+    () => ({
+      workspaceOwner,
+      modalRoute,
+      openedThreadId,
+      callExpanded,
+      openedUnreadMention,
+      ordinaryChatInFront,
+    }),
+    [
+      workspaceOwner,
+      modalRoute,
+      openedThreadId,
+      callExpanded,
+      openedUnreadMention,
+      ordinaryChatInFront,
+    ],
   );
   const isCurrentReadScreen = useCurrentScope(readScope);
+  const readVisibleMessages = useCallback(
+    (readThrough: number) => {
+      if (
+        !openedThreadId ||
+        !ordinaryChatInFront ||
+        openedUnreadMention ||
+        !isCurrentReadScreen() ||
+        readThrough <= readSequence
+      )
+        return;
+      const entry = `${workspaceOwner}:${openedThreadId}`;
+      const clearManualUnread =
+        readEntry.current !== entry && manualUnreadOnEntry;
+      readEntry.current = entry;
+      if (clearManualUnread)
+        markThreadRead(openedThreadId, readThrough, isCurrentReadScreen, {
+          clearManualUnread: true,
+        });
+      else markThreadRead(openedThreadId, readThrough, isCurrentReadScreen);
+    },
+    [
+      isCurrentReadScreen,
+      manualUnreadOnEntry,
+      markThreadRead,
+      openedThreadId,
+      openedUnreadMention,
+      ordinaryChatInFront,
+      readSequence,
+      workspaceOwner,
+    ],
+  );
+  const acknowledgeUnreadMention = useCallback(
+    async (readThrough: number) => {
+      if (!openedUnreadMention || !isCurrentReadScreen()) return;
+      await markThreadRead(
+        openedUnreadMention.threadId,
+        readThrough,
+        isCurrentReadScreen,
+        {
+          requireReceipt: true,
+        },
+      );
+    },
+    [isCurrentReadScreen, markThreadRead, openedUnreadMention],
+  );
+  const returnFromUnreadMention = useCallback(() => {
+    if (!isCurrentReadScreen()) return;
+    setUnreadMentionEntry(entry =>
+      entry === openedUnreadMention ? null : entry,
+    );
+  }, [isCurrentReadScreen, openedUnreadMention]);
   useEffect(() => {
-    if (
-      !openedThreadId ||
-      callExpanded ||
-      (modalRoute !== 'chat' && modalRoute !== 'butler') ||
-      readableSequence <= readSequence
-    ) {
+    if (!openedThreadId || (modalRoute !== 'chat' && modalRoute !== 'butler')) {
+      readEntry.current = null;
       return;
     }
-    markThreadRead(openedThreadId, readableSequence, isCurrentReadScreen);
+    if (callExpanded || openedUnreadMention) return;
+    const entry = `${workspaceOwner}:${openedThreadId}`;
+    const firstRead = readEntry.current !== entry;
+    const clearManualUnread = firstRead && manualUnreadOnEntry;
+    if (useViewportRead) {
+      if (ordinaryChatInFront && clearManualUnread) {
+        readEntry.current = entry;
+        markThreadRead(openedThreadId, readSequence, isCurrentReadScreen, {
+          clearManualUnread: true,
+        });
+      }
+      return;
+    }
+    readEntry.current = entry;
+    if (readableSequence <= readSequence && !clearManualUnread) return;
+    if (clearManualUnread)
+      markThreadRead(openedThreadId, readableSequence, isCurrentReadScreen, {
+        clearManualUnread: true,
+      });
+    else markThreadRead(openedThreadId, readableSequence, isCurrentReadScreen);
   }, [
     callExpanded,
     isCurrentReadScreen,
     markThreadRead,
+    manualUnreadOnEntry,
     modalRoute,
+    openedUnreadMention,
     openedThreadId,
+    ordinaryChatInFront,
     readableSequence,
     readSequence,
+    useViewportRead,
+    workspaceOwner,
   ]);
 
   const copyAIID = () => {
@@ -956,7 +1367,7 @@ function App(): React.JSX.Element {
     if (profileFlows.isScanning() || pendingScanRequest) {
       return;
     }
-    setPendingScanRequest(true);
+    setPendingScanOwner(workspaceOwner);
     setModalRoute(null);
   };
 
@@ -964,7 +1375,7 @@ function App(): React.JSX.Element {
     if (!pendingScanRequest) {
       return;
     }
-    setPendingScanRequest(false);
+    setPendingScanOwner(null);
     profileFlows.startQRCodeScan().catch(() => undefined);
   }, [pendingScanRequest, profileFlows]);
 
@@ -992,14 +1403,47 @@ function App(): React.JSX.Element {
     : isRootTabRoute && selectedTab !== 'station'
     ? workspacePalette(palette).background
     : palette.background;
-  const bottomSafeAreaColor = isChatRoute
-    ? chatPalette.surface
-    : isRootTabRoute && selectedTab === 'messages' && secondFloorOpen
-    ? workspacePalette(palette).background
-    : isV6Palette(palette)
-    ? '#FFFFFF'
-    : palette.surface;
+  const bottomSafeAreaColor =
+    session.token && selectedTab === 'messages' && secondFloorOpen
+      ? workspacePalette(palette).background
+      : isV6Palette(palette)
+      ? '#FFFFFF'
+      : palette.surface;
   const launchOverlayVisible = !launchDismissed;
+  const chatVisible =
+    modalRoute === 'chat' &&
+    !callExpanded &&
+    !secondFloorOpen &&
+    !isPostComposerOpen &&
+    !requestComposerOpen &&
+    !miaoTask &&
+    !agentWorkspace;
+  const typingThreadId =
+    session.chatTypingEnabled &&
+    session.user &&
+    chatVisible &&
+    !launchOverlayVisible &&
+    openedThread &&
+    !openedThread.agentId &&
+    ((openedThread.kind === 'direct' &&
+      openedThread.peerUserId &&
+      !openedThread.groupId) ||
+      (openedThread.groupId &&
+        groupMembershipForThread(openedThread) === 'active'))
+      ? openedThread.id
+      : null;
+  const typingPeerUserId =
+    typingThreadId && openedThread?.kind === 'direct'
+      ? openedThread.peerUserId ?? undefined
+      : undefined;
+  const { setTypingThread, reportTyping, typingSnapshot } = session;
+  const isCurrentTypingThread = useCurrentScope(typingThreadId);
+
+  useLayoutEffect(() => {
+    if (!typingThreadId) return;
+    setTypingThread(typingThreadId, typingPeerUserId);
+    return () => setTypingThread(null);
+  }, [setTypingThread, typingPeerUserId, typingThreadId]);
   const callBar =
     showCallBar && !launchOverlayVisible ? (
       <VoiceCallBar
@@ -1012,7 +1456,9 @@ function App(): React.JSX.Element {
       />
     ) : null;
   const taskModalOpen = Boolean(
-    session.token && (requestComposerOpen || miaoTask || agentWorkspace),
+    session.token &&
+      !miaoKeyboardComposer &&
+      (requestComposerOpen || miaoTask || agentWorkspace),
   );
   const [taskCallHostReady, setTaskCallHostReady] = useState(false);
   useEffect(() => {
@@ -1065,6 +1511,59 @@ function App(): React.JSX.Element {
     </>
   );
 
+  const requestComposerContent =
+    session.token && requestComposerOpen ? (
+      <AIRequestComposer
+        ref={requestComposerHandle}
+        presentation={requestComposer?.presentation}
+        palette={palette}
+        language={session.language}
+        token={session.token}
+        draft={requestDraft}
+        scene={selectedRequest?.scene}
+        context={selectedRequest?.object}
+        references={selectedRequest?.references}
+        onRemoveReference={index =>
+          setRequestContext(value =>
+            value?.owner === workspaceOwner
+              ? {
+                  ...value,
+                  references: value.references?.filter(
+                    (_ref, i) => i !== index,
+                  ),
+                }
+              : value,
+          )
+        }
+        onRemoveContext={() =>
+          setRequestContext(value =>
+            value ? { ...value, object: undefined } : null,
+          )
+        }
+        recovery={
+          session.user ? (
+            <WorkspaceSubmissionRecovery
+              token={session.token}
+              userId={session.user.id}
+              palette={requestComposerPalette(palette, miaoKeyboardComposer)}
+              language={session.language}
+              onCreated={workspace => {
+                if (workspaceOwnerRef.current !== workspaceOwner) return;
+                setRequestComposer(null);
+                setSelectedWorkspace({
+                  owner: workspaceOwner,
+                  workspace,
+                });
+              }}
+            />
+          ) : undefined
+        }
+        onChangeDraft={updateRequestDraft}
+        onClose={closeRequestComposer}
+        onContinue={continueRequestWithButler}
+      />
+    ) : null;
+
   return (
     <SafeAreaProvider>
       <View
@@ -1081,7 +1580,7 @@ function App(): React.JSX.Element {
           style={[styles.safeArea, { backgroundColor: topSafeAreaColor }]}
         >
           <SafeAreaView
-            edges={isRootTabRoute ? [] : ['bottom']}
+            edges={session.token ? [] : ['bottom']}
             testID="app-bottom-safe-area"
             style={[styles.safeArea, { backgroundColor: bottomSafeAreaColor }]}
           >
@@ -1150,6 +1649,8 @@ function App(): React.JSX.Element {
                         token={session.token}
                         chatMessageText={session.chatMessageText}
                         chatVideoEnabled={session.chatVideoEnabled}
+                        chatLocationEnabled={session.chatLocationEnabled}
+                        chatImageAIEnabled={session.chatImageAIEnabled}
                         onStartVoiceCall={
                           callController &&
                           !voiceCallOpen &&
@@ -1167,14 +1668,62 @@ function App(): React.JSX.Element {
                         }
                         voiceCallOpen={voiceCallOpen}
                         chatMessageReceipts={session.chatMessageReceipts}
-                        receiptActive={
-                          modalRoute === 'chat' &&
-                          !callExpanded &&
-                          !secondFloorOpen &&
-                          !isPostComposerOpen &&
-                          !requestComposerOpen &&
-                          !miaoTask &&
-                          !agentWorkspace
+                        chatHistoryFiltersEnabled={
+                          session.chatHistoryFiltersEnabled
+                        }
+                        chatGroupManagementEnabled={
+                          session.chatGroupManagementEnabled
+                        }
+                        groupJoinApprovalEnabled={
+                          session.chatGroupJoinApprovalEnabled
+                        }
+                        groupMentionsEnabled={session.chatGroupMentionsEnabled}
+                        groupMentionAllEnabled={
+                          session.chatGroupMentionAllEnabled
+                        }
+                        groupModeratedRecallEnabled={
+                          session.chatGroupModeratedRecallEnabled
+                        }
+                        groupMessagePinEnabled={
+                          session.chatGroupMessagePinEnabled
+                        }
+                        groupMessagePinSyncVersion={
+                          session.groupMessagePinSyncVersion
+                        }
+                        groupAnnouncementReadEnabled={
+                          session.chatGroupAnnouncementReadEnabled
+                        }
+                        groupAnnouncementSyncVersion={
+                          session.groupAnnouncementSyncVersion
+                        }
+                        onGroupAnnouncementChanged={state => {
+                          if (openedGroupId)
+                            session.applyGroupAnnouncementState(
+                              openedGroupId,
+                              state.version,
+                              state.needsConfirmation,
+                            );
+                        }}
+                        openUnreadMention={Boolean(openedUnreadMention)}
+                        onUnreadMentionRead={acknowledgeUnreadMention}
+                        onUnreadMentionReturnToLatest={returnFromUnreadMention}
+                        receiptActive={chatVisible}
+                        onReadVisibleMessages={
+                          useViewportRead ? readVisibleMessages : undefined
+                        }
+                        typingActive={Boolean(typingThreadId)}
+                        typingParticipants={
+                          typingSnapshot?.threadId === typingThreadId
+                            ? typingSnapshot.participants
+                            : undefined
+                        }
+                        onTypingChange={
+                          typingThreadId && session.canPublishTyping
+                            ? active => {
+                                if (isCurrentTypingThread())
+                                  reportTyping(typingThreadId, active);
+                              }
+                            : undefined
                         }
                         onConfirmUIPreferences={session.confirmUIPreferences}
                         workspaceContribution={
@@ -1230,6 +1779,13 @@ function App(): React.JSX.Element {
                                 references: draft.references.map(reference => ({
                                   ...reference,
                                 })),
+                                ...(draft.groupMentions?.length
+                                  ? {
+                                      groupMentions: draft.groupMentions.map(
+                                        mention => ({ ...mention }),
+                                      ),
+                                    }
+                                  : {}),
                                 ...(draft.source
                                   ? { source: { ...draft.source } }
                                   : {}),
@@ -1247,6 +1803,7 @@ function App(): React.JSX.Element {
                         initialDraft={
                           hasButlerDraft ? butlerDraft : accessDraft?.text
                         }
+                        initialGroupMentions={accessDraft?.groupMentions}
                         initialContextRefs={
                           hasButlerDraft
                             ? butlerReferences
@@ -1260,10 +1817,8 @@ function App(): React.JSX.Element {
                             ? butlerWorkspaceContext
                             : accessDraft?.workspaceContext
                         }
-                        initialReplyToMessageId={
-                          hasButlerDraft
-                            ? undefined
-                            : accessDraft?.replyToMessageId
+                        initialReplyTarget={
+                          hasButlerDraft ? undefined : accessDraft?.replyTarget
                         }
                         initialAgentContextReset={
                           accessDraft?.agentContextReset
@@ -1302,24 +1857,42 @@ function App(): React.JSX.Element {
                         onRefreshThread={() =>
                           session.refreshThreadMessages(openedThread.id)
                         }
+                        onLoadHistory={
+                          session.chatHistoryPaginationEnabled &&
+                          !openedThread.agentId &&
+                          (openedThread.kind === 'direct' ||
+                            openedThread.kind === 'group')
+                            ? request =>
+                                session.loadConversationHistory(
+                                  openedThread.id,
+                                  request,
+                                )
+                            : undefined
+                        }
                         forwardTargets={session.threads.filter(
                           candidate =>
                             candidate.id !== openedThread.id &&
+                            !candidate.hidden &&
                             !candidate.agentId &&
                             ((candidate.kind === 'direct' &&
                               Boolean(candidate.peerUserId)) ||
-                              (candidate.kind === 'group' &&
-                                Boolean(candidate.groupId) &&
-                                candidate.status !== '已退出群聊')),
+                              (Boolean(candidate.groupId) &&
+                                groupMembershipForThread(candidate) ===
+                                  'active')),
                         )}
+                        chatMergedForwardEnabled={
+                          session.chatMergedForwardEnabled
+                        }
                         onForwardComplete={(destination, messages) => {
                           if (workspaceOwnerRef.current !== workspaceOwner)
                             return;
                           session.applyForwardReceipt(destination.id, messages);
+                        }}
+                        onForwardSuccess={() =>
                           showToast(
                             textFor(session.language, '已转发', 'Forwarded'),
-                          );
-                        }}
+                          )
+                        }
                         palette={chatPalette}
                         language={session.language}
                         currentUserId={session.user?.id || ''}
@@ -1335,26 +1908,44 @@ function App(): React.JSX.Element {
                         onDeleteMessage={messageId =>
                           session.deleteMessage(openedThread.id, messageId)
                         }
-                        onRecallMessage={messageId =>
-                          session.recallMessage(openedThread.id, messageId)
+                        getDeletedMessageIds={session.getDeletedMessageIds}
+                        onBatchDeleteMessages={
+                          session.chatBatchDeleteEnabled &&
+                          !openedThread.agentId &&
+                          (openedThread.kind === 'direct' ||
+                            openedThread.kind === 'group')
+                            ? messageIds =>
+                                session.batchDeleteMessages(
+                                  openedThread.id,
+                                  messageIds,
+                                )
+                            : undefined
+                        }
+                        onRecallMessage={(messageId, mode) =>
+                          mode
+                            ? session.recallMessage(
+                                openedThread.id,
+                                messageId,
+                                mode,
+                              )
+                            : session.recallMessage(openedThread.id, messageId)
                         }
                         onSetMuted={muted =>
                           session.setThreadMuted(openedThread.id, muted)
                         }
-                        onGroupLeft={() => {
-                          session
-                            .refreshBootstrap(undefined, false)
-                            .catch(error =>
-                              showToast(
-                                appErrorText(
-                                  session.language,
-                                  error,
-                                  '群聊状态同步失败',
-                                  'Could not refresh the group status',
-                                ),
-                              ),
-                            );
-                        }}
+                        onClearHistory={
+                          session.chatConversationManagementEnabled &&
+                          !openedThread.agentId &&
+                          (openedThread.kind === 'direct' ||
+                            openedThread.kind === 'group')
+                            ? () =>
+                                session.clearConversationHistory(
+                                  openedThread.id,
+                                )
+                            : undefined
+                        }
+                        onGroupLeft={applyOpenedGroupLeave}
+                        onGroupChanged={refreshOpenedGroup}
                         onActionError={message =>
                           showToast(
                             appErrorText(
@@ -1391,16 +1982,30 @@ function App(): React.JSX.Element {
                   ) : null}
                   <View
                     testID="app-shell"
+                    onLayout={event => {
+                      const { width, height } = event.nativeEvent.layout;
+                      setSecondFloorViewport(previous =>
+                        previous.width === width && previous.height === height
+                          ? previous
+                          : { width, height },
+                      );
+                    }}
                     style={[
                       styles.shell,
                       {
                         backgroundColor: workspacePalette(palette).background,
                       },
                     ]}
-                    pointerEvents={isChatRoute ? 'none' : 'auto'}
-                    accessibilityElementsHidden={isChatRoute}
+                    pointerEvents={
+                      isChatRoute || miaoKeyboardComposer ? 'none' : 'auto'
+                    }
+                    accessibilityElementsHidden={
+                      isChatRoute || miaoKeyboardComposer
+                    }
                     importantForAccessibility={
-                      isChatRoute ? 'no-hide-descendants' : 'auto'
+                      isChatRoute || miaoKeyboardComposer
+                        ? 'no-hide-descendants'
+                        : 'auto'
                     }
                   >
                     {selectedTab === 'agents' ? (
@@ -1420,6 +2025,9 @@ function App(): React.JSX.Element {
                         language={session.language}
                         agents={session.agents}
                         waterfall={miaoWaterfall}
+                        onKeyboard={object =>
+                          openObjectRequest(object, 'miaoCard')
+                        }
                         onOpenWorkspace={workspace =>
                           setSelectedWorkspace({
                             owner: workspaceOwner,
@@ -1446,6 +2054,8 @@ function App(): React.JSX.Element {
                       >
                         <MessagesScreen
                           token={session.token}
+                          chatSyncFailed={session.chatSyncFailed}
+                          onRetryChatSync={session.incrementalSync}
                           active={
                             !secondFloorOpen &&
                             !isChatRoute &&
@@ -1465,7 +2075,10 @@ function App(): React.JSX.Element {
                             });
                           }}
                           onOpenAgentParticipant={openAgentWorkspaceParticipant}
-                          onOpenSecondFloor={() => setSecondFloorOpen(true)}
+                          onOpenSecondFloor={openSecondFloor}
+                          secondFloorPullOffset={secondFloorPullOffset}
+                          secondFloorViewport={secondFloorViewport}
+                          onSecondFloorPreviewChange={setSecondFloorPreview}
                           uiPreferences={session.uiPreferences}
                           messageActionsOpen={
                             modalRoute === 'message-actions' ||
@@ -1480,6 +2093,53 @@ function App(): React.JSX.Element {
                           selectedMessageTab={selectedMessageTab}
                           renderUserAvatar={renderUserAvatar}
                           onOpenThread={openThread}
+                          onOpenGroupAnnouncement={
+                            session.chatGroupAnnouncementReadEnabled
+                              ? thread => {
+                                  if (!thread.groupId) return;
+                                  setAnnouncementEntry({
+                                    owner: workspaceOwner,
+                                    threadId: thread.id,
+                                    groupId: thread.groupId,
+                                  });
+                                }
+                              : undefined
+                          }
+                          onOpenUnreadMention={
+                            session.chatGroupUnreadMentionNavigationEnabled &&
+                            session.chatHistoryPaginationEnabled
+                              ? openUnreadMention
+                              : undefined
+                          }
+                          onManageConversation={
+                            session.chatConversationManagementEnabled
+                              ? async (thread, action) => {
+                                  if (action === 'hide')
+                                    return session.hideConversation(thread.id);
+                                  if (action === 'clear')
+                                    return session.clearConversationHistory(
+                                      thread.id,
+                                    );
+                                  if (action === 'pin')
+                                    return session.setConversationPreferences(
+                                      thread.id,
+                                      { pinned: !thread.pinned },
+                                    );
+                                  if (action === 'mute')
+                                    return session.setConversationPreferences(
+                                      thread.id,
+                                      { muted: !thread.muted },
+                                    );
+                                  return thread.unreadCount ||
+                                    thread.manualUnread
+                                    ? session.markConversationRead(thread.id)
+                                    : session.setConversationPreferences(
+                                        thread.id,
+                                        { manualUnread: true },
+                                      );
+                                }
+                              : undefined
+                          }
                           onOpenMessageActions={(
                             anchorTop,
                             pullHintVisible,
@@ -1656,88 +2316,53 @@ function App(): React.JSX.Element {
                     {selectedTab === 'agents' ? (
                       <VoiceShortcutDock
                         key={`voice:${workspaceOwner}`}
-                        active={
-                          !voiceCallOpen &&
-                          !modalRoute &&
-                          !requestComposerOpen &&
-                          !miaoTask &&
-                          !agentWorkspace &&
-                          !isPostComposerOpen
-                        }
+                        active={miaoVoiceActive}
                         palette={palette}
                         language={session.language}
                         bottomOffset={voiceDockBottomOffset}
                         onExpandedChange={setMiaoVoiceExpanded}
                         onToggleFeed={() => setMiaoWaterfall(value => !value)}
-                        onCompose={transcript => {
+                        onCompose={() => {
                           if (!selectedRequest)
                             setRequestContext({
                               owner: workspaceOwner,
                               scene: currentScene,
                             });
-                          if (transcript)
-                            updateRequestDraft(
-                              [requestDraft, transcript]
-                                .filter(Boolean)
-                                .join('\n'),
-                            );
-                          setComposerOwner(workspaceOwner);
+                          setRequestComposer({
+                            owner: workspaceOwner,
+                            presentation: 'miaoCard',
+                          });
                         }}
-                        onOpenButler={async transcript => {
-                          const draft = [requestDraft, transcript]
-                            .filter(Boolean)
-                            .join('\n');
-                          const scene = selectedRequest?.scene || currentScene;
-                          const message =
-                            draft.trim() || selectedRequest
-                              ? buildAssistMessage(
-                                  draft,
-                                  scene,
-                                  selectedRequest?.object,
-                                  session.language,
-                                )
-                              : '';
-                          let continued = false;
-                          try {
-                            continued = await continueRequestWithButler(
-                              message,
-                            );
-                          } catch (issue) {
-                            if (workspaceOwnerRef.current !== workspaceOwner)
-                              return;
-                            showToast(
-                              issue instanceof Error
-                                ? issue.message
-                                : '无法打开原任务讨论。',
-                            );
-                          }
-                          if (!continued) {
-                            if (!selectedRequest)
-                              setRequestContext({
-                                owner: workspaceOwner,
-                                scene,
-                              });
-                            updateRequestDraft(draft);
-                            setComposerOwner(workspaceOwner);
-                          }
-                        }}
+                        butlerVoiceRequest={activeMiaoVoiceRequest}
+                        onSubmitButlerVoice={submitMiaoVoice}
+                        onCancelButlerVoiceRequest={request =>
+                          setMiaoVoiceRequest(current =>
+                            current === request ? null : current,
+                          )
+                        }
                       />
                     ) : null}
-                    {selectedTab === 'messages' && secondFloorOpen ? (
-                      <View
-                        testID="second-floor-layer"
-                        style={appStyles.floorLayer}
+                    {selectedTab === 'messages' &&
+                    (secondFloorOpen || secondFloorPreview) ? (
+                      <SecondFloorEntranceLayer
+                        offset={secondFloorPullOffset}
+                        open={secondFloorOpen}
+                        preview={secondFloorPreview}
+                        viewport={secondFloorViewport}
                       >
                         <SecondFloorScreen
                           active={
+                            secondFloorOpen &&
                             !isChatRoute &&
                             !modalRoute &&
                             !isPostComposerOpen &&
                             !requestComposerOpen
                           }
-                          onToolChange={setSecondFloorTool}
+                          onToolChange={
+                            secondFloorOpen ? setSecondFloorTool : undefined
+                          }
                           key={workspaceOwner}
-                          palette={palette}
+                          palette={floorPalette}
                           language={session.language}
                           session={session}
                           onClose={closeSecondFloor}
@@ -1776,9 +2401,10 @@ function App(): React.JSX.Element {
                             openThread(thread);
                           }}
                         />
-                      </View>
+                      </SecondFloorEntranceLayer>
                     ) : null}
                   </View>
+                  {miaoKeyboardComposer ? requestComposerContent : null}
                 </>
               ) : (
                 <AuthScreen
@@ -1803,15 +2429,19 @@ function App(): React.JSX.Element {
                 />
               )}
 
-              {session.token &&
-              (requestComposerOpen || miaoTask || agentWorkspace) ? (
+              {session.token && taskModalOpen ? (
                 <Modal
                   visible
                   onShow={() => setTaskCallHostReady(true)}
                   animationType="slide"
                   presentationStyle="fullScreen"
                   onRequestClose={() => {
-                    setComposerOwner(null);
+                    if (
+                      requestComposerOpen &&
+                      requestComposerHandle.current?.dismissAndroidKeyboard()
+                    )
+                      return;
+                    setRequestComposer(null);
                     setSelectedMiaoTask(null);
                     if (agentWorkspace) closeWorkspace();
                   }}
@@ -1826,56 +2456,7 @@ function App(): React.JSX.Element {
                       ]}
                     >
                       {requestComposerOpen ? (
-                        <AIRequestComposer
-                          palette={palette}
-                          language={session.language}
-                          token={session.token}
-                          draft={requestDraft}
-                          scene={selectedRequest?.scene}
-                          context={selectedRequest?.object}
-                          references={selectedRequest?.references}
-                          onRemoveReference={index =>
-                            setRequestContext(value =>
-                              value?.owner === workspaceOwner
-                                ? {
-                                    ...value,
-                                    references: value.references?.filter(
-                                      (_ref, i) => i !== index,
-                                    ),
-                                  }
-                                : value,
-                            )
-                          }
-                          onRemoveContext={() =>
-                            setRequestContext(value =>
-                              value ? { ...value, object: undefined } : null,
-                            )
-                          }
-                          recovery={
-                            session.user ? (
-                              <WorkspaceSubmissionRecovery
-                                token={session.token}
-                                userId={session.user.id}
-                                palette={workspacePalette(palette)}
-                                language={session.language}
-                                onCreated={workspace => {
-                                  if (
-                                    workspaceOwnerRef.current !== workspaceOwner
-                                  )
-                                    return;
-                                  setComposerOwner(null);
-                                  setSelectedWorkspace({
-                                    owner: workspaceOwner,
-                                    workspace,
-                                  });
-                                }}
-                              />
-                            ) : undefined
-                          }
-                          onChangeDraft={updateRequestDraft}
-                          onClose={() => setComposerOwner(null)}
-                          onContinue={continueRequestWithButler}
-                        />
+                        requestComposerContent
                       ) : agentWorkspace ? (
                         <AgentWorkspaceScreen
                           token={session.token}
@@ -2036,7 +2617,7 @@ function App(): React.JSX.Element {
                               ].join('\n\n'),
                             );
                             setSelectedWorkspace(null);
-                            setComposerOwner(workspaceOwner);
+                            setRequestComposer({ owner: workspaceOwner });
                           }}
                         />
                       ) : miaoTask ? (
@@ -2089,10 +2670,34 @@ function App(): React.JSX.Element {
                 onCreateGroup={() => {
                   setModalRoute('create-group');
                 }}
+                groupJoin={activeGroupJoin}
+                onCloseGroupJoin={closeGroupJoin}
+                onOpenGroupJoinRequests={() => openGroupJoin()}
+                onOpenApprovedGroupThread={openApprovedGroupThread}
                 onRequestMessageQRCodeScan={requestMessageQRCodeScan}
                 onConsumePendingScanRequest={consumePendingScanRequest}
                 onToast={showToast}
               />
+              {announcementThread?.groupId && session.token ? (
+                <ChatGroupAnnouncementSheet
+                  scope={`${workspaceOwner}:${announcementThread.id}`}
+                  groupId={announcementThread.groupId}
+                  token={session.token}
+                  palette={conversationPalette}
+                  language={session.language}
+                  minimumVersion={announcementThread.groupAnnouncementVersion}
+                  syncVersion={session.groupAnnouncementSyncVersion}
+                  onClose={() => setAnnouncementEntry(null)}
+                  onChanged={state => {
+                    if (announcementThread.groupId)
+                      session.applyGroupAnnouncementState(
+                        announcementThread.groupId,
+                        state.version,
+                        state.needsConfirmation,
+                      );
+                  }}
+                />
+              ) : null}
               {session.token && session.user && isPostComposerOpen ? (
                 <StationPostComposerScreen
                   voiceCallOverlay={callHost === 'post' ? callOverlay : null}
@@ -2153,12 +2758,4 @@ const appStyles = StyleSheet.create({
   hidden: { display: 'none' },
   chatLayer: { ...StyleSheet.absoluteFill, zIndex: 2 },
   retained: { flex: 1 },
-  floorLayer: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    zIndex: 1,
-  },
 });

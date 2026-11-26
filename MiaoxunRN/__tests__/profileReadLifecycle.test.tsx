@@ -26,6 +26,7 @@ function mountFlows() {
     sessionOwner: 'first',
     loadPublicProfileByAiId: jest.fn<Promise<PublicProfileDTO>, [string]>(),
     resolveScanPayload: jest.fn<Promise<PublicProfileDTO>, [string]>(),
+    openGroupJoinCode: jest.fn(),
     openModal: jest.fn(),
     closePublicProfileModal: jest.fn(),
     showToast: jest.fn(),
@@ -190,6 +191,51 @@ test('scan denial offers Settings and cancellation exits quietly', async () => {
   } finally {
     openSettings.mockRestore();
     alert.mockRestore();
+    view.unmount();
+  }
+});
+
+test('a group code opens the join preview without resolving a public profile', async () => {
+  const view = mountFlows();
+  const code = 'a'.repeat(43);
+  try {
+    jest
+      .mocked(scanQRCode)
+      .mockResolvedValueOnce(`miaoxun://group-join/${code}`)
+      .mockResolvedValueOnce(`miaoxun://group-join/${code}?title=untrusted`);
+
+    await act(() => view.current.startQRCodeScan());
+    expect(view.options.openGroupJoinCode).toHaveBeenCalledWith(code);
+    expect(view.options.resolveScanPayload).not.toHaveBeenCalled();
+    expect(view.options.openModal).not.toHaveBeenCalled();
+    expect(view.options.showToast).not.toHaveBeenCalled();
+
+    await act(() => view.current.startQRCodeScan());
+    expect(view.options.openGroupJoinCode).toHaveBeenCalledTimes(1);
+    expect(view.options.resolveScanPayload).not.toHaveBeenCalled();
+    expect(view.options.showToast).toHaveBeenCalledWith('无法识别此妙讯二维码');
+  } finally {
+    view.unmount();
+  }
+});
+
+test('a group scanner result from an earlier session cannot open a join preview', async () => {
+  const view = mountFlows();
+  try {
+    const scan = deferred<string>();
+    jest.mocked(scanQRCode).mockReturnValueOnce(scan.promise);
+    let scanning!: Promise<void>;
+    act(() => {
+      scanning = view.current.startQRCodeScan();
+    });
+    view.changeOwner();
+    await act(async () => {
+      scan.resolve(`miaoxun://group-join/${'a'.repeat(43)}`);
+      await scanning;
+    });
+    expect(view.options.openGroupJoinCode).not.toHaveBeenCalled();
+    expect(view.options.resolveScanPayload).not.toHaveBeenCalled();
+  } finally {
     view.unmount();
   }
 });

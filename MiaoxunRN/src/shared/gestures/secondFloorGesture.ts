@@ -1,8 +1,14 @@
 export const secondFloorGestureMinimum = {
-  enter: 140,
+  enter: 168,
   exitHandle: 128,
   exitContent: 160,
 } as const;
+
+export type SecondFloorPullPreview = {
+  direction: 'down' | 'right';
+  reduceMotion: boolean;
+  distance: number;
+};
 
 export function isDirectedDrag(
   direction: 'left' | 'right' | 'up' | 'down',

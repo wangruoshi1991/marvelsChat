@@ -2,6 +2,7 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 
 import {
+  chatImagePickerLimits,
   pickStationImagesFromLibrary,
   pickStationPhotoFromLibrary,
   pickStationVideoFromLibrary,
@@ -76,6 +77,26 @@ describe('station media picker', () => {
         assetRepresentationMode: 'compatible',
         mediaType: 'photo',
         selectionLimit: 1,
+      }),
+    );
+  });
+
+  it('limits chat image dimensions while preserving the native camera confirmation and private capture', async () => {
+    mockedLaunchImageLibrary.mockResolvedValueOnce({ didCancel: true });
+    mockedLaunchCamera.mockResolvedValueOnce({ didCancel: true });
+
+    await pickStationImagesFromLibrary(6, chatImagePickerLimits);
+    await takeStationPhoto(chatImagePickerLimits);
+
+    expect(mockedLaunchImageLibrary).toHaveBeenCalledWith(
+      expect.objectContaining({ ...chatImagePickerLimits, selectionLimit: 6 }),
+    );
+    expect(mockedLaunchCamera).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...chatImagePickerLimits,
+        mediaType: 'photo',
+        cameraType: 'back',
+        saveToPhotos: false,
       }),
     );
   });

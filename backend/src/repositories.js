@@ -8,6 +8,7 @@ import {
 import { getAgent } from "../../agents/registry.js";
 import { createPlainToken, hashToken, sessionExpiryDate } from "./auth.js";
 import { HttpError } from "./http-error.js";
+import { listWindowedMessagesForThreads } from "./chat-message-history.js";
 import { agentScopesMatchDeclaration } from "./ai-agent-access.js";
 import { createAiId } from "./ai-id.js";
 import { createAvatarConfig } from "./avatar-service.js";
@@ -166,23 +167,6 @@ export async function createUserWithDefaults(
   });
 
   return returnId ? { id: userId } : readUser(userId);
-}
-
-export async function createManagedUser({
-  email,
-  displayName,
-  passwordHash,
-  role = "user",
-  status = "active",
-}) {
-  const user = await createUserWithDefaults({
-    email,
-    displayName,
-    passwordHash,
-    role,
-    status,
-  });
-  return user;
 }
 
 export async function createManagedUserWithAudit({
@@ -743,12 +727,13 @@ export async function getBootstrapForUser(
   registeredAgents,
   onlineUserIds = [],
   ownedRegistryAgents = registeredAgents,
+  windowed = false,
 ) {
   const serverTime = new Date().toISOString();
   const onlineIds = normalizeOnlineUserIds(onlineUserIds);
   const [
     context,
-    threads,
+    messagesByThread,
     notifications,
     unreadNotices,
     profileVisibility,
@@ -759,7 +744,9 @@ export async function getBootstrapForUser(
     agentReadiness,
   ] = await Promise.all([
     getAgentContextForUser(user, registeredAgents, ownedRegistryAgents),
-    listThreadsForUser(user.id, onlineIds),
+    windowed
+      ? listWindowedMessagesForThreads(user.id).then((result) => result.messagesByThread)
+      : listMessagesForThreads(user.id),
     listNotificationsForUser(user.id),
     unreadNotificationCount(user.id),
     getProfileVisibility(user.id),
@@ -769,10 +756,9 @@ export async function getBootstrapForUser(
     listRelationshipProfiles(user.id, "friends", 60, onlineIds),
     buildAgentReadiness(),
   ]);
-  const messagesByThread = await listMessagesForThreads(
-    user.id,
-    threads.map((thread) => thread.id),
-  );
+  // Read generations after messages so a concurrent clear can suppress any
+  // previous history before the bootstrap response is assembled.
+  const threads = await listThreadsForUser(user.id, onlineIds);
 
   return {
     source: "postgresql",

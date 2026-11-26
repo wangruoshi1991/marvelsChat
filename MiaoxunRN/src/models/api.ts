@@ -18,17 +18,33 @@ export type APIErrorEnvelope = {
   };
 };
 
-export type ChatAttachmentDTO = {
+export type ChatLocation = { latitude: number; longitude: number };
+
+type ChatAttachmentBase = {
   id: string;
-  kind: 'image' | 'audio' | 'file' | 'video';
   filename: string;
   title: string;
-  mimeType: string | null;
-  byteSize: number;
-  durationMs: number | null;
-  downloadPath: string | null;
-  data: Record<string, never>;
 };
+
+export type ChatLocationAttachmentDTO = ChatAttachmentBase & {
+  kind: 'location';
+  mimeType: null;
+  byteSize: 0;
+  durationMs: null;
+  downloadPath: null;
+  data: ChatLocation & { label: string };
+};
+
+export type ChatAttachmentDTO =
+  | ChatLocationAttachmentDTO
+  | (ChatAttachmentBase & {
+      kind: 'image' | 'audio' | 'file' | 'video';
+      mimeType: string | null;
+      byteSize: number;
+      durationMs: number | null;
+      downloadPath: string | null;
+      data: Record<string, never>;
+    });
 
 export type CustomStickerDTO = {
   id: string;
@@ -167,9 +183,31 @@ export type LocationCandidateDTO = {
 export type ThreadStateDTO = {
   unreadSequence: number;
   readSequence: number;
+  unreadMentionCount?: number;
+  unreadMentionsUpdatedAt?: string;
   muted: boolean;
   preferencesRevision: number;
+  pinned?: boolean;
+  manualUnread?: boolean;
+  hidden?: boolean;
+  historyRevision?: number;
 };
+
+export type ConversationStateDTO = ThreadStateDTO &
+  Required<
+    Pick<
+      ThreadStateDTO,
+      'pinned' | 'manualUnread' | 'hidden' | 'historyRevision'
+    >
+  >;
+
+export type ConversationPreferences = Partial<
+  Pick<ConversationStateDTO, 'pinned' | 'muted' | 'manualUnread'>
+>;
+
+export type GroupMembershipStatus = 'active' | 'left' | 'removed';
+export type GroupChatRole = 'owner' | 'admin' | 'member';
+export type ChatMessageRecallMode = 'moderation';
 
 export type ThreadDTO = {
   id: string;
@@ -183,20 +221,45 @@ export type ThreadDTO = {
   peerAiId?: string | null;
   kind: string;
   groupId?: string | null;
+  groupManagementRevision?: number;
+  groupAnnouncementVersion?: number;
+  groupAnnouncementUnread?: boolean;
+  groupMembershipStatus?: GroupMembershipStatus;
+  groupRole?: GroupChatRole | null;
   pinned: boolean;
   muted?: boolean;
+  manualUnread?: boolean;
+  hidden?: boolean;
+  historyRevision?: number;
   lastContent: string;
   lastMessageAt?: string | null;
   unreadCount: number;
+  unreadMentionCount?: number;
+  unreadMentionsUpdatedAt?: string;
   unreadSequence?: number;
   readSequence?: number;
   preferencesRevision?: number;
+};
+
+export type MergedForwardItemDTO = {
+  senderName: string;
+  content: string;
+  createdAt: string | null;
+  attachments: ChatAttachmentDTO[];
+};
+
+export type GroupMentionInput = {
+  userId: string;
+  start: number;
+  end: number;
 };
 
 export type MessageDTO = {
   id: string;
   threadId: string;
   unreadSequence?: number;
+  historyRevision?: number;
+  threadPreferencesRevision?: number;
   senderType: 'user' | 'agent' | 'system' | string;
   senderName: string;
   content: string;
@@ -204,6 +267,10 @@ export type MessageDTO = {
     attachments?: ChatAttachmentDTO[];
     sticker?: MessageStickerDTO;
     forwarded?: true;
+    groupMentions?: GroupMentionInput[];
+    mentionedCurrentUser?: true;
+    groupModeratedRecall?: true;
+    mergedForward?: { itemCount: number };
     contentPreview?: import('./chatContentPreview').ContentPreviewRef;
     contentPreviewContext?: import('./chatContentPreview').ContentPreviewContext;
     contextRefs?: AIContextReference[];
@@ -231,6 +298,14 @@ export type MessageDTO = {
   deletedAt?: string | null;
   recalledAt?: string | null;
   createdAt?: string | null;
+  timelineCreatedAt?: string;
+};
+
+export type ChatHistoryPageDTO = {
+  items: MessageDTO[];
+  nextCursor: string | null;
+  historyRevision: number;
+  hasNewer?: boolean;
 };
 
 export type AgentDTO = {
@@ -776,6 +851,7 @@ export type ChatMessageTextAvailabilityDTO = {
 };
 
 export type BootstrapDTO = {
+  chatSyncCursor?: string;
   contracts?: {
     aiTasks?: number;
     siteDocuments?: number;
@@ -786,6 +862,22 @@ export type BootstrapDTO = {
   };
   chatMessageText?: ChatMessageTextAvailabilityDTO;
   chatVideoEnabled?: boolean;
+  chatLocationEnabled?: boolean;
+  chatImageAIEnabled?: boolean;
+  chatBatchDeleteEnabled?: boolean;
+  chatMergedForwardEnabled?: boolean;
+  chatThreadManagementEnabled?: boolean;
+  chatGroupManagementEnabled?: boolean;
+  chatGroupJoinApprovalEnabled?: boolean;
+  chatGroupMentionsEnabled?: boolean;
+  chatGroupUnreadMentionNavigationEnabled?: boolean;
+  chatGroupMentionAllEnabled?: boolean;
+  chatGroupModeratedRecallEnabled?: boolean;
+  chatGroupMessagePinEnabled?: boolean;
+  chatGroupAnnouncementReadEnabled?: boolean;
+  chatHistoryPaginationEnabled?: boolean;
+  chatHistoryFiltersEnabled?: boolean;
+  chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
   products: ProductCatalogProductDTO[];
@@ -818,10 +910,28 @@ export type BootstrapDTO = {
 export type AppSyncDTO = {
   chatMessageText?: ChatMessageTextAvailabilityDTO;
   chatVideoEnabled?: boolean;
+  chatLocationEnabled?: boolean;
+  chatImageAIEnabled?: boolean;
+  chatBatchDeleteEnabled?: boolean;
+  chatMergedForwardEnabled?: boolean;
+  chatThreadManagementEnabled?: boolean;
+  chatGroupManagementEnabled?: boolean;
+  chatGroupJoinApprovalEnabled?: boolean;
+  chatGroupMentionsEnabled?: boolean;
+  chatGroupUnreadMentionNavigationEnabled?: boolean;
+  chatGroupMentionAllEnabled?: boolean;
+  chatGroupModeratedRecallEnabled?: boolean;
+  chatGroupMessagePinEnabled?: boolean;
+  chatGroupAnnouncementReadEnabled?: boolean;
+  chatHistoryPaginationEnabled?: boolean;
+  chatHistoryFiltersEnabled?: boolean;
+  chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
   threads: ThreadDTO[];
   messagesByThread: Record<string, MessageDTO[]>;
+  deletedMessageIdsByThread?: Record<string, string[]>;
+  updatedMessagesByThread?: Record<string, MessageDTO[]>;
   notices: NoticeDTO[];
   unreadNoticeCount: number;
   products: ProductCatalogProductDTO[];
@@ -833,6 +943,16 @@ export type AppSyncDTO = {
     owned: OwnedAgentDTO[];
   };
   serverTime: string;
+};
+
+export type ChatSyncPageDTO = {
+  threads: ThreadDTO[];
+  messagesByThread: Record<string, MessageDTO[]>;
+  updatedMessagesByThread: Record<string, MessageDTO[]>;
+  deletedMessageIdsByThread: Record<string, string[]>;
+  nextCursor: string;
+  hasMore: boolean;
+  retryAfterMs?: number;
 };
 
 export type ProductCatalogProductDTO = {

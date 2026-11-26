@@ -99,7 +99,7 @@ test("bootstrap returns healthy resources when an ungranted Agent has conflictin
     getOnlineUserIds: () => [], sendPresenceChanged: () => undefined,
     resolveRegisteredAgents: async () => [agent, { ...agent, key: "healthy" }],
     getPublishedCatalog: async () => catalog,
-    getBootstrap: async (_user, registered, _online, all) => ({ messagesByThread: {}, agents: { registered, owned: [{ id: "demo", identity: all.find(item => item.key === "demo").identity }] } }),
+    getBootstrap: async (_user, registered, _online, all) => ({ threads: [], messagesByThread: {}, agents: { registered, owned: [{ id: "demo", identity: all.find(item => item.key === "demo").identity }] } }),
   });
   let payload;
   await routes.get("get /api/app/bootstrap")({ user: { id: "test-user" } }, { json: value => { payload = value; } });

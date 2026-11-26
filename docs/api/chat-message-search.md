@@ -1,20 +1,45 @@
 # 会话内查找聊天记录
 
-`POST /api/threads/:threadId/messages/search` 使用当前 App 会话的 Bearer token。请求为 JSON 对象，`q` 去除首尾空白后为 1 至 200 个字符，`limit` 为 1 至 50 的整数，默认 30。通过 `cursor` 传回同一会话和关键词上一页的游标。接口拒绝额外字段。
+在普通私聊或群聊打开「聊天设置 → 查找聊天记录」。可以输入关键词，也可以选日期、图片、视频、文件或语音。群聊还可选发过消息的成员。可以把几项条件一起用，点「搜索」才提交。按下重置清除条件与结果。日期支持单日和连续日期，客户端以设备本地自然日计算边界。
+
+「聊天图片」和「聊天文件」分别打开同一全屏搜索页，立即读取 `image` 或 `file` 类别。可继续组合条件或翻页。返回先回到聊天设置，关闭设置后回到原聊天阅读位置。
+
+结果显示消息摘要、附件名称、发送者和时间。点结果跳回原消息。超出已加载范围时打开消息附近的独立历史窗口，可以点「回到最新」。改筛选条件或离开搜索页后，旧请求结果失效。搜索失败可按当前条件重试。聊天记录清空会重置搜索，已同步删除或撤回的结果会从列表移除。 [历史定位](chat-message-history.md)
+
+## 搜索消息
+
+`POST /api/threads/:threadId/messages/search` 使用当前 App 会话的 Bearer token。请求至少含一项查询条件，多个条件同时匹配。
+
+| 字段 | 含义 |
+| --- | --- |
+| `q` | 可选。去除首尾空白后 1 至 200 字符，按正文匹配 |
+| `startAt`、`endBefore` | 可选。带时区的 RFC 3339 时间，分别含起点和排除终点 |
+| `senderUserId` | 可选。仅群聊可用，匹配历史消息中的实际发送者 UUID |
+| `attachmentKind` | 可选。选择 `image`、`video`、`audio`、`file` 之一 |
+| `limit`、`cursor` | 页大小默认 30、范围 1 至 50，可传同一筛选条件的下一页游标 |
 
 ```json
-{"q":"报告","limit":30}
+{
+  "q": "报告",
+  "startAt": "2026-11-24T00:00:00+08:00",
+  "endBefore": "2026-11-25T00:00:00+08:00",
+  "attachmentKind": "file"
+}
 ```
 
-响应为 `{"data":{"items":[…],"nextCursor":null}}`，带 `Cache-Control: private, no-store`。结果按发送时间从新到旧排列，时间相同时按消息 ID 排序。每条结果使用该账号在此会话中可见的消息 ID 和聊天历史接口使用的公开字段。结果耗尽时 `nextCursor` 为 `null`。
+响应为 `{"data":{"items":[…],"nextCursor":null}}`，按发送时间和消息 ID 倒序。每条为调用者自己会话副本里的可见消息。附件分类依据关联的附件记录，聊天记录合并转发卡片不按内嵌附件分类。正文匹配沿用 PostgreSQL locale，百分号、下划线和反斜线按字面值处理。排除已撤回、已删除、Agent 消息和工作区贡献。原关键词请求与分页调用继续可用。
 
-搜索覆盖单聊和群聊正文，以及退出群聊后仍可读取的历史。大小写匹配使用 PostgreSQL 数据库的 locale。百分号、下划线和反斜线按字面匹配。搜索排除已撤回、已删除的消息，也排除 Agent 消息和工作区贡献。服务端应用日志只记录路由模板，关键词通过 JSON 请求正文传递。
+## 群聊历史发送者
 
-请求格式或游标无效时返回 `400`，会话无效时返回 `401`，会话不存在、不可读取或类型不支持时返回 `404`。搜索语句超时返回 `503` 和 `CHAT_SEARCH_TIMEOUT`。服务端搜索语句超时限制为 1.5 秒。
+`GET /api/threads/:threadId/messages/search/senders` 使用相同认证，仅用于普通群聊。支持可选的 `q`、`limit` 和 `cursor`。返回 `{"data":{"items":[{"userId":"…","displayName":"…"}],"nextCursor":null}}`。候选按发送者 UUID 排序，姓名取该发送者最近一条可见消息的记录。退出群聊后仍可查询本人留存的消息及其中的发送者。
+
+两条接口均验证账号和普通会话归属，按当前历史版本读取，响应带 `Cache-Control: private, no-store`。游标绑定账号、会话、条件和历史版本。无效请求或游标返回 400，未登录返回 401，无权限读取或会话类型不支持时返回 404，历史清空后的游标返回 409 `CHAT_HISTORY_CHANGED`，查询超过 1.5 秒返回 503 `CHAT_SEARCH_TIMEOUT`。App 在 bootstrap 或 sync 返回 `chatHistoryFiltersEnabled: true` 时展示筛选入口。
+
+迁移 `077_chat_history_sender_search.sql` 为当前历史版本的可见群消息增加发送者索引。迁移不改消息数据，发布时先应用迁移再更新 API。功能不调用 Worker 或外部供应商。
 
 ## 隔离回归
 
-在已迁移的 loopback `*_migration_test` 数据库运行。`DATABASE_URL` 指向该测试库。
+使用已经迁移的 loopback `*_migration_test` 数据库设置 `DATABASE_URL`。
 
 ```bash
 MIAOXUN_DOTENV_ENABLED=false RUN_CHAT_MESSAGE_SEARCH_POSTGRES=1 \

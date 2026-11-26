@@ -14,7 +14,6 @@ import {
 import { getProfileForUser } from "./station-repository.js";
 import {
   mapAgentRun,
-  parseJson,
   publicUser,
   sqlLimit,
   toIso,
@@ -60,39 +59,6 @@ export async function adminOverview() {
     comicDiariesTotal: Number(comicRows[0]?.total || 0),
     recentUsers: recentUsers.map(publicUser),
   };
-}
-
-export async function adminUsers({ limit = 50 } = {}) {
-  const safeLimit = sqlLimit(limit, 50);
-  const rows = await query(
-    `SELECT
-      u.id,
-      u.login_name,
-      u.email,
-      u.phone_number,
-      u.display_name,
-      u.ai_id,
-      u.role,
-      u.admin_permissions,
-      u.status,
-      u.created_at,
-      u.last_login_at,
-      (SELECT COUNT(*) FROM chat_threads t WHERE t.user_id = u.id) AS thread_count,
-      (SELECT COUNT(*) FROM chat_messages m WHERE m.user_id = u.id) AS message_count,
-      (SELECT COUNT(*) FROM auth_sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count,
-      (SELECT COUNT(*) FROM user_agents a WHERE a.user_id = u.id AND a.enabled = TRUE) AS agent_count
-    FROM users u
-    ORDER BY u.created_at DESC
-    LIMIT ${safeLimit}`,
-  );
-
-  return rows.map((row) => ({
-    ...publicUser(row),
-    threadCount: Number(row.thread_count || 0),
-    messageCount: Number(row.message_count || 0),
-    activeSessionCount: Number(row.active_session_count || 0),
-    agentCount: Number(row.agent_count || 0),
-  }));
 }
 
 export function createAdminUserDetailReader({
@@ -369,38 +335,6 @@ export async function updateUserAdminPermissions(userId, permissions = [], {
     if (recordAudit && audit) await recordAudit(audit, connection.query.bind(connection));
   });
   return getUserById(userId);
-}
-
-export async function adminEvents({ limit = 80 } = {}) {
-  const safeLimit = sqlLimit(limit);
-  const rows = await query(
-    `SELECT
-      e.id,
-      e.user_id,
-      u.email AS user_email,
-      e.event_type,
-      e.target_type,
-      e.target_id,
-      e.payload,
-      e.user_agent,
-      e.created_at
-    FROM usage_events e
-    LEFT JOIN users u ON u.id = e.user_id
-    ORDER BY e.created_at DESC
-    LIMIT ${safeLimit}`,
-  );
-
-  return rows.map((row) => ({
-    id: row.id,
-    userId: row.user_id,
-    userEmail: row.user_email || "",
-    eventType: row.event_type,
-    targetType: row.target_type || "",
-    targetId: row.target_id || "",
-    payload: parseJson(row.payload, {}),
-    userAgent: row.user_agent || "",
-    createdAt: toIso(row.created_at),
-  }));
 }
 
 export async function adminAgentRuns({ limit = 80 } = {}) {

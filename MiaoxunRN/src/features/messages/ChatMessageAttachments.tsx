@@ -13,33 +13,44 @@ import {
   Alert,
   GestureResponderEvent,
   Image,
-  Modal,
   PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
   FileText,
-  X,
+  MapPin,
+  RotateCcw,
 } from 'lucide-react-native';
 
 import { ChatVideoMessage } from './ChatVideoMessage';
 import { ChatVoiceMessage } from './ChatVoiceMessage';
+import { ChatPageModal } from './ChatPageModal';
+import { ChatHeader } from '../../shared/ui';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { readChatAttachmentText } from '../../services/api/chatAttachmentApi';
 import { buildApiUrl } from '../../services/api/http';
 import { saveChatImageToLibrary } from '../../services/chatMediaLibrary';
 import { textFor } from '../../shared/i18n';
+import { isVoiceCallActive } from '../../services/voiceCall/voiceCallResources';
+import {
+  chatLocationCoordinates,
+  isChatLocationAttachment,
+  openChatLocationInMaps,
+} from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
+import type { MeasureMessageMenuSource } from './messageMenuGeometry';
 
 export type ChatMessageAttachmentAction =
   | { type: 'image'; attachmentId?: string; index?: number; save?: boolean }
@@ -60,9 +71,11 @@ export type ChatMessageAttachmentsProps = {
   reduceMotion?: boolean;
   onActionMessage: (message: string) => void;
   standalone?: boolean;
+  focused?: boolean;
   onOpenMessageActions?: (
     event?: GestureResponderEvent,
     attachmentId?: string,
+    measureSource?: MeasureMessageMenuSource,
   ) => void;
   action?: ChatMessageAttachmentAction;
   onActionConsumed?: (action: ChatMessageAttachmentAction) => void;
@@ -84,6 +97,24 @@ export const isChatVoiceAttachment = (attachment: ChatAttachmentDTO) =>
   (attachment.durationMs ?? 0) > 0;
 
 type ImageViewerSelection = { scope: string; attachmentId: string };
+type ImageDimensions = { width: number; height: number };
+
+function singleImageSize(windowWidth: number, photo?: ImageDimensions) {
+  const maxWidth = Math.min(192, Math.floor(windowWidth * 0.58));
+  if (!photo) {
+    const side = Math.min(144, maxWidth);
+    return { width: side, height: side };
+  }
+  const maxHeight = 228;
+  const minSide = Math.min(88, maxWidth);
+  const scale = Math.min(maxWidth / photo.width, maxHeight / photo.height);
+  return {
+    width: Math.max(minSide, Math.round(photo.width * scale)),
+    height: Math.max(minSide, Math.round(photo.height * scale)),
+  };
+}
+
+const imageGridGap = 4;
 
 export const ChatMessageAttachments = forwardRef<
   ChatMessageAttachmentsHandle,
@@ -97,14 +128,24 @@ export const ChatMessageAttachments = forwardRef<
     reduceMotion = true,
     onActionMessage,
     standalone = false,
+    focused = false,
     onOpenMessageActions,
     action,
     onActionConsumed,
   },
   ref,
 ) {
+  const { width: windowWidth } = useWindowDimensions();
+  const imageTiles = useRef(new Map<string, View>());
   const validAttachments = useMemo(
-    () => attachments.filter(isCanonicalAttachment).slice(0, 6),
+    () =>
+      attachments
+        .filter(
+          attachment =>
+            isCanonicalAttachment(attachment) ||
+            isChatLocationAttachment(attachment),
+        )
+        .slice(0, 6),
     [attachments],
   );
   const images = useMemo(
@@ -127,6 +168,10 @@ export const ChatMessageAttachments = forwardRef<
   const [imageFailures, setImageFailures] = useState<Set<string>>(
     () => new Set(),
   );
+  const [loadedSingleImage, setLoadedSingleImage] = useState<{
+    scope: string;
+    dimensions: ImageDimensions;
+  } | null>(null);
   const [savingKeys, setSavingKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -177,17 +222,20 @@ export const ChatMessageAttachments = forwardRef<
     (zh: string, en: string) => textFor(language, zh, en),
     [language],
   );
+  const clearImageFailure = useCallback((attachmentId: string) => {
+    setImageFailures(current => {
+      if (!current.has(attachmentId)) return current;
+      const next = new Set(current);
+      next.delete(attachmentId);
+      return next;
+    });
+  }, []);
   const openImageViewer = useCallback(
     (index = 0) => {
       const attachment =
         images[Math.max(0, Math.min(index, images.length - 1))];
       if (!attachment || previewScopeRef.current !== previewScope) return;
-      setImageFailures(current => {
-        if (!current.has(attachment.id)) return current;
-        const next = new Set(current);
-        next.delete(attachment.id);
-        return next;
-      });
+      clearImageFailure(attachment.id);
       if (
         selectedImage.current?.scope === previewScope &&
         selectedImage.current.attachmentId === attachment.id
@@ -199,7 +247,7 @@ export const ChatMessageAttachments = forwardRef<
       setViewerSaveNotice(null);
       setViewerSelection(selection);
     },
-    [images, previewScope],
+    [clearImageFailure, images, previewScope],
   );
   const closeImageViewer = useCallback(() => {
     selectedImage.current = null;
@@ -383,100 +431,254 @@ export const ChatMessageAttachments = forwardRef<
     filePreviewOwner.current === previewScope
       ? files.find(item => item.id === fileId)
       : undefined;
+  const single = images.length === 1;
+  const columns = images.length === 2 || images.length === 4 ? 2 : 3;
+  const imageSize = singleImageSize(
+    windowWidth,
+    loadedSingleImage?.scope === previewScope
+      ? loadedSingleImage.dimensions
+      : undefined,
+  );
+  const imagesPerRow = single ? 1 : columns;
+  const rows = Array.from(
+    { length: Math.ceil(images.length / imagesPerRow) },
+    (_, index) =>
+      images.slice(index * imagesPerRow, (index + 1) * imagesPerRow),
+  );
+  const imageGridWidth = Math.min(
+    82 * columns + imageGridGap * (columns - 1),
+    Math.floor(windowWidth * 0.72),
+  );
   return (
     <View
       style={[s.container, standalone && s.standalone]}
       testID="chat-message-attachments"
     >
       {images.length ? (
-        <View style={s.imageGrid}>
-          {images.map((attachment, index) => {
-            const failed = imageFailures.has(attachment.id);
-            return (
-              <Pressable
-                key={attachment.id}
-                testID="chat-attachment-image"
-                accessibilityRole="button"
-                accessibilityLabel={
-                  failed
-                    ? t(
-                        `重试图片 ${attachment.filename}`,
-                        `Retry image ${attachment.filename}`,
-                      )
-                    : t(
-                        `查看图片 ${attachment.filename}`,
-                        `View image ${attachment.filename}`,
-                      )
-                }
-                accessibilityHint={t(
-                  '长按显示图片操作',
-                  'Touch and hold for image actions',
-                )}
-                accessibilityActions={[
-                  {
-                    name: 'image-actions',
-                    label: t('图片操作', 'Image actions'),
-                  },
-                ]}
-                onAccessibilityAction={event => {
-                  if (event.nativeEvent.actionName !== 'image-actions') return;
-                  if (onOpenMessageActions)
-                    onOpenMessageActions(undefined, attachment.id);
-                  else showImageActions(index);
-                }}
-                onPress={() => openImageViewer(index)}
-                onLongPress={event => {
-                  if (onOpenMessageActions)
-                    onOpenMessageActions(event, attachment.id);
-                  else showImageActions(index);
-                }}
-                style={[
-                  s.imageTile,
-                  images.length === 1 && s.imageTileSingle,
-                  standalone && s.standaloneImage,
-                  surfaceBorderStyle(palette.soft, palette.border),
-                ]}
-              >
-                {failed ? (
-                  <View style={s.failure}>
-                    <Text style={colorStyle(palette.rose)}>
-                      {t(
-                        '图片读取失败，点按重试',
-                        'Image unavailable. Tap to retry.',
-                      )}
-                    </Text>
-                  </View>
-                ) : (
-                  <Image
-                    testID="chat-attachment-image-content"
-                    accessibilityLabel={attachment.filename}
-                    accessibilityIgnoresInvertColors
-                    source={sourceFor(attachment)}
-                    resizeMode="cover"
-                    style={s.image}
-                    onError={() => {
-                      if (
-                        !mounted.current ||
-                        previewScopeRef.current !== previewScope
-                      )
-                        return;
-                      setImageFailures(current =>
-                        new Set(current).add(attachment.id),
+        <View
+          style={[
+            s.imageGrid,
+            {
+              width: single ? imageSize.width : imageGridWidth,
+            },
+          ]}
+        >
+          {rows.map((row, rowIndex) => (
+            <View key={row[0].id} style={s.imageRow}>
+              {row.map((attachment, columnIndex) => {
+                const index = rowIndex * imagesPerRow + columnIndex;
+                const failed = imageFailures.has(attachment.id);
+                const openImageActions = (event?: GestureResponderEvent) => {
+                  if (!onOpenMessageActions) {
+                    showImageActions(index);
+                    return;
+                  }
+                  const tile = imageTiles.current.get(attachment.id);
+                  const measureSource: MeasureMessageMenuSource = report => {
+                    if (
+                      !tile ||
+                      imageTiles.current.get(attachment.id) !== tile
+                    ) {
+                      report(null);
+                      return;
+                    }
+                    tile.measureInWindow((x, y, width, height) => {
+                      report(
+                        imageTiles.current.get(attachment.id) === tile &&
+                          width > 0 &&
+                          height > 0
+                          ? { x, y, width, height }
+                          : null,
                       );
-                      onActionMessage(
-                        t(
-                          '图片读取失败，请重试。',
-                          'Image unavailable. Try again.',
-                        ),
-                      );
+                    });
+                  };
+                  onOpenMessageActions(event, attachment.id, measureSource);
+                };
+                return (
+                  <Pressable
+                    key={attachment.id}
+                    ref={tile => {
+                      if (tile) imageTiles.current.set(attachment.id, tile);
+                      else imageTiles.current.delete(attachment.id);
                     }}
-                  />
-                )}
-              </Pressable>
-            );
-          })}
+                    collapsable={false}
+                    testID="chat-attachment-image"
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      failed
+                        ? t(
+                            `重试图片 ${attachment.filename}`,
+                            `Retry image ${attachment.filename}`,
+                          )
+                        : t(
+                            `查看图片 ${attachment.filename}`,
+                            `View image ${attachment.filename}`,
+                          )
+                    }
+                    accessibilityHint={t(
+                      '长按显示图片操作',
+                      'Touch and hold for image actions',
+                    )}
+                    accessibilityActions={[
+                      {
+                        name: 'image-actions',
+                        label: t('图片操作', 'Image actions'),
+                      },
+                    ]}
+                    onAccessibilityAction={event => {
+                      if (event.nativeEvent.actionName === 'image-actions')
+                        openImageActions();
+                    }}
+                    onPress={() => {
+                      if (failed) clearImageFailure(attachment.id);
+                      else openImageViewer(index);
+                    }}
+                    delayLongPress={420}
+                    onLongPress={openImageActions}
+                    style={[
+                      s.imageTile,
+                      single
+                        ? { aspectRatio: imageSize.width / imageSize.height }
+                        : s.squareTile,
+                      standalone && s.standaloneImage,
+                      focused && standalone && s.focusedImage,
+                      surfaceBorderStyle(
+                        failed || !single || !loadedSingleImage
+                          ? palette.soft
+                          : 'transparent',
+                        focused ? palette.mint : palette.border,
+                      ),
+                    ]}
+                  >
+                    {failed ? (
+                      <View style={s.failure}>
+                        <RotateCcw color={palette.rose} size={18} />
+                      </View>
+                    ) : (
+                      <Image
+                        testID="chat-attachment-image-content"
+                        accessibilityLabel={attachment.filename}
+                        accessibilityIgnoresInvertColors
+                        source={sourceFor(attachment)}
+                        resizeMode={single ? 'contain' : 'cover'}
+                        style={s.image}
+                        onLoad={
+                          single
+                            ? ({ nativeEvent: { source } }) => {
+                                if (
+                                  !mounted.current ||
+                                  previewScopeRef.current !== previewScope ||
+                                  !Number.isFinite(source?.width) ||
+                                  !Number.isFinite(source?.height) ||
+                                  source.width <= 0 ||
+                                  source.height <= 0
+                                )
+                                  return;
+                                setLoadedSingleImage(current =>
+                                  current?.scope === previewScope &&
+                                  current.dimensions.width === source.width &&
+                                  current.dimensions.height === source.height
+                                    ? current
+                                    : {
+                                        scope: previewScope,
+                                        dimensions: {
+                                          width: source.width,
+                                          height: source.height,
+                                        },
+                                      },
+                                );
+                              }
+                            : undefined
+                        }
+                        onError={() => {
+                          if (
+                            !mounted.current ||
+                            previewScopeRef.current !== previewScope
+                          )
+                            return;
+                          setImageFailures(current =>
+                            new Set(current).add(attachment.id),
+                          );
+                          onActionMessage(
+                            t(
+                              '图片读取失败，请重试。',
+                              'Image unavailable. Try again.',
+                            ),
+                          );
+                        }}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+              {Array.from({ length: imagesPerRow - row.length }, (_, index) => (
+                <View key={index} style={s.imageTile} />
+              ))}
+            </View>
+          ))}
         </View>
       ) : null}
+      {validAttachments.filter(isChatLocationAttachment).map(attachment => (
+        <Pressable
+          key={attachment.id}
+          testID="chat-attachment-location"
+          accessibilityRole="button"
+          accessibilityLabel={t('在地图打开此位置', 'Open location in Maps')}
+          accessibilityHint={chatLocationCoordinates(attachment.data)}
+          accessibilityActions={
+            onOpenMessageActions
+              ? [
+                  {
+                    name: 'message-actions',
+                    label: t('消息操作', 'Message actions'),
+                  },
+                ]
+              : undefined
+          }
+          onAccessibilityAction={event => {
+            if (event.nativeEvent.actionName === 'message-actions')
+              onOpenMessageActions?.(undefined, attachment.id);
+          }}
+          onLongPress={
+            onOpenMessageActions
+              ? event => onOpenMessageActions(event, attachment.id)
+              : undefined
+          }
+          onPress={() => {
+            if (isVoiceCallActive()) {
+              onActionMessage(
+                t(
+                  '请先结束语音通话，再打开地图。',
+                  'End the voice call before opening Maps.',
+                ),
+              );
+              return;
+            }
+            return openChatLocationInMaps(attachment.data).catch(() =>
+              onActionMessage(t('无法打开地图。', 'Could not open Maps.')),
+            );
+          }}
+          style={[
+            s.locationCard,
+            {
+              backgroundColor: palette.surface,
+              borderColor: focused ? palette.mint : palette.border,
+            },
+          ]}
+        >
+          <MapPin color={palette.mint} size={23} />
+          <View style={s.locationCopy}>
+            <Text style={[s.locationLabel, { color: palette.text }]}>
+              {attachment.data.label === '位置'
+                ? t('位置', 'Location')
+                : attachment.data.label}
+            </Text>
+            <Text style={{ color: palette.secondaryText }}>
+              {chatLocationCoordinates(attachment.data)}
+            </Text>
+          </View>
+        </Pressable>
+      ))}
       {validAttachments
         .filter(
           attachment =>
@@ -486,6 +688,8 @@ export const ChatMessageAttachments = forwardRef<
           <ChatVideoMessage
             key={token + ':' + attachment.id}
             {...{ attachment, token, palette, language }}
+            standalone={standalone}
+            focused={focused}
             onLongPress={
               onOpenMessageActions
                 ? event => onOpenMessageActions(event, attachment.id)
@@ -502,6 +706,7 @@ export const ChatMessageAttachments = forwardRef<
           language={language}
           onActionMessage={onActionMessage}
           standalone={standalone}
+          focused={focused}
           onOpenMessageActions={onOpenMessageActions}
         />
       ))}
@@ -539,7 +744,7 @@ export const ChatMessageAttachments = forwardRef<
             standalone && s.standaloneFile,
             surfaceBorderStyle(
               standalone ? palette.surface : 'transparent',
-              palette.border,
+              focused ? palette.mint : palette.border,
             ),
           ]}
         >
@@ -554,201 +759,182 @@ export const ChatMessageAttachments = forwardRef<
           </View>
         </Pressable>
       ))}
-      <Modal
+      <ChatPageModal
         visible={Boolean(viewerAttachment)}
-        presentationStyle="fullScreen"
-        animationType={reduceMotion ? 'none' : 'fade'}
-        onRequestClose={closeImageViewer}
+        backgroundColor={viewerBackgroundColor}
+        reduceMotion={reduceMotion}
+        onBack={closeImageViewer}
+        testID="chat-attachment-viewer"
+        backGestureEnabled={images.length === 1}
       >
-        <SafeAreaProvider>
-          {Platform.OS === 'ios' && viewerAttachment ? (
-            <StatusBar barStyle="light-content" />
-          ) : null}
-          <SafeAreaView
-            edges={['top']}
-            style={[
-              s.viewer,
-              Platform.OS === 'android' && backgroundStyle(palette.background),
-            ]}
+        {viewerAttachment ? <StatusBar barStyle="light-content" /> : null}
+        <View style={s.viewerHeader}>
+          <Pressable
+            testID="chat-attachment-viewer-close"
+            style={s.viewerButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('返回', 'Back')}
+            onPress={closeImageViewer}
           >
-            <SafeAreaView
-              edges={['bottom']}
-              testID="chat-attachment-viewer"
-              style={s.viewer}
+            <ArrowLeft color={viewerTextColor} size={24} />
+          </Pressable>
+          <Text
+            testID="chat-attachment-viewer-page"
+            accessibilityLabel={`${viewerIndex + 1}/${images.length}`}
+            style={colorStyle(viewerTextColor)}
+          >{`${viewerIndex + 1}/${images.length}`}</Text>
+          <Pressable
+            testID="chat-attachment-viewer-actions"
+            style={s.viewerButton}
+            accessibilityRole="button"
+            accessibilityLabel={t('图片操作', 'Image actions')}
+            accessibilityState={{
+              busy: viewerSaving,
+              disabled: viewerSaving,
+            }}
+            disabled={viewerSaving}
+            onPress={() => showImageActions(viewerIndex, true)}
+          >
+            {viewerSaving ? (
+              <ActivityIndicator color={viewerTextColor} />
+            ) : (
+              <Ellipsis color={viewerTextColor} size={22} />
+            )}
+          </Pressable>
+        </View>
+        {viewerAttachment ? (
+          <View {...viewerSwipe.panHandlers} style={s.visual}>
+            <Pressable
+              accessibilityRole="imagebutton"
+              accessibilityLabel={viewerAttachment.filename}
+              accessibilityHint={t(
+                '长按显示图片操作',
+                'Touch and hold for image actions',
+              )}
+              accessibilityActions={[
+                {
+                  name: 'image-actions',
+                  label: t('图片操作', 'Image actions'),
+                },
+              ]}
+              onAccessibilityAction={() => showImageActions(viewerIndex, true)}
+              onLongPress={() => showImageActions(viewerIndex, true)}
+              style={s.visual}
             >
-              <View style={s.viewerHeader}>
-                <Pressable
-                  testID="chat-attachment-viewer-close"
-                  style={s.viewerButton}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('关闭图片查看器', 'Close image viewer')}
-                  onPress={closeImageViewer}
-                >
-                  <X color={viewerTextColor} size={24} />
-                </Pressable>
-                <Text
-                  testID="chat-attachment-viewer-page"
-                  accessibilityLabel={`${viewerIndex + 1}/${images.length}`}
-                  style={colorStyle(viewerTextColor)}
-                >{`${viewerIndex + 1}/${images.length}`}</Text>
-                <Pressable
-                  testID="chat-attachment-viewer-actions"
-                  style={s.viewerButton}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('图片操作', 'Image actions')}
-                  accessibilityState={{
-                    busy: viewerSaving,
-                    disabled: viewerSaving,
-                  }}
-                  disabled={viewerSaving}
-                  onPress={() => showImageActions(viewerIndex, true)}
-                >
-                  {viewerSaving ? (
-                    <ActivityIndicator color={viewerTextColor} />
-                  ) : (
-                    <Ellipsis color={viewerTextColor} size={22} />
-                  )}
-                </Pressable>
-              </View>
-              {viewerAttachment ? (
-                <View {...viewerSwipe.panHandlers} style={s.visual}>
-                  <Pressable
-                    accessibilityRole="imagebutton"
-                    accessibilityLabel={viewerAttachment.filename}
-                    accessibilityHint={t(
-                      '长按显示图片操作',
-                      'Touch and hold for image actions',
-                    )}
-                    accessibilityActions={[
-                      {
-                        name: 'image-actions',
-                        label: t('图片操作', 'Image actions'),
-                      },
-                    ]}
-                    onAccessibilityAction={() =>
-                      showImageActions(viewerIndex, true)
-                    }
-                    onLongPress={() => showImageActions(viewerIndex, true)}
-                    style={s.visual}
-                  >
-                    <Image
-                      testID="chat-attachment-viewer-image"
-                      source={sourceFor(viewerAttachment)}
-                      resizeMode="contain"
-                      style={s.viewerImage}
-                      onError={() => {
-                        if (selectedImage.current !== viewerSelection) return;
-                        setViewerSaveNotice(
-                          t(
-                            '图片读取失败，请关闭后重试。',
-                            'Image unavailable. Close and try again.',
-                          ),
-                        );
-                      }}
-                    />
-                  </Pressable>
-                </View>
-              ) : null}
-              {images.length > 1 ? (
-                <View style={s.viewerControls}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('上一张', 'Previous image')}
-                    accessibilityState={{ disabled: viewerIndex === 0 }}
-                    disabled={viewerIndex === 0}
-                    style={s.viewerButton}
-                    onPress={() => stepImage(-1)}
-                  >
-                    <ChevronLeft
-                      color={
-                        viewerIndex === 0 ? viewerMutedColor : viewerTextColor
-                      }
-                      size={26}
-                    />
-                  </Pressable>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t('下一张', 'Next image')}
-                    accessibilityState={{
-                      disabled: viewerIndex === images.length - 1,
-                    }}
-                    disabled={viewerIndex === images.length - 1}
-                    style={s.viewerButton}
-                    onPress={() => stepImage(1)}
-                  >
-                    <ChevronRight
-                      color={
-                        viewerIndex === images.length - 1
-                          ? viewerMutedColor
-                          : viewerTextColor
-                      }
-                      size={26}
-                    />
-                  </Pressable>
-                </View>
-              ) : null}
-              {viewerSaveNotice ? (
-                <Text
-                  accessibilityLiveRegion="polite"
-                  style={[s.viewerNotice, colorStyle(viewerTextColor)]}
-                >
-                  {viewerSaveNotice}
-                </Text>
-              ) : null}
-            </SafeAreaView>
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </Modal>
-      <Modal
-        visible={Boolean(fileAttachment)}
-        animationType={reduceMotion ? 'none' : 'slide'}
-        onRequestClose={closeFilePreview}
-      >
-        <SafeAreaProvider>
-          <SafeAreaView
-            testID="chat-attachment-file-preview"
-            accessibilityViewIsModal
-            onAccessibilityEscape={closeFilePreview}
-            style={[s.filePreview, backgroundStyle(palette.background)]}
+              <Image
+                testID="chat-attachment-viewer-image"
+                source={sourceFor(viewerAttachment)}
+                resizeMode="contain"
+                style={s.viewerImage}
+                onError={() => {
+                  if (selectedImage.current !== viewerSelection) return;
+                  setViewerSaveNotice(
+                    t(
+                      '图片读取失败，请关闭后重试。',
+                      'Image unavailable. Close and try again.',
+                    ),
+                  );
+                }}
+              />
+            </Pressable>
+          </View>
+        ) : null}
+        {images.length > 1 ? (
+          <View style={s.viewerControls}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('上一张', 'Previous image')}
+              accessibilityState={{ disabled: viewerIndex === 0 }}
+              disabled={viewerIndex === 0}
+              style={s.viewerButton}
+              onPress={() => stepImage(-1)}
+            >
+              <ChevronLeft
+                color={viewerIndex === 0 ? viewerMutedColor : viewerTextColor}
+                size={26}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('下一张', 'Next image')}
+              accessibilityState={{
+                disabled: viewerIndex === images.length - 1,
+              }}
+              disabled={viewerIndex === images.length - 1}
+              style={s.viewerButton}
+              onPress={() => stepImage(1)}
+            >
+              <ChevronRight
+                color={
+                  viewerIndex === images.length - 1
+                    ? viewerMutedColor
+                    : viewerTextColor
+                }
+                size={26}
+              />
+            </Pressable>
+          </View>
+        ) : null}
+        {viewerSaveNotice ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[s.viewerNotice, colorStyle(viewerTextColor)]}
           >
-            <View style={s.viewerHeader}>
+            {viewerSaveNotice}
+          </Text>
+        ) : null}
+      </ChatPageModal>
+      <ChatPageModal
+        visible={Boolean(fileAttachment)}
+        backgroundColor={palette.background}
+        reduceMotion={reduceMotion}
+        onBack={closeFilePreview}
+        testID="chat-attachment-file-preview"
+      >
+        <ChatHeader
+          title={fileAttachment?.filename ?? t('文件预览', 'File preview')}
+          palette={palette}
+          language={language}
+          onBack={closeFilePreview}
+          backTestID="chat-attachment-file-back"
+        />
+        <ScrollView contentContainerStyle={s.filePreview}>
+          {fileState.status === 'loading' ? (
+            <ActivityIndicator
+              testID="chat-attachment-file-loading"
+              color={palette.mint}
+            />
+          ) : null}
+          {fileState.status === 'ready' ? (
+            <Text
+              testID="chat-attachment-file-body"
+              selectable
+              style={[s.fileBody, colorStyle(palette.text)]}
+            >
+              {fileState.text}
+            </Text>
+          ) : null}
+          {fileState.status === 'error' && fileAttachment ? (
+            <>
+              <Text accessibilityRole="alert" style={colorStyle(palette.rose)}>
+                {fileState.message}
+              </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t('关闭文件预览', 'Close file preview')}
-                onPress={closeFilePreview}
-                style={s.viewerButton}
+                onPress={() => openFilePreview(fileAttachment.id)}
+                style={[
+                  s.fileRetry,
+                  surfaceBorderStyle(palette.surface, palette.border),
+                ]}
               >
-                <X color={palette.text} size={24} />
+                <Text style={colorStyle(palette.text)}>
+                  {t('重试', 'Retry')}
+                </Text>
               </Pressable>
-              <Text
-                numberOfLines={1}
-                style={[s.fileTitle, colorStyle(palette.text)]}
-              >
-                {fileAttachment?.filename}
-              </Text>
-              <View style={s.fileHeaderSpacer} />
-            </View>
-            {fileState.status === 'loading' ? (
-              <ActivityIndicator
-                testID="chat-attachment-file-loading"
-                color={palette.mint}
-              />
-            ) : null}
-            {fileState.status === 'ready' ? (
-              <Text
-                testID="chat-attachment-file-body"
-                selectable
-                style={[s.fileBody, colorStyle(palette.text)]}
-              >
-                {fileState.text}
-              </Text>
-            ) : null}
-            {fileState.status === 'error' ? (
-              <Text style={colorStyle(palette.rose)}>{fileState.message}</Text>
-            ) : null}
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </Modal>
+            </>
+          ) : null}
+        </ScrollView>
+      </ChatPageModal>
     </View>
   );
 });
@@ -759,28 +945,43 @@ function formatBytes(bytes: number) {
 }
 
 const colorStyle = (color: string) => ({ color });
-const backgroundStyle = (backgroundColor: string) => ({ backgroundColor });
 const surfaceBorderStyle = (backgroundColor: string, borderColor: string) => ({
   backgroundColor,
   borderColor,
 });
 
+const viewerBackgroundColor = '#15171B';
 const viewerTextColor = '#FAFAFC';
 const viewerMutedColor = '#777B82';
 
 const s = StyleSheet.create({
+  locationCard: {
+    minHeight: 64,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+  },
+  locationCopy: { flexShrink: 1, gap: 3 },
+  locationLabel: { fontSize: 15, fontWeight: '700' },
   container: { gap: 8, marginTop: 8, maxWidth: 300 },
   standalone: { marginTop: 0 },
-  imageGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  imageTile: {
-    borderRadius: 8,
-    borderWidth: 1,
-    height: 92,
-    overflow: 'hidden',
-    width: 92,
+  imageGrid: { gap: imageGridGap, maxWidth: '100%' },
+  imageRow: {
+    flexDirection: 'row',
+    gap: imageGridGap,
   },
-  imageTileSingle: { height: 180, width: 240, maxWidth: '100%' },
-  standaloneImage: { borderWidth: 0, borderRadius: 12 },
+  imageTile: {
+    flex: 1,
+    minWidth: 0,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  squareTile: { aspectRatio: 1 },
+  standaloneImage: { borderRadius: 12 },
+  focusedImage: { borderWidth: 1 },
   image: { height: '100%', width: '100%' },
   failure: {
     alignItems: 'center',
@@ -803,8 +1004,7 @@ const s = StyleSheet.create({
     width: 220,
     maxWidth: '100%',
   },
-  fileCopy: { flex: 1, gap: 2 },
-  viewer: { flex: 1, backgroundColor: '#15171B' },
+  fileCopy: { flex: 1, minWidth: 0, gap: 2 },
   visual: { flex: 1 },
   viewerHeader: {
     alignItems: 'center',
@@ -831,14 +1031,19 @@ const s = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 20,
   },
-  filePreview: { flex: 1, padding: 16 },
-  fileTitle: { flex: 1, textAlign: 'center' },
+  filePreview: { padding: 16 },
   fileBody: {
-    flex: 1,
     fontFamily: 'monospace',
     fontSize: 14,
     lineHeight: 21,
-    paddingVertical: 14,
   },
-  fileHeaderSpacer: { width: 44 },
+  fileRetry: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    marginTop: 12,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+  },
 });

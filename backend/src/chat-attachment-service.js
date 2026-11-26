@@ -28,39 +28,51 @@ async function assertChatAttachmentCapacity(connection, userId, bytes, count, li
     fail(409, 'CHAT_ATTACHMENT_GLOBAL_CAPACITY', '聊天附件服务容量已满，请稍后重试或联系管理员。');
 }
 
-export async function copyForwardedChatAttachments(connection, { userId, targetThreadId, sourceMessage }) {
-  const attachments = sourceMessage.metadata?.attachments;
-  if (attachments === undefined) return [];
-  if (!Array.isArray(attachments) || attachments.length > 6 || attachments.some(
-    attachment => !['image', 'audio', 'file', 'video'].includes(attachment?.kind),
-  )) fail(400, 'CHAT_FORWARD_KIND_UNSUPPORTED', '仅支持转发文字、图片、录音、视频和文件。');
-  if (!attachments.length) return [];
+export async function copyForwardedChatAttachments(connection, { userId, targetThreadId, sourceMessages }) {
+  const attachmentsByMessage = sourceMessages.map(message => {
+    const attachments = message.metadata?.attachments;
+    if (attachments === undefined) return [];
+    if (!Array.isArray(attachments) || attachments.length > 6 || attachments.some(
+      attachment => !['image', 'audio', 'file', 'video', 'location'].includes(attachment?.kind),
+    )) fail(400, 'CHAT_FORWARD_KIND_UNSUPPORTED', '仅支持转发文字、图片、录音、视频、文件和位置。');
+    return attachments;
+  });
+  if (attachmentsByMessage.every(attachments => !attachments.length)) return attachmentsByMessage;
 
-  const rows = await connection.query(`SELECT a.id, a.kind, a.byte_size
+  const rows = await connection.query(`SELECT r.message_id, a.id, a.kind, a.byte_size
     FROM chat_attachments a JOIN chat_attachment_references r ON r.attachment_id = a.id
-    WHERE r.message_id = ? AND a.content IS NOT NULL
-    ORDER BY a.id FOR KEY SHARE OF a`, [sourceMessage.id]);
-  const rowsById = new Map(rows.map(row => [row.id, row]));
-  const ids = attachments.map(attachment => attachment.id);
-  if (new Set(ids).size !== ids.length || attachments.some(item => rowsById.get(item.id)?.kind !== item.kind))
-    fail(404, 'CHAT_FORWARD_ATTACHMENT_UNAVAILABLE', '原消息的附件已不可用。');
-  const bytes = ids.reduce((sum, id) => sum + rowsById.get(id).byte_size, 0);
+    WHERE r.message_id = ANY(?::bpchar[]) AND (a.content IS NOT NULL OR a.kind = 'location')
+    ORDER BY a.id FOR KEY SHARE OF a`, [sourceMessages.map(message => message.id)]);
+  const references = new Map(rows.map(row => [`${row.message_id}:${row.id}`, row]));
+  const sourceFiles = new Map();
+  for (const [index, attachments] of attachmentsByMessage.entries()) {
+    const seen = new Set();
+    for (const item of attachments) {
+      const source = references.get(`${sourceMessages[index].id}:${item.id}`);
+      if (!source || source.kind !== item.kind || seen.has(item.id))
+        fail(404, 'CHAT_FORWARD_ATTACHMENT_UNAVAILABLE', '原消息的附件已不可用。');
+      seen.add(item.id);
+      sourceFiles.set(source.id, source.byte_size);
+    }
+  }
+  const bytes = [...sourceFiles.values()].reduce((sum, size) => sum + size, 0);
   await lockChatAttachmentCapacity(connection);
-  await assertChatAttachmentCapacity(connection, userId, bytes, ids.length, config.chatAttachments);
+  await assertChatAttachmentCapacity(connection, userId, bytes, sourceFiles.size, config.chatAttachments);
 
-  const copies = [];
-  for (const sourceId of ids) {
+  const copiesBySource = new Map();
+  for (const sourceId of sourceFiles.keys()) {
     const id = crypto.randomUUID();
     const requestHash = crypto.createHash('sha256').update(JSON.stringify([targetThreadId, id])).digest('hex');
     const [copy] = await connection.query(`INSERT INTO chat_attachments
       (id,user_id,thread_id,idempotency_key,request_hash,kind,filename,title,mime_type,byte_size,duration_ms,checksum_sha256,content,data)
-      SELECT ?,?,?,?,?,kind,filename,title,mime_type,byte_size,duration_ms,checksum_sha256,content,'{}'::jsonb
+      SELECT ?,?,?,?,?,kind,filename,title,mime_type,byte_size,duration_ms,checksum_sha256,content,
+        CASE WHEN kind = 'location' THEN data ELSE '{}'::jsonb END
       FROM chat_attachments WHERE id=?
       RETURNING id,kind,filename,title,mime_type,byte_size,duration_ms,checksum_sha256,data`,
     [id, userId, targetThreadId, id, requestHash, sourceId]);
-    copies.push(projection(copy));
+    copiesBySource.set(sourceId, projection(copy));
   }
-  return copies;
+  return attachmentsByMessage.map(attachments => attachments.map(item => copiesBySource.get(item.id)));
 }
 
 function boxes(bytes, start, end, invalid = () => fail(415, 'CHAT_AUDIO_INVALID', '录音文件结构无效。')) {
@@ -183,7 +195,7 @@ export async function normalizeChatUpload({ kind, filename, mimeType, bytes }) {
 }
 
 async function assertThread(userId, threadId, q) {
-  const [thread] = await q('SELECT id, agent_id FROM chat_threads WHERE id = ? AND user_id = ?', [threadId, userId]);
+  const [thread] = await q('SELECT id, agent_id, group_id FROM chat_threads WHERE id = ? AND user_id = ?', [threadId, userId]);
   if (!thread) fail(404, 'CHAT_THREAD_NOT_FOUND', '会话不存在。');
   return thread;
 }
@@ -198,7 +210,7 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
     let title, data;
     if (structured.kind === 'location') {
       if (!Number.isFinite(structured.latitude) || Math.abs(structured.latitude) > 90 || !Number.isFinite(structured.longitude) || Math.abs(structured.longitude) > 180) fail(400, 'CHAT_LOCATION_INVALID', '位置坐标无效。');
-      title = String(structured.label || '位置').trim().slice(0, 160);
+      title = String(structured.label || '').trim().slice(0, 160) || '位置';
       data = { latitude: structured.latitude, longitude: structured.longitude, label: title };
     } else if (structured.kind === 'contact') {
       const [profile] = await queryFn(`SELECT u.id, COALESCE(NULLIF(p.nickname,''),u.display_name) AS name, u.ai_id
@@ -222,6 +234,13 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
   const checksum = content ? crypto.createHash('sha256').update(content).digest('hex') : null;
   const requestHash = crypto.createHash('sha256').update(JSON.stringify({ threadId, kind, filename, mimeType, durationMs, checksum, data })).digest('hex');
   const row = await transact(async connection => {
+    if (thread.group_id) {
+      await connection.query('SELECT id FROM chat_groups WHERE id = ? FOR UPDATE', [thread.group_id]);
+      const [member] = await connection.query(`SELECT m.user_id FROM chat_group_members m
+        JOIN users u ON u.id = m.user_id AND u.status = 'active'
+        WHERE m.group_id = ? AND m.user_id = ? AND m.left_at IS NULL`, [thread.group_id, userId]);
+      if (!member) fail(403, 'GROUP_PERMISSION_REQUIRED', '你已不在群聊中，不能上传附件。');
+    }
     // Every API instance takes the same transaction lock before measuring and
     // reserving capacity. Parallel uploads cannot both spend the last bytes.
     await lockChatAttachmentCapacity(connection);

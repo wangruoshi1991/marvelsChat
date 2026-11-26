@@ -1,24 +1,39 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
   Animated,
+  BackHandler,
   FlatList,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import { ArrowLeft, ChevronDown, Plus, Search } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  BellOff,
+  ChevronDown,
+  Ellipsis,
+  Mail,
+  MailOpen,
+  Megaphone,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+} from 'lucide-react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
-import { displayText, textFor } from '../../shared/i18n';
+import { appErrorText, displayText, textFor } from '../../shared/i18n';
 import { isLightPalette, Palette } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
 import { isV6Palette } from '../../shared/v6Palette';
@@ -42,10 +57,18 @@ import { singleTouch } from '../../shared/gestures/singleTouch';
 import {
   isDirectedDrag,
   secondFloorGestureMinimum,
+  type SecondFloorPullPreview,
 } from '../../shared/gestures/secondFloorGesture';
 import { useStablePanResponder } from '../../shared/gestures/useStablePanResponder';
 import { triggerHaptic } from '../../shared/haptics';
 import { useReduceMotion } from '../../shared/useReduceMotion';
+import { useCurrentScope } from '../../shared/useCurrentScope';
+import {
+  ConversationActionsSheet,
+  conversationActionLabel,
+  type ConversationAction,
+  type ConversationManagement,
+} from './ConversationActionsSheet';
 import {
   componentUIPreference,
   gestureUIPreference,
@@ -55,23 +78,46 @@ import {
   uiRowGap,
 } from '../ui/uiPreferences';
 
+const unreadBadgeInlineFontScale = 1.3;
+const swipeStartDistance = 16;
+const swipeCommitDistance = 48;
+const swipeFlingDistance = 30;
+const swipeFlingSpeed = 0.6;
+const swipeAxisRatio = 1.5;
+
 function ThreadSwipeRow({
   active,
+  managed,
+  revealed,
+  busy,
   thread,
   palette,
   language,
   agents,
   renderUserAvatar,
   onOpenThread,
+  onOpenUnreadMention,
+  onOpenGroupAnnouncement,
+  onReveal,
+  onMenu,
+  onAction,
   uiPreferences,
 }: {
   active: boolean;
+  managed: boolean;
+  revealed: boolean;
+  busy: boolean;
   thread: ChatThread;
   palette: Palette;
   language: Language;
   agents: AgentDTO[];
   renderUserAvatar: UserAvatarRenderer;
   onOpenThread: (thread: ChatThread) => void;
+  onOpenUnreadMention?: (thread: ChatThread) => void;
+  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
+  onReveal: (id: string | null) => void;
+  onMenu: (id: string) => void;
+  onAction: (thread: ChatThread, action: ConversationAction) => void;
   uiPreferences?: UIPreferences;
 }) {
   const v6Theme = isV6Palette(palette);
@@ -93,77 +139,117 @@ function ThreadSwipeRow({
     previewMessage?.senderType === 'agent'
       ? messageTextPreview(presentedContent)
       : presentedContent;
+  const mentionedMe =
+    thread.kind === 'group' && (thread.unreadMentionCount ?? 0) > 0;
+  const mentionLabel = textFor(language, '有人 @ 我', 'Mentioned you');
+  const mentionAction =
+    mentionedMe &&
+    Boolean(thread.groupId && !thread.agentId && onOpenUnreadMention);
+  const mentionHint = textFor(
+    language,
+    '定位最早一条未读提及',
+    'Find the first unread mention',
+  );
+  const openMention = () => {
+    if (!active || !mentionAction) return;
+    if (revealed) onReveal(null);
+    else onOpenUnreadMention?.(thread);
+  };
+  const announcementAction = Boolean(
+    onOpenGroupAnnouncement &&
+      thread.kind === 'group' &&
+      thread.groupId &&
+      thread.groupMembershipStatus === 'active' &&
+      thread.groupAnnouncementUnread,
+  );
+  const announcementLabel = textFor(language, '群公告更新', 'New announcement');
+  const combinedPreviewActions = mentionAction && announcementAction;
+  const openAnnouncement = () => {
+    if (!active || !announcementAction) return;
+    if (revealed) onReveal(null);
+    else onOpenGroupAnnouncement?.(thread);
+  };
   const translateX = useRef(new Animated.Value(0)).current;
-  const opened = useRef(false);
-  const pendingOpen = useRef<object | null>(null);
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  const { width } = useWindowDimensions();
-  const clearSwipe = useCallback(() => {
-    pendingOpen.current = null;
-    opened.current = false;
-    translateX.stopAnimation();
-    translateX.setValue(0);
-  }, [translateX]);
-  const reset = useCallback(() => {
-    pendingOpen.current = null;
-    opened.current = false;
-    if (!activeRef.current) {
-      clearSwipe();
-      return;
-    }
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-      speed: 22,
-      bounciness: 6,
-    }).start();
-  }, [clearSwipe, translateX]);
+  const { width, fontScale } = useWindowDimensions();
+  const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
+  const reduceMotion = useReduceMotion();
+  const actionWidth = Math.min(76, Math.max(58, Math.floor(width * 0.2)));
+  const revealWidth = actionWidth * 3;
+  const rowRadius = uiPreferences?.surfaces.messages.cardRadius ?? 7;
+  const settledOffset = active && managed && revealed ? -revealWidth : 0;
+  const latestSettledOffset = useRef(settledOffset);
+  latestSettledOffset.current = settledOffset;
+  const swipeInterrupted = useRef(false);
+  const snap = useCallback(
+    (toValue: number) => {
+      translateX.stopAnimation();
+      if (reduceMotion || !active) {
+        translateX.setValue(toValue);
+        return;
+      }
+      Animated.spring(translateX, {
+        toValue,
+        useNativeDriver: true,
+        speed: 22,
+        bounciness: 0,
+      }).start();
+    },
+    [active, reduceMotion, translateX],
+  );
   useEffect(() => {
-    // Keep the list and its scroll position, while each hidden or refreshed
-    // row drops its gesture and any pending native animation completion.
-    clearSwipe();
-    return clearSwipe;
-  }, [
-    active,
-    clearSwipe,
-    thread.id,
-    thread.muted,
-    thread.pinned,
-    thread.unreadCount,
-  ]);
+    snap(settledOffset);
+    return () => translateX.stopAnimation();
+  }, [settledOffset, snap, translateX]);
   const panResponder = useStablePanResponder(
     {
-      onMoveShouldSetPanResponder: (_event, gesture) =>
-        gesture.dx < -8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35,
-      onPanResponderMove: (_event, gesture) =>
-        translateX.setValue(Math.max(Math.min(gesture.dx, 0), -width * 0.46)),
-      onPanResponderRelease: (_event, gesture) => {
-        if (
-          (gesture.dx <= -72 || gesture.vx <= -0.55) &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.25
-        ) {
-          if (opened.current) return;
-          opened.current = true;
-          const attempt = {};
-          pendingOpen.current = attempt;
-          Animated.timing(translateX, {
-            toValue: -width,
-            duration: 180,
-            useNativeDriver: true,
-          }).start(({ finished }) => {
-            if (pendingOpen.current !== attempt) return;
-            pendingOpen.current = null;
-            if (finished && activeRef.current) onOpenThread(thread);
-            translateX.setValue(0);
-            opened.current = false;
-          });
-        } else reset();
+      onMoveShouldSetPanResponder: (_event, { dx, dy, numberActiveTouches }) =>
+        numberActiveTouches === 1 &&
+        (revealed ? dx : -dx) >= swipeStartDistance &&
+        Math.abs(dx) >= Math.abs(dy) * swipeAxisRatio,
+      onPanResponderGrant: () => {
+        swipeInterrupted.current = false;
+        translateX.stopAnimation();
       },
-      onPanResponderTerminate: reset,
+      onPanResponderMove: (_event, { dx, numberActiveTouches }) => {
+        if (numberActiveTouches !== 1) {
+          swipeInterrupted.current = true;
+          snap(latestSettledOffset.current);
+        }
+        if (swipeInterrupted.current) return;
+        translateX.setValue(
+          Math.max(
+            -revealWidth,
+            Math.min(0, dx - (revealed ? revealWidth : 0)),
+          ),
+        );
+      },
+      onPanResponderRelease: (_event, { dx, dy, vx }) => {
+        const distance = revealed ? dx : -dx;
+        const speed = revealed ? vx : -vx;
+        const commit =
+          distance >= Math.abs(dy) * swipeAxisRatio &&
+          (distance >= swipeCommitDistance ||
+            (distance >= swipeFlingDistance && speed >= swipeFlingSpeed));
+        const next = commit && !swipeInterrupted.current ? !revealed : revealed;
+        if (next === revealed) snap(next ? -revealWidth : 0);
+        else onReveal(next ? thread.id : null);
+      },
+      onPanResponderTerminate: () => snap(latestSettledOffset.current),
     },
-    active,
+    active && managed && !busy,
   );
+  const isUnread = thread.unreadCount > 0 || thread.manualUnread === true;
+  const previewLabel =
+    displayText(language, preview) ||
+    textFor(language, '暂无消息', 'No messages yet');
+  const previewStyle = [
+    s.preview,
+    xunTheme && s.xunPreview,
+    {
+      color: palette.secondaryText,
+      fontSize: uiFontSize(uiPreferences, 12),
+    },
+  ];
   const time = (
     <Text
       numberOfLines={1}
@@ -176,23 +262,25 @@ function ThreadSwipeRow({
       {relativeTimeText(thread.lastMessageAt)}
     </Text>
   );
-  const unreadBadge =
-    thread.unreadCount > 0 ? (
-      <View
-        style={[
-          s.badge,
-          xunTheme && s.xunUnread,
-          {
-            backgroundColor: thread.muted
-              ? palette.secondaryText
-              : v6Theme
-              ? palette.mint
-              : xunTheme
-              ? '#ff484f'
-              : palette.text,
-          },
-        ]}
-      >
+  const unreadBadge = isUnread ? (
+    <View
+      testID={`conversation-unread-indicator-${thread.id}`}
+      style={[
+        s.badge,
+        xunTheme && !inlineUnreadBadge && s.xunUnread,
+        !thread.unreadCount && s.manualUnread,
+        {
+          backgroundColor: thread.muted
+            ? palette.secondaryText
+            : v6Theme
+            ? palette.mint
+            : xunTheme
+            ? '#ff484f'
+            : palette.text,
+        },
+      ]}
+    >
+      {thread.unreadCount > 0 ? (
         <Text
           style={[
             s.badgeText,
@@ -202,108 +290,315 @@ function ThreadSwipeRow({
         >
           {thread.unreadCount > 99 ? '99+' : thread.unreadCount}
         </Text>
-      </View>
-    ) : null;
+      ) : null}
+    </View>
+  ) : null;
   return (
-    <Animated.View
-      {...panResponder.panHandlers}
-      style={{ transform: [{ translateX }] }}
-    >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={displayText(language, thread.title)}
-        disabled={!active}
-        onPress={() => {
-          if (activeRef.current) onOpenThread(thread);
-        }}
-        style={({ pressed }) => [
-          s.thread,
-          v6Theme && s.v6Thread,
-          xunTheme && s.xunThread,
-          xunTheme && thread.pinned && s.xunPinned,
-          {
-            backgroundColor: pressed
-              ? palette.soft
-              : v6Theme
-              ? 'transparent'
-              : xunTheme
-              ? thread.pinned
-                ? '#e7ebf2'
-                : 'transparent'
-              : palette.surface,
-            borderColor: v6Theme || xunTheme ? 'transparent' : palette.border,
-            borderRadius: uiPreferences?.surfaces.messages.cardRadius ?? 7,
-          },
-        ]}
-      >
-        {thread.agentId ? (
-          <View style={s.agentAvatar}>
-            <View style={xunTheme ? undefined : s.scaledAvatar}>
-              <AgentIconAvatar
-                agentId={thread.agentId}
-                identity={
-                  agent?.identity || {
-                    status: 'unavailable',
-                    code: 'AGENT_IDENTITY_CONTRACT_ERROR',
-                    message: 'Agent identity contract unavailable.',
-                  }
+    <View style={[s.swipeViewport, managed && { borderRadius: rowRadius }]}>
+      {managed ? (
+        <View
+          testID={`conversation-swipe-actions-${thread.id}`}
+          pointerEvents={revealed ? 'auto' : 'none'}
+          accessibilityElementsHidden={!revealed}
+          importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
+          style={[
+            s.swipeActions,
+            { width: revealWidth, backgroundColor: palette.soft },
+          ]}
+        >
+          {(['pin', 'unread', 'more'] as const).map(action => {
+            const Icon =
+              action === 'pin'
+                ? thread.pinned
+                  ? PinOff
+                  : Pin
+                : action === 'unread'
+                ? isUnread
+                  ? MailOpen
+                  : Mail
+                : Ellipsis;
+            const label =
+              action === 'more'
+                ? textFor(language, '更多', 'More')
+                : conversationActionLabel(thread, action, language);
+            return (
+              <Pressable
+                key={action}
+                accessible={revealed}
+                accessibilityRole={revealed ? 'button' : undefined}
+                accessibilityLabel={revealed ? label : undefined}
+                accessibilityState={{ disabled: busy || !revealed }}
+                disabled={busy || !revealed}
+                testID={
+                  revealed ? `conversation-${action}-${thread.id}` : undefined
                 }
-                palette={palette}
-                size={xunTheme ? 44 : undefined}
-                variant={xunTheme ? 'xun' : undefined}
-              />
+                style={[s.swipeAction, { borderColor: palette.border }]}
+                onPress={() => {
+                  if (action === 'more') onMenu(thread.id);
+                  else onAction(thread, action);
+                }}
+              >
+                <Icon size={18} color={palette.text} />
+                <Text style={[s.swipeLabel, { color: palette.text }]}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
+      <Animated.View
+        {...panResponder.panHandlers}
+        testID={`conversation-gesture-${thread.id}`}
+        style={{ transform: [{ translateX }] }}
+      >
+        <Pressable
+          testID={`conversation-row-${thread.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={displayText(language, thread.title)}
+          accessibilityValue={{
+            text: [
+              thread.pinned && textFor(language, '已置顶', 'Pinned'),
+              thread.unreadCount > 0
+                ? textFor(
+                    language,
+                    `${thread.unreadCount} 条未读`,
+                    `${thread.unreadCount} unread`,
+                  )
+                : isUnread && textFor(language, '未读', 'Unread'),
+              mentionedMe && mentionLabel,
+              announcementAction && announcementLabel,
+              thread.muted && textFor(language, '消息免打扰', 'Muted'),
+            ]
+              .filter(Boolean)
+              .join('，'),
+          }}
+          accessibilityActions={[
+            ...(managed
+              ? [
+                  {
+                    name: 'manage',
+                    label: textFor(
+                      language,
+                      '会话操作',
+                      'Conversation actions',
+                    ),
+                  },
+                ]
+              : []),
+            ...(mentionAction
+              ? [{ name: 'unread-mention', label: mentionHint }]
+              : []),
+            ...(announcementAction
+              ? [{ name: 'group-announcement', label: announcementLabel }]
+              : []),
+          ]}
+          onAccessibilityAction={event => {
+            if (!active) return;
+            if (managed && event.nativeEvent.actionName === 'manage')
+              onMenu(thread.id);
+            if (event.nativeEvent.actionName === 'unread-mention')
+              openMention();
+            if (event.nativeEvent.actionName === 'group-announcement')
+              openAnnouncement();
+          }}
+          disabled={!active}
+          onLongPress={managed ? () => onMenu(thread.id) : undefined}
+          onPress={() => {
+            if (!active) return;
+            if (revealed) onReveal(null);
+            else onOpenThread(thread);
+          }}
+          style={({ pressed }) => [
+            s.thread,
+            v6Theme && s.v6Thread,
+            xunTheme && s.xunThread,
+            xunTheme && thread.pinned && s.xunPinned,
+            {
+              backgroundColor: pressed
+                ? palette.soft
+                : v6Theme
+                ? managed
+                  ? palette.background
+                  : 'transparent'
+                : xunTheme
+                ? thread.pinned
+                  ? '#e7ebf2'
+                  : managed
+                  ? palette.background
+                  : 'transparent'
+                : palette.surface,
+              borderColor: v6Theme || xunTheme ? 'transparent' : palette.border,
+              borderRadius: rowRadius,
+            },
+          ]}
+        >
+          {thread.agentId ? (
+            <View style={s.agentAvatar}>
+              <View style={xunTheme ? undefined : s.scaledAvatar}>
+                <AgentIconAvatar
+                  agentId={thread.agentId}
+                  identity={
+                    agent?.identity || {
+                      status: 'unavailable',
+                      code: 'AGENT_IDENTITY_CONTRACT_ERROR',
+                      message: 'Agent identity contract unavailable.',
+                    }
+                  }
+                  palette={palette}
+                  size={xunTheme ? 44 : undefined}
+                  variant={xunTheme ? 'xun' : undefined}
+                />
+              </View>
             </View>
-          </View>
-        ) : (
-          renderUserAvatar({
-            text: thread.avatarText,
-            config: thread.avatarConfig || undefined,
-            size: 44,
-          })
-        )}
-        <View style={[s.threadMain, xunTheme && s.xunThreadMain]}>
-          <View style={xunTheme ? s.xunThreadTitleRow : undefined}>
-            <Text
-              numberOfLines={1}
+          ) : (
+            renderUserAvatar({
+              text: thread.avatarText,
+              config: thread.avatarConfig || undefined,
+              size: 44,
+            })
+          )}
+          <View style={[s.threadMain, xunTheme && s.xunThreadMain]}>
+            <View style={xunTheme ? s.xunThreadTitleRow : s.threadTitleRow}>
+              <Text
+                numberOfLines={1}
+                style={[
+                  s.threadTitle,
+                  xunTheme && s.xunThreadTitle,
+                  {
+                    color: palette.text,
+                    fontSize: uiFontSize(uiPreferences, 15),
+                  },
+                ]}
+              >
+                {displayText(language, thread.title)}
+              </Text>
+              {thread.muted ? (
+                <BellOff
+                  testID={`conversation-muted-${thread.id}`}
+                  size={13}
+                  color={palette.secondaryText}
+                />
+              ) : null}
+              {xunTheme ? time : null}
+            </View>
+            <View
+              testID={`conversation-preview-${thread.id}`}
               style={[
-                s.threadTitle,
-                xunTheme && s.xunThreadTitle,
-                {
-                  color: palette.text,
-                  fontSize: uiFontSize(uiPreferences, 15),
-                },
+                s.previewLine,
+                combinedPreviewActions && s.combinedPreviewLine,
+                xunTheme &&
+                  (mentionAction || announcementAction) &&
+                  s.previewWithActions,
+                xunTheme &&
+                  !inlineUnreadBadge &&
+                  isUnread &&
+                  s.xunUnreadPreview,
               ]}
             >
-              {displayText(language, thread.title)}
-            </Text>
-            {xunTheme ? time : null}
+              {mentionAction ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={mentionLabel}
+                  accessibilityHint={mentionHint}
+                  testID={`conversation-mention-${thread.id}`}
+                  disabled={!active}
+                  onPress={event => {
+                    event.stopPropagation();
+                    openMention();
+                  }}
+                  style={({ pressed }) => [
+                    s.previewAction,
+                    combinedPreviewActions && s.combinedPreviewAction,
+                    pressed && s.pressedPreviewAction,
+                  ]}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      s.mention,
+                      {
+                        color: palette.text,
+                        fontSize: uiFontSize(uiPreferences, 12),
+                      },
+                    ]}
+                  >
+                    {mentionLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {announcementAction ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={announcementLabel}
+                  disabled={!active}
+                  testID={`conversation-announcement-${thread.id}`}
+                  onPress={event => {
+                    event.stopPropagation();
+                    openAnnouncement();
+                  }}
+                  style={({ pressed }) => [
+                    s.previewAction,
+                    combinedPreviewActions && s.combinedPreviewAction,
+                    s.announcementAction,
+                    pressed && s.pressedPreviewAction,
+                  ]}
+                >
+                  <Megaphone
+                    accessible={false}
+                    size={13}
+                    color={palette.text}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      s.mention,
+                      s.announcementLabel,
+                      {
+                        color: palette.text,
+                        fontSize: uiFontSize(uiPreferences, 12),
+                      },
+                    ]}
+                  >
+                    {textFor(language, '群公告更新', 'Announcement')}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Text
+                numberOfLines={1}
+                style={[
+                  previewStyle,
+                  s.previewSummary,
+                  combinedPreviewActions && s.combinedPreviewSummary,
+                ]}
+              >
+                {mentionedMe && !mentionAction ? (
+                  <Text
+                    testID={`conversation-mention-${thread.id}`}
+                    style={[s.mention, { color: palette.text }]}
+                  >
+                    {mentionLabel}
+                    {' · '}
+                  </Text>
+                ) : null}
+                {previewLabel}
+              </Text>
+              {inlineUnreadBadge ? unreadBadge : null}
+            </View>
           </View>
-          <Text
-            numberOfLines={1}
-            style={[
-              s.preview,
-              xunTheme && s.xunPreview,
-              xunTheme && thread.unreadCount > 0 && s.xunUnreadPreview,
-              {
-                color: palette.secondaryText,
-                fontSize: uiFontSize(uiPreferences, 12),
-              },
-            ]}
-          >
-            {displayText(language, preview) ||
-              textFor(language, '暂无消息', 'No messages yet')}
-          </Text>
-        </View>
-        {xunTheme ? (
-          unreadBadge
-        ) : (
-          <View style={s.trailing}>
-            {time}
-            {unreadBadge}
-          </View>
-        )}
-      </Pressable>
-    </Animated.View>
+          {xunTheme ? (
+            inlineUnreadBadge ? null : (
+              unreadBadge
+            )
+          ) : (
+            <View style={s.trailing}>
+              {time}
+              {unreadBadge}
+            </View>
+          )}
+        </Pressable>
+      </Animated.View>
+    </View>
   );
 }
 
@@ -315,9 +610,14 @@ export function ThreadListScreen({
   threads,
   agents,
   notices,
+  chatSyncFailed,
+  onRetryChatSync,
   selectedMessageTab,
   renderUserAvatar,
   onOpenThread,
+  onOpenUnreadMention,
+  onOpenGroupAnnouncement,
+  onManageConversation,
   onOpenMessageActions,
   messageActionsOpen = false,
   onOpenSearch,
@@ -326,6 +626,9 @@ export function ThreadListScreen({
   onAcceptFriendRequest,
   onRejectFriendRequest,
   onOpenSecondFloor,
+  secondFloorPullOffset,
+  secondFloorViewport,
+  onSecondFloorPreviewChange,
   onOpenTask,
   onOpenWorkspace,
   onOpenAgentParticipant,
@@ -338,10 +641,15 @@ export function ThreadListScreen({
   threads: ChatThread[];
   agents: AgentDTO[];
   notices: ReturnType<typeof useMiaoxunSession>['notices'];
+  chatSyncFailed?: boolean;
+  onRetryChatSync?: () => Promise<void>;
   unreadNoticeCount: number;
   selectedMessageTab: MessageTab;
   renderUserAvatar: UserAvatarRenderer;
   onOpenThread: (thread: ChatThread) => void;
+  onOpenUnreadMention?: (thread: ChatThread) => void;
+  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
+  onManageConversation?: ConversationManagement;
   onOpenMessageActions: (anchorTop?: number, pullHintVisible?: boolean) => void;
   messageActionsOpen?: boolean;
   onOpenSearch: () => void;
@@ -350,6 +658,9 @@ export function ThreadListScreen({
   onAcceptFriendRequest: (id: string) => Promise<void>;
   onRejectFriendRequest: (id: string) => Promise<void>;
   onOpenSecondFloor?: () => void;
+  secondFloorPullOffset?: Animated.Value;
+  secondFloorViewport?: { width: number; height: number };
+  onSecondFloorPreviewChange?: (preview: SecondFloorPullPreview | null) => void;
   onOpenTask?: (task: AITaskDTO) => void;
   onOpenWorkspace?: (workspace: AgentWorkspace) => void;
   onOpenAgentParticipant?: (
@@ -393,8 +704,104 @@ export function ThreadListScreen({
     }),
     [colors.border, colors.surface, xunTheme],
   );
-  const { height, width } = useWindowDimensions();
+  const { height, width, fontScale } = useWindowDimensions();
+  const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
   const reduceMotion = useReduceMotion();
+  const [revealedThread, setRevealedThread] = useState<string | null>(null);
+  const [menuId, setMenuId] = useState<string>();
+  const [confirmation, setConfirmation] = useState<'hide' | 'clear'>();
+  const [actionError, setActionError] = useState('');
+  const [busyThread, setBusyThread] = useState<string>();
+  const running = useRef<object | null>(null);
+  const scope = useMemo(
+    () => ({ token, active, selectedMessageTab }),
+    [token, active, selectedMessageTab],
+  );
+  const isCurrent = useCurrentScope(scope);
+  const visibleThreads = threads.filter(
+    thread => thread.agentId !== 'media-retrieval' && !thread.hidden,
+  );
+  const menuThread = visibleThreads.find(thread => thread.id === menuId);
+  const canManage = (thread: ChatThread) =>
+    Boolean(
+      onManageConversation &&
+        !thread.agentId &&
+        ((thread.kind === 'direct' && thread.peerUserId) ||
+          (thread.kind === 'group' && thread.groupId)),
+    );
+  const closeMenu = () => {
+    if (running.current) return;
+    setActionError('');
+    if (confirmation) setConfirmation(undefined);
+    else setMenuId(undefined);
+  };
+  const openMenu = (id: string) => {
+    if (!active || !isCurrent() || running.current) return;
+    setRevealedThread(null);
+    setConfirmation(undefined);
+    setActionError('');
+    setMenuId(id);
+  };
+  const runAction = async (thread: ChatThread, action: ConversationAction) => {
+    if (!onManageConversation || !active || !isCurrent() || running.current)
+      return;
+    const request = {};
+    running.current = request;
+    setRevealedThread(null);
+    setBusyThread(thread.id);
+    setActionError('');
+    try {
+      await onManageConversation(thread, action);
+      if (!isCurrent()) return;
+      setMenuId(undefined);
+      setConfirmation(undefined);
+    } catch (error) {
+      if (!isCurrent()) return;
+      setMenuId(thread.id);
+      setActionError(
+        appErrorText(
+          language,
+          error,
+          '会话操作失败，请重试。',
+          'Could not update this conversation. Try again.',
+        ),
+      );
+    } finally {
+      if (running.current === request) {
+        running.current = null;
+        if (isCurrent()) setBusyThread(undefined);
+      }
+    }
+  };
+  useEffect(() => {
+    setRevealedThread(null);
+    setMenuId(undefined);
+    setConfirmation(undefined);
+    setBusyThread(undefined);
+    setActionError('');
+    running.current = null;
+  }, [scope]);
+  const revealedThreadVisible = visibleThreads.some(
+    thread => thread.id === revealedThread,
+  );
+  useEffect(() => {
+    if (menuId && !menuThread) {
+      setMenuId(undefined);
+      setConfirmation(undefined);
+    }
+    if (revealedThread && !revealedThreadVisible) setRevealedThread(null);
+  }, [menuId, menuThread, revealedThread, revealedThreadVisible]);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !active || !revealedThread) return;
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        setRevealedThread(null);
+        return true;
+      },
+    );
+    return () => subscription.remove();
+  }, [active, revealedThread]);
   const newActionPreference = componentUIPreference(
     uiPreferences,
     'messages',
@@ -421,18 +828,24 @@ export function ThreadListScreen({
     uiPreferences,
     'messages.pullToSecondFloor',
   );
-  const supportedEntranceGesture =
-    pullGesture.enabled && ['down', 'right'].includes(pullGesture.direction);
+  const entranceDirection =
+    pullGesture.direction === 'down' || pullGesture.direction === 'right'
+      ? pullGesture.direction
+      : null;
+  const supportedEntranceGesture = pullGesture.enabled && entranceDirection;
+  const horizontalPull = entranceDirection === 'right';
   const entranceDistance = Math.max(
     secondFloorGestureMinimum.enter,
     pullGesture.distance,
   );
   const entranceEnabled =
+    Boolean(supportedEntranceGesture) &&
     active &&
     Boolean(onOpenSecondFloor) &&
-    supportedEntranceGesture &&
     !messageActionsOpen &&
     !assist.isActive &&
+    !menuThread &&
+    !revealedThread &&
     selectedMessageTab === 'chat';
   const [pullStatus, setPullStatus] = useState<'pulling' | 'ready' | null>(
     null,
@@ -443,78 +856,59 @@ export function ThreadListScreen({
   const pullOrigin = useRef<ReturnType<typeof singleTouch>>(null);
   const opening = useRef(false);
   const entranceTransition = useRef<object | null>(null);
-  const pullOffset = useRef(new Animated.Value(0)).current;
-  const pullOffsetX = useRef(new Animated.Value(0)).current;
-  const pullCueDistance = useRef(new Animated.Value(0)).current;
+  const localPullOffset = useRef(new Animated.Value(0)).current;
+  const pullOffset = secondFloorPullOffset ?? localPullOffset;
   const pullDrag = useRef<{ base: number | null; movement: number } | null>(
     null,
   );
-  const entranceActive = useRef(active);
-  entranceActive.current = active;
-  const resetPull = useCallback(() => {
-    pullDrag.current = null;
-    pullOrigin.current = null;
-    setPullStatus(null);
-    if (reduceMotion) {
-      pullOffset.stopAnimation();
-      pullOffsetX.stopAnimation();
-      pullCueDistance.stopAnimation();
-      pullOffset.setValue(0);
-      pullOffsetX.setValue(0);
-      pullCueDistance.setValue(0);
-      return;
-    }
-    Animated.parallel([
-      Animated.spring(pullOffset, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 22,
-        bounciness: 3,
-      }),
-      Animated.spring(pullOffsetX, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 22,
-        bounciness: 3,
-      }),
-      Animated.spring(pullCueDistance, {
-        toValue: 0,
-        useNativeDriver: true,
-        speed: 22,
-        bounciness: 3,
-      }),
-    ]).start();
-  }, [pullCueDistance, pullOffset, pullOffsetX, reduceMotion]);
+  const entranceActive = useRef(entranceEnabled);
+  entranceActive.current = entranceEnabled;
   const resetPullState = useCallback(() => {
-    // The conversation list is retained while the root tab or a modal route
-    // changes. Stop an interrupted entrance animation so a later return to
-    // 讯 never exposes a translated list or a stale opening lock.
     opening.current = false;
     entranceTransition.current = null;
     pullDrag.current = null;
     pullOrigin.current = null;
     pullOffset.stopAnimation();
-    pullOffsetX.stopAnimation();
-    pullCueDistance.stopAnimation();
     pullOffset.setValue(0);
-    pullOffsetX.setValue(0);
-    pullCueDistance.setValue(0);
-  }, [pullCueDistance, pullOffset, pullOffsetX]);
+    onSecondFloorPreviewChange?.(null);
+  }, [onSecondFloorPreviewChange, pullOffset]);
+  const cancelPull = () => {
+    pullDrag.current = null;
+    pullOrigin.current = null;
+    setPullStatus(null);
+    if (reduceMotion) {
+      resetPullState();
+      return;
+    }
+    const transition = {};
+    entranceTransition.current = transition;
+    Animated.spring(pullOffset, {
+      toValue: 0,
+      useNativeDriver: true,
+      speed: 22,
+      bounciness: 0,
+    }).start(({ finished }) => {
+      if (finished && entranceTransition.current === transition) {
+        entranceTransition.current = null;
+        onSecondFloorPreviewChange?.(null);
+      }
+    });
+  };
   const movePull = (touch: NonNullable<typeof pullDrag.current>) => {
     if (touch.base === null) return;
-    const horizontal = pullGesture.direction === 'right';
-    const offset = Math.max(
-      0,
-      Math.min(150, touch.base + touch.movement * 0.5),
+    pullOffset.setValue(
+      Math.max(0, Math.min(150, touch.base + touch.movement * 0.5)),
     );
-    (horizontal ? pullOffsetX : pullOffset).setValue(offset);
-    (horizontal ? pullOffset : pullOffsetX).setValue(0);
-    pullCueDistance.setValue(Math.abs(offset));
+  };
+  const openFromControl = () => {
+    if (!active || opening.current) return;
+    setPullStatus(null);
+    resetPullState();
+    onOpenSecondFloor?.();
   };
   const pullResponder = useStablePanResponder(
     {
       onStartShouldSetPanResponderCapture: event => {
-        pullDrag.current = null;
         pullOrigin.current = atListTop() ? singleTouch(event) : null;
         return false;
       },
@@ -522,7 +916,7 @@ export function ThreadListScreen({
         const origin = pullOrigin.current;
         const point = singleTouch(event);
         if (
-          !entranceEnabled ||
+          !entranceDirection ||
           opening.current ||
           !origin ||
           !point ||
@@ -533,19 +927,35 @@ export function ThreadListScreen({
         const dx = point.pageX - origin.pageX;
         const dy = point.pageY - origin.pageY;
         if (Math.hypot(dx, dy) < 12) return false;
-        const directed = isDirectedDrag(pullGesture.direction, dx, dy, 10);
-        // Once the finger starts an ordinary scroll or a row swipe, wait for
-        // a new touch. Reversing that motion at the top cannot open the floor.
+        const directed = isDirectedDrag(entranceDirection, dx, dy, 10);
+        // A touch that began scrolling or swiping a row cannot open the floor,
+        // even if it later changes direction at the top of the list.
         if (!directed) pullOrigin.current = null;
         return directed;
       },
-      onPanResponderGrant: () => {
-        const touch = { base: null as number | null, movement: 0 };
+      onPanResponderGrant: event => {
+        const origin = pullOrigin.current;
+        const point = singleTouch(event);
+        if (!entranceDirection || !origin || !point) return;
+        const dx = point.pageX - origin.pageX;
+        const dy = point.pageY - origin.pageY;
+        const touch = {
+          base: null as number | null,
+          movement: horizontalPull ? dx : dy,
+        };
+        entranceTransition.current = null;
         pullDrag.current = touch;
-        const horizontal = pullGesture.direction === 'right';
-        pullCueDistance.stopAnimation();
-        (horizontal ? pullOffset : pullOffsetX).stopAnimation();
-        (horizontal ? pullOffsetX : pullOffset).stopAnimation(value => {
+        onSecondFloorPreviewChange?.({
+          direction: entranceDirection,
+          distance: entranceDistance,
+          reduceMotion,
+        });
+        setPullStatus(
+          isDirectedDrag(entranceDirection, dx, dy, entranceDistance)
+            ? 'ready'
+            : 'pulling',
+        );
+        pullOffset.stopAnimation(value => {
           if (!entranceActive.current || pullDrag.current !== touch) return;
           touch.base = value;
           movePull(touch);
@@ -555,19 +965,26 @@ export function ThreadListScreen({
         const origin = pullOrigin.current;
         const point = singleTouch(event);
         const touch = pullDrag.current;
-        if (
-          !touch ||
-          !origin ||
-          !point ||
-          point.identifier !== origin.identifier
-        )
+        if (!entranceDirection || !touch || !origin) return;
+        if (!point || point.identifier !== origin.identifier || !atListTop()) {
+          cancelPull();
           return;
+        }
         const dx = point.pageX - origin.pageX;
         const dy = point.pageY - origin.pageY;
-        touch.movement = pullGesture.direction === 'right' ? dx : dy;
+        const along = horizontalPull ? dx : dy;
+        const across = horizontalPull ? dy : dx;
+        if (
+          Math.abs(across) >= 12 &&
+          Math.abs(along) <= Math.abs(across) * 1.4
+        ) {
+          cancelPull();
+          return;
+        }
+        touch.movement = along;
         movePull(touch);
         setPullStatus(
-          isDirectedDrag(pullGesture.direction, dx, dy, entranceDistance)
+          isDirectedDrag(entranceDirection, dx, dy, entranceDistance)
             ? 'ready'
             : 'pulling',
         );
@@ -576,68 +993,58 @@ export function ThreadListScreen({
         const origin = pullOrigin.current;
         const point = singleTouch(event, true);
         const touch = pullDrag.current;
+        if (!touch || !entranceDirection || opening.current) return;
         pullDrag.current = null;
         pullOrigin.current = null;
         setPullStatus(null);
         if (
-          touch &&
-          origin &&
-          point &&
-          point.identifier === origin.identifier &&
-          !opening.current &&
-          atListTop() &&
-          isDirectedDrag(
-            pullGesture.direction,
-            point.pageX - origin.pageX,
-            point.pageY - origin.pageY,
-            entranceDistance,
-          )
+          !origin ||
+          !point ||
+          point.identifier !== origin.identifier ||
+          !atListTop()
         ) {
-          triggerHaptic('hover');
-          if (reduceMotion) {
-            resetPull();
-            onOpenSecondFloor?.();
+          cancelPull();
+          return;
+        }
+        const dx = point.pageX - origin.pageX;
+        const dy = point.pageY - origin.pageY;
+        if (!isDirectedDrag(entranceDirection, dx, dy, entranceDistance)) {
+          cancelPull();
+          return;
+        }
+        triggerHaptic('hover');
+        if (reduceMotion) {
+          openFromControl();
+          return;
+        }
+        opening.current = true;
+        touch.movement = horizontalPull ? dx : dy;
+        movePull(touch);
+        const transition = {};
+        entranceTransition.current = transition;
+        Animated.timing(pullOffset, {
+          toValue: horizontalPull
+            ? secondFloorViewport?.width || width
+            : secondFloorViewport?.height || height,
+          duration: pullGesture.animationMs,
+          useNativeDriver: true,
+        }).start(({ finished }) => {
+          if (
+            entranceTransition.current !== transition ||
+            !entranceActive.current
+          )
             return;
-          }
-          opening.current = true;
-          const transition = {};
-          entranceTransition.current = transition;
-          const horizontal = pullGesture.direction === 'right';
-          const target = horizontal ? width : height;
-          Animated.parallel([
-            Animated.timing(pullOffsetX, {
-              toValue: horizontal ? target : 0,
-              duration: pullGesture.animationMs,
-              useNativeDriver: true,
-            }),
-            Animated.timing(pullOffset, {
-              toValue: horizontal ? 0 : target,
-              duration: pullGesture.animationMs,
-              useNativeDriver: true,
-            }),
-            Animated.timing(pullCueDistance, {
-              toValue: Math.max(width, height),
-              duration: pullGesture.animationMs,
-              useNativeDriver: true,
-            }),
-          ]).start(({ finished }) => {
-            if (
-              entranceTransition.current !== transition ||
-              !entranceActive.current
-            )
-              return;
-            entranceTransition.current = null;
-            opening.current = false;
-            if (finished) onOpenSecondFloor?.();
-            else resetPull();
-          });
-        } else resetPull();
+          entranceTransition.current = null;
+          opening.current = false;
+          if (finished) onOpenSecondFloor?.();
+          else cancelPull();
+        });
       },
-      onPanResponderTerminate: resetPull,
+      onPanResponderTerminate: cancelPull,
     },
     entranceEnabled,
   );
-  React.useEffect(() => {
+  useLayoutEffect(() => {
     setPullStatus(null);
     resetPullState();
     return resetPullState;
@@ -645,9 +1052,6 @@ export function ThreadListScreen({
   React.useEffect(() => {
     scrollOffset.current = 0;
   }, [selectedMessageTab]);
-  const visibleThreads = threads.filter(
-    thread => thread.agentId !== 'media-retrieval',
-  );
   const unread = visibleThreads.reduce(
     (total, thread) => total + thread.unreadCount,
     0,
@@ -660,48 +1064,13 @@ export function ThreadListScreen({
       style={[s.screen, { backgroundColor: pageBackground }]}
     >
       <Animated.View
-        pointerEvents="none"
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[
-          s.pullCue,
-          pullGesture.direction === 'right' && s.pullCueLeft,
-          {
-            opacity: pullCueDistance.interpolate({
-              inputRange: [0, 28, 52],
-              outputRange: [0, 0.5, 1],
-              extrapolate: 'clamp',
-            }),
-          },
-        ]}
-      >
-        <ChevronDown
-          color={pullStatus === 'ready' ? colors.text : colors.secondaryText}
-          size={18}
-          style={
-            pullGesture.direction === 'right' ? s.pullCueArrowRight : undefined
-          }
-        />
-        {pullStatus && pullGesture.direction === 'down' ? (
-          <Text style={[s.pullCueLabel, { color: colors.text }]}>
-            {pullStatus === 'ready'
-              ? textFor(
-                  language,
-                  '松开进入二楼',
-                  'Release to open second floor',
-                )
-              : textFor(language, '下拉进入二楼', 'Pull to open second floor')}
-          </Text>
-        ) : null}
-      </Animated.View>
-      <Animated.View
         style={[
           s.screen,
           {
             backgroundColor: pageBackground,
             transform: [
-              { translateX: pullOffsetX },
-              { translateY: pullOffset },
+              { translateX: horizontalPull && !reduceMotion ? pullOffset : 0 },
+              { translateY: horizontalPull || reduceMotion ? 0 : pullOffset },
             ],
           },
         ]}
@@ -725,7 +1094,7 @@ export function ThreadListScreen({
                 openSecondFloorPreference.label ||
                 textFor(language, '打开二楼', 'Open second floor')
               }
-              onPress={onOpenSecondFloor}
+              onPress={openFromControl}
               style={[s.iconButton, s.secondFloorFallback]}
             >
               <Text
@@ -771,6 +1140,7 @@ export function ThreadListScreen({
               style={[
                 s.switch,
                 xunTheme && s.xunSwitch,
+                inlineUnreadBadge && s.xunInlineBadgeSwitch,
                 {
                   backgroundColor: tabsBackground,
                   borderColor: tabsBorder,
@@ -784,6 +1154,17 @@ export function ThreadListScreen({
                     key={tab}
                     accessibilityRole="tab"
                     accessibilityState={{ selected }}
+                    accessibilityValue={
+                      tab === 'chat' && unread > 0
+                        ? {
+                            text: textFor(
+                              language,
+                              `${unread} 条未读`,
+                              `${unread} unread`,
+                            ),
+                          }
+                        : undefined
+                    }
                     onPress={() => onSelectMessageTab(tab)}
                     style={[
                       s.switchButton,
@@ -819,7 +1200,7 @@ export function ThreadListScreen({
                       <View
                         style={[
                           s.badge,
-                          xunTheme && s.xunTabBadge,
+                          xunTheme && !inlineUnreadBadge && s.xunTabBadge,
                           {
                             backgroundColor: xunTheme
                               ? selected
@@ -871,7 +1252,7 @@ export function ThreadListScreen({
                   event.nativeEvent.actionName === 'openSecondFloor' &&
                   openSecondFloorPreference.visible !== false
                 )
-                  onOpenSecondFloor?.();
+                  openFromControl();
               }}
               hitSlop={4}
               onPress={() => {
@@ -887,10 +1268,12 @@ export function ThreadListScreen({
               style={[
                 s.iconButton,
                 xunTheme &&
+                  !inlineUnreadBadge &&
                   (newActionSlot === undefined ||
                     newActionSlot === 'topRight') &&
                   s.xunTopAction,
-                newActionSlot === 'headerRight' && s.headerRightAction,
+                (inlineUnreadBadge || newActionSlot === 'headerRight') &&
+                  s.headerRightAction,
                 newActionSlot === 'topRight' && s.topRightAction,
                 topActionThemeStyle,
                 s.minimumTouchTarget,
@@ -1007,6 +1390,25 @@ export function ThreadListScreen({
             </Text>
           </Pressable>
         ) : null}
+        {active &&
+        selectedMessageTab === 'chat' &&
+        chatSyncFailed &&
+        onRetryChatSync ? (
+          <Pressable
+            testID="chat-sync-retry"
+            accessibilityRole="button"
+            onPress={() => onRetryChatSync()}
+            style={s.chatSyncRetry}
+          >
+            <Text style={[s.preview, { color: colors.secondaryText }]}>
+              {textFor(
+                language,
+                '聊天同步未完成，点按重试',
+                'Chat sync incomplete. Tap to retry.',
+              )}
+            </Text>
+          </Pressable>
+        ) : null}
         {selectedMessageTab === 'chat' &&
         isUIModuleVisible(uiPreferences, 'messages', 'threadList') ? (
           <FlatList
@@ -1016,6 +1418,7 @@ export function ThreadListScreen({
             onScroll={event => {
               scrollOffset.current = event.nativeEvent.contentOffset.y;
             }}
+            onScrollBeginDrag={() => setRevealedThread(null)}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
             data={visibleThreads}
@@ -1043,12 +1446,37 @@ export function ThreadListScreen({
             renderItem={({ item }) => (
               <ThreadSwipeRow
                 active={active}
+                managed={canManage(item)}
+                revealed={revealedThread === item.id}
+                busy={Boolean(busyThread)}
                 thread={item}
                 palette={colors}
                 language={language}
                 agents={agents}
                 renderUserAvatar={renderUserAvatar}
-                onOpenThread={onOpenThread}
+                onOpenThread={target => {
+                  setRevealedThread(null);
+                  onOpenThread(target);
+                }}
+                onOpenUnreadMention={
+                  onOpenUnreadMention
+                    ? target => {
+                        setRevealedThread(null);
+                        onOpenUnreadMention(target);
+                      }
+                    : undefined
+                }
+                onOpenGroupAnnouncement={
+                  onOpenGroupAnnouncement
+                    ? target => {
+                        setRevealedThread(null);
+                        onOpenGroupAnnouncement(target);
+                      }
+                    : undefined
+                }
+                onReveal={setRevealedThread}
+                onMenu={openMenu}
+                onAction={runAction}
                 uiPreferences={uiPreferences}
               />
             )}
@@ -1085,21 +1513,117 @@ export function ThreadListScreen({
             </Text>
           </View>
         )}
+        {pullStatus ? (
+          <Animated.View
+            pointerEvents="none"
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              s.pullCue,
+              horizontalPull && s.pullCueLeft,
+              {
+                backgroundColor: colors.surface,
+                opacity: pullOffset.interpolate({
+                  inputRange: [0, 10, 26],
+                  outputRange: [0, 0.5, 1],
+                  extrapolate: 'clamp',
+                }),
+              },
+            ]}
+          >
+            <ChevronDown
+              color={
+                pullStatus === 'ready' ? colors.text : colors.secondaryText
+              }
+              size={14}
+              style={horizontalPull ? s.pullCueArrowRight : undefined}
+            />
+            {!horizontalPull ? (
+              <Text
+                maxFontSizeMultiplier={1.2}
+                style={[s.pullCueLabel, { color: colors.text }]}
+              >
+                {pullStatus === 'ready'
+                  ? textFor(
+                      language,
+                      '松开进入二楼',
+                      'Release to open second floor',
+                    )
+                  : textFor(
+                      language,
+                      '下拉进入二楼',
+                      'Pull to open second floor',
+                    )}
+              </Text>
+            ) : null}
+          </Animated.View>
+        ) : null}
       </Animated.View>
+      {active && menuThread && canManage(menuThread) ? (
+        <ConversationActionsSheet
+          thread={menuThread}
+          confirmation={confirmation}
+          busy={busyThread === menuThread.id}
+          error={actionError}
+          language={language}
+          palette={colors}
+          onClose={closeMenu}
+          onAction={action => {
+            if (action === 'hide' || action === 'clear') {
+              setActionError('');
+              setConfirmation(action);
+            } else runAction(menuThread, action);
+          }}
+          onConfirm={() => {
+            if (confirmation) runAction(menuThread, confirmation);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
 const s = StyleSheet.create({
+  chatSyncRetry: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    justifyContent: 'center',
+  },
+  mention: { fontWeight: '700' },
+  previewLine: { flexDirection: 'row', alignItems: 'center', columnGap: 8 },
+  combinedPreviewLine: { flexWrap: 'wrap' },
+  previewWithActions: { marginTop: -8, marginBottom: -8 },
+  previewAction: {
+    minHeight: 44,
+    minWidth: 44,
+    maxWidth: '43%',
+    justifyContent: 'center',
+  },
+  combinedPreviewAction: { maxWidth: '100%' },
+  pressedPreviewAction: { opacity: 0.65 },
+  announcementAction: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  announcementLabel: { flexShrink: 1 },
+  previewSummary: { flex: 1, minWidth: 0 },
+  combinedPreviewSummary: { flexBasis: '26%' },
   screen: { flex: 1 },
   pullCue: {
     position: 'absolute',
-    top: 8,
+    top: 0,
     alignSelf: 'center',
     alignItems: 'center',
+    flexDirection: 'row',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
+    borderRadius: 14,
   },
   pullCueLeft: { top: 40, left: 12 },
   pullCueArrowRight: { transform: [{ rotate: '-90deg' }] },
-  pullCueLabel: { fontSize: 12, fontWeight: '600', textAlign: 'center' },
+  pullCueLabel: {
+    includeFontPadding: false,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1156,6 +1680,7 @@ const s = StyleSheet.create({
     gap: 23,
     justifyContent: 'center',
   },
+  xunInlineBadgeSwitch: { gap: 10 },
   switchButton: {
     flex: 1,
     minHeight: 34,
@@ -1199,6 +1724,23 @@ const s = StyleSheet.create({
   },
   list: { paddingHorizontal: 4, paddingBottom: 90, gap: 3 },
   xunList: { paddingHorizontal: 0, paddingBottom: 90, gap: 0 },
+  swipeViewport: { overflow: 'hidden' },
+  swipeActions: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+  },
+  swipeAction: {
+    flex: 1,
+    paddingHorizontal: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  swipeLabel: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
   thread: {
     minHeight: 76,
     paddingHorizontal: 14,
@@ -1251,7 +1793,8 @@ const s = StyleSheet.create({
   },
   scaledAvatar: { transform: [{ scale: 44 / 54 }] },
   threadMain: { flex: 1, minWidth: 0, gap: 6 },
-  threadTitle: { fontSize: 15, fontWeight: '600' },
+  threadTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  threadTitle: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   preview: { fontSize: 12, lineHeight: 18 },
   trailing: {
     minWidth: 30,
@@ -1272,6 +1815,13 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   badgeText: { fontSize: 10, fontWeight: '700' },
+  manualUnread: {
+    minHeight: 8,
+    minWidth: 8,
+    height: 8,
+    width: 8,
+    paddingHorizontal: 0,
+  },
   xunUnread: {
     position: 'absolute',
     right: 14,

@@ -10,6 +10,7 @@ import React from 'react';
 import {
   AppState,
   BackHandler,
+  Dimensions,
   Image,
   Keyboard,
   PanResponder,
@@ -273,6 +274,12 @@ test('floor opens on albums; tools toggle independently and keep file drafts on 
 });
 
 test('V15 Xun floor opens on the personal-space landing with six visible tools', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({
+    width: 402,
+    height: 874,
+    scale: 3,
+    fontScale: 1,
+  });
   const scrollTo = jest
     .spyOn(ScrollView.prototype, 'scrollTo')
     .mockImplementation(() => undefined);
@@ -324,6 +331,51 @@ test('V15 Xun floor opens on the personal-space landing with six visible tools',
   act(() => tool('albums').props.onPress());
   expect(tool('albums').props.accessibilityState.selected).toBe(true);
   expect(text()).toContain('上传');
+});
+
+test('V15 floor tools expand for large text and keep offscreen tools reachable', async () => {
+  jest.spyOn(Dimensions, 'get').mockReturnValue({
+    width: 375,
+    height: 667,
+    scale: 2,
+    fontScale: 2.2,
+  });
+  const scrollTo = jest
+    .spyOn(ScrollView.prototype, 'scrollTo')
+    .mockImplementation(() => undefined);
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <SecondFloorScreen
+        {...floorProps()}
+        palette={xunPalette(palettes.light)}
+      />,
+    );
+  });
+  act(() =>
+    renderer.root
+      .findByProps({ testID: 'floor-tools-viewport' })
+      .props.onLayout({ nativeEvent: { layout: { width: 349 } } }),
+  );
+  const strip = renderer.root.findByProps({ testID: 'floor-tools' });
+  const albums = tool('albums');
+  const information = tool('information');
+  const spacing = StyleSheet.flatten(strip.props.contentContainerStyle);
+  const cardWidth = StyleSheet.flatten(albums.parent!.props.style).width;
+  expect(strip.props.horizontal).toBe(true);
+  expect(strip.props.showsHorizontalScrollIndicator).toBe(true);
+  expect(strip.props.snapToInterval).toBeCloseTo(cardWidth + spacing.gap);
+  expect(strip.props.snapToOffsets).toBeUndefined();
+  expect(cardWidth).toBeGreaterThanOrEqual(349 / 4);
+  expect(StyleSheet.flatten(albums.props.style).height).toBe('auto');
+  expect(information.props.accessibilityLabel).toBe('信息海');
+  const informationLabel = information
+    .findAllByType(Text)
+    .find(node => node.props.children === '信息海');
+  expect(informationLabel).toBeDefined();
+  expect(informationLabel?.props.numberOfLines).toBeUndefined();
+  act(() => information.props.onPress());
+  expect(tool('information').props.accessibilityState.selected).toBe(true);
+  expect(scrollTo).not.toHaveBeenCalled();
 });
 
 test('V15 floor pages scroll their header while the tool tray stays outside', async () => {

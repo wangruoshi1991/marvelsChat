@@ -10,6 +10,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
+import { buildApiUrl } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import { Palette } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
@@ -17,6 +18,7 @@ import { Language } from '../session/sessionTypes';
 export function PrivateReferenceImage({
   token,
   mediaAssetId,
+  chatImageId,
   label,
   style,
   palette,
@@ -24,23 +26,29 @@ export function PrivateReferenceImage({
   onPress,
 }: {
   token: string;
-  mediaAssetId: string;
   label: string;
   style: StyleProp<ImageStyle>;
   palette: Palette;
   language: Language;
   onPress?: () => void;
-}) {
+} & (
+  | { mediaAssetId: string; chatImageId?: never }
+  | { chatImageId: string; mediaAssetId?: never }
+)) {
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setFailed(false);
-  }, [token, mediaAssetId]);
+  }, [token, mediaAssetId, chatImageId]);
   const source = useMemo(
     () => ({
-      uri: buildStationMediaFileUrl(mediaAssetId),
+      uri: chatImageId
+        ? buildApiUrl(
+            `/api/chat-attachments/${encodeURIComponent(chatImageId)}/content`,
+          )
+        : buildStationMediaFileUrl(mediaAssetId!),
       headers: { Authorization: `Bearer ${token}` },
     }),
-    [token, mediaAssetId],
+    [token, mediaAssetId, chatImageId],
   );
   const content = failed ? (
     <View

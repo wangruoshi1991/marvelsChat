@@ -5,15 +5,22 @@ import {
   startSpeechRecognition,
   SpeechPermissionPreparation,
   SpeechRecognitionSession,
+  SpeechRecognitionUpdate,
 } from '../../services/speechToText';
+import { triggerHaptic } from '../../shared/haptics';
 
 type SpeechMode = 'tap' | 'hold';
+type CapturePhase = SpeechRecognitionUpdate['state'] | 'idle' | 'completed';
+export type ChatSpeechCapture = { phase: CapturePhase; transcript: string };
+const idleCapture: ChatSpeechCapture = { phase: 'idle', transcript: '' };
 type Owner = { threadId: string; token?: string | null };
 type ActiveSpeech = Owner & {
   mode: SpeechMode;
   prefix: string;
   permission: SpeechPermissionPreparation | null;
   session: SpeechRecognitionSession | null;
+  didListen: boolean;
+  finishing: boolean;
 };
 
 /** Own both permission and microphone lifetimes; only this exact chat session may update its draft. */
@@ -28,7 +35,7 @@ export function useChatSpeech({
   onText: (text: string, prefix: string, mode: SpeechMode) => void;
   onError: (error: unknown) => void;
 }) {
-  const [isRecognizing, setIsRecognizing] = useState(false);
+  const [capture, setCapture] = useState(idleCapture);
   const active = useRef<ActiveSpeech | null>(null);
   const mounted = useRef(true);
   const owner = useRef({ threadId, token });
@@ -50,7 +57,7 @@ export function useChatSpeech({
     active.current = null;
     previous?.permission?.cancel();
     previous?.session?.cancel();
-    if (mounted.current) setIsRecognizing(false);
+    if (mounted.current) setCapture(idleCapture);
   }, []);
   const start = useCallback(
     (mode: SpeechMode, prefix: string) => {
@@ -61,13 +68,18 @@ export function useChatSpeech({
         prefix: prefix.trimEnd(),
         permission: null,
         session: null,
+        didListen: false,
+        finishing: false,
       };
       active.current = current;
-      setIsRecognizing(true);
-      const settle = () => {
+      setCapture({ phase: 'preparing', transcript: '' });
+      const settle = (transcript = '') => {
         if (active.current !== current) return;
         active.current = null;
-        if (mounted.current) setIsRecognizing(false);
+        if (mounted.current)
+          setCapture(
+            transcript ? { phase: 'completed', transcript } : idleCapture,
+          );
       };
       try {
         current.permission = prepareSpeechRecognition();
@@ -77,26 +89,38 @@ export function useChatSpeech({
             current.permission = null;
             const recognition = startSpeechRecognition(language, update => {
               if (!isCurrent(current) || current.mode !== 'hold') return;
-              const text = update.text.trim();
-              if (text)
-                callbacks.current.onText(text, current.prefix, current.mode);
+              if (
+                !current.finishing &&
+                !current.didListen &&
+                update.state === 'listening'
+              ) {
+                current.didListen = true;
+                triggerHaptic('activation');
+              }
+              setCapture({
+                phase: current.finishing ? 'finishing' : update.state,
+                transcript: update.text.trim(),
+              });
             });
             current.session = recognition;
             return recognition.result;
           })
           .then(text => {
-            if (isCurrent(current) && typeof text === 'string' && text.trim()) {
+            if (!isCurrent(current)) return;
+            const transcript = typeof text === 'string' ? text.trim() : '';
+            if (transcript) {
               callbacks.current.onText(
-                text.trim(),
+                transcript,
                 current.prefix,
                 current.mode,
               );
             }
+            settle(current.mode === 'hold' ? transcript : '');
           })
           .catch(error => {
             if (isCurrent(current)) callbacks.current.onError(error);
           })
-          .finally(settle);
+          .finally(() => settle());
       } catch (error) {
         if (isCurrent(current)) callbacks.current.onError(error);
         settle();
@@ -106,9 +130,15 @@ export function useChatSpeech({
   );
   const finish = useCallback(() => {
     const current = active.current;
-    if (!current || current.mode !== 'hold') return;
-    if (current.session) current.session.finish();
-    else cancel(); // A released permission gesture must never open the microphone later.
+    if (!current || current.mode !== 'hold' || current.finishing) return;
+    if (!current.session) {
+      // A released permission gesture must never open the microphone later.
+      cancel();
+      return;
+    }
+    current.finishing = true;
+    setCapture(previous => ({ ...previous, phase: 'finishing' }));
+    current.session.finish();
   }, [cancel]);
 
   useEffect(() => {
@@ -130,5 +160,7 @@ export function useChatSpeech({
     });
     return () => subscription.remove();
   }, [cancel]);
-  return { isRecognizing, start, finish, cancel };
+  const isRecognizing =
+    capture.phase !== 'idle' && capture.phase !== 'completed';
+  return { capture, isRecognizing, start, finish, cancel };
 }

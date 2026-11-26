@@ -1,9 +1,13 @@
 import React from 'react';
 import {
   AccessibilityInfo,
+  Animated,
   AppState,
   AppStateStatus,
+  BackHandler,
+  NativeModules,
   PanResponder,
+  StyleSheet,
   Text,
 } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
@@ -28,6 +32,8 @@ let renderer: TestRenderer.ReactTestRenderer;
 let stateChange: (state: AppStateStatus) => void;
 const compose = jest.fn();
 const butler = jest.fn();
+const submitButlerVoice = jest.fn();
+const cancelButlerVoiceRequest = jest.fn();
 const feed = jest.fn();
 const expanded = jest.fn();
 let update: (value: SpeechRecognitionUpdate) => void;
@@ -40,6 +46,8 @@ const props = {
   language: 'zh' as const,
   onCompose: compose,
   onOpenButler: butler,
+  onSubmitButlerVoice: submitButlerVoice,
+  onCancelButlerVoiceRequest: cancelButlerVoiceRequest,
   onToggleFeed: feed,
   onExpandedChange: expanded,
 };
@@ -53,23 +61,63 @@ const action = (label: string) =>
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
   )[0];
+const voiceCard = () =>
+  renderer.root.findAllByProps({ testID: 'butler-voice-identity' })[0];
+const haptic = () => NativeModules.MiaoxunHapticsModule.trigger as jest.Mock;
 const text = () =>
   renderer.root
     .findAllByType(Text)
     .map(node => node.props.children)
     .flat(Infinity)
     .join(' ');
-const hold = (locationX = 26, locationY = 26) =>
-  act(() => {
-    trigger().props.onPanResponderGrant({
-      nativeEvent: { locationX, locationY },
-    });
-    jest.advanceTimersByTime(480);
-  });
+const triggerFrame = () => StyleSheet.flatten(trigger().props.style);
+const touchEvent = ({
+  dx = 0,
+  dy = 0,
+  locationX = triggerFrame().width / 2,
+  locationY = triggerFrame().height / 2,
+  release = false,
+  secondFinger = false,
+  identifier = '0',
+} = {}) => {
+  const touch = {
+    identifier,
+    locationX,
+    locationY,
+    pageX: 320 + dx,
+    pageY: 610 + dy,
+  };
+  const second = { ...touch, identifier: '1', pageX: touch.pageX + 5 };
+  return {
+    nativeEvent: {
+      touches: release ? [] : secondFinger ? [touch, second] : [touch],
+      changedTouches: secondFinger ? [second] : [touch],
+    },
+  };
+};
+const beginHold = (
+  locationX = triggerFrame().width / 2,
+  locationY = triggerFrame().height / 2,
+) =>
+  act(() =>
+    trigger().props.onPanResponderGrant(touchEvent({ locationX, locationY })),
+  );
+const hold = (locationX?: number, locationY?: number) => {
+  beginHold(locationX, locationY);
+  act(() => jest.advanceTimersByTime(480));
+};
 const move = (dx: number, dy: number) =>
-  act(() => trigger().props.onPanResponderMove({}, { dx, dy }));
+  act(() => trigger().props.onPanResponderMove(touchEvent({ dx, dy })));
 const release = (dx?: number, dy?: number) =>
-  act(() => trigger().props.onPanResponderRelease({}, { dx, dy }));
+  act(() =>
+    trigger().props.onPanResponderRelease(
+      touchEvent({ dx, dy, release: true }),
+    ),
+  );
+const chooseButler = () => {
+  hold();
+  release(-64, 0);
+};
 const listening = () =>
   act(() =>
     update({ requestId: 'current', state: 'listening', text: '整理周末照片' }),
@@ -125,40 +173,62 @@ test('short tap does not expose the shortcuts or start speech', () => {
   );
   act(() => trigger().props.onAccessibilityTap());
   expect(expanded).not.toHaveBeenCalledWith(true);
-  act(() => trigger().props.onPanResponderGrant());
+  beginHold();
   release();
   expect(startSpeech).not.toHaveBeenCalled();
   expect(action('切换到键盘')).toBeUndefined();
-  expect(action('打开妙管家')).toBeUndefined();
+  expect(action('妙讯管家语音输入')).toBeUndefined();
   expect(action('切换到瀑布')).toBeUndefined();
   expect(expanded).not.toHaveBeenCalledWith(true);
 });
 
+test('Miao expands the touch frame around the same button center and opens after 400ms', () => {
+  const { width, height, right, bottom } = triggerFrame();
+  expect(width).toBe(75);
+  expect(height).toBe(75);
+  expect(right + width / 2).toBe(20 + 55 / 2);
+  expect(bottom + height / 2).toBe(88 + 55 / 2);
+
+  beginHold();
+  act(() => jest.advanceTimersByTime(399));
+  expect(action('切换到键盘')).toBeUndefined();
+  expect(startSpeech).not.toHaveBeenCalled();
+  act(() => jest.advanceTimersByTime(1));
+  expect(action('切换到键盘')).toBeDefined();
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+});
+
 test.each([
-  ['切换到键盘', compose],
-  ['打开妙管家', butler],
-] as const)(
-  'the accessible shortcut menu reaches %s without requesting speech',
-  (label, destination) => {
-    const menu = trigger().props.accessibilityActions.find(
-      (item: { label: string }) => item.label === '打开快捷菜单',
-    );
-    expect(menu).toBeDefined();
-    act(() =>
-      trigger().props.onAccessibilityAction({
-        nativeEvent: { actionName: menu.name },
-      }),
-    );
-    expect(expanded).toHaveBeenLastCalledWith(true);
-    expect(action('切换到键盘')).toBeDefined();
-    expect(action('打开妙管家')).toBeDefined();
-    expect(action('切换到瀑布')).toBeDefined();
-    act(() => action(label).props.onPress());
-    expect(destination).toHaveBeenCalledWith(undefined);
-    expect(startSpeech).not.toHaveBeenCalled();
-    expect(prepareSpeech).not.toHaveBeenCalled();
-  },
-);
+  [24, true],
+  [25, false],
+])('a %spt drift during the Miao hold opens menu = %s', (dx, shouldOpen) => {
+  beginHold();
+  act(() => jest.advanceTimersByTime(200));
+  move(dx, 0);
+  act(() => jest.advanceTimersByTime(200));
+  expect(Boolean(action('切换到键盘'))).toBe(shouldOpen);
+  expect(startSpeech).toHaveBeenCalledTimes(shouldOpen ? 1 : 0);
+});
+
+test('the accessible shortcut menu opens the keyboard without requesting speech', () => {
+  const menu = trigger().props.accessibilityActions.find(
+    (item: { label: string }) => item.label === '打开快捷菜单',
+  );
+  expect(menu).toBeDefined();
+  act(() =>
+    trigger().props.onAccessibilityAction({
+      nativeEvent: { actionName: menu.name },
+    }),
+  );
+  expect(expanded).toHaveBeenLastCalledWith(true);
+  expect(action('切换到键盘')).toBeDefined();
+  expect(action('妙讯管家语音输入')).toBeDefined();
+  expect(action('切换到瀑布')).toBeDefined();
+  act(() => action('切换到键盘').props.onPress());
+  expect(compose).toHaveBeenCalledWith(undefined);
+  expect(startSpeech).not.toHaveBeenCalled();
+  expect(prepareSpeech).not.toHaveBeenCalled();
+});
 
 test('the accessible task layout action toggles only the feed without speech permission', () => {
   const layout = trigger().props.accessibilityActions.find(
@@ -177,168 +247,507 @@ test('the accessible task layout action toggles only the feed without speech per
   expect(prepareSpeech).not.toHaveBeenCalled();
 });
 
-test('accessible longpress retains voice input after adding nonvoice menu actions', () => {
+test('accessible longpress starts speech only when Butler is selected and sends on the final result', async () => {
   act(() =>
     trigger().props.onAccessibilityAction({
       nativeEvent: { actionName: 'longpress' },
     }),
   );
-  expect(startSpeech).toHaveBeenCalledTimes(1);
+  expect(startSpeech).not.toHaveBeenCalled();
   expect(expanded).toHaveBeenLastCalledWith(true);
+  act(() => action('妙讯管家语音输入').props.onPress());
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  listening();
+  expect(voiceCard()).toBeDefined();
+  expect(action('说完了')).toBeUndefined();
+  expect(finish).not.toHaveBeenCalled();
+  await act(async () => resolve('确认语音快捷入口'));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
   expect(feed).not.toHaveBeenCalled();
 });
 
-test('a long hold exposes the three shortcuts', () => {
+test('releasing a stationary hold discards speech and closes the shortcuts', async () => {
   hold();
+  listening();
+  const discardedResult = resolve;
+  expect(voiceCard()).toBeUndefined();
+  release(0, 0);
   expect(startSpeech).toHaveBeenCalledTimes(1);
-  expect(action('切换到键盘')).toBeDefined();
-  expect(action('打开妙管家')).toBeDefined();
-  expect(action('切换到瀑布')).toBeDefined();
-  expect(
-    renderer.root.findAllByProps({ testID: 'voice-menu-backdrop' }),
-  ).toHaveLength(0);
-  expect(
-    renderer.root.findByProps({ testID: 'voice-trigger-halo' }),
-  ).toBeDefined();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect(action('切换到键盘')).toBeUndefined();
+  expect(action('妙讯管家语音输入')).toBeUndefined();
+  expect(action('切换到瀑布')).toBeUndefined();
+  await act(async () => discardedResult('原地松手的结果'));
+  expect(voiceCard()).toBeUndefined();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(compose).not.toHaveBeenCalled();
+  expect(expanded).toHaveBeenLastCalledWith(false);
 });
 
-test('long press prepares, receives real partials, and release in place cancels without navigation', async () => {
+test('Android Back dismisses the open shortcut menu and cancels staged speech', () => {
+  let onBack!: Parameters<typeof BackHandler.addEventListener>[1];
+  jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockImplementation((_, handler) => {
+      onBack = handler;
+      return { remove: jest.fn() };
+    });
   hold();
-  expect(text()).toContain('正在准备麦克风');
-  expect(text()).not.toContain('正在听');
-  expect(expanded).toHaveBeenLastCalledWith(true);
-  listening();
-  expect(text()).toContain('整理周末照片');
-  release();
+  act(() => {
+    expect(onBack({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+  });
+  release(0, 0);
+  expect(action('切换到键盘')).toBeUndefined();
+  expect(startSpeech).toHaveBeenCalledTimes(1);
   expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+test('Miao uses the same activation, hover, and confirmation feedback as Xun', () => {
+  hold();
+  move(-64, 0);
+  move(-68, 0);
+  move(0, 64);
+  release(0, 64);
+  const miaoHaptics = [...haptic().mock.calls];
+  act(() => renderer.update(<VoiceShortcutDock {...props} tone="xun" />));
+  haptic().mockClear();
+  hold();
+  move(-64, 0);
+  move(-68, 0);
+  move(0, 64);
+  release(0, 64);
+  expect(haptic().mock.calls).toEqual(miaoHaptics);
+  expect(miaoHaptics).toEqual([
+    ['activation'],
+    ['hover'],
+    ['hover'],
+    ['confirmation'],
+  ]);
+});
+
+test('reentering Butler after exiting its tolerance ticks once without restarting speech', () => {
+  hold();
+  move(-64, 0);
+  listening();
+  move(-44, 0);
+  move(-41, 0);
+  move(-44, 0);
+  move(-64, 0);
+  move(-68, 0);
+  release(-68, 0);
+  expect(haptic().mock.calls).toEqual([
+    ['activation'],
+    ['hover'],
+    ['hover'],
+    ['confirmation'],
+  ]);
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(PanResponder.create).toHaveBeenCalledTimes(1);
+});
+
+test('Xun voice selection emits its confirmation without a second activation', () => {
+  act(() => renderer.update(<VoiceShortcutDock {...props} tone="xun" />));
+  hold();
+  move(0, -64);
+  release(0, -64);
+  expect(haptic().mock.calls).toEqual([
+    ['activation'],
+    ['hover'],
+    ['confirmation'],
+  ]);
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+});
+
+test('a second finger before activation cancels the hold even if neither finger moves', () => {
+  beginHold();
+  act(() => {
+    trigger().props.onPanResponderStart(touchEvent({ secondFinger: true }));
+    jest.advanceTimersByTime(480);
+  });
+  release(-64, 0);
+  expect(haptic()).not.toHaveBeenCalled();
+  expect(startSpeech).not.toHaveBeenCalled();
+  expect(expanded).not.toHaveBeenCalledWith(true);
+});
+
+test('a second finger during speech cancels instead of confirming Butler', () => {
+  hold();
+  move(-64, 0);
+  act(() =>
+    trigger().props.onPanResponderStart(touchEvent({ secondFinger: true })),
+  );
+  release(-64, 0);
   expect(expanded).toHaveBeenLastCalledWith(false);
-  await act(async () => resolve('迟到的识别结果'));
-  expect(compose).not.toHaveBeenCalled();
-  expect(butler).not.toHaveBeenCalled();
-  expect(text()).not.toContain('迟到');
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect(haptic().mock.calls).toEqual([['activation'], ['hover']]);
 });
 
 test.each([
-  ['keyboard', 0, -64],
-  ['butler', -64, 0],
+  ['keyboard', -64, compose, feed],
+  ['waterfall', 64, feed, compose],
 ] as const)(
-  'slide to %s waits for a transcription before delivering editable text once',
-  async (target, dx, dy) => {
+  'sliding to %s suppresses the voice card and discards speech',
+  async (target, y, selected, other) => {
     hold();
+    expect(startSpeech).toHaveBeenCalledTimes(1);
+    expect(voiceCard()).toBeUndefined();
     listening();
-    move(dx, dy);
-    release();
+    move(0, y);
+    expect(voiceCard()).toBeUndefined();
+    release(0, y);
     expect(expanded).toHaveBeenLastCalledWith(false);
-    expect(action('切换到键盘')).toBeUndefined();
-    expect(finish).toHaveBeenCalledTimes(1);
-    expect(compose).not.toHaveBeenCalled();
-    expect(butler).not.toHaveBeenCalled();
-    await act(async () => resolve('整理周末照片并做一本相册'));
-    expect(target === 'keyboard' ? compose : butler).toHaveBeenCalledWith(
-      '整理周末照片并做一本相册',
-    );
-    expect(target === 'keyboard' ? butler : compose).not.toHaveBeenCalled();
-    expect(expanded).toHaveBeenLastCalledWith(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(finish).not.toHaveBeenCalled();
+    expect(selected).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+    if (target === 'keyboard') expect(compose).toHaveBeenCalledWith(undefined);
+    else expect(feed).toHaveBeenCalledWith();
+    await act(async () => resolve('不应交给键盘或瀑布'));
+    expect(submitButlerVoice).not.toHaveBeenCalled();
+    expect(prepareSpeech).not.toHaveBeenCalled();
+    expect(voiceCard()).toBeUndefined();
   },
 );
 
-test('slide to feed cancels audio and changes only task presentation', async () => {
+test('holding starts recognition and releasing over Butler finishes and submits once', async () => {
   hold();
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  expect(voiceCard()).toBeUndefined();
   listening();
-  move(0, 64);
-  release();
-  expect(cancel).toHaveBeenCalledTimes(1);
-  expect(feed).toHaveBeenCalledTimes(1);
-  await act(async () => resolve('discarded'));
+  expect(voiceCard()).toBeUndefined();
+  move(-64, 0);
+  const identity = voiceCard();
+  const mark = identity.findByProps({ testID: 'butler-voice-mark' });
+  const name = identity.findByType(Text);
+  expect(mark.parent).toBe(name.parent);
+  expect(mark.parent!.children.indexOf(mark)).toBeLessThan(
+    mark.parent!.children.indexOf(name),
+  );
+  expect(StyleSheet.flatten(identity.props.style).flexDirection).toBe('column');
+  expect(name.props.children).toBe('妙讯管家');
+  expect(text()).toContain('正在听');
+  expect(text()).toContain('整理周末照片');
+  expect(action('说完了')).toBeUndefined();
+  expect(finish).not.toHaveBeenCalled();
+  release(-64, 0);
+  expect(expanded).toHaveBeenLastCalledWith(false);
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(voiceCard()).toBeDefined();
+  expect(text()).toContain('正在完成识别');
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  await act(async () => resolve(' 整理周末照片并做一本相册 '));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).toHaveBeenCalledWith(
+    '整理周末照片并做一本相册',
+    undefined,
+    expect.any(AbortSignal),
+  );
   expect(compose).not.toHaveBeenCalled();
   expect(butler).not.toHaveBeenCalled();
 });
 
-test('release while system permission is pending cancels and ignores its late event', async () => {
+test('a fast release over Butler ends a recognition session that is still preparing', async () => {
   hold();
-  release();
-  act(() =>
-    update({ requestId: 'current', state: 'listening', text: '不应进入' }),
-  );
-  await act(async () => resolve('不应进入'));
-  expect(cancel).toHaveBeenCalledTimes(1);
-  expect(expanded).toHaveBeenLastCalledWith(false);
-  expect(text()).not.toContain('不应进入');
-  expect(compose).not.toHaveBeenCalled();
+  release(-64, 0);
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(text()).toContain('正在完成识别');
+  await act(async () => resolve('请整理本周任务'));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
 });
 
-test('release collapses shortcuts while a native error stays explicit and a new hold can reopen them', async () => {
+test('releasing over Butler does not finish an already finishing native session again', async () => {
+  hold();
+  act(() =>
+    update({ requestId: 'current', state: 'finishing', text: '正在等待尾句' }),
+  );
+  release(-64, 0);
+  expect(finish).not.toHaveBeenCalled();
+  await act(async () => resolve('包含尾句的完整需求'));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+});
+
+test('a natural result received during the hold waits for Butler release', async () => {
+  hold();
+  await act(async () => resolve('提前完成的识别结果'));
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(voiceCard()).toBeUndefined();
+  move(-64, 0);
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  await act(async () =>
+    trigger().props.onPanResponderRelease(
+      touchEvent({ dx: -64, release: true }),
+    ),
+  );
+  expect(finish).not.toHaveBeenCalled();
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).toHaveBeenCalledWith(
+    '提前完成的识别结果',
+    undefined,
+    expect.any(AbortSignal),
+  );
+});
+
+test.each([
+  ['keyboard', -64, compose],
+  ['waterfall', 64, feed],
+] as const)(
+  'moving from Butler to %s immediately hides the voice card and releases without sending',
+  async (target, y, selected) => {
+    hold();
+    listening();
+    move(-64, 0);
+    expect(voiceCard()).toBeDefined();
+    move(0, 0);
+    expect(text()).toContain('松手取消');
+    move(0, y);
+    expect(voiceCard()).toBeUndefined();
+    expect(text()).not.toContain('松手取消');
+    release(0, y);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    if (target === 'keyboard') expect(selected).toHaveBeenCalledWith(undefined);
+    else expect(selected).toHaveBeenCalledWith();
+    await act(async () => resolve('从妙管家移出的语音'));
+    expect(submitButlerVoice).not.toHaveBeenCalled();
+  },
+);
+
+test('leaving Butler in neutral previews cancellation and returning keeps the same transcript', async () => {
+  hold();
+  listening();
+  move(-64, 0);
+  expect(text()).toContain('正在听');
+  const timing = jest.spyOn(Animated, 'timing');
+  move(0, 0);
+  expect(timing).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ toValue: 1, useNativeDriver: true }),
+  );
+  expect(voiceCard()).toBeDefined();
+  expect(text()).toContain('松手取消');
+  expect(text()).toContain('滑回妙管家继续');
+  expect(text()).toContain('整理周末照片');
+  expect(cancel).not.toHaveBeenCalled();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  await act(async () => resolve('完整的周末照片需求'));
+  expect(text()).toContain('松手取消');
+  expect(text()).toContain('完整的周末照片需求');
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  move(-64, 0);
+  expect(text()).not.toContain('松手取消');
+  expect(text()).toContain('完整的周末照片需求');
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  await act(async () =>
+    trigger().props.onPanResponderRelease(
+      touchEvent({ dx: -64, release: true }),
+    ),
+  );
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).toHaveBeenCalledWith(
+    '完整的周末照片需求',
+    undefined,
+    expect.any(AbortSignal),
+  );
+});
+
+test('releasing during the cancel preview discards that recording and its late result', async () => {
+  hold();
+  listening();
+  move(-64, 0);
+  move(0, 0);
+  expect(text()).toContain('松手取消');
+  release(0, 0);
+  expect(voiceCard()).toBeUndefined();
+  expect(action('切换到键盘')).toBeUndefined();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  await act(async () => resolve('取消后的最终识别结果'));
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(text()).not.toContain('取消后的最终识别结果');
+});
+
+test('a rejected submission stays explicit and preserves the recognized text', async () => {
+  submitButlerVoice.mockRejectedValueOnce(new Error('请先添加妙讯管家'));
+  chooseButler();
+  await act(async () => resolve('整理聊天记录'));
+  expect(text()).toContain('请先添加妙讯管家');
+  expect(text()).toContain('整理聊天记录');
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+});
+
+test('cancel during preflight aborts before the caller can open chat', async () => {
+  let rejectSubmission!: (cause: Error) => void;
+  submitButlerVoice.mockReturnValueOnce(
+    new Promise<void>((_, fail) => {
+      rejectSubmission = fail;
+    }),
+  );
+  chooseButler();
+  await act(async () => resolve('整理聊天记录'));
+  expect(text()).toContain('正在打开妙讯管家');
+  const signal = submitButlerVoice.mock.calls[0][2] as AbortSignal;
+  expect(signal.aborted).toBe(false);
+  act(() => action('取消语音输入').props.onPress());
+  expect(signal.aborted).toBe(true);
+  await act(async () => rejectSubmission(new Error('迟到的提交错误')));
+  expect(text()).not.toContain('迟到的提交错误');
+});
+
+test.each([
+  ['keyboard', 0, -64, 'resolve'],
+  ['waterfall', 0, 64, 'reject'],
+] as const)(
+  '%s ignores speech completion or failure received before release',
+  async (_, x, y, result) => {
+    hold();
+    await act(async () => {
+      if (result === 'resolve') resolve('本轮无关的听写');
+      else reject(new Error('系统语音识别失败'));
+    });
+    expect(voiceCard()).toBeUndefined();
+    move(x, y);
+    expect(voiceCard()).toBeUndefined();
+    release(x, y);
+    expect(voiceCard()).toBeUndefined();
+    expect(submitButlerVoice).not.toHaveBeenCalled();
+    expect(prepareSpeech).not.toHaveBeenCalled();
+    expect(finish).not.toHaveBeenCalled();
+  },
+);
+
+test('cancelling the panel ignores delayed updates and final results', async () => {
+  chooseButler();
+  act(() => action('取消语音输入').props.onPress());
+  listening();
+  await act(async () => resolve('迟到的识别结果'));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(text()).not.toContain('迟到');
+});
+
+test('native failure during a hold is shown only after selecting Butler and allows keyboard afterward', async () => {
   hold();
   await act(async () => reject(new Error('未获得麦克风权限。')));
-  release();
+  expect(voiceCard()).toBeUndefined();
+  release(-64, 0);
   expect(text()).toContain('未获得麦克风权限。');
-  expect(expanded).toHaveBeenLastCalledWith(false);
   expect(action('切换到键盘')).toBeUndefined();
   hold();
-  act(() => action('切换到键盘').props.onPress());
+  release(0, -64);
   expect(compose).toHaveBeenCalledWith(undefined);
 });
 
-test('a fast release selects its actual destination without an intermediate move', async () => {
-  hold();
-  listening();
-  release(0, -64);
-  expect(finish).toHaveBeenCalledTimes(1);
-  expect(expanded).toHaveBeenLastCalledWith(false);
-  release(0, -64);
-  expect(finish).toHaveBeenCalledTimes(1);
-  await act(async () => resolve('快速手势草稿'));
-  expect(compose).toHaveBeenCalledTimes(1);
-  expect(compose).toHaveBeenCalledWith('快速手势草稿');
+test('an empty result displays an error without opening Butler', async () => {
+  chooseButler();
+  await act(async () => resolve('  '));
+  expect(text()).toContain('没有识别到有效文字');
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  expect(butler).not.toHaveBeenCalled();
+  expect(action('重新说')).toBeUndefined();
+  chooseButler();
+  await act(async () => resolve('重新长按后的有效需求'));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
 });
 
-test('a release back at the trigger cancels even when the last move was over a shortcut', async () => {
+test('an off-target drag cancels the staged speech', () => {
   hold();
-  listening();
   move(0, -64);
   release(0, 0);
+  expect(startSpeech).toHaveBeenCalledTimes(1);
   expect(cancel).toHaveBeenCalledTimes(1);
-  expect(finish).not.toHaveBeenCalled();
-  await act(async () => resolve('不应带入'));
+  expect(voiceCard()).toBeUndefined();
+  expect(expanded).toHaveBeenLastCalledWith(false);
   expect(compose).not.toHaveBeenCalled();
 });
 
 test.each([
-  [26, 0],
-  [0, 26],
-  [26, 52],
-  [52, 26],
+  [37.5, 1],
+  [1, 37.5],
+  [37.5, 74],
+  [74, 37.5],
 ])(
-  'a stationary hold at trigger edge %s,%s cancels instead of selecting a nearby shortcut',
-  async (x, y) => {
+  'a stationary release at trigger edge %s,%s closes without selecting',
+  (x, y) => {
     hold(x, y);
-    listening();
     release(0, 0);
+    expect(startSpeech).toHaveBeenCalledTimes(1);
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(finish).not.toHaveBeenCalled();
-    expect(expanded).toHaveBeenLastCalledWith(false);
-    await act(async () => resolve('不应带入'));
+    expect(expanded.mock.calls).toEqual([[true], [false]]);
     expect(compose).not.toHaveBeenCalled();
     expect(butler).not.toHaveBeenCalled();
     expect(feed).not.toHaveBeenCalled();
   },
 );
 
-test('selection stays aligned with the visible button when the initial touch is off centre', async () => {
-  hold(6, 6);
+test('selection stays aligned with the visible button when the initial touch is off centre', () => {
+  hold(7.5, 7.5);
+  release(30, -50);
+  expect(compose).toHaveBeenCalledWith(undefined);
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+test.each([
+  [-48, false, true],
+  [-47, false, false],
+  [-44, true, true],
+  [-42, true, true],
+  [-41, true, false],
+])(
+  'Miao uses the release point %s with previous Butler hover = %s (selected = %s)',
+  (x, hovered, selected) => {
+    hold();
+    if (hovered) move(-64, 0);
+    release(x, 0);
+    expect(finish).toHaveBeenCalledTimes(selected ? 1 : 0);
+    expect(cancel).toHaveBeenCalledTimes(selected ? 0 : 1);
+    expect(submitButlerVoice).not.toHaveBeenCalled();
+  },
+);
+
+test('small movement beyond the Butler edge keeps it selected until leaving its exit tolerance', () => {
+  hold();
   listening();
-  // Starting 20 points above and left of the trigger requires a 60pt move
-  // to reach the new 80pt-separated keyboard option center.
-  release(20, -60);
-  expect(finish).toHaveBeenCalledTimes(1);
-  await act(async () => resolve('对准按钮'));
-  expect(compose).toHaveBeenCalledWith('对准按钮');
+  move(-64, 0);
+  move(-44, 0);
+  expect(voiceCard()).toBeDefined();
+  expect(text()).not.toContain('松手取消');
+  move(-41, 0);
+  expect(text()).toContain('松手取消');
+  move(-44, 0);
+  expect(text()).toContain('松手取消');
+  move(-48, 0);
+  expect(text()).not.toContain('松手取消');
+});
+
+test('hover and release follow the same native touch instead of stale pan geometry', () => {
+  hold();
+  act(() => {
+    trigger().props.onPanResponderMove(touchEvent({ dx: -64 }), {
+      dx: 0,
+      dy: -64,
+    });
+  });
+  expect(voiceCard()).toBeDefined();
+  expect(haptic().mock.calls).toEqual([['activation'], ['hover']]);
+
+  act(() =>
+    trigger().props.onPanResponderRelease(touchEvent({ release: true }), {
+      dx: -64,
+      dy: 0,
+    }),
+  );
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
 });
 
 test('the final recognition state ignores a late native update after failure', async () => {
-  hold();
+  chooseButler();
   await act(async () => reject(new Error('识别失败')));
-  release();
   act(() =>
     update({ requestId: 'current', state: 'listening', text: '迟到内容' }),
   );
@@ -347,16 +756,18 @@ test('the final recognition state ignores a late native update after failure', a
   expect(expanded).toHaveBeenLastCalledWith(false);
 });
 
-test('releasing twice in place cannot reopen a completed hold', () => {
+test('releasing twice on a shortcut cannot submit or start recognition twice', async () => {
   hold();
-  release();
-  release();
-  expect(expanded.mock.calls.map(([value]) => value)).toEqual([true, false]);
-  expect(action('切换到键盘')).toBeUndefined();
+  release(-64, 0);
+  release(-64, 0);
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+  await act(async () => resolve('唯一的识别结果'));
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
 });
 
 test('short dragging without a move event does not open shortcuts on release', () => {
-  act(() => trigger().props.onPanResponderGrant());
+  beginHold();
   release(0, 30);
   expect(startSpeech).not.toHaveBeenCalled();
   expect(expanded).not.toHaveBeenCalledWith(true);
@@ -371,7 +782,7 @@ test('reduce motion closes the visual menu immediately while keeping a new hold 
   );
   hold();
   expect(action('切换到键盘')).toBeDefined();
-  release();
+  release(40, 0);
   expect(
     renderer.root.findAllByProps({ accessibilityLabel: '切换到键盘' }),
   ).toHaveLength(0);
@@ -379,10 +790,34 @@ test('reduce motion closes the visual menu immediately while keeping a new hold 
   expect(action('切换到键盘')).toBeDefined();
 });
 
+test('with reduce motion enabled the cancel cue stays usable after sliding out and back', async () => {
+  jest
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockResolvedValueOnce(true);
+  await act(async () =>
+    renderer.update(<VoiceShortcutDock {...props} key="reduced-cancel" />),
+  );
+  hold();
+  listening();
+  move(-80, 0);
+  const timing = jest.spyOn(Animated, 'timing');
+  move(0, 0);
+  expect(timing).not.toHaveBeenCalled();
+  expect(text()).toContain('松手取消');
+  expect(text()).toContain('整理周末照片');
+  move(-80, 0);
+  expect(text()).not.toContain('松手取消');
+  move(0, 0);
+  release(0, 0);
+  expect(voiceCard()).toBeUndefined();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+});
+
 test('closing buttons stop accepting touches and a new hold survives the previous exit animation', () => {
   hold();
   act(() => jest.advanceTimersByTime(300));
-  release();
+  release(40, 0);
   expect(action('切换到键盘')).toBeUndefined();
   const closingButtons = renderer.root.findAllByProps({
     accessibilityLabel: '切换到键盘',
@@ -401,7 +836,12 @@ test('xun shares the compact target geometry and opens tasks without starting au
   act(() => renderer.update(<VoiceShortcutDock {...props} tone="xun" />));
   expect(trigger().props.accessibilityLabel).toBe('打开语音快捷菜单');
   expect(trigger().props.accessibilityActions[0].label).toBe('打开语音菜单');
-  hold();
+  expect(triggerFrame().width).toBe(54);
+  expect(triggerFrame().height).toBe(54);
+  beginHold();
+  act(() => jest.advanceTimersByTime(479));
+  expect(action('替我规划')).toBeUndefined();
+  act(() => jest.advanceTimersByTime(1));
   // The visible V15 labels are 语音 / 未读 / 规划; the action lookup keeps
   // the longer accessibility label so VoiceOver still explains each action.
   expect(action('替我规划')).toBeDefined();
@@ -428,13 +868,15 @@ test('xun shares the compact target geometry and opens tasks without starting au
 test('switching back to miao restores the miao long-press action label', () => {
   act(() => renderer.update(<VoiceShortcutDock {...props} tone="xun" />));
   act(() => renderer.update(<VoiceShortcutDock {...props} tone="miao" />));
-  expect(trigger().props.accessibilityLabel).toBe('长按进行语音输入');
-  expect(trigger().props.accessibilityActions[0].label).toBe('开始语音输入');
+  expect(trigger().props.accessibilityLabel).toBe('长按打开妙页快捷菜单');
+  expect(trigger().props.accessibilityActions[0].label).toBe(
+    '打开妙页快捷菜单',
+  );
 });
 
-test('xun voice recognition uses the V15 confirmation card structure', () => {
+test('xun voice recognition uses the V15 confirmation card structure', async () => {
   act(() => renderer.unmount());
-  act(() => {
+  await act(async () => {
     renderer = TestRenderer.create(<VoiceShortcutDock {...props} tone="xun" />);
   });
   hold();
@@ -532,12 +974,11 @@ test.each([
 );
 
 test.each(['resolve', 'reject'] as const)(
-  'account changes ignore an old %s and keep the new draft separate',
+  'account changes ignore an old %s and keep recognition results separate',
   async outcome => {
-    const nextCompose = jest.fn();
-    hold();
+    const nextSubmit = jest.fn();
+    chooseButler();
     listening();
-    release(0, -64);
     const oldResolve = resolve;
     const oldReject = reject;
     act(() =>
@@ -545,41 +986,99 @@ test.each(['resolve', 'reject'] as const)(
         <VoiceShortcutDock
           {...props}
           key="new-owner"
-          onCompose={nextCompose}
+          onSubmitButlerVoice={nextSubmit}
         />,
       ),
     );
     await act(async () => {
-      if (outcome === 'resolve') oldResolve('旧账号草稿');
+      if (outcome === 'resolve') oldResolve('旧账号需求');
       else oldReject(new Error('旧账号错误'));
     });
-    expect(compose).not.toHaveBeenCalled();
-    expect(nextCompose).not.toHaveBeenCalled();
-    hold();
-    listening();
-    release(0, -64);
-    await act(async () => resolve('新账号草稿'));
-    expect(nextCompose).toHaveBeenCalledWith('新账号草稿');
+    expect(submitButlerVoice).not.toHaveBeenCalled();
+    expect(nextSubmit).not.toHaveBeenCalled();
+    chooseButler();
+    await act(async () => resolve('新账号需求'));
+    expect(nextSubmit).toHaveBeenCalledWith(
+      '新账号需求',
+      undefined,
+      expect.any(AbortSignal),
+    );
   },
 );
 
 test('background and later remount cannot route a previous session result', async () => {
-  hold();
+  chooseButler();
   listening();
   act(() => stateChange('background'));
   expect(cancel).toHaveBeenCalledTimes(1);
   await act(async () => resolve('旧会话'));
-  expect(compose).not.toHaveBeenCalled();
-  expect(butler).not.toHaveBeenCalled();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
 });
 
 test('active false cancels audio even when component remains mounted', async () => {
-  hold();
+  chooseButler();
   listening();
   act(() => renderer.update(<VoiceShortcutDock {...props} active={false} />));
   expect(cancel).toHaveBeenCalledTimes(1);
   await act(async () => resolve('离开后的结果'));
-  expect(compose).not.toHaveBeenCalled();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+});
+
+test('a new Butler request supersedes the old recognition and submits with its identity', async () => {
+  const oldRequest = {};
+  const nextRequest = {};
+  act(() =>
+    renderer.update(
+      <VoiceShortcutDock {...props} butlerVoiceRequest={oldRequest} />,
+    ),
+  );
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  const oldResolve = resolve;
+  act(() =>
+    renderer.update(
+      <VoiceShortcutDock {...props} butlerVoiceRequest={nextRequest} />,
+    ),
+  );
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(startSpeech).toHaveBeenCalledTimes(2);
+  await act(async () => oldResolve('旧卡片'));
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+  await act(async () => resolve('新卡片'));
+  expect(submitButlerVoice).toHaveBeenCalledWith(
+    '新卡片',
+    nextRequest,
+    expect.any(AbortSignal),
+  );
+  expect(submitButlerVoice).toHaveBeenCalledTimes(1);
+});
+
+test('closing a contextual voice panel notifies its caller and does not reopen it', async () => {
+  const request = {};
+  act(() =>
+    renderer.update(
+      <VoiceShortcutDock {...props} butlerVoiceRequest={request} />,
+    ),
+  );
+  act(() => action('取消语音输入').props.onPress());
+  expect(cancelButlerVoiceRequest).toHaveBeenCalledWith(request);
+  act(() =>
+    renderer.update(
+      <VoiceShortcutDock {...props} butlerVoiceRequest={request} />,
+    ),
+  );
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+  await act(async () => resolve('已取消的卡片请求'));
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+});
+
+test('clearing the original context cancels without delivering delayed results', async () => {
+  act(() =>
+    renderer.update(<VoiceShortcutDock {...props} butlerVoiceRequest={{}} />),
+  );
+  act(() => renderer.update(<VoiceShortcutDock {...props} />));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  await act(async () => resolve('过期卡片'));
+  expect(submitButlerVoice).not.toHaveBeenCalled();
 });
 
 test('leaving a route while the menu is open clears it before the dock returns', () => {
@@ -599,7 +1098,7 @@ test('leaving a route while the menu is open clears it before the dock returns',
 });
 
 test('scroll movement before threshold never starts a microphone or opens menu', () => {
-  act(() => trigger().props.onPanResponderGrant());
+  beginHold();
   move(0, 30);
   act(() => jest.advanceTimersByTime(480));
   release();
@@ -607,7 +1106,7 @@ test('scroll movement before threshold never starts a microphone or opens menu',
   expect(expanded).not.toHaveBeenCalledWith(true);
 });
 
-test('first-use permissions complete separately and require a new hold before audio starts', async () => {
+test('first-use page permissions complete separately and require another hold to record', async () => {
   let authorize!: () => void;
   const cancelPreparation = jest.fn();
   prepareSpeech.mockReturnValueOnce({
@@ -616,7 +1115,7 @@ test('first-use permissions complete separately and require a new hold before au
     }),
     cancel: cancelPreparation,
   });
-  hold();
+  chooseButler();
   await act(async () =>
     reject(
       Object.assign(new Error('首次使用请先开启语音权限，再长按说话。'), {
@@ -624,7 +1123,6 @@ test('first-use permissions complete separately and require a new hold before au
       }),
     ),
   );
-  release();
   expect(prepareSpeech).not.toHaveBeenCalled();
   act(() => action('开启语音权限').props.onPress());
   expect(text()).toContain('请完成系统语音授权');
@@ -637,7 +1135,9 @@ test('first-use permissions complete separately and require a new hold before au
   expect(compose).not.toHaveBeenCalled();
   expect(butler).not.toHaveBeenCalled();
   hold();
+  expect(voiceCard()).toBeUndefined();
   expect(startSpeech).toHaveBeenCalledTimes(2);
+  move(-64, 0);
   expect(text()).toContain('正在准备麦克风');
 });
 
@@ -650,7 +1150,7 @@ test('background cancels permission preparation and late permission completion c
     }),
     cancel: cancelPreparation,
   });
-  hold();
+  chooseButler();
   await act(async () =>
     reject(
       Object.assign(new Error('permission required'), {
@@ -658,7 +1158,6 @@ test('background cancels permission preparation and late permission completion c
       }),
     ),
   );
-  release();
   act(() => action('开启语音权限').props.onPress());
   act(() => stateChange('background'));
   expect(cancelPreparation).toHaveBeenCalledTimes(1);
@@ -670,11 +1169,11 @@ test('background cancels permission preparation and late permission completion c
 
 test('a release arriving after an inactive cancellation cannot reopen shortcuts', () => {
   hold();
-  listening();
   act(() => stateChange('inactive'));
   release();
   expect(expanded).toHaveBeenLastCalledWith(false);
   expect(action('切换到键盘')).toBeUndefined();
+  expect(startSpeech).toHaveBeenCalledTimes(1);
   expect(cancel).toHaveBeenCalledTimes(1);
 });
 
@@ -686,7 +1185,7 @@ test('denied permission shows an explicit settings action without starting audio
     }),
     cancel: jest.fn(),
   });
-  hold();
+  chooseButler();
   await act(async () =>
     reject(
       Object.assign(new Error('permission required'), {
@@ -694,7 +1193,6 @@ test('denied permission shows an explicit settings action without starting audio
       }),
     ),
   );
-  release();
   act(() => action('开启语音权限').props.onPress());
   await act(async () =>
     failPermission(

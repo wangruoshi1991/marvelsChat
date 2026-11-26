@@ -6,6 +6,7 @@ import {
   request,
   setAuthSessionExpiredHandler,
 } from '../src/services/api/http';
+import { messageApi } from '../src/services/api/messageApi';
 
 const response = ({
   status,
@@ -78,6 +79,349 @@ describe('API transport privacy and session handling', () => {
     expect(logs).not.toContain('private request text');
     expect(logs).not.toContain('private response text');
     expect(logs).not.toContain('secret-session-token');
+  });
+
+  test('group mentions send explicit UTF-16 ranges in the body and preserve the structured failure code', async () => {
+    const fetchMock = jest.fn(
+      async (_url: string | URL | Request, _options?: RequestInit) =>
+        response({
+          status: 409,
+          body: {
+            error: {
+              message: '提及的成员或昵称已变化，请重新选择。',
+              details: { code: 'GROUP_MENTION_INVALID' },
+            },
+          },
+        }),
+    );
+    globalThis.fetch = fetchMock;
+    const userId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const spans = [{ userId, start: 3, end: 6 }];
+    await expect(
+      messageApi.sendMessage(
+        'group-thread',
+        '😀 @小乔',
+        'token',
+        null,
+        null,
+        undefined,
+        45000,
+        [],
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        spans,
+      ),
+    ).rejects.toMatchObject({ status: 409, code: 'GROUP_MENTION_INVALID' });
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      content: '😀 @小乔',
+      contextRefs: [],
+      mentions: spans,
+    });
+    expect(JSON.stringify(infoSpy.mock.calls)).not.toContain(userId);
+  });
+
+  test('moderator recall sends an explicit mode and verifies the returned message scope', async () => {
+    const target = {
+      id: 'target',
+      threadId: 'group-thread',
+      senderType: 'user',
+      senderName: 'Group member',
+      content: '',
+      recalledAt: '2026-11-25T10:00:00.000Z',
+      metadata: { groupModeratedRecall: true },
+    };
+    const receipt = (body: unknown) =>
+      response({ status: 200, body: { data: body } });
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(receipt({ message: target }))
+      .mockResolvedValueOnce(receipt({ message: target }))
+      .mockResolvedValueOnce(
+        receipt({ message: { ...target, threadId: 'other-group' } }),
+      );
+    globalThis.fetch = fetchMock;
+
+    await expect(
+      messageApi.recallMessage(
+        target.threadId,
+        target.id,
+        'token',
+        'moderation',
+      ),
+    ).resolves.toEqual({ message: target });
+    await expect(
+      messageApi.recallMessage(target.threadId, target.id, 'token'),
+    ).resolves.toEqual({ message: target });
+    const endpoint =
+      'http://127.0.0.1:4390/api/threads/group-thread/messages/target/recall';
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      endpoint,
+      expect.objectContaining({
+        method: 'POST',
+        body: '{"mode":"moderation"}',
+      }),
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      endpoint,
+      expect.objectContaining({ method: 'POST', body: undefined }),
+    );
+    await expect(
+      messageApi.recallMessage(
+        target.threadId,
+        target.id,
+        'token',
+        'moderation',
+      ),
+    ).rejects.toThrow('GROUP_MODERATED_RECALL_INVALID_RECEIPT');
+  });
+
+  test('searches with filters alone, combines keyword and filters, and keeps search data out of logs', async () => {
+    const threadId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const senderUserId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const filters = {
+      startAt: '2026-11-24T16:00:00.000Z',
+      endBefore: '2026-11-25T16:00:00.000Z',
+      senderUserId,
+      attachmentKind: 'image' as const,
+    };
+    const fetchMock = jest.fn(async () =>
+      response({
+        status: 200,
+        body: { data: { items: [], nextCursor: null } },
+      }),
+    );
+    globalThis.fetch = fetchMock;
+
+    await expect(
+      messageApi.searchHistory(threadId, 'token', {}),
+    ).rejects.toThrow('聊天记录搜索条件无效');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(
+      messageApi.searchHistory(threadId, 'token', filters),
+    ).resolves.toEqual({ items: [], nextCursor: null });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      `http://127.0.0.1:4390/api/threads/${threadId}/messages/search`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(filters),
+      }),
+    );
+    await messageApi.searchHistory(
+      threadId,
+      'token',
+      { ...filters, q: ' private-text ' },
+      'older_page',
+    );
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      2,
+      `http://127.0.0.1:4390/api/threads/${threadId}/messages/search`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          q: 'private-text',
+          ...filters,
+          cursor: 'older_page',
+        }),
+      }),
+    );
+    await messageApi.searchHistory(threadId, 'token', 'legacy search');
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      `http://127.0.0.1:4390/api/threads/${threadId}/messages/search`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ q: 'legacy search' }),
+      }),
+    );
+    expect(JSON.stringify(infoSpy.mock.calls)).not.toContain('private-text');
+  });
+
+  test('searches visible group senders and redacts query and cursor from logs', async () => {
+    const threadId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const senders = {
+      items: [
+        {
+          userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          displayName: 'Private sender',
+        },
+      ],
+      nextCursor: 'next_senders',
+    };
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(response({ status: 200, body: { data: senders } }))
+      .mockResolvedValueOnce(
+        response({
+          status: 200,
+          body: { data: { items: [{}], nextCursor: null } },
+        }),
+      );
+    globalThis.fetch = fetchMock;
+
+    await expect(
+      messageApi.searchHistorySenders(threadId, 'token'),
+    ).resolves.toEqual(senders);
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      `http://127.0.0.1:4390/api/threads/${threadId}/messages/search/senders`,
+      expect.objectContaining({ method: 'GET' }),
+    );
+    await expect(
+      messageApi.searchHistorySenders(threadId, 'token', {
+        q: ' Private sender ',
+        cursor: 'next_senders',
+      }),
+    ).rejects.toThrow('无效的聊天记录发送人列表');
+    const url = new URL(fetchMock.mock.calls[1][0]);
+    expect(url.searchParams.get('q')).toBe('Private sender');
+    expect(url.searchParams.get('cursor')).toBe('next_senders');
+    const logs = JSON.stringify(infoSpy.mock.calls);
+    expect(logs).not.toContain('Private');
+    expect(logs).not.toContain('next_senders');
+  });
+
+  test('batch deletion requires distinct IDs and a result for each submitted message', async () => {
+    const threadId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const first = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const second = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const results = [
+      { messageId: first, status: 'deleted' },
+      { messageId: second, status: 'unavailable' },
+    ];
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        response({ status: 200, body: { data: { results } } }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          status: 200,
+          body: { data: { results: [...results].reverse() } },
+        }),
+      );
+    globalThis.fetch = fetchMock;
+
+    await expect(
+      messageApi.batchDeleteMessages(
+        threadId,
+        [first, first.toUpperCase()],
+        'token',
+      ),
+    ).rejects.toThrow('不同的聊天消息');
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await expect(
+      messageApi.batchDeleteMessages(threadId, [first, second], 'token'),
+    ).resolves.toEqual({ results });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `http://127.0.0.1:4390/api/threads/${threadId}/messages/batch-delete`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ messageIds: [first, second] }),
+      }),
+    );
+    await expect(
+      messageApi.batchDeleteMessages(threadId, [first, second], 'token'),
+    ).rejects.toThrow('批量删除结果无效');
+  });
+
+  test('merged forwarding checks the authenticated post receipt and fetches ordered detail from the destination copy', async () => {
+    const sourceId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const destinationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const key = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const messageIds = [
+      'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+      'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    ];
+    const resultId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const receipt = {
+      id: resultId,
+      threadId: destinationId,
+      clientMessageId: key,
+      metadata: { forwarded: true, mergedForward: { itemCount: 2 } },
+    };
+    const items = [
+      {
+        senderName: 'Peer',
+        content: 'First',
+        createdAt: null,
+        attachments: [],
+      },
+      {
+        senderName: 'User',
+        content: 'Second',
+        createdAt: null,
+        attachments: [],
+      },
+    ];
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(
+        response({ status: 201, body: { data: { messages: [receipt] } } }),
+      )
+      .mockResolvedValueOnce(
+        response({
+          status: 200,
+          body: { data: { messages: [{ ...receipt, threadId: sourceId }] } },
+        }),
+      )
+      .mockResolvedValueOnce(
+        response({ status: 200, body: { data: { items } } }),
+      )
+      .mockResolvedValueOnce(
+        response({ status: 200, body: { data: { items: [items[0]] } } }),
+      );
+    globalThis.fetch = fetchMock;
+
+    const post = (ids = messageIds) =>
+      messageApi.forwardMergedMessages(
+        sourceId,
+        ids,
+        'session',
+        destinationId,
+        key,
+      );
+    await expect(
+      post([messageIds[0], messageIds[0].toUpperCase()]),
+    ).rejects.toThrow('请求无效');
+    expect(fetchMock).not.toHaveBeenCalled();
+    await expect(post()).resolves.toEqual({ messages: [receipt] });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      `http://127.0.0.1:4390/api/threads/${sourceId}/messages/forward-merged`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          messageIds,
+          targetThreadId: destinationId,
+          clientMessageId: key,
+        }),
+      }),
+    );
+    await expect(post()).rejects.toThrow('转发确认');
+    const details = () =>
+      messageApi.mergedForwardDetails(destinationId, resultId, 'peer-session');
+    await expect(details()).resolves.toEqual({ items });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      3,
+      `http://127.0.0.1:4390/api/threads/${destinationId}/messages/${resultId}/merged-forward`,
+      expect.objectContaining({
+        method: 'GET',
+        headers: expect.objectContaining({
+          Authorization: 'Bearer peer-session',
+        }),
+      }),
+    );
+    await expect(details()).rejects.toThrow('聊天记录读取结果无效');
+    expect(JSON.stringify(infoSpy.mock.calls)).not.toContain('Second');
   });
 
   test('401 expires the active session but 403 remains an authorization error', async () => {

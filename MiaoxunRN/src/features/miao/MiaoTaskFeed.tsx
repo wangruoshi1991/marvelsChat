@@ -26,6 +26,7 @@ import { Language } from '../session/sessionTypes';
 import { v6Palette } from '../../shared/v6Palette';
 import type { UIPreferences } from '../ui/uiPreferenceTypes';
 import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui/uiPreferences';
+import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
 
 export function MiaoTaskFeed({
   token,
@@ -38,6 +39,7 @@ export function MiaoTaskFeed({
   onOpenTask,
   onOpenWorkspace,
   onOpenAgentParticipant,
+  onKeyboard,
   uiPreferences,
 }: {
   token: string;
@@ -53,6 +55,7 @@ export function MiaoTaskFeed({
     workspace: AgentWorkspace,
     step: AgentWorkspace['steps'][number],
   ) => void;
+  onKeyboard?: (object: AIAssistObjectReference) => void;
   uiPreferences?: UIPreferences;
 }) {
   const colors = v6Palette(palette);
@@ -144,6 +147,7 @@ export function MiaoTaskFeed({
           uiPreferences={uiPreferences}
           onOpen={() => onOpenWorkspace?.(item.task)}
           onOpenParticipant={step => onOpenAgentParticipant?.(item.task, step)}
+          onKeyboard={onKeyboard}
         />
       );
     const task = item.task;
@@ -209,6 +213,7 @@ export function MiaoTaskFeed({
           )
         }
         onOpen={() => onOpenTask(task)}
+        onKeyboard={onKeyboard}
       />
     );
   };

@@ -1,7 +1,15 @@
 import React from 'react';
-import { Modal, View } from 'react-native';
+import {
+  Keyboard,
+  Modal,
+  Platform,
+  StyleSheet,
+  View,
+  type KeyboardEvent,
+  type KeyboardEventName,
+} from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
-import { ChatAttachmentDTO } from '../src/models/api';
+import type { ChatAttachmentDTO } from '../src/models/api';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
 import { palettes } from '../src/shared/theme';
@@ -10,12 +18,18 @@ import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
+import { getCurrentLocation } from '../src/services/location';
 import { useReduceMotion } from '../src/shared/useReduceMotion';
+import type { ChatAttachmentDraft } from '../src/features/messages/useChatAttachments';
 
 jest.mock('../src/services/api/chatAttachmentApi', () => ({
+  createChatLocationAttachment: jest.fn(),
   uploadChatImage: jest.fn(),
   uploadChatFile: jest.fn(),
   uploadChatVideo: jest.fn(),
+}));
+jest.mock('../src/services/location', () => ({
+  getCurrentLocation: jest.fn(),
 }));
 jest.mock('../src/services/stationFilePicker', () => ({
   pickStationFile: jest.fn(),
@@ -25,9 +39,10 @@ jest.mock('../src/services/stationFilePicker', () => ({
 jest.mock('../src/services/api/customStickerApi', () => ({
   customStickerApi: { list: jest.fn(async () => []) },
 }));
-jest.mock('../src/features/assist/AIAssistProvider', () => ({
-  useAIAssist: () => ({ isActive: false }),
-}));
+jest.mock('../src/features/assist/AIAssistProvider', () => {
+  const dismiss = jest.fn();
+  return { useAIAssist: () => ({ isActive: false, dismiss }) };
+});
 jest.mock('../src/shared/useReduceMotion', () => ({
   useReduceMotion: jest.fn(() => true),
 }));
@@ -41,6 +56,7 @@ jest.mock('react-native-safe-area-context', () => {
 });
 
 import {
+  createChatLocationAttachment,
   uploadChatFile,
   uploadChatImage,
   uploadChatVideo,
@@ -54,7 +70,7 @@ import {
 const dto = (
   id: string,
   kind: 'image' | 'file' = 'image',
-): ChatAttachmentDTO => ({
+): Exclude<ChatAttachmentDTO, { kind: 'location' }> => ({
   id,
   kind,
   filename: `${id}.${kind === 'image' ? 'jpg' : 'txt'}`,
@@ -88,7 +104,7 @@ async function mount(props = {}) {
   return renderer;
 }
 
-test('an uploaded video releases its staging file and keeps the server attachment', async () => {
+test('a staged video uploads only after confirmation and keeps its local preview until removed', async () => {
   const renderer = await mount();
   const video = {
     uri: 'file:///synthetic-video',
@@ -105,7 +121,13 @@ test('an uploaded video releases its staging file and keeps the server attachmen
     durationMs: 2000,
   });
   await act(async () => {
-    await latest.addVideo(video);
+    await latest.stageVideo(video);
+  });
+  expect(uploadChatVideo).not.toHaveBeenCalled();
+  await act(async () => {
+    await latest.uploadSelectedAttachments(
+      latest.items.map(item => item.clientKey),
+    );
   });
   expect(uploadChatVideo).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -113,12 +135,14 @@ test('an uploaded video releases its staging file and keeps the server attachmen
       idempotencyKey: video.idempotencyKey,
     }),
   );
-  expect(releaseStationFile).toHaveBeenCalledWith(video);
+  expect(releaseStationFile).not.toHaveBeenCalled();
   expect(latest.items[0]).toMatchObject({
     status: 'ready',
     id: 'video-1',
-    localUri: undefined,
+    localUri: video.uri,
   });
+  await act(async () => latest.remove(latest.items[0].clientKey));
+  expect(releaseStationFile).toHaveBeenCalledWith(video);
   act(() => renderer.unmount());
 });
 
@@ -226,11 +250,11 @@ describe('ordinary chat picker ownership', () => {
         expect(uploadChatImage).not.toHaveBeenCalled();
         expect(uploadChatFile).not.toHaveBeenCalled();
         expect(uploadChatVideo).not.toHaveBeenCalled();
-        expect(
-          renderer.root.findByType(ChatComposer).props.attachments,
-        ).toEqual([]);
-        if (tool === '文件')
-          expect(releaseStationFile).toHaveBeenCalledWith(file);
+        expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(
+          0,
+        );
+        if (tool === '文件' || tool === '视频')
+          expect(releaseStationFile).toHaveBeenCalled();
       } finally {
         await act(async () => renderer?.unmount());
       }
@@ -299,6 +323,728 @@ describe('ordinary chat picker ownership', () => {
   });
 });
 
+describe('ordinary chat camera send', () => {
+  const photo = {
+    kind: 'image' as const,
+    uri: 'file:///camera.jpg',
+    originalFilename: 'camera.jpg',
+    mimeType: 'image/jpeg',
+    byteSize: 10,
+    width: 40,
+    height: 60,
+  };
+  const props = {
+    token: 'camera-token',
+    currentUserId: 'camera-account',
+    currentUserName: 'A',
+    palette: palettes.light,
+    language: 'zh' as const,
+    thread: {
+      id: 'camera-thread',
+      title: 'A',
+      kind: 'direct',
+      avatarText: 'A',
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    } satisfies ChatThread,
+    agents: [],
+    renderUserAvatar: () => <View />,
+    onBack: jest.fn(),
+    onSend: jest.fn(),
+    onDeleteMessage: jest.fn(),
+    onRecallMessage: jest.fn(),
+    onSetMuted: jest.fn(async () => undefined),
+    onActionError: jest.fn(),
+  };
+  let renderer: ReactTestRenderer;
+  const composer = () => renderer.root.findByType(ChatComposer);
+  const review = () => renderer.root.findByType(ChatAttachmentReview);
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await act(async () => {
+      renderer = create(<ChatScreen {...props} />);
+    });
+  });
+  afterEach(async () => {
+    if (renderer) await act(async () => renderer.unmount());
+    jest.restoreAllMocks();
+  });
+
+  it('confirms location before sending, reuses the upload key on retry, and preserves the text draft', async () => {
+    const location = {
+      latitude: 31.2304,
+      longitude: 121.4737,
+      horizontalAccuracy: 15,
+    };
+    jest.mocked(getCurrentLocation).mockResolvedValue(location);
+    jest
+      .mocked(createChatLocationAttachment)
+      .mockRejectedValueOnce(new Error('Upload response lost'))
+      .mockResolvedValueOnce({
+        id: 'location-id',
+        kind: 'location',
+        filename: '位置',
+        title: '位置',
+        mimeType: null,
+        byteSize: 0,
+        durationMs: null,
+        downloadPath: null,
+        data: {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          label: '位置',
+        },
+      });
+    props.onSend.mockResolvedValue(true);
+    await act(async () =>
+      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+    );
+    await act(async () => composer().props.onChangeDraft('保留这段草稿'));
+    await act(async () => composer().props.onComposerTool('位置'));
+    expect(
+      renderer.root.findByProps({ testID: 'chat-location-preview' }),
+    ).toBeDefined();
+    await act(async () => review().props.onClose());
+    expect(createChatLocationAttachment).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => composer().props.onComposerTool('位置'));
+    await act(async () => review().props.onSend());
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(review().props.sendError).toMatch(/未能上传/);
+    await act(async () => review().props.onSend());
+    expect(jest.mocked(createChatLocationAttachment).mock.calls[1]).toEqual(
+      jest.mocked(createChatLocationAttachment).mock.calls[0],
+    );
+    expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
+      '[位置]',
+      undefined,
+      null,
+    ]);
+    expect(props.onSend.mock.calls[0][9]).toEqual(['location-id']);
+    expect(composer().props.draft).toBe('保留这段草稿');
+  });
+
+  it('opens a review after native capture and sends only on confirmed app action, keeping draft text', async () => {
+    let acceptPhoto!: (result: typeof photo) => void;
+    const camera = jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockReturnValue(new Promise(resolve => (acceptPhoto = resolve)));
+    jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('captured'));
+    props.onSend.mockResolvedValueOnce(true);
+    act(() => {
+      composer().props.onChangeDraft('另一条草稿');
+      composer().props.onComposerTool('拍摄');
+      composer().props.onComposerTool('拍摄');
+    });
+    expect(camera).toHaveBeenCalledTimes(1);
+    expect(camera).toHaveBeenCalledWith(
+      stationMediaPicker.chatImagePickerLimits,
+    );
+    expect(uploadChatImage).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await act(async () => acceptPhoto(photo));
+
+    expect(review().props.items).toEqual([
+      expect.objectContaining({ localUri: photo.uri, status: 'local' }),
+    ]);
+    expect(uploadChatImage).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+
+    expect(uploadChatImage).toHaveBeenCalledTimes(1);
+    expect(props.onSend.mock.calls).toEqual([
+      [
+        '',
+        undefined,
+        null,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ['captured'],
+      ],
+    ]);
+    expect(composer().props.draft).toBe('另一条草稿');
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+  });
+
+  it.each([false, true])(
+    'does not upload or send on camera interruption (permission denied: %s)',
+    async denied => {
+      const camera = jest.spyOn(stationMediaPicker, 'takeStationPhoto');
+      if (denied) camera.mockRejectedValueOnce(new Error('未获得相机权限'));
+      else camera.mockResolvedValueOnce(null);
+
+      await act(async () => composer().props.onComposerTool('拍摄'));
+
+      expect(uploadChatImage).not.toHaveBeenCalled();
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer().props.isSending).toBe(false);
+      expect(props.onActionError).toHaveBeenCalledTimes(denied ? 1 : 0);
+      expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    },
+  );
+
+  it('keeps only a camera failure for upload retry and reuses the same upload key', async () => {
+    jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockResolvedValueOnce(photo);
+    jest
+      .mocked(uploadChatImage)
+      .mockRejectedValueOnce(new Error('照片上传失败'))
+      .mockResolvedValueOnce(dto('recovered'));
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () => composer().props.onComposerTool('拍摄'));
+
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+    expect(review().props.items[0].status).toBe('failed');
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+
+    expect(uploadChatImage).toHaveBeenCalledTimes(2);
+    expect(jest.mocked(uploadChatImage).mock.calls[0][0].idempotencyKey).toBe(
+      jest.mocked(uploadChatImage).mock.calls[1][0].idempotencyKey,
+    );
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+    expect(props.onSend.mock.calls[0][9]).toEqual(['recovered']);
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+  });
+
+  it('keeps a captured photo and upload error on retake cancel, then replaces it with a new upload key', async () => {
+    const replacement = {
+      ...photo,
+      uri: 'file:///replacement.jpg',
+      originalFilename: 'replacement.jpg',
+    };
+    jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockResolvedValueOnce(photo)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(replacement);
+    jest
+      .mocked(uploadChatImage)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(dto('replacement'));
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () => composer().props.onComposerTool('拍摄'));
+    act(() => review().props.onChangePhotoCaption('保留照片说明'));
+    await act(async () => review().props.onSend());
+    const pendingPhoto = review().props.items[0] as ChatAttachmentDraft;
+    const uploadError = review().props.sendError;
+    await act(async () => review().props.onRetakePhoto(pendingPhoto.clientKey));
+    expect(review().props.items).toEqual([pendingPhoto]);
+    expect(review().props.sendError).toBe(uploadError);
+    await act(async () => review().props.onRetakePhoto(pendingPhoto.clientKey));
+    expect(review().props.items).toEqual([
+      expect.objectContaining({ localUri: replacement.uri, status: 'local' }),
+    ]);
+    expect(review().props.photoCaption).toBe('保留照片说明');
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+    const [firstUpload, secondUpload] = jest.mocked(uploadChatImage).mock.calls;
+    expect(firstUpload[0].idempotencyKey).not.toBe(
+      secondUpload[0].idempotencyKey,
+    );
+    expect(props.onSend.mock.calls[0][0]).toBe('保留照片说明');
+    expect(props.onSend.mock.calls[0][9]).toEqual(['replacement']);
+  });
+
+  it('does not send a photo whose upload resolves after changing account or chat', async () => {
+    let uploaded!: (value: ChatAttachmentDTO) => void;
+    jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockResolvedValueOnce(photo);
+    jest
+      .mocked(uploadChatImage)
+      .mockReturnValueOnce(new Promise(resolve => (uploaded = resolve)));
+    await act(async () => composer().props.onComposerTool('拍摄'));
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = review().props.onSend();
+    });
+    expect(uploadChatImage).toHaveBeenCalledTimes(1);
+
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...props}
+          token="other-token"
+          currentUserId="other-user"
+          thread={{ ...props.thread, id: 'other-chat' }}
+        />,
+      ),
+    );
+    await act(async () => {
+      uploaded(dto('old-chat'));
+      await sending;
+    });
+
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+  });
+
+  it('leaves a failed submitted photo to the original optimistic message retry', async () => {
+    jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockResolvedValueOnce(photo);
+    jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('in-message'));
+    props.onSend.mockResolvedValueOnce(false);
+    await act(async () => composer().props.onComposerTool('拍摄'));
+    await act(async () => review().props.onSend());
+    expect(review().props.sendError).toContain('未确认发送');
+
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...props}
+          thread={{
+            ...props.thread,
+            messages: [
+              {
+                id: 'local-failed',
+                threadId: props.thread.id,
+                senderName: props.currentUserName,
+                senderType: 'user',
+                content: '',
+                localStatus: 'failed',
+                metadata: { attachmentIds: ['in-message'] },
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+    expect(uploadChatImage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ordinary chat photo selection', () => {
+  const photos = [1, 2].map(index => ({
+    uri: `file:///photo-${index}.jpg`,
+    originalFilename: `photo-${index}.jpg`,
+    kind: 'image' as const,
+    mimeType: 'image/jpeg',
+    byteSize: 10,
+    width: 100,
+    height: 200,
+  }));
+  const onSend = jest.fn(async (..._args: unknown[]) => true);
+  const chatProps = {
+    token: 'photo-token',
+    currentUserId: 'photo-user',
+    currentUserName: 'A',
+    palette: palettes.light,
+    language: 'zh' as const,
+    thread: {
+      id: 'photo-thread',
+      title: 'A',
+      kind: 'direct',
+      avatarText: 'A',
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    } satisfies ChatThread,
+    agents: [],
+    renderUserAvatar: () => <View />,
+    onBack: jest.fn(),
+    onSend,
+    onDeleteMessage: jest.fn(),
+    onRecallMessage: jest.fn(),
+    onSetMuted: jest.fn(async () => undefined),
+    onActionError: jest.fn(),
+  };
+  let renderer: ReactTestRenderer;
+  const review = () => renderer.root.findByType(ChatAttachmentReview);
+  const composer = () => renderer.root.findByType(ChatComposer);
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    jest
+      .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
+      .mockResolvedValue(photos);
+    jest
+      .mocked(uploadChatImage)
+      .mockImplementation(async args => dto(args.idempotencyKey));
+    await act(async () => {
+      renderer = create(<ChatScreen {...chatProps} />);
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => renderer.unmount());
+    jest.restoreAllMocks();
+  });
+
+  it('does not write or clear the draft on native gallery cancellation', async () => {
+    jest
+      .mocked(stationMediaPicker.pickStationImagesFromLibrary)
+      .mockResolvedValueOnce([]);
+    act(() => composer().props.onChangeDraft('保留文字'));
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(composer().props.draft).toBe('保留文字');
+    expect(uploadChatImage).not.toHaveBeenCalled();
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('uploads only the native selection and sends once without opening a preview', async () => {
+    let firstUploaded!: (value: ChatAttachmentDTO) => void;
+    jest
+      .mocked(uploadChatImage)
+      .mockReturnValueOnce(new Promise(resolve => (firstUploaded = resolve)))
+      .mockResolvedValueOnce(dto('second'));
+    const gallery = jest.mocked(
+      stationMediaPicker.pickStationImagesFromLibrary,
+    );
+    act(() => composer().props.onChangeDraft('保留聊天草稿'));
+    await act(async () => {
+      composer().props.onComposerTool('相册');
+      composer().props.onComposerTool('相册');
+    });
+    expect(gallery).toHaveBeenCalledTimes(1);
+    expect(gallery).toHaveBeenCalledWith(
+      6,
+      stationMediaPicker.chatImagePickerLimits,
+    );
+    expect(uploadChatImage).toHaveBeenCalledTimes(2);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-gallery-send-progress' }),
+    ).not.toHaveLength(0);
+    await act(async () => firstUploaded(dto('first')));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0].slice(0, 3)).toEqual(['', undefined, null]);
+    expect(onSend.mock.calls[0][9]).toEqual(['first', 'second']);
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(composer().props.draft).toBe('保留聊天草稿');
+  });
+
+  it('retries only a failed upload and submits the confirmed group of photos once', async () => {
+    const upload = jest.mocked(uploadChatImage);
+    upload.mockRejectedValueOnce(new Error('图片上传失败'));
+    act(() => composer().props.onChangeDraft('保留聊天草稿'));
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(
+      review().props.items.map((item: { status: string }) => item.status),
+    ).toEqual(['failed', 'ready']);
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+    expect(upload).toHaveBeenCalledTimes(3);
+    expect(upload.mock.calls[2][0].idempotencyKey).toBe(
+      upload.mock.calls[0][0].idempotencyKey,
+    );
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0].slice(0, 3)).toEqual(['', undefined, null]);
+    expect(composer().props.draft).toBe('保留聊天草稿');
+    expect(onSend.mock.calls[0][9]).toEqual(
+      upload.mock.calls.slice(0, 2).map(([args]) => args.idempotencyKey),
+    );
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+  });
+
+  it('keeps a later gallery selection in an existing failure review', async () => {
+    const picker = jest.mocked(stationMediaPicker.pickStationImagesFromLibrary);
+    picker
+      .mockResolvedValueOnce([photos[0]])
+      .mockResolvedValueOnce([photos[1]]);
+    jest.mocked(uploadChatImage).mockRejectedValueOnce(new Error('offline'));
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(review().props.items).toHaveLength(1);
+    await act(async () => review().props.onChooseMore());
+    expect(picker).toHaveBeenLastCalledWith(
+      5,
+      stationMediaPicker.chatImagePickerLimits,
+    );
+    expect(
+      review().props.items.map((item: { localUri: string }) => item.localUri),
+    ).toEqual(photos.map(item => item.uri));
+    expect(uploadChatImage).toHaveBeenCalledTimes(1);
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('does not send a late upload after the source group becomes read only', async () => {
+    const groupThread = {
+      ...chatProps.thread,
+      kind: 'group',
+      groupId: 'allowed-group',
+      groupMembershipStatus: 'active' as const,
+    };
+    let finishUpload!: (value: ChatAttachmentDTO) => void;
+    jest
+      .mocked(uploadChatImage)
+      .mockReturnValueOnce(new Promise(resolve => (finishUpload = resolve)));
+    await act(async () =>
+      renderer.update(<ChatScreen {...chatProps} thread={groupThread} />),
+    );
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(uploadChatImage).toHaveBeenCalledTimes(2);
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...chatProps}
+          thread={{ ...groupThread, groupMembershipStatus: 'left' }}
+        />,
+      ),
+    );
+    await act(async () => finishUpload(dto('no-longer-member')));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-gallery-send-progress' }),
+    ).toHaveLength(0);
+  });
+
+  it('hands a failed submitted gallery message to its existing optimistic retry', async () => {
+    onSend.mockResolvedValueOnce(false);
+    await act(async () => composer().props.onComposerTool('相册'));
+    const ids = onSend.mock.calls[0][9] as string[];
+    await act(async () =>
+      renderer.update(
+        <ChatScreen
+          {...chatProps}
+          thread={{
+            ...chatProps.thread,
+            messages: [
+              {
+                id: 'local-failed-gallery',
+                threadId: chatProps.thread.id,
+                senderName: 'A',
+                senderType: 'user',
+                content: '',
+                localStatus: 'failed',
+                metadata: { attachmentIds: ids },
+              },
+            ],
+          }}
+        />,
+      ),
+    );
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(uploadChatImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('ordinary chat video and file preview', () => {
+  const peerMessage = {
+    id: 'message-1',
+    threadId: 'media-thread',
+    senderName: 'Friend',
+    senderType: 'user' as const,
+    content: 'reply source',
+  };
+  const thread = {
+    id: peerMessage.threadId,
+    title: 'Friend',
+    kind: 'direct',
+    avatarText: 'F',
+    pinned: false,
+    lastContent: '',
+    unreadCount: 0,
+    messages: [peerMessage],
+  } satisfies ChatThread;
+  const file = {
+    uri: 'file:///chat-document',
+    originalFilename: 'notes.txt',
+    mimeType: 'text/plain',
+    byteSize: 42,
+    idempotencyKey: 'stable-file',
+  };
+  const video = {
+    ...file,
+    uri: 'file:///chat-video',
+    originalFilename: 'clip.mp4',
+    mimeType: 'video/mp4',
+    idempotencyKey: 'stable-video',
+  };
+  const props = {
+    token: 'media-token',
+    currentUserId: 'media-account',
+    currentUserName: 'Me',
+    palette: palettes.light,
+    language: 'zh' as const,
+    thread,
+    agents: [],
+    renderUserAvatar: () => <View />,
+    onBack: jest.fn(),
+    onSend: jest.fn(),
+    onDeleteMessage: jest.fn(),
+    onRecallMessage: jest.fn(),
+    onSetMuted: jest.fn(async () => undefined),
+    onActionError: jest.fn(),
+    chatVideoEnabled: true,
+    initialReplyToMessageId: peerMessage.id,
+  };
+  let renderer: ReactTestRenderer;
+  const composer = () => renderer.root.findByType(ChatComposer);
+  const review = () => renderer.root.findByType(ChatAttachmentReview);
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    jest.mocked(pickStationFile).mockResolvedValueOnce(file);
+    jest.mocked(pickChatVideo).mockResolvedValueOnce(video);
+    await act(async () => {
+      renderer = create(<ChatScreen {...props} />);
+    });
+    await act(async () => composer().props.onChangeDraft('file caption'));
+  });
+  afterEach(async () => {
+    await act(async () => renderer.unmount());
+    jest.mocked(pickStationFile).mockReset();
+    jest.mocked(pickChatVideo).mockReset();
+  });
+
+  it.each([
+    ['文件', file],
+    ['视频', video],
+  ] as const)(
+    'opens %s preview locally and releases the native copy on cancel',
+    async (tool, nativeCopy) => {
+      await act(async () => composer().props.onComposerTool(tool));
+      expect(review().props).toMatchObject({
+        draft: 'file caption',
+        replyName: 'Friend',
+        items: [
+          expect.objectContaining({
+            filename: nativeCopy.originalFilename,
+            status: 'local',
+          }),
+        ],
+      });
+      await act(async () => review().props.onClose());
+      expect(releaseStationFile).toHaveBeenCalledWith(nativeCopy);
+      expect(uploadChatFile).not.toHaveBeenCalled();
+      expect(uploadChatVideo).not.toHaveBeenCalled();
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(composer().props.draft).toBe('file caption');
+      expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
+    },
+  );
+
+  it('blocks a stale keyboard submission and retains caption and reply through upload failure', async () => {
+    const oldSend = composer().props.onSend;
+    jest
+      .mocked(uploadChatFile)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(dto('attachment-1', 'file'));
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () => composer().props.onComposerTool('文件'));
+    const visibleSend = composer().props.onSend;
+    await act(async () => oldSend(undefined, 'queued input'));
+    await act(async () => visibleSend(undefined, 'underlying input'));
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await act(async () => review().props.onSend());
+    expect(review().props.items[0].status).toBe('failed');
+    expect(review().props.draft).toBe('file caption');
+    expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await act(async () => review().props.onSend());
+    expect(uploadChatFile).toHaveBeenCalledTimes(2);
+    expect(uploadChatFile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ idempotencyKey: 'stable-file' }),
+    );
+    expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
+      'file caption',
+      undefined,
+      peerMessage.id,
+    ]);
+    expect(props.onSend.mock.calls[0][9]).toEqual(['attachment-1']);
+    expect(composer().props.draft).toBe('');
+    expect(composer().props.replyTarget).toBeNull();
+  });
+
+  it('retries only failed photos and preserves selected order, photo caption, and reply', async () => {
+    const photos = ['first', 'second', 'third'].map(name => ({
+      kind: 'image' as const,
+      uri: `file:///${name}.jpg`,
+      originalFilename: `${name}.jpg`,
+      mimeType: 'image/jpeg',
+      byteSize: 60,
+      width: 100,
+      height: 100,
+    }));
+    jest
+      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .mockResolvedValueOnce(photos[0])
+      .mockResolvedValueOnce(photos[1])
+      .mockResolvedValueOnce(photos[2]);
+    const upload = jest.mocked(uploadChatImage);
+    upload
+      .mockResolvedValueOnce(dto('first'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(dto('third'))
+      .mockResolvedValueOnce(dto('second'));
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () => composer().props.onComposerTool('拍摄'));
+    await act(async () => review().props.onChooseMore());
+    await act(async () => review().props.onChooseMore());
+    act(() => {
+      review().props.onChangePhotoCaption('照片说明');
+      review().props.onTogglePhotoReply();
+    });
+    await act(async () => review().props.onSend());
+    expect(
+      review().props.items.map((item: ChatAttachmentDraft) => item.status),
+    ).toEqual(['ready', 'failed', 'ready']);
+    expect(review().props.photoCaption).toBe('照片说明');
+    expect(review().props.photoReplySelected).toBe(true);
+    expect(props.onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+    expect(upload).toHaveBeenCalledTimes(4);
+    expect(upload.mock.calls[3]).toEqual(upload.mock.calls[1]);
+    expect(props.onSend).toHaveBeenCalledTimes(1);
+    expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
+      '照片说明',
+      undefined,
+      peerMessage.id,
+    ]);
+    expect(props.onSend.mock.calls[0][9]).toEqual(['first', 'second', 'third']);
+    expect(composer().props.draft).toBe('file caption');
+    expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
+  });
+
+  it('keeps an existing text reply draft separate from direct gallery sending', async () => {
+    jest
+      .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
+      .mockResolvedValueOnce([
+        {
+          kind: 'image',
+          uri: 'file:///from-album.jpg',
+          originalFilename: 'from-album.jpg',
+          mimeType: 'image/jpeg',
+          byteSize: 60,
+          width: 100,
+          height: 100,
+        },
+      ]);
+    jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('photo-attachment'));
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
+      '',
+      undefined,
+      null,
+    ]);
+    expect(props.onSend.mock.calls[0][9]).toEqual(['photo-attachment']);
+    expect(composer().props.draft).toBe('file caption');
+    expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+  });
+});
+
 describe('chat attachment drafts', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -310,7 +1056,7 @@ describe('chat attachment drafts', () => {
       .mockImplementation(async args => dto(args.idempotencyKey, 'file'));
   });
 
-  it('follows Reduce Motion in the attachment send preview', () => {
+  it('opens the attachment preview as a full page and follows Reduce Motion', () => {
     const review = () => (
       <ChatAttachmentReview
         items={[]}
@@ -320,7 +1066,6 @@ describe('chat attachment drafts', () => {
         busy={false}
         sendBlockReason=""
         onClose={jest.fn()}
-        onRetry={jest.fn()}
         onRemove={jest.fn()}
         onSend={jest.fn()}
       />
@@ -332,7 +1077,210 @@ describe('chat attachment drafts', () => {
     expect(renderer.root.findByType(Modal).props.animationType).toBe('none');
     jest.mocked(useReduceMotion).mockReturnValueOnce(false);
     act(() => renderer.update(review()));
-    expect(renderer.root.findByType(Modal).props.animationType).toBe('slide');
+    expect(renderer.root.findByType(Modal).props.presentationStyle).toBe(
+      'fullScreen',
+    );
+    expect(renderer.root.findByType(Modal).props.animationType).toBe('fade');
+    act(() => renderer.unmount());
+  });
+
+  it('keeps the attachment footer above the Android keyboard and handles Back before closing', () => {
+    const originalOS = Platform.OS;
+    Object.defineProperty(Platform, 'OS', {
+      configurable: true,
+      value: 'android',
+    });
+    const keyboardCallbacks = new Map<
+      KeyboardEventName,
+      (event: KeyboardEvent) => void
+    >();
+    const listen = jest
+      .spyOn(Keyboard, 'addListener')
+      .mockImplementation((event, callback) => {
+        keyboardCallbacks.set(event, callback);
+        return { remove: jest.fn() } as unknown as ReturnType<
+          typeof Keyboard.addListener
+        >;
+      });
+    const dismiss = jest
+      .spyOn(Keyboard, 'dismiss')
+      .mockImplementation(() => {});
+    const onClose = jest.fn();
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      act(() => {
+        renderer = create(
+          <ChatAttachmentReview
+            items={[]}
+            draft=""
+            palette={palettes.light}
+            language="zh"
+            busy={false}
+            sendBlockReason=""
+            photoSelection
+            onClose={onClose}
+            onRemove={jest.fn()}
+            onSend={jest.fn()}
+          />,
+        );
+      });
+      const frame = () =>
+        renderer!.root.findByProps({
+          testID: 'chat-attachment-keyboard-frame',
+        });
+      frame().instance.measureInWindow.mockImplementation(
+        (
+          callback: (
+            x: number,
+            y: number,
+            width: number,
+            height: number,
+          ) => void,
+        ) => callback(0, 20, 360, 800),
+      );
+      const keyboardEvent: KeyboardEvent = {
+        duration: 0,
+        easing: 'keyboard',
+        endCoordinates: { screenY: 560, screenX: 0, width: 360, height: 280 },
+      };
+      const back = () =>
+        renderer!.root.findByType(Modal).props.onRequestClose();
+      const padding = () =>
+        StyleSheet.flatten(frame().props.style).paddingBottom;
+      act(() => keyboardCallbacks.get('keyboardDidShow')?.(keyboardEvent));
+      expect(padding()).toBe(260);
+      act(back);
+      expect(dismiss).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => keyboardCallbacks.get('keyboardDidHide')?.(keyboardEvent));
+      expect(padding()).toBeUndefined();
+      act(back);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => renderer?.unmount());
+      listen.mockRestore();
+      dismiss.mockRestore();
+      Object.defineProperty(Platform, 'OS', {
+        configurable: true,
+        value: originalOS,
+      });
+    }
+  });
+
+  it('keeps photo captions and reply opt-in in the review layer', () => {
+    const onChangePhotoCaption = jest.fn();
+    const onTogglePhotoReply = jest.fn();
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <ChatAttachmentReview
+          items={[]}
+          draft="earlier chat draft"
+          replyName="朋友"
+          palette={palettes.light}
+          language="zh"
+          busy={false}
+          sendBlockReason=""
+          photoSelection
+          photoCaption="照片说明"
+          onChangePhotoCaption={onChangePhotoCaption}
+          onTogglePhotoReply={onTogglePhotoReply}
+          onClose={jest.fn()}
+          onRemove={jest.fn()}
+          onSend={jest.fn()}
+        />,
+      );
+    });
+    const caption = renderer.root
+      .findAllByProps({ testID: 'chat-photo-caption' })
+      .find(node => typeof node.props.onChangeText === 'function')!;
+    const includeReply = renderer.root
+      .findAllByProps({ testID: 'chat-photo-include-reply' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    expect(caption.props.value).toBe('照片说明');
+    expect(caption.props.maxLength).toBe(1000);
+    expect(includeReply.props.accessibilityState).toMatchObject({
+      checked: false,
+    });
+    expect(
+      renderer.root.findAllByProps({ children: 'earlier chat draft' }),
+    ).toHaveLength(0);
+    act(() => {
+      caption.props.onChangeText('更新说明');
+      includeReply.props.onPress();
+    });
+    expect(onChangePhotoCaption).toHaveBeenCalledWith('更新说明');
+    expect(onTogglePhotoReply).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
+
+  it('keeps a large photo preview in the same sequence when tapping, swiping or removing a photo', () => {
+    const photos = ['first', 'second', 'third'].map(
+      (key): ChatAttachmentDraft => ({
+        clientKey: key,
+        idempotencyKey: key,
+        kind: 'image',
+        filename: key + '.jpg',
+        mimeType: 'image/jpeg',
+        localUri: 'file:///' + key + '.jpg',
+        status: 'local',
+        byteSize: 100,
+      }),
+    );
+    const onRemove = jest.fn();
+    const view = (items: ChatAttachmentDraft[]) => (
+      <ChatAttachmentReview
+        items={items}
+        draft=""
+        palette={palettes.light}
+        language="zh"
+        busy={false}
+        sendBlockReason=""
+        photoSelection
+        onClose={jest.fn()}
+        onRemove={onRemove}
+        onSend={jest.fn()}
+      />
+    );
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(view(photos));
+    });
+    const control = (testID: string, event: string) =>
+      renderer.root.find(
+        node =>
+          node.props.testID === testID &&
+          typeof node.props[event] === 'function',
+      );
+    const remove = (file: string) =>
+      renderer.root.findByProps({ accessibilityLabel: '移除' + file + '.jpg' });
+    act(() =>
+      control('chat-photo-viewport', 'onLayout').props.onLayout({
+        nativeEvent: { layout: { width: 300 } },
+      }),
+    );
+    expect(remove('first')).toBeDefined();
+    act(() =>
+      control(
+        'chat-photo-carousel',
+        'onMomentumScrollEnd',
+      ).props.onMomentumScrollEnd({
+        nativeEvent: { contentOffset: { x: 300 } },
+      }),
+    );
+    expect(remove('second')).toBeDefined();
+    act(() => remove('second').props.onPress());
+    expect(onRemove).toHaveBeenLastCalledWith('second');
+    act(() => renderer.update(view([photos[0], photos[2]])));
+    expect(remove('third')).toBeDefined();
+    const firstThumbnail = renderer.root.find(
+      node =>
+        node.props.testID === 'chat-photo-thumbnail' &&
+        node.props.accessibilityLabel === '照片 1，first.jpg' &&
+        typeof node.props.onPress === 'function',
+    );
+    act(() => firstThumbnail.props.onPress());
+    expect(remove('first')).toBeDefined();
     act(() => renderer.unmount());
   });
 
@@ -445,30 +1393,25 @@ describe('chat attachment drafts', () => {
 
   it('removes only the submitted attachment snapshot after a later item is added', async () => {
     const renderer = await mount();
+    const appendPhoto = (name: string) => {
+      const staged = latest.stageImages([
+        {
+          uri: `file://${name}.jpg`,
+          originalFilename: `${name}.jpg`,
+          mimeType: 'image/jpeg',
+          byteSize: 10,
+        },
+      ]);
+      return latest.uploadSelectedAttachments(
+        staged.map(item => item.clientKey),
+      );
+    };
     await act(async () => {
-      latest
-        .addImages([
-          {
-            uri: 'file://first.jpg',
-            originalFilename: 'first.jpg',
-            mimeType: 'image/jpeg',
-            byteSize: 10,
-          },
-        ])
-        .catch(() => undefined);
+      await appendPhoto('first');
     });
     const submittedKeys = latest.items.map(item => item.clientKey);
     await act(async () => {
-      latest
-        .addImages([
-          {
-            uri: 'file://second.jpg',
-            originalFilename: 'second.jpg',
-            mimeType: 'image/jpeg',
-            byteSize: 10,
-          },
-        ])
-        .catch(() => undefined);
+      await appendPhoto('second');
     });
     const retainedId = latest.items[1].id;
 
@@ -486,21 +1429,15 @@ describe('chat attachment drafts', () => {
       byteSize: 10,
     }));
     await act(async () => {
-      await latest.addImages(picks);
+      const staged = latest.stageImages(picks);
+      await latest.uploadSelectedAttachments(
+        staged.map(item => item.clientKey),
+      );
     });
     expect(latest.items).toHaveLength(6);
     expect(latest.remainingSlots).toBe(0);
     await act(async () => {
-      latest
-        .addImages([
-          {
-            uri: 'file://7',
-            originalFilename: '7.jpg',
-            mimeType: 'image/jpeg',
-            byteSize: 10,
-          },
-        ])
-        .catch(() => undefined);
+      expect(latest.stageImages([picks[6]])).toEqual([]);
     });
     expect(uploadChatImage).toHaveBeenCalledTimes(6);
     await act(async () => renderer.unmount());
@@ -509,10 +1446,10 @@ describe('chat attachment drafts', () => {
   it('leaves drafts unchanged when the picker is cancelled and removes one item independently', async () => {
     const renderer = await mount();
     await act(async () => {
-      await latest.addImages([]);
+      expect(latest.stageImages([])).toEqual([]);
     });
     await act(async () => {
-      latest.addImages([
+      latest.stageImages([
         {
           uri: 'file://1',
           originalFilename: '1.jpg',
@@ -551,12 +1488,13 @@ describe('chat attachment drafts', () => {
       idempotencyKey: 'stable-key',
     };
     await act(async () => {
-      await latest.addFile(file);
+      const staged = await latest.stageFile(file);
+      expect(uploadChatFile).not.toHaveBeenCalled();
+      await latest.uploadSelectedAttachments([staged!.clientKey]);
     });
     expect(latest.items[0].status).toBe('failed');
-    expect(latest.canSend).toBe(false);
     await act(async () => {
-      await latest.retry(latest.items[0].clientKey);
+      await latest.uploadSelectedAttachments([latest.items[0].clientKey]);
     });
     expect(uploadChatFile).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -574,7 +1512,7 @@ describe('chat attachment drafts', () => {
       .mockRejectedValueOnce(new Error('cleanup denied'));
     const renderer = await mount();
     await act(async () => {
-      await latest.addFile({
+      await latest.stageFile({
         uri: 'file://native',
         originalFilename: 'notes.txt',
         mimeType: 'text/plain',
@@ -596,13 +1534,14 @@ describe('chat attachment drafts', () => {
       .mockRejectedValueOnce(new Error('cleanup denied'));
     const renderer = await mount();
     await act(async () => {
-      await latest.addFile({
+      const staged = await latest.stageFile({
         uri: 'file://native',
         originalFilename: 'notes.txt',
         mimeType: 'text/plain',
         byteSize: 10,
         idempotencyKey: 'cleanup-key',
       });
+      await latest.uploadSelectedAttachments([staged!.clientKey]);
     });
     expect(latest.items[0].status).toBe('ready');
     expect(latest.items[0].nativeFile?.idempotencyKey).toBe('cleanup-key');
@@ -621,8 +1560,9 @@ describe('chat attachment drafts', () => {
       }),
     );
     const renderer = await mount();
+    let upload!: Promise<unknown>;
     act(() => {
-      latest.addImages([
+      const staged = latest.stageImages([
         {
           uri: 'file://1',
           originalFilename: '1.jpg',
@@ -630,12 +1570,16 @@ describe('chat attachment drafts', () => {
           byteSize: 10,
         },
       ]);
+      upload = latest.uploadSelectedAttachments(
+        staged.map(item => item.clientKey),
+      );
     });
     await act(async () => {
       renderer.update(<Harness threadId="thread-2" />);
     });
     await act(async () => {
       resolveUpload(dto('late-result'));
+      await upload;
     });
     expect(latest.items).toHaveLength(0);
     await act(async () => renderer.unmount());
@@ -664,7 +1608,7 @@ describe('chat attachment drafts', () => {
       renderer = create(<Pair />);
     });
     await act(async () => {
-      await first.addImages([
+      first.stageImages([
         {
           uri: 'file://a',
           originalFilename: 'a.jpg',

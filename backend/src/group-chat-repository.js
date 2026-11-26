@@ -1,76 +1,308 @@
 import crypto from "node:crypto";
+import { historyCreatedAtColumn } from "./chat-message-history.js";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
-import { getThreadForUser, insertHumanMessageCopy, listMessagesForThreads } from "./message-repository.js";
+import { getThreadWithMessagesForUser, insertHumanMessageCopy } from "./message-repository.js";
 import { mapMessage } from "./repository-mappers.js";
 
 const fingerprint = value => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const maxMembers = 50;
+export const groupNotFound = () => new HttpError(404, "群聊不存在或你已不在群聊中。", { code: "GROUP_NOT_FOUND" });
+const permissionRequired = () => new HttpError(403, "你没有执行此群聊操作的权限。", { code: "GROUP_PERMISSION_REQUIRED" });
 
-export async function createGroupChat({ userId, title, memberUserIds, idempotencyKey }) {
+async function assertGroupFriends(connection, userId, peers) {
+  const rows = await connection.query(`
+    WITH selection AS (SELECT ?::bpchar AS actor, unnest(?::bpchar[]) AS peer)
+    SELECT r.id FROM selection s
+    JOIN users u ON u.id = s.peer AND u.status = 'active'
+    JOIN social_relationships r ON r.relation_type = 'friend' AND r.status = 'active'
+      AND ((r.follower_user_id = s.actor AND r.followed_user_id = s.peer)
+        OR (r.follower_user_id = s.peer AND r.followed_user_id = s.actor))
+    ORDER BY r.id FOR SHARE OF r`, [userId, peers]);
+  if (rows.length !== peers.length * 2)
+    throw new HttpError(403, "只能邀请当前好友加入群聊。", { code: "GROUP_FRIEND_REQUIRED" });
+}
+
+export async function joinGroup(connection, { id, title, revision }, userId, memberCount) {
+  await connection.query(`INSERT INTO chat_group_members(group_id, user_id) VALUES (?, ?)
+    ON CONFLICT (group_id, user_id) DO UPDATE
+    SET joined_at = clock_timestamp(), left_at = NULL, role = 'member', departure_reason = 'left'`,
+  [id, userId]);
+  await connection.query(`INSERT INTO chat_threads(id, user_id, title, status_text, avatar_text, kind, group_id, group_management_revision)
+    VALUES (?, ?, ?, ?, '群', 'group', ?, ?)
+    ON CONFLICT (user_id, group_id) WHERE group_id IS NOT NULL DO UPDATE
+    SET hidden_at = NULL,
+      preferences_revision = chat_threads.preferences_revision + CASE WHEN chat_threads.hidden_at IS NULL THEN 0 ELSE 1 END`,
+  [crypto.randomUUID(), userId, title, `${memberCount} 人群聊`, id, revision]);
+}
+
+export async function createGroupChat({ userId, title, memberUserIds, idempotencyKey, windowed = false }) {
   const peers = [...new Set(memberUserIds)].sort();
-  if (peers.includes(userId) || peers.length !== memberUserIds.length || peers.length < 2 || peers.length > 49)
+  if (peers.includes(userId) || peers.length !== memberUserIds.length || peers.length < 2 || peers.length >= maxMembers)
     throw new HttpError(400, "请选择 2–49 位不同好友。", { code: "GROUP_MEMBERS_INVALID" });
   const requestHash = fingerprint([title, peers]);
   const result = await withTransaction(async connection => {
     // Serialize per creator so a retry cannot create another group or membership set.
-    await connection.query("SELECT id FROM users WHERE id = ? AND status = 'active' FOR UPDATE", [userId]);
+    const [creator] = await connection.query("SELECT id FROM users WHERE id = ? AND status = 'active' FOR UPDATE", [userId]);
+    if (!creator) throw permissionRequired();
     const [previous] = await connection.query("SELECT * FROM chat_groups WHERE creator_user_id = ? AND idempotency_key = ?", [userId, idempotencyKey]);
     if (previous) {
       if (previous.request_fingerprint !== requestHash) throw new HttpError(409, "群聊提交标识已被其他请求使用。");
       return { groupId: previous.id, created: false };
     }
-    for (const peerId of peers) {
-      const rows = await connection.query(`SELECT r.id FROM social_relationships r
-        JOIN users u ON u.id = ? AND u.status = 'active'
-        WHERE r.relation_type = 'friend' AND r.status = 'active'
-        AND ((r.follower_user_id = ? AND r.followed_user_id = ?) OR (r.follower_user_id = ? AND r.followed_user_id = ?))
-        FOR SHARE OF r`, [peerId, userId, peerId, peerId, userId]);
-      if (rows.length !== 2) throw new HttpError(403, "只能邀请当前好友加入群聊。", { code: "GROUP_FRIEND_REQUIRED" });
-    }
+    await assertGroupFriends(connection, userId, peers);
     const groupId = crypto.randomUUID();
-    await connection.query("INSERT INTO chat_groups(id, creator_user_id, title, idempotency_key, request_fingerprint) VALUES (?, ?, ?, ?, ?)", [groupId, userId, title, idempotencyKey, requestHash]);
+    const [group] = await connection.query(`INSERT INTO chat_groups(id, creator_user_id, owner_user_id, title, idempotency_key, request_fingerprint)
+      VALUES (?, ?, ?, ?, ?, ?) RETURNING id, title, management_revision AS revision`, [groupId, userId, userId, title, idempotencyKey, requestHash]);
     for (const memberId of [userId, ...peers]) {
-      await connection.query("INSERT INTO chat_group_members(group_id, user_id) VALUES (?, ?)", [groupId, memberId]);
-      await connection.query(`INSERT INTO chat_threads(id, user_id, title, status_text, avatar_text, kind, group_id)
-        VALUES (?, ?, ?, ?, '群', 'group', ?)`, [crypto.randomUUID(), memberId, title, `${peers.length + 1} 人群聊`, groupId]);
+      await joinGroup(connection, group, memberId, peers.length + 1);
     }
     return { groupId, created: true };
   });
   const threads = await query("SELECT id, user_id FROM chat_threads WHERE group_id = ?", [result.groupId]);
-  const thread = await getThreadForUser(userId, threads.find(t => t.user_id === userId).id);
-  const messages = await listMessagesForThreads(userId, [thread.id]);
-  return { ...result, thread, messages: messages[thread.id] || [], recipients: threads.map(t => t.user_id) };
+  const threadId = threads.find(t => t.user_id === userId).id;
+  const history = await getThreadWithMessagesForUser(userId, threadId, [], windowed);
+  return { ...result, ...history, recipients: threads.map(t => t.user_id) };
 }
 
-export async function getGroupMembers({ userId, groupId }) {
-  const member = await query("SELECT user_id FROM chat_group_members WHERE group_id = ? AND user_id = ? AND left_at IS NULL", [groupId, userId]);
-  if (!member.length) throw new HttpError(404, "群聊不存在或你已退出。");
-  return query(`SELECT m.user_id AS id, COALESCE(NULLIF(p.nickname, ''), u.display_name) AS name,
-    p.avatar_text AS "avatarText" FROM chat_group_members m JOIN users u ON u.id = m.user_id
-    JOIN user_profiles p ON p.user_id = u.id WHERE m.group_id = ? AND m.left_at IS NULL ORDER BY m.joined_at, m.user_id`, [groupId]);
+async function readGroupDetails(runQuery, userId, groupId) {
+  const [group] = await runQuery(`
+    SELECT g.id, g.title, g.announcement, g.management_revision AS revision,
+      g.announcement_version AS "announcementVersion",
+      (g.announcement <> '' AND g.announcement_version > requester.announcement_read_version) AS "announcementUnread",
+      CASE WHEN g.owner_user_id = requester.user_id THEN 'owner' ELSE requester.role END AS role,
+      roster.members
+    FROM chat_groups g
+    JOIN chat_group_members requester ON requester.group_id = g.id AND requester.user_id = ? AND requester.left_at IS NULL
+    JOIN users account ON account.id = requester.user_id AND account.status = 'active'
+    CROSS JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object(
+        'id', m.user_id,
+        'name', COALESCE(m.group_nickname, NULLIF(p.nickname, ''), u.display_name),
+        'nickname', m.group_nickname,
+        'profileName', COALESCE(NULLIF(p.nickname, ''), u.display_name),
+        'aiId', CASE WHEN m.user_id = requester.user_id OR v.show_ai_id IS NOT FALSE THEN u.ai_id ELSE '' END,
+        'mentionable', u.status = 'active',
+        'avatarText', COALESCE(NULLIF(p.avatar_text, ''), left(u.display_name, 1)),
+        'role', CASE WHEN g.owner_user_id = m.user_id THEN 'owner' ELSE m.role END
+      ) ORDER BY m.joined_at, m.user_id) AS members
+      FROM chat_group_members m
+      JOIN users u ON u.id = m.user_id
+      LEFT JOIN user_profiles p ON p.user_id = m.user_id
+      LEFT JOIN profile_visibility v ON v.user_id = m.user_id
+      WHERE m.group_id = g.id AND m.left_at IS NULL
+    ) roster
+    WHERE g.id = ?`, [userId, groupId]);
+  if (!group) throw groupNotFound();
+  return {
+    ...group, revision: Number(group.revision), announcementVersion: Number(group.announcementVersion), maxMembers,
+  };
+}
+
+export const getGroupDetails = ({ userId, groupId }) => readGroupDetails(query, userId, groupId);
+
+export async function getGroupMembers(input) {
+  const { members } = await getGroupDetails(input);
+  return members.map(({ id, name, avatarText }) => ({ id, name, avatarText }));
+}
+
+export async function refreshGroupProjection(connection, groupId, departedUserId = null) {
+  const rows = await connection.query("SELECT affected_user_id FROM refresh_chat_group_management(?, ?)", [groupId, departedUserId]);
+  return rows.map(row => row.affected_user_id);
+}
+
+export async function lockGroupDetails(connection, userId, groupId) {
+  const [group] = await connection.query(`
+    SELECT g.id FROM chat_groups g
+    JOIN chat_group_members m ON m.group_id = g.id AND m.user_id = ? AND m.left_at IS NULL
+    JOIN users u ON u.id = m.user_id AND u.status = 'active'
+    WHERE g.id = ? FOR UPDATE OF g`, [userId, groupId]);
+  if (!group) throw groupNotFound();
+  // Read again after waiting for the lock. The caller may have been removed
+  // while its first statement still saw the preceding membership snapshot.
+  return readGroupDetails(connection.query, userId, groupId);
+}
+
+export function assertGroupManager(group) {
+  if (group.role === 'member') throw permissionRequired();
+}
+
+function assertGroupOwner(group) {
+  if (group.role !== 'owner') throw permissionRequired();
+}
+
+async function mutateGroup({ userId, groupId, baseRevision }, authorize, mutate) {
+  return withTransaction(async connection => {
+    const group = await lockGroupDetails(connection, userId, groupId);
+    authorize?.(group);
+    if (group.revision !== baseRevision)
+      throw new HttpError(409, "群聊资料已变化，请刷新后重试。", { code: "GROUP_STATE_CHANGED" });
+    const { changed, departedUserId, announcementChanged } = await mutate(connection, group);
+    if (!changed) return { group, recipients: [] };
+    const recipients = await refreshGroupProjection(connection, groupId, departedUserId);
+    const updated = await readGroupDetails(connection.query, userId, groupId);
+    if (!announcementChanged) return { group: updated, recipients };
+    const activeMembers = new Set(updated.members.filter(member => member.mentionable).map(member => member.id));
+    return { group: updated, recipients: recipients.filter(id => activeMembers.has(id)) };
+  });
+}
+
+export function updateGroupDetails(input) {
+  return mutateGroup(input, assertGroupManager, async (connection, group) => {
+    const { title = group.title, announcement = group.announcement } = input;
+    if (title === group.title && announcement === group.announcement) return { changed: false };
+    if (announcement === group.announcement) {
+      await connection.query("UPDATE chat_groups SET title = ? WHERE id = ?", [title, group.id]);
+      return { changed: true };
+    }
+    const [updated] = await connection.query(
+      `UPDATE chat_groups SET title = ?, announcement = ?,
+       announcement_version = announcement_version + 1, announcement_updated_at = clock_timestamp()
+       WHERE id = ? RETURNING announcement_version`,
+      [title, announcement, group.id],
+    );
+    if (announcement !== "") {
+      await connection.query(
+        "UPDATE chat_group_members SET announcement_read_version = ? WHERE group_id = ? AND user_id = ?",
+        [updated.announcement_version, group.id, input.userId],
+      );
+    }
+    return { changed: true, announcementChanged: true };
+  });
+}
+
+export function updateOwnGroupNickname(input) {
+  return mutateGroup(input, null, async (connection, group) => {
+    const nickname = input.nickname || null;
+    const member = requireGroupMember(group, input.userId);
+    if (member.nickname === nickname) return { changed: false };
+    await connection.query("UPDATE chat_group_members SET group_nickname = ? WHERE group_id = ? AND user_id = ?",
+      [nickname, group.id, input.userId]);
+    return { changed: true };
+  });
+}
+
+export function inviteGroupMembers(input) {
+  return mutateGroup(input, assertGroupManager, async (connection, group) => {
+    const peers = [...new Set(input.memberUserIds)].sort();
+    if (peers.includes(input.userId) || peers.length !== input.memberUserIds.length)
+      throw new HttpError(400, "请选择不同的好友。", { code: "GROUP_MEMBERS_INVALID" });
+    const currentMembers = new Set(group.members.map(member => member.id));
+    if (peers.some(peerId => currentMembers.has(peerId)))
+      throw new HttpError(409, "选中的好友已在群聊中。", { code: "GROUP_MEMBER_ALREADY_ACTIVE" });
+    const memberCount = currentMembers.size + peers.length;
+    if (memberCount > maxMembers)
+      throw new HttpError(409, "群聊最多可有 50 名成员。", { code: "GROUP_MEMBER_LIMIT" });
+    await assertGroupFriends(connection, input.userId, peers);
+    for (const peerId of peers) await joinGroup(connection, group, peerId, memberCount);
+    return { changed: true };
+  });
+}
+
+function requireGroupMember(group, userId) {
+  const member = group.members.find(candidate => candidate.id === userId);
+  if (!member) throw new HttpError(404, "该用户已不在群聊中。", { code: "GROUP_MEMBER_NOT_FOUND" });
+  return member;
+}
+
+async function departGroup(connection, groupId, userId, reason) {
+  await connection.query(`UPDATE chat_group_members SET left_at = clock_timestamp(), departure_reason = ?, role = 'member'
+    WHERE group_id = ? AND user_id = ?`, [reason, groupId, userId]);
+}
+
+export function removeGroupMember(input) {
+  return mutateGroup(input, assertGroupManager, async (connection, group) => {
+    const target = requireGroupMember(group, input.memberUserId);
+    if (target.id === input.userId || target.role === 'owner' || (group.role === 'admin' && target.role === 'admin'))
+      throw permissionRequired();
+    await departGroup(connection, group.id, target.id, 'removed');
+    return { changed: true, departedUserId: target.id };
+  });
+}
+
+export function updateGroupMemberRole(input) {
+  return mutateGroup(input, assertGroupOwner, async (connection, group) => {
+    const target = requireGroupMember(group, input.memberUserId);
+    if (target.role === 'owner') throw permissionRequired();
+    if (target.role === input.role) return { changed: false };
+    await connection.query("UPDATE chat_group_members SET role = ? WHERE group_id = ? AND user_id = ?", [input.role, group.id, target.id]);
+    return { changed: true };
+  });
+}
+
+export function transferGroupOwnership(input) {
+  return mutateGroup(input, assertGroupOwner, async (connection, group) => {
+    const target = requireGroupMember(group, input.memberUserId);
+    if (target.role === 'owner') return { changed: false };
+    const [eligible] = await connection.query("SELECT id FROM users WHERE id = ? AND status = 'active'", [target.id]);
+    if (!eligible) throw new HttpError(409, "该成员的账号当前不可用。", { code: "GROUP_MEMBER_UNAVAILABLE" });
+    await connection.query("UPDATE chat_group_members SET role = 'member' WHERE group_id = ? AND user_id IN (?, ?)", [group.id, input.userId, target.id]);
+    await connection.query("UPDATE chat_groups SET owner_user_id = ? WHERE id = ?", [target.id, group.id]);
+    return { changed: true };
+  });
 }
 
 export function listActiveGroupMessageRecipients(connection, groupId) {
-  return connection.query(`SELECT t.id, t.user_id FROM chat_group_members m JOIN chat_threads t ON t.group_id = m.group_id AND t.user_id = m.user_id
+  return connection.query(`SELECT t.id, t.user_id, m.role, COALESCE(m.group_nickname, NULLIF(p.nickname, ''), u.display_name) AS display_name
+    FROM chat_group_members m
+    JOIN chat_threads t ON t.group_id = m.group_id AND t.user_id = m.user_id
     JOIN users u ON u.id = m.user_id AND u.status = 'active'
+    LEFT JOIN user_profiles p ON p.user_id = m.user_id
     WHERE m.group_id = ? AND m.left_at IS NULL ORDER BY t.user_id`, [groupId]);
 }
 
+export function lockGroupRecipientThreads(connection, recipients) {
+  // Acquire the same locks in recipient order before assigning message times.
+  // Waiting on a later recipient after writing an earlier copy can put that
+  // uncommitted copy behind an incremental-sync cursor.
+  return connection.query(`SELECT id FROM chat_threads WHERE id = ANY(?::bpchar[])
+    ORDER BY user_id FOR NO KEY UPDATE`, [recipients.map(({ id }) => id)]);
+}
+
+function validateGroupMentions(mentions, content, senderUserId, members, canMentionAll) {
+  const mentionedUsers = new Set();
+  if (!mentions.length) return mentionedUsers;
+  const names = new Map(members.map(member => [member.user_id, member.display_name]));
+  let previousEnd = 0;
+  for (const { userId, start, end } of mentions) {
+    if (userId === senderUserId || start < previousEnd || end <= start || end > content.length || content[start] !== '@')
+      throw new HttpError(400, "群聊提及的位置无效。", { code: "GROUP_MENTION_INVALID" });
+    const label = content.slice(start, end);
+    if (userId === "all") {
+      if (mentionedUsers.has("all") || !["@全体成员", "@All members"].includes(label))
+        throw new HttpError(400, "全体成员提及的格式无效。", { code: "GROUP_MENTION_INVALID" });
+      if (!canMentionAll)
+        throw new HttpError(403, "只有群主和管理员可以提及全体成员。", { code: "GROUP_MENTION_ALL_PERMISSION_REQUIRED" });
+    } else if (!names.has(userId) || label !== `@${names.get(userId)}`) {
+      throw new HttpError(409, "提及的成员或昵称已变化，请重新选择。", { code: "GROUP_MENTION_INVALID" });
+    }
+    mentionedUsers.add(userId);
+    previousEnd = end;
+  }
+  return mentionedUsers;
+}
+
 /** All member copies commit together. Sender identity is never the local thread owner. */
-export async function sendGroupMessage({ userId, senderName, threadId, content, clientMessageId, requestFingerprint, metadata = {} }) {
+export async function sendGroupMessage({ userId, threadId, content, clientMessageId, requestFingerprint, mentions = [], metadata = {} }) {
   return withTransaction(async connection => {
     const [thread] = await connection.query("SELECT group_id FROM chat_threads WHERE id = ? AND user_id = ? AND kind = 'group'", [threadId, userId]);
     if (!thread?.group_id) throw new HttpError(404, "群聊不存在。");
-    await connection.query("SELECT id FROM chat_groups WHERE id = ? FOR UPDATE", [thread.group_id]);
+    const [group] = await connection.query("SELECT owner_user_id FROM chat_groups WHERE id = ? FOR UPDATE", [thread.group_id]);
+    if (!group) throw groupNotFound();
     const members = await listActiveGroupMessageRecipients(connection, thread.group_id);
-    if (!members.some(m => m.user_id === userId)) throw new HttpError(403, "你已退出群聊。");
-    const [existing] = await connection.query("SELECT * FROM chat_messages WHERE thread_id = ? AND client_message_id = ?", [threadId, clientMessageId]);
+    const sender = members.find(member => member.user_id === userId);
+    if (!sender) throw new HttpError(403, "你已退出群聊。");
+    const [existing] = await connection.query(`SELECT *, ${historyCreatedAtColumn} FROM chat_messages
+      WHERE thread_id = ? AND client_message_id = ?`, [threadId, clientMessageId]);
     if (existing) {
       if (existing.metadata?.source !== 'app' || existing.metadata?.senderUserId !== userId || existing.metadata?.requestFingerprint !== requestFingerprint)
         throw new HttpError(409, "消息标识已被其他请求使用。");
       if (existing.deleted_at) throw new HttpError(409, "这条消息已删除，不能重发。");
       return { message: mapMessage(existing), deliveries: [], reused: true };
     }
+    const canMentionAll = group.owner_user_id === userId || sender.role === "admin";
+    const mentionedUsers = validateGroupMentions(mentions, content, userId, members, canMentionAll);
+    await lockGroupRecipientThreads(connection, members);
     const deliveries = [];
     let message;
     for (const member of members) {
@@ -81,14 +313,24 @@ export async function sendGroupMessage({ userId, senderName, threadId, content, 
         if (!target) throw new HttpError(404, "回复目标不存在或已撤回。");
         const [localTarget] = await connection.query(`SELECT id FROM chat_messages WHERE thread_id = ? AND client_message_id = ?
           AND metadata ->> 'senderUserId' = ? AND recalled_at IS NULL AND deleted_at IS NULL`, [member.id, target.client_message_id, target.metadata?.senderUserId]);
-        memberMetadata = { ...metadata, replyTo: { ...metadata.replyTo, messageId: localTarget?.id || null } };
+        memberMetadata = { ...metadata, replyTo: localTarget
+          ? { ...metadata.replyTo, messageId: localTarget.id }
+          : { unavailable: true } };
       }
       const copy = await insertHumanMessageCopy(connection, {
         userId: member.user_id,
         threadId: member.id,
-        senderName,
+        senderName: sender.display_name,
         content,
-        metadata: { ...memberMetadata, source: own ? "app" : "group", groupId: thread.group_id, senderUserId: userId, requestFingerprint },
+        metadata: {
+          ...memberMetadata,
+          source: own ? "app" : "group",
+          groupId: thread.group_id,
+          senderUserId: userId,
+          requestFingerprint,
+          ...(mentions.length ? { groupMentions: mentions } : {}),
+          ...(!own && (mentionedUsers.has("all") || mentionedUsers.has(member.user_id)) ? { mentionedCurrentUser: true } : {}),
+        },
         clientMessageId,
         countUnread: !own,
       });
@@ -101,12 +343,12 @@ export async function sendGroupMessage({ userId, senderName, threadId, content, 
 
 export async function leaveGroupChat({ userId, groupId }) {
   return withTransaction(async connection => {
-    await connection.query("SELECT id FROM chat_groups WHERE id = ? FOR UPDATE", [groupId]);
-    const rows = await connection.query("UPDATE chat_group_members SET left_at = CURRENT_TIMESTAMP WHERE group_id = ? AND user_id = ? AND left_at IS NULL RETURNING user_id", [groupId, userId]);
-    if (!rows.length) throw new HttpError(404, "群聊不存在或已退出。");
-    await connection.query("UPDATE chat_threads SET status_text = '已退出群聊', updated_at = CURRENT_TIMESTAMP WHERE group_id = ? AND user_id = ?", [groupId, userId]);
-    await connection.query(`UPDATE chat_threads SET status_text = (SELECT COUNT(*)::text || ' 人群聊' FROM chat_group_members WHERE group_id = ? AND left_at IS NULL), updated_at = CURRENT_TIMESTAMP
-      WHERE group_id = ? AND user_id IN (SELECT user_id FROM chat_group_members WHERE group_id = ? AND left_at IS NULL)`, [groupId, groupId, groupId]);
-    return { ok: true };
+    const group = await lockGroupDetails(connection, userId, groupId);
+    if (group.role === 'owner' && group.members.length > 1)
+      throw new HttpError(409, "退出前请先转让群主。", { code: "GROUP_OWNER_TRANSFER_REQUIRED" });
+    await departGroup(connection, groupId, userId, 'left');
+    if (group.role === 'owner') await connection.query("UPDATE chat_groups SET owner_user_id = NULL WHERE id = ?", [groupId]);
+    const recipients = await refreshGroupProjection(connection, groupId, userId);
+    return { ok: true, groupManagementRevision: group.revision + 1, recipients };
   });
 }
