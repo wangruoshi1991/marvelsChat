@@ -1,8 +1,14 @@
 # 妙讯当前交接入口
 
-更新：2026-11-26。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-11-30。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-11-30 相册检索 iOS 无匹配与撤权回归
+
+- iPhone 17 iOS 26.5 正式 App 隔离副本 XCUITest 2/2。选定相册没有匹配时显示「未找到符合目标的可用素材」，撤回检索授权后再次提交显示需先授权。两次均只提交一次且没有结果卡片。暂留专用模拟器和回环环境，方便查看撤权提示。 [iOS 回执](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-album-negative-ios-20261130.jFlm8HNo/ios-negative-xcui-acceptance.json>) · [无匹配](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-album-negative-ios-20261130.jFlm8HNo/01-album-no-match.png>) · [撤权](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-album-negative-ios-20261130.jFlm8HNo/03-album-revoked.png>)
+- 回环 API、双 Worker 和隔离数据库确认撤权后无视觉解析、向量请求、画面核验或素材读取。两张合成原图保留，检索索引已清除。没有真实供应商调用。 [后端回执](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-album-negative-ios-20261130.jFlm8HNo/isolated-final-backend-acceptance.json>)
+- 相册检索与旧方案退役已整理为独立候选，包含 087–091 迁移。隔离源码整仓检查通过，RN 158 套 1,972 项。候选隔离 PostgreSQL 迁移 12 项及 CLIP HTTP 5 项通过，两项真实编码器用例门控跳过。普通聊天相关改动保留在工作树。 [候选检查](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-album-negative-ios-20261130.jFlm8HNo/local-candidate-check.log>)
 
 #### 2026-11-26 固化 085 发布候选与恢复演练
 

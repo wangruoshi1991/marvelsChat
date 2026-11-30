@@ -10,8 +10,10 @@ import pg from "pg";
 import { createConnectionAdapter } from "../src/db.js";
 import { createMediaRetrievalRepository } from "../src/media-retrieval-repository.js";
 import { createMediaRetrievalUserService } from "../src/media-retrieval-user-service.js";
-import { processMediaRetrievalJob } from "../src/media-retrieval-service.js";
-import { createDescriptorProvenance, createEmbeddingProvenance } from "../src/media-retrieval-provenance.js";
+import { processMediaRetrievalPurgeJob } from "../src/media-retrieval-purge-job.js";
+import { createMediaRetrievalClipRepository } from "../src/media-retrieval-clip-repository.js";
+import { createMediaRetrievalClipVideoRepository } from "../src/media-retrieval-clip-video-repository.js";
+import { createEmbeddingProvenance } from "../src/media-retrieval-provenance.js";
 import { createAlbumAssistantAccessService } from "../src/album-assistant-access-service.js";
 import { setUserAgentAccess } from "../src/repositories.js";
 import { loadMigrationFiles } from "../src/migration-files.js";
@@ -277,10 +279,11 @@ if (integrationEnabled) {
   const albumAccess = (setAccess = setUserAgentAccess) => createAlbumAssistantAccessService({
     withTransaction: albumTransaction,
     getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
+    clipConfig: { userIds: [], allConsented: true },
     setAccess,
   });
 
-  test("album consent, jobs, Agent and thread roll back together if access persistence fails", async () => {
+  test("album consent, indexes, Agent and thread roll back together if access persistence fails", async () => {
     const userId = crypto.randomUUID();
     await insertUser({ id: userId, email: `${userId}@example.invalid`, displayName: userId, aiId: "700001700001" });
     const failingAccess = albumAccess(async (args) => {
@@ -291,7 +294,7 @@ if (integrationEnabled) {
       await assert.rejects(failingAccess({ userId, agent: albumAgent,
         body: { enabled: true, grantedScopes: ["album:read"], albumAIConsentVersion: "media-retrieval-consent-v1" }, idempotencyKey: crypto.randomUUID(),
       }), /injected access persistence failure/);
-      for (const table of ["media_retrieval_profiles", "media_retrieval_jobs", "agent_runs", "user_agents", "chat_threads"]) {
+      for (const table of ["media_retrieval_profiles", "media_retrieval_clip_accounts", "media_retrieval_jobs", "agent_runs", "user_agents", "chat_threads"]) {
         const result = await client.query(`SELECT count(*)::int AS count FROM ${table} WHERE user_id=$1`, [userId]);
         assert.equal(result.rows[0].count, 0, `${table} must roll back`);
       }
@@ -400,7 +403,6 @@ if (integrationEnabled) {
         (id, user_id, agent_run_id, operation, disposition, amount_fen)
         VALUES ($1, $2, $3, 'query-parse', 'estimated', 500000)`, [reservationId, userId, run.id]);
 
-      assert.equal(await repository.canEnqueueMediaRetrievalForUser({ userId }), true);
       const reservation = await repository.reserveProviderBudget({
         userId, agentRunId: run.id, operation: "query-rerank", countUserAction: true,
       });
@@ -425,6 +427,45 @@ if (integrationEnabled) {
         controls.index_requests_enabled, controls.lifecycle, controls.user_daily_request_limit,
         controls.user_monthly_budget_fen, controls.global_daily_budget_fen,
         controls.caption_reserve_fen, controls.embedding_reserve_fen]);
+    }
+  });
+
+  test("the retired worker drains old indexing jobs and recovers expired privacy purges", async () => {
+    const userId = crypto.randomUUID();
+    const assetId = crypto.randomUUID();
+    const repository = createRepository();
+    const oldQueued = crypto.randomUUID();
+    const oldExpired = crypto.randomUUID();
+    const oldInFlight = crypto.randomUUID();
+    const purgeExpired = crypto.randomUUID();
+    await insertUser({ id: userId, email: "retired-index-jobs@example.test", displayName: "Retired Index Jobs", aiId: "727272727272" });
+    try {
+      await client.query(
+        `INSERT INTO station_media_assets
+          (id, user_id, kind, storage_provider, storage_key, status)
+          VALUES ($1, $2, 'video', 'test', 'test/retired-worker.mp4', 'uploaded')`,
+        [assetId, userId],
+      );
+      await client.query(
+        `INSERT INTO media_retrieval_jobs
+          (id, user_id, media_asset_id, job_type, status, content_fingerprint, lease_expires_at)
+          VALUES ($1, $5, $6, 'index', 'queued', repeat('a', 64), NULL),
+          ($2, $5, $6, 'index', 'running', repeat('b', 64), CURRENT_TIMESTAMP - INTERVAL '5 minutes'),
+          ($3, $5, $6, 'index', 'running', repeat('c', 64), CURRENT_TIMESTAMP + INTERVAL '5 minutes'),
+          ($4, $5, NULL, 'purge-user', 'running', NULL, CURRENT_TIMESTAMP - INTERVAL '5 minutes')`,
+        [oldQueued, oldExpired, oldInFlight, purgeExpired, userId, assetId],
+      );
+      await repository.reclaimExpiredMediaRetrievalJobs();
+      const statuses = await client.query("SELECT id, status FROM media_retrieval_jobs WHERE user_id = $1", [userId]);
+      assert.deepEqual(Object.fromEntries(statuses.rows.map(({ id, status }) => [id, status])), {
+        [oldQueued]: "cancelled",
+        [oldExpired]: "cancelled",
+        [oldInFlight]: "running",
+        [purgeExpired]: "queued",
+      });
+      assert.equal((await repository.claimNextMediaRetrievalJob({ workerId: "isolated-retirement-test" })).id, purgeExpired);
+    } finally {
+      await client.query("DELETE FROM users WHERE id = $1", [userId]);
     }
   });
 
@@ -494,7 +535,26 @@ if (integrationEnabled) {
     await client.query("DELETE FROM users WHERE id = ANY($1::char(36)[])", [[userA, userB]]);
   });
 
-  test("real pgvector retrieval is owner-scoped and product purge leaves zero derived residue", async () => {
+  const clipVector = [1, ...Array(511).fill(0)];
+  const clipRepositories = () => {
+    const { query } = createConnectionAdapter(client);
+    const options = { query, withTransaction: albumTransaction, modelRevision: "migration-clips-v1" };
+    return {
+      clipRepository: createMediaRetrievalClipRepository(options),
+      clipVideoRepository: createMediaRetrievalClipVideoRepository(options),
+    };
+  };
+  const seedReadyClip = async ({ userId, assetId, modelRevision = "migration-clips-v1" }) => {
+    await client.query(`INSERT INTO media_retrieval_clip_accounts (user_id, model_revision, state)
+      VALUES ($1, $2, 'active') ON CONFLICT (user_id) DO NOTHING`, [userId, modelRevision]);
+    await client.query(`INSERT INTO media_retrieval_clip_images
+      (user_id, media_asset_id, model_revision, index_epoch, content_revision_at, state, embedding)
+      SELECT asset.user_id, asset.id, $3, profile.index_epoch, asset.content_revision_at, 'ready', $4::vector
+      FROM station_media_assets asset JOIN media_retrieval_profiles profile ON profile.user_id = asset.user_id
+      WHERE asset.user_id = $1 AND asset.id = $2`, [userId, assetId, modelRevision, JSON.stringify(clipVector)]);
+  };
+
+  test("real CLIP vector retrieval is owner-scoped and purge removes only the owner historical derivatives", async () => {
     const userA = "11111111-1111-4111-8111-111111111111";
     const userB = "22222222-2222-4222-8222-222222222222";
     const assetA = "33333333-3333-4333-8333-333333333333";
@@ -528,30 +588,17 @@ if (integrationEnabled) {
     });
 
     const repository = createRepository();
-    const hits = await repository.searchMediaRetrievalSegments({
-      userId: userA,
-      vector: Array.from({ length: 1024 }, () => 0.1),
-      embeddingProvenance: testEmbeddingProvenance,
-      limit: 20,
-    });
-    assert.deepEqual(hits.map((hit) => hit.mediaAssetId), [assetA]);
+    const { clipRepository } = clipRepositories();
+    await seedReadyClip({ userId: userA, assetId: assetA });
+    await seedReadyClip({ userId: userB, assetId: assetB });
+    const hits = await clipRepository.searchImageSegments({ userId: userA, vector: clipVector, limit: 20 });
+    assert.equal(hits.state, "ready");
+    assert.deepEqual(hits.candidates.map(hit => hit.mediaAssetId), [assetA]);
     const sources = await repository.getMediaRetrievalVisualSources({ userId: userA, mediaAssetIds: [assetA, assetB], indexEpoch: 1 });
     assert.deepEqual(sources.map(source => source.id), [assetA]);
     assert.equal(sources[0].userId, userA);
-    assert.equal(sources[0].contentRevisionAt, hits[0].contentRevisionAt);
+    assert.equal(sources[0].contentRevisionAt, hits.candidates[0].contentRevisionAt);
     assert.deepEqual(await repository.getMediaRetrievalVisualSources({ userId: userA, mediaAssetIds: [assetA], indexEpoch: 2 }), []);
-    await assert.rejects(repository.searchMediaRetrievalSegments({ userId: userA, lexicalTerms: ["yellow"] }), /not supported/);
-    for (const mismatch of [
-      { configurationHash: "c".repeat(64) }, { modelId: "different-model" },
-      { modelVersion: "different-version" }, { normalization: "different-normalization" },
-    ]) {
-      assert.deepEqual(await repository.searchMediaRetrievalSegments({ userId: userA,
-        vector: Array.from({ length: 1024 }, () => 0.1),
-        embeddingProvenance: { ...testEmbeddingProvenance, ...mismatch } }), []);
-    }
-    await client.query("UPDATE media_retrieval_segments SET embedding_provenance = NULL WHERE media_asset_id = $1", [assetA]);
-    assert.deepEqual(await repository.searchMediaRetrievalSegments({ userId: userA,
-      vector: Array.from({ length: 1024 }, () => 0.1), embeddingProvenance: testEmbeddingProvenance }), []);
 
     await assert.rejects(
       insertReadySegment({
@@ -599,165 +646,74 @@ if (integrationEnabled) {
     }
   });
 
-  test("index coverage identifies current content by fingerprint despite earlier transaction timestamps", async () => {
+  test("CLIP index coverage rejects stale model, content and consent generations", async () => {
     const userId = crypto.randomUUID();
     const assetId = crypto.randomUUID();
     const repository = createRepository();
-    const transactionClient = await client.connect();
-    let transactionOpen = false;
-    try {
-      await insertUser({ id: userId, email: `${userId}@example.test`, displayName: "Fingerprint Race", aiId: "727272727272" });
-      await insertAsset({ id: assetId, userId, caption: "isolated transaction fixture" });
-      await client.query(`INSERT INTO media_retrieval_profiles (user_id, consent_version, consent_granted_at, index_state)
-        VALUES ($1, 'media-retrieval-consent-v1', CURRENT_TIMESTAMP, 'enabled')`, [userId]);
-      const oldAsset = (await client.query("SELECT * FROM station_media_assets WHERE id = $1", [assetId])).rows[0];
-      await transactionClient.query("BEGIN");
-      transactionOpen = true;
-      await transactionClient.query("SELECT CURRENT_TIMESTAMP");
-      await client.query("UPDATE station_media_assets SET storage_key = $1 WHERE id = $2", ['test/当前"内容"😀.jpg', assetId]);
-      const connection = createConnectionAdapter(transactionClient);
-      const transactionRepository = createMediaRetrievalRepository({ query: connection.query, withTransaction: work => work(connection) });
-      const queued = await transactionRepository.enqueueAssetIndexJob({ userId, mediaAssetId: assetId });
-      const timestamps = await transactionClient.query(`SELECT job.created_at < asset.content_revision_at AS transaction_predates_content
-        FROM media_retrieval_jobs job JOIN station_media_assets asset ON asset.id = job.media_asset_id WHERE job.id = $1`, [queued.job.id]);
-      assert.equal(timestamps.rows[0].transaction_predates_content, true, "real queued job inherits the older transaction timestamp");
-      await transactionClient.query("COMMIT");
-      transactionOpen = false;
-      assert.deepEqual((await repository.getMediaRetrievalStatusForUser({ userId })).jobs, { queued: 1 });
-
-      await client.query("UPDATE media_retrieval_jobs SET status = 'failed' WHERE id = $1", [queued.job.id]);
-      const staleJobId = crypto.randomUUID();
-      await client.query(`INSERT INTO media_retrieval_jobs
-        (id, user_id, media_asset_id, job_type, status, content_fingerprint, profile_epoch)
-        VALUES ($1, $2, $3, 'index', 'queued', $4, 1)`, [staleJobId, userId, assetId, fingerprintAsset(oldAsset)]);
-      const staleTimestamps = await client.query(`SELECT job.created_at > asset.content_revision_at AS job_postdates_content
-        FROM media_retrieval_jobs job JOIN station_media_assets asset ON asset.id = job.media_asset_id WHERE job.id = $1`, [staleJobId]);
-      assert.equal(staleTimestamps.rows[0].job_postdates_content, true);
-      assert.deepEqual((await repository.getMediaRetrievalStatusForUser({ userId })).jobs, { failed: 1 }, "a new timestamp cannot make an old fingerprint current");
-      await insertReadySegment({ id: crypto.randomUUID(), userId, assetId, fingerprint: fingerprintAsset(oldAsset), vectorValue: 0.1 });
-      assert.deepEqual((await repository.getMediaRetrievalStatusForUser({ userId })).jobs, { failed: 1 }, "a fresh segment timestamp cannot make an old fingerprint current");
-    } finally {
-      if (transactionOpen) await transactionClient.query("ROLLBACK");
-      transactionClient.release();
-      await client.query("DELETE FROM users WHERE id = $1", [userId]);
-    }
-  });
-
-  test("index coverage counts actual current work and never treats terminal or missing jobs as pending", async () => {
-    const userId = crypto.randomUUID();
-    const assetId = crypto.randomUUID();
-    const repository = createRepository();
-    const service = createMediaRetrievalUserService({ repository });
+    const dependencies = clipRepositories();
+    const service = createMediaRetrievalUserService({ repository, ...dependencies, clipUserIds: [userId] });
     const coverage = async () => {
-      const { indexedAssets, skippedAssets, totalAssets } = (await service.getMediaRetrievalStatus({ userId })).backfill;
-      return { indexedAssets, skippedAssets, totalAssets };
-    };
-    const currentFingerprint = async () => fingerprintAsset((await client.query("SELECT * FROM station_media_assets WHERE id = $1", [assetId])).rows[0]);
-    const insertJob = async (status, { epoch = 1, fingerprint = null, processingVersion = "coverage-test" } = {}) => {
-      const id = crypto.randomUUID();
-      await client.query(`INSERT INTO media_retrieval_jobs
-        (id, user_id, media_asset_id, job_type, status, content_fingerprint, profile_epoch, processing_version)
-        VALUES ($1, $2, $3, 'index', $4, $5, $6, $7)`,
-      [id, userId, assetId, status, fingerprint ?? await currentFingerprint(), epoch, processingVersion]);
-      return id;
+      const { lifecycleStatus, indexedAssets, skippedAssets, totalAssets } =
+        (await service.getMediaRetrievalStatus({ userId, kind: "image" })).backfill;
+      return { lifecycleStatus, indexedAssets, skippedAssets, totalAssets };
     };
     try {
       await insertUser({ id: userId, email: `${userId}@example.test`, displayName: "Coverage Test", aiId: "717171717171" });
       await insertAsset({ id: assetId, userId, caption: "isolated coverage fixture" });
-      await client.query(`INSERT INTO media_retrieval_profiles (user_id, consent_version, consent_granted_at, index_state)
-        VALUES ($1, 'media-retrieval-consent-v1', CURRENT_TIMESTAMP, 'enabled')`, [userId]);
-      const unavailable = { indexedAssets: 0, skippedAssets: 1, totalAssets: 1 };
-      assert.deepEqual(await coverage(), unavailable, "no index job is not work in progress");
-      for (const status of ["failed", "blocked", "cancelled", "succeeded"]) {
-        await insertJob(status);
-        assert.deepEqual(await coverage(), unavailable, `${status} without a usable segment is unavailable`);
-        await client.query("DELETE FROM media_retrieval_jobs WHERE user_id = $1", [userId]);
-      }
-      const stale = await insertJob("queued", { fingerprint: "a".repeat(64) });
-      assert.deepEqual(await coverage(), unavailable, "an older-content job cannot process current content");
-      await client.query("DELETE FROM media_retrieval_jobs WHERE id = $1", [stale]);
-      const oldEpoch = await insertJob("queued", { epoch: 0 });
-      assert.deepEqual(await coverage(), unavailable, "a revoked-epoch job is not current work");
-      await client.query("DELETE FROM media_retrieval_jobs WHERE id = $1", [oldEpoch]);
+      await repository.enableMediaRetrievalProfile({ userId, consentVersion: "media-retrieval-consent-v1" });
+      await seedReadyClip({ userId, assetId, modelRevision: "outdated-migration-model" });
+      const pending = { lifecycleStatus: "running", indexedAssets: 0, skippedAssets: 0, totalAssets: 1 };
+      assert.deepEqual(await coverage(), pending, "a different model does not cover current media");
+      await dependencies.clipRepository.startBackfill({ userId });
+      await seedReadyClip({ userId, assetId });
+      await client.query("UPDATE media_retrieval_clip_accounts SET state = 'active' WHERE user_id = $1", [userId]);
+      assert.deepEqual(await coverage(), { ...pending, lifecycleStatus: "succeeded", indexedAssets: 1 });
 
-      const active = await insertJob("queued");
-      await insertJob("failed", { processingVersion: "older-failure" });
-      assert.deepEqual(await coverage(), { indexedAssets: 0, skippedAssets: 0, totalAssets: 1 }, "an active job wins over later failure history");
-      await client.query("UPDATE media_retrieval_jobs SET status = 'running' WHERE id = $1", [active]);
-      assert.deepEqual(await coverage(), { indexedAssets: 0, skippedAssets: 0, totalAssets: 1 });
-      await client.query("UPDATE media_retrieval_jobs SET status = 'failed' WHERE id = $1", [active]);
-      assert.deepEqual(await coverage(), unavailable, "finishing with a failure removes the pending count");
-
-      await insertReadySegment({ id: crypto.randomUUID(), userId, assetId, fingerprint: await currentFingerprint(), vectorValue: 0.1 });
-      await insertAsset({ id: crypto.randomUUID(), userId, caption: "unprocessed fixture" });
-      assert.deepEqual(await coverage(), { indexedAssets: 1, skippedAssets: 1, totalAssets: 2 }, "ready media remain searchable alongside unavailable media");
-      await client.query("UPDATE station_media_assets SET storage_key = 'test/coverage-replaced.jpg' WHERE id = $1", [assetId]);
-      assert.deepEqual(await coverage(), { indexedAssets: 0, skippedAssets: 2, totalAssets: 2 }, "stale ready segments and terminal jobs do not imply active indexing");
+      await client.query("UPDATE station_media_assets SET storage_key = $1 WHERE id = $2", ['test/当前"内容"😀.jpg', assetId]);
+      assert.deepEqual(await coverage(), pending, "changing the original makes prior coverage stale");
+      await seedReadyClip({ userId, assetId });
+      await client.query("UPDATE media_retrieval_clip_images SET index_epoch = index_epoch + 1 WHERE user_id = $1", [userId]);
+      assert.deepEqual(await coverage(), pending, "a mismatched index generation cannot cover current consent");
+      await client.query(`UPDATE media_retrieval_clip_images SET index_epoch = index_epoch - 1,
+        state = 'failed', embedding = NULL WHERE user_id = $1`, [userId]);
+      assert.deepEqual(await coverage(), { ...pending, skippedAssets: 1 }, "a failed current index is disclosed");
     } finally {
       await client.query("DELETE FROM users WHERE id = $1", [userId]);
     }
   });
 
-  test("real product lifecycle indexes, searches, replays, tracks live assets and purges without external calls", async () => {
-    const userId = "10101010-1010-4010-8010-101010101010";
-    const otherUserId = "20202020-2020-4020-8020-202020202020";
-    const assetId = "30303030-3030-4030-8030-303030303030";
-    const otherAssetId = "40404040-4040-4040-8040-404040404040";
-    const workerId = "synthetic-product-integration";
+  test("real CLIP lifecycle indexes, replays, fences replaced assets and purges without external calls", async () => {
+    const userId = crypto.randomUUID(), otherUserId = crypto.randomUUID();
+    const assetId = crypto.randomUUID(), otherAssetId = crypto.randomUUID();
+    const albumId = crypto.randomUUID();
+    const workerId = "synthetic-clip-migration";
     const calls = [];
-    const vector = Array.from({ length: 1024 }, () => 0.1);
     const repository = createRepository();
-    const provenance = {
-      descriptorProvenance: createDescriptorProvenance({
-        modelId: "synthetic-caption", modelVersion: "1", configuration: { mode: "test-only" },
-      }),
-      embeddingProvenance: createEmbeddingProvenance({
-        modelId: "synthetic-embedding", modelVersion: "1", dimension: 1024,
-        normalization: "provider-native-dense-v1", configuration: { mode: "test-only" },
-      }),
-    };
-    const provider = {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: () => provenance,
-      describeImage: async () => {
-        calls.push("describe");
-        return { summary: "yellow dress on a beach", clothing: [{ type: "dress", color: "yellow" }],
-          scene: ["beach"], actions: [], objects: [], ocrText: [], qualitySignals: [] };
-      },
-      embedImage: async () => { calls.push("image-embedding"); return vector; },
-      parseRetrievalQuery: async ({ query }) => {
-        calls.push("parse");
-        return { spans: [{ text: query, role: "visual" }], parseConfidence: "high" };
-      },
-      embedText: async () => { calls.push("text-embedding"); return vector; },
-      rerankMediaCandidates: async ({ candidates }) => {
-        calls.push("rerank");
-        return candidates.map((candidate) => ({ ...candidate, matchReasons: ["semantic-match"], score: 0.8,
-          constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }] }));
-      },
-    };
+    const dependencies = clipRepositories();
+    const { clipRepository } = dependencies;
     const service = createMediaRetrievalUserService({
-      repository, provider,
+      repository, ...dependencies, clipUserIds: [userId, otherUserId],
       resolveCandidateVisuals: resolveTestCandidateVisuals,
       getRuntimeStatus: async () => ({
         routeEligibility: { canRouteNewRun: true },
         publicAvailability: { state: "available", canStartRun: true, reasonCodes: [] },
       }),
+      clipProvider: {
+        parseRetrievalQuery: async ({ query }) => {
+          calls.push("parse");
+          return { spans: [{ text: query, role: "visual" }], parseConfidence: "high" };
+        },
+        embedText: async () => { calls.push("local-embedding"); return clipVector; },
+        rerankMediaCandidates: async ({ candidates, visualConstraints }) => {
+          calls.push("rerank");
+          return candidates.map(candidate => ({ ...candidate, matchReasons: ["semantic-match"], score: 0.8,
+            constraintEvidence: visualConstraints.map((_, constraintIndex) => ({
+              constraintIndex, citations: [{ field: "image", itemIndex: 0 }],
+            })) }));
+        },
+      },
     });
-    const media = {
-      loadOwnedMediaBytes: async () => ({ bytes: Buffer.from("synthetic-image"), mimeType: "image/jpeg" }),
-      normalizeImageForProvider: async () => ({ bytes: Buffer.from("synthetic-normalized"), mimeType: "image/webp" }),
-      createEphemeralProviderUrl: async () => ({ url: "https://synthetic.invalid/image.webp", cleanup: async () => {} }),
-      purgeTemporaryForUser: async () => ({ residueCount: 0 }),
-    };
-    const processNext = async () => {
-      const job = await repository.claimNextMediaRetrievalJob({ workerId });
-      assert.ok(job);
-      const outcome = await processMediaRetrievalJob({ job, repository, provider, media, workerId });
-      assert.equal(outcome.status, "succeeded");
-      return job;
-    };
-
+    const scope = { workerId, userIds: [userId] };
     const controls = (await client.query("SELECT * FROM media_retrieval_operator_controls WHERE id = TRUE")).rows[0];
     try {
       await client.query(`UPDATE media_retrieval_operator_controls SET
@@ -769,112 +725,84 @@ if (integrationEnabled) {
       await insertUser({ id: otherUserId, email: "lifecycle-b@example.test", displayName: "Lifecycle B", aiId: "202020202020" });
       await insertAsset({ id: assetId, userId, caption: "yellow dress on a beach" });
       await insertAsset({ id: otherAssetId, userId: otherUserId, caption: "yellow dress on a beach" });
-      await client.query(`INSERT INTO media_retrieval_profiles (user_id, consent_version, consent_granted_at, index_state)
-        VALUES ($1, 'media-retrieval-consent-v1', CURRENT_TIMESTAMP, 'enabled')`, [otherUserId]);
-      await insertReadySegment({ id: "50505050-5050-4050-8050-505050505050", userId: otherUserId,
-        assetId: otherAssetId, fingerprint: "e".repeat(64), vectorValue: 0.1 });
+      await repository.enableMediaRetrievalProfile({ userId: otherUserId, consentVersion: "media-retrieval-consent-v1" });
+      await seedReadyClip({ userId: otherUserId, assetId: otherAssetId });
 
       const enabled = await service.enableMediaRetrieval({ userId,
         consentVersion: "media-retrieval-consent-v1", idempotencyKey: "lifecycle-enable-0001" });
-      assert.equal(enabled.lifecycleStatus, "queued");
+      assert.equal(enabled.lifecycleStatus, "succeeded");
+      assert.equal((await service.getMediaRetrievalStatus({ userId })).backfill.lifecycleStatus, "running");
       const epoch = (await repository.getMediaRetrievalProfile({ userId })).indexEpoch;
       await repository.enableMediaRetrievalProfile({ userId, consentVersion: "media-retrieval-consent-v1" });
       assert.equal((await repository.getMediaRetrievalProfile({ userId })).indexEpoch, epoch);
-      await processNext();
-      const indexed = await service.getMediaRetrievalStatus({ userId });
-      assert.deepEqual(indexed.backfill, { agentRunId: enabled.agentRunId,
-        lifecycleStatus: "succeeded", indexedAssets: 1, skippedAssets: 0, totalAssets: 1 });
 
-      const searchInput = { userId, query: "yellow dress on a beach", idempotencyKey: "lifecycle-search-0001" };
+      const claims = await Promise.all(Array.from({ length: 3 }, () => clipRepository.claimNextImage(scope)));
+      const [job] = claims.filter(Boolean);
+      assert.equal(claims.filter(Boolean).length, 1);
+      assert.equal(job.mediaAssetId, assetId);
+      assert.equal(await clipRepository.completeImage({ job, vector: clipVector }), true);
+      assert.equal((await clipRepository.activateAccount({ userId, requireVideos: true })).state, "active");
+      assert.deepEqual((await service.getMediaRetrievalStatus({ userId })).backfill, {
+        agentRunId: null, lifecycleStatus: "succeeded", indexedAssets: 1, skippedAssets: 0, totalAssets: 1,
+      });
+
+      const searchInput = { userId, query: "yellow dress on a beach", kind: "image", idempotencyKey: "lifecycle-search-0001" };
       const found = await service.searchMediaRetrieval(searchInput);
-      assert.deepEqual(found.results.map((item) => item.mediaAssetId), [assetId]);
+      assert.deepEqual(found.results.map(item => item.mediaAssetId), [assetId]);
       assert.deepEqual(await service.searchMediaRetrieval(searchInput), found);
-      assert.deepEqual(calls, ["describe", "image-embedding", "parse", "text-embedding", "rerank"]);
-      const originalRevision = (await client.query("SELECT content_revision_at FROM station_media_assets WHERE id = $1", [assetId])).rows[0].content_revision_at;
-      const albumId = "60606060-6060-4060-8060-606060606060";
-      await client.query("INSERT INTO station_albums (id, user_id, title) VALUES ($1, $2, 'Synthetic album')", [albumId, userId]);
-      await client.query("UPDATE station_media_assets SET album_id = $1 WHERE id = $2", [albumId, assetId]);
-      await client.query("UPDATE station_media_assets SET caption = 'a new description', tags = '[\"summer\"]' WHERE id = $1", [assetId]);
-      const revisionAfterEdit = (await client.query("SELECT content_revision_at FROM station_media_assets WHERE id = $1", [assetId])).rows[0].content_revision_at;
-      assert.equal(revisionAfterEdit.toISOString(), originalRevision.toISOString(), "metadata edits preserve content revision");
-      const repeated = await repository.enqueueAssetIndexJob({ userId, mediaAssetId: assetId, source: "upload" });
-      assert.equal(repeated.reused, true, "repeated upload completion reuses the ready index");
-      const concurrent = await Promise.all(Array.from({ length: 3 }, () => repository.enqueueAssetIndexJob({ userId, mediaAssetId: assetId, source: "upload" })));
-      assert.ok(concurrent.every(result => result.reused && result.job.id === repeated.job.id), "concurrent notifications reuse one index job");
-      const completedReplay = await service.enqueueUploadedMediaAsset({ userId, mediaAssetId: assetId });
-      assert.equal(completedReplay.agentRunId, enabled.agentRunId);
-      assert.equal(completedReplay.lifecycleStatus, "succeeded");
-      assert.equal(completedReplay.reused, true);
-      assert.equal((await repository.searchMediaRetrievalSegments({ userId, vector, embeddingProvenance: provenance.embeddingProvenance, albumId })).length, 1, "album moves change the query scope without new embedding calls");
-      assert.equal((await repository.getMediaRetrievalSearchResponse({ userId, agentRunId: found.agentRunId })).results.length, 1, "metadata edits preserve existing result references");
-      assert.equal((await repository.claimNextMediaRetrievalJob({ workerId: "duplicate-probe" })), null, "no duplicate model job");
+      assert.deepEqual(calls, ["parse", "local-embedding", "rerank"]);
       await assert.rejects(service.getAgentRunEvents({ userId: otherUserId,
-        agentRunId: found.agentRunId, afterSequence: 0 }), (error) => error.code === "run_not_found");
+        agentRunId: found.agentRunId, afterSequence: 0 }), { code: "run_not_found" });
+
+      const originalRevision = (await client.query("SELECT content_revision_at FROM station_media_assets WHERE id = $1", [assetId])).rows[0].content_revision_at;
+      await client.query("INSERT INTO station_albums (id, user_id, title) VALUES ($1, $2, 'Synthetic album')", [albumId, userId]);
+      await client.query("UPDATE station_media_assets SET album_id = $1, caption = 'updated caption' WHERE id = $2", [albumId, assetId]);
+      const revised = (await client.query("SELECT content_revision_at FROM station_media_assets WHERE id = $1", [assetId])).rows[0].content_revision_at;
+      assert.equal(revised.toISOString(), originalRevision.toISOString());
+      assert.deepEqual((await clipRepository.searchImageSegments({ userId, vector: clipVector, albumId }))
+        .candidates.map(item => item.mediaAssetId), [assetId]);
+      assert.deepEqual(await service.enqueueUploadedMediaAsset({ userId, kind: "image" }),
+        { queued: true, method: "chinese-clip-image-v1" });
+      assert.equal(await clipRepository.claimNextImage(scope), null);
 
       const reindex = await service.requestMediaRetrievalReindex({ userId, scope: "all",
         mediaAssetIds: [], idempotencyKey: "lifecycle-reindex-0001" });
-      for (let index = 0; index < 14; index += 1) {
-        const { run } = await repository.createOrGetMediaRetrievalRun({ userId, runType: "media-search" });
-        await repository.transitionMediaRetrievalRun({ userId, agentRunId: run.id,
-          lifecycleStatus: "succeeded", eventType: "completed" });
-      }
-      const rebuilding = await service.getMediaRetrievalStatus({ userId });
-      assert.equal(rebuilding.backfill.agentRunId, reindex.agentRunId);
-      assert.equal(rebuilding.backfill.lifecycleStatus, "queued");
-      assert.equal(rebuilding.backfill.totalAssets, 1);
-      assert.equal(rebuilding.backfill.indexedAssets, 1);
-      await processNext();
-      assert.equal((await service.getMediaRetrievalStatus({ userId })).backfill.totalAssets, 1);
+      assert.equal(reindex.lifecycleStatus, "succeeded");
+      assert.equal(await clipRepository.claimNextImage(scope), null, "reindex preserves valid vectors");
       await client.query("UPDATE station_media_assets SET storage_key = 'test/replaced-image.jpg' WHERE id = $1", [assetId]);
-      assert.deepEqual((await repository.getMediaRetrievalSearchResponse({ userId, agentRunId: found.agentRunId })).results, [], "replacing the original file invalidates earlier conversation result references");
-      const replacement = await Promise.all(Array.from({ length: 3 }, () => service.enqueueUploadedMediaAsset({ userId, mediaAssetId: assetId })));
-      assert.equal(replacement.filter(result => !result.reused).length, 1);
-      assert.ok(replacement.every(result => result.agentRunId === replacement[0].agentRunId && result.jobId === replacement[0].jobId));
-      assert.notEqual(replacement[0].agentRunId, completedReplay.agentRunId);
-      const eventResult = await service.getAgentRunEvents({ userId, agentRunId: replacement[0].agentRunId, afterSequence: 0 });
-      assert.deepEqual(eventResult.events.map(event => [event.sequence, event.eventType]), [[1, "accepted"], [2, "queued"]]);
-      const callsBeforeReplacement = calls.length;
-      await processNext();
-      const replacementReplay = await service.enqueueUploadedMediaAsset({ userId, mediaAssetId: assetId });
-      assert.equal(replacementReplay.agentRunId, replacement[0].agentRunId);
-      assert.equal(replacementReplay.lifecycleStatus, "succeeded");
-      assert.equal(calls.length, callsBeforeReplacement + 2);
-      await client.query("UPDATE station_media_assets SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP WHERE id = $1", [assetId]);
-      assert.equal((await service.enqueueUploadedMediaAsset({ userId, mediaAssetId: assetId })).queued, false);
-      const orphanRuns = await client.query(`SELECT id FROM agent_runs r WHERE user_id = $1 AND run_type = 'media-index'
-        AND input_summary ->> 'source' = 'upload' AND NOT EXISTS (SELECT 1 FROM media_retrieval_jobs j WHERE j.agent_run_id = r.id)`, [userId]);
-      assert.deepEqual(orphanRuns.rows, []);
-      const pendingAssetId = "61616161-6161-4161-8161-616161616161";
-      await insertAsset({ id: pendingAssetId, userId, caption: "queued upload" });
-      const pendingUpload = await service.enqueueUploadedMediaAsset({ userId, mediaAssetId: pendingAssetId });
-      assert.equal(pendingUpload.lifecycleStatus, "queued");
-      await client.query("UPDATE station_media_assets SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP WHERE id = $1", [pendingAssetId]);
-      const deletedUpload = await service.getAgentRunEvents({ userId, agentRunId: pendingUpload.agentRunId, afterSequence: 0 });
-      assert.equal(deletedUpload.run.lifecycleStatus, "cancelled");
-      assert.equal(deletedUpload.run.failureCode, "asset_not_indexable");
-      assert.deepEqual(deletedUpload.events.map(event => [event.sequence, event.eventType]), [
-        [1, "accepted"], [2, "queued"], [3, "upload-asset-deleted"],
-      ]);
-      assert.equal(Number((await client.query("SELECT COUNT(*) AS n FROM media_retrieval_segments WHERE media_asset_id = $1", [assetId])).rows[0].n), 0);
-      assert.equal(Number((await client.query("SELECT COUNT(*) AS n FROM media_retrieval_segment_staging WHERE media_asset_id = $1", [assetId])).rows[0].n), 0);
-      assert.deepEqual((await repository.getMediaRetrievalSearchResponse({ userId, agentRunId: found.agentRunId })).results, [], "deleted media is scrubbed from persisted search results");
+      assert.deepEqual((await repository.getMediaRetrievalSearchResponse({ userId, agentRunId: found.agentRunId })).results, []);
+      assert.equal(await clipRepository.completeImage({ job, vector: clipVector }), false);
+      const replacement = await clipRepository.claimNextImage(scope);
+      assert.equal(replacement.mediaAssetId, assetId);
+      assert.equal(await clipRepository.completeImage({ job: replacement, vector: clipVector }), true);
 
+      const pendingAssetId = crypto.randomUUID();
+      await insertAsset({ id: pendingAssetId, userId, caption: "queued upload" });
+      const pendingJob = await clipRepository.claimNextImage(scope);
+      assert.equal(pendingJob.mediaAssetId, pendingAssetId);
+      await client.query("UPDATE station_media_assets SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP WHERE id = $1", [pendingAssetId]);
+      assert.equal(await clipRepository.completeImage({ job: pendingJob, vector: clipVector }), false);
+      const legacyJobs = await client.query(`SELECT id FROM media_retrieval_jobs WHERE user_id = $1 AND job_type = 'index'`, [userId]);
+      assert.deepEqual(legacyJobs.rows, []);
+
+      await insertReadySegment({ id: crypto.randomUUID(), userId, assetId, fingerprint: "e".repeat(64), vectorValue: 0.1 });
       const purge = await service.deleteMediaRetrievalIndex({ userId, idempotencyKey: "lifecycle-purge-0001" });
-      await assert.rejects(repository.enableMediaRetrievalProfile({ userId,
-        consentVersion: "media-retrieval-consent-v1" }), (error) => error.code === "retrieval_purge_incomplete");
-      const hidden = await repository.searchMediaRetrievalSegments({ userId, vector, embeddingProvenance: testEmbeddingProvenance });
-      assert.deepEqual(hidden, [], "revocation hides ready segments even before physical cleanup");
-      const pending = await service.getMediaRetrievalStatus({ userId });
-      assert.equal(pending.enabled, false);
-      assert.equal(pending.backfill.indexedAssets, 0);
-      await processNext();
+      await assert.rejects(repository.enableMediaRetrievalProfile({ userId, consentVersion: "media-retrieval-consent-v1" }),
+        { code: "retrieval_purge_incomplete" });
+      const status = await service.getMediaRetrievalStatus({ userId });
+      assert.equal(status.enabled, false);
+      assert.equal(status.backfill.indexedAssets, 0);
+      const purgeJob = await repository.claimNextMediaRetrievalJob({ workerId });
+      assert.equal(purgeJob.agentRunId, purge.agentRunId);
+      assert.equal((await processMediaRetrievalPurgeJob({ job: purgeJob, repository, workerId })).status, "succeeded");
       const purged = await service.getAgentRunEvents({ userId, agentRunId: purge.agentRunId, afterSequence: 0 });
       assert.equal(purged.run.lifecycleStatus, "succeeded");
       assert.ok(purged.events.length > 0);
       assert.ok(purged.events.every((event, index) => index === 0 || event.sequence > purged.events[index - 1].sequence));
-      const residue = await client.query(`SELECT COUNT(*)::int AS total FROM media_retrieval_segments WHERE user_id = $1`, [userId]);
+      const residue = await client.query("SELECT COUNT(*)::int AS total FROM media_retrieval_segments WHERE user_id = $1", [userId]);
       assert.equal(residue.rows[0].total, 0);
-      assert.equal((await repository.searchMediaRetrievalSegments({ userId: otherUserId, vector, embeddingProvenance: testEmbeddingProvenance })).length, 1);
+      assert.deepEqual((await clipRepository.searchImageSegments({ userId: otherUserId, vector: clipVector }))
+        .candidates.map(item => item.mediaAssetId), [otherAssetId]);
     } finally {
       await client.query("DELETE FROM agent_runs WHERE user_id = ANY($1::char(36)[])", [[userId, otherUserId]]);
       await client.query("DELETE FROM users WHERE id = ANY($1::char(36)[])", [[userId, otherUserId]]);
@@ -888,6 +816,7 @@ if (integrationEnabled) {
         controls.caption_reserve_fen, controls.embedding_reserve_fen]);
     }
   });
+
   test("real search transactions reject revoked consent, stale epochs and another owner's run", async () => {
     const userId = "70707070-7070-4070-8070-707070707070";
     const otherUserId = "80808080-8080-4080-8080-808080808080";

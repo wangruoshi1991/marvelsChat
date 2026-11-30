@@ -37,12 +37,11 @@ test("deployment keeps the product worker independent and Provider dispatch disa
   assert.match(compose, /media-retrieval-worker:[\s\S]*restart: ["']on-failure:5["']/);
 
   for (const envFile of [backendEnv, productionEnv]) {
-    assert.match(envFile, /^MEDIA_RETRIEVAL_ENABLED=$/m);
-    assert.match(envFile, /^MEDIA_RETRIEVAL_PROVIDER_CALLS_ENABLED=$/m);
-    assert.match(envFile, /^MEDIA_RETRIEVAL_DASHSCOPE_API_KEY=$/m);
-    assert.match(envFile, /^MEDIA_RETRIEVAL_CAPTION_MODEL_VERSION=$/m);
-    assert.match(envFile, /^MEDIA_RETRIEVAL_EMBEDDING_MODEL_VERSION=$/m);
-    assert.match(envFile, /^MEDIA_RETRIEVAL_EMBEDDING_NORMALIZATION=$/m);
-    assert.doesNotMatch(envFile, /MEDIA_RETRIEVAL_DASHSCOPE_API_KEY=\S+/);
+    assert.match(envFile, /^MEDIA_RETRIEVAL_ENABLED=false$/m);
+    assert.match(envFile, /^MEDIA_RETRIEVAL_PROVIDER_CALLS_ENABLED=false$/m);
+    assert.match(envFile, /^MEDIA_RETRIEVAL_BACKEND=chinese-clip$/m);
+    assert.match(envFile, /^MEDIA_RETRIEVAL_CLIP_BASE_URL=$/m);
+    assert.match(envFile, /^MEDIA_RETRIEVAL_CLIP_ALL_CONSENTED=false$/m);
+    assert.doesNotMatch(envFile, /^MEDIA_RETRIEVAL_(DASHSCOPE|CAPTION|EMBEDDING)_/m);
   }
 });

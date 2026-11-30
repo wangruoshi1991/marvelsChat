@@ -101,22 +101,48 @@ export const projectMediaRetrievalRerankedCandidates = (values, candidates, visu
 };
 
 // Every batch must be authorized and accounted for by the caller. Failure of
-// any batch rejects the search; earlier batches cannot become partial success.
-export async function rerankMediaRetrievalVisualCandidates({ candidates, visualConstraints, invoke }) {
-  if (!Array.isArray(candidates) || candidates.length > 20 || typeof invoke !== "function") {
+// any attempted batch rejects the search. A result limit stops after enough
+// distinct assets have passed verification in the input recall order.
+export async function rerankMediaRetrievalVisualCandidates({
+  candidates, visualConstraints, invoke, resultLimit = null, resolveBatch = null,
+}) {
+  if (!Array.isArray(candidates) || candidates.length > 20 || typeof invoke !== "function" ||
+    (resolveBatch !== null && typeof resolveBatch !== "function") ||
+    (resultLimit !== null && (!Number.isInteger(resultLimit) || resultLimit < 1 || resultLimit > 20))) {
     throw new TypeError("Invalid retrieval visual reranking request.");
   }
   const results = [];
+  const confirmedIds = resultLimit === null ? null : new Set();
+  const failVerification = () => {
+    const error = new Error("Retrieval visual evidence failed verification.");
+    error.code = "retrieval_policy_unverifiable";
+    throw error;
+  };
   for (let offset = 0; offset < candidates.length; offset += MEDIA_RETRIEVAL_LIMITS.rerankBatchSize) {
     const batch = candidates.slice(offset, offset + MEDIA_RETRIEVAL_LIMITS.rerankBatchSize);
-    const values = await invoke(batch);
-    const verified = projectMediaRetrievalRerankedCandidates(values, batch, visualConstraints);
-    if (!verified) {
-      const error = new Error("Retrieval visual evidence failed verification.");
-      error.code = "retrieval_policy_unverifiable";
-      throw error;
+    let resolvedBatch = batch;
+    let callContext;
+    if (resolveBatch) {
+      const resolved = await resolveBatch(batch.map(candidate => ({ ...candidate })));
+      if (!Array.isArray(resolved?.candidates) || resolved.candidates.length !== batch.length ||
+        typeof resolved.assertCurrent !== "function" ||
+        resolved.candidates.some((candidate, index) =>
+          !candidate || !batch[index] || frameKeyFor(candidate) !== frameKeyFor(batch[index]) ||
+          candidate.contentRevisionAt !== batch[index].contentRevisionAt || candidate.kind !== batch[index].kind)) {
+        failVerification();
+      }
+      resolvedBatch = resolved.candidates;
+      try { projectMediaRetrievalRerankCandidates(resolvedBatch); } catch { failVerification(); }
+      callContext = { assertCurrent: resolved.assertCurrent };
     }
+    const values = resolveBatch ? await invoke(resolvedBatch, callContext) : await invoke(batch);
+    const verified = projectMediaRetrievalRerankedCandidates(values, resolvedBatch, visualConstraints);
+    if (!verified) failVerification();
     results.push(...verified);
+    if (confirmedIds) {
+      for (const item of verified) confirmedIds.add(item.mediaAssetId);
+      if (confirmedIds.size >= resultLimit) return bestPerAsset(results).slice(0, resultLimit);
+    }
   }
   return bestPerAsset(results);
 }

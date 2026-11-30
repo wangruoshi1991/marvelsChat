@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { createAITaskRunner, taskFailure } from "../src/ai-task-runner.js";
 import { buildSiteDraftResponse } from "../src/site-builder-service.js";
 
@@ -167,6 +168,8 @@ test("a timed-out renewal is cancelled and does not start another renewal for th
   const execution = new Promise(resolve => { releaseExecution = resolve; });
   const signals = [];
   const errors = [];
+  let observeTimeout;
+  const timedOut = new Promise(resolve => { observeTimeout = resolve; });
   const runner = createAITaskRunner({ heartbeatMs: 5, heartbeatTimeoutMs: 20,
     repository: {
       recoverInterruptedAITasks: async () => {},
@@ -176,19 +179,32 @@ test("a timed-out renewal is cancelled and does not start another renewal for th
         return new Promise(() => {});
       },
     },
-    logger: { error: message => errors.push(JSON.parse(message).code) },
+    logger: { error: message => {
+      errors.push(JSON.parse(message).code);
+      observeTimeout();
+    } },
     executors: { site_draft: () => execution },
   });
   runner.start();
+  const deadline = new AbortController();
   try {
-    await new Promise(resolve => setTimeout(resolve, 80));
+    await Promise.race([
+      timedOut,
+      delay(2_000, null, { signal: deadline.signal }).then(() => {
+        throw new Error("The renewal did not report its timeout.");
+      }),
+    ]);
+    // Keep the claim active long enough for another renewal if timeout
+    // reporting fails to stop the interval.
+    await delay(30);
     assert.equal(signals.length, 1);
     assert.equal(signals[0]?.aborted, true);
     assert.deepEqual(errors, ["AI_TASK_LEASE_RENEWAL_TIMEOUT"]);
   } finally {
+    deadline.abort();
+    const stopping = runner.stop();
     releaseExecution();
-    // During the failing baseline, shutdown can remain pending and keep no live timers.
-    void runner.stop();
+    await stopping;
   }
 });
 

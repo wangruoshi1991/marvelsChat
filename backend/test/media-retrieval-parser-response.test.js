@@ -1,64 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-process.env.DEFAULT_ADMIN_PASSWORD ||= "test-only-password";
-
-const { createMediaRetrievalProvider: createProvider } = await import("../src/media-retrieval-provider.js");
-const createMediaRetrievalProvider = (input) => createProvider({ recordDiagnostic: async () => {}, ...input });
-const {
-  createMediaRetrievalUserService: createUserService,
-  MediaRetrievalServiceError,
-} = await import("../src/media-retrieval-user-service.js");
-const { toPublicMediaRetrievalError } = await import("../src/media-retrieval-errors.js");
+import { createMediaRetrievalClipProvider } from "../src/media-retrieval-clip-provider.js";
+import { createMediaRetrievalUserService, MediaRetrievalServiceError } from "../src/media-retrieval-user-service.js";
+import { toPublicMediaRetrievalError } from "../src/media-retrieval-errors.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
-const createMediaRetrievalUserService = (input) => createUserService({
-  getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
-  ...input,
-});
-const configuredRuntime = {
-  newApi: { baseUrl: "https://query-model.example/chat/completions", apiKey: "test-query-key", model: "test-dialogue-model" },
-  mediaRetrieval: {
-    enabled: true,
-    providerCallsEnabled: true,
-    dashscopeApiKey: "test-key-not-for-network",
-    dashscopeApiBaseUrl: "https://workspace.cn-beijing.maas.aliyuncs.com/api/v1",
-    captionModel: "qwen3.6-flash",
-    embeddingModel: "qwen3-vl-embedding",
-    embeddingDimension: 1024,
-    maxVideoFrames: 6,
-    userDailyRequestLimit: 3,
-    globalDailyBudgetFen: 1000,
+const modelUrl = "https://query-model.example/v1";
+const model = "test-album-model";
+const query = "yellow dress on a beach";
+const reservation = { reserved: true, reservationId: "fixture-reservation", amountFen: 1 };
+const active = async () => ({ state: "active", complete: true });
+
+const malformedResponse = (candidate) => new Response("data: " + JSON.stringify({
+  type: "response.completed", response: {
+    status: "completed", model,
+    output: [{ type: "message", role: "assistant", status: "completed", content: [
+      { type: "output_text", text: JSON.stringify(candidate) },
+    ] }],
   },
-};
+}) + "\n\n", { headers: { "Content-Type": "text/event-stream" } });
 
-const approvedReservation = { reserved: true, reservationId: "reservation-123", amountFen: 1 };
-
-const responseJson = (payload, ok = true, status = 200) =>
-  new Response(JSON.stringify(payload), {
-    status: ok ? status : Math.max(400, status),
-  });
-
-const providerPayload = (candidate) => ({
-    choices: [{
-      message: { content: JSON.stringify(candidate) },
-    }],
-});
-
-const requestKind = (url) => String(url).includes("query-model.example") ? "parse" : "embedding";
-
-const repositoryForSearch = (transitions) => ({
+const repositoryForSearch = (transitions, settlements) => ({
   getMediaRetrievalProfile: async () => ({ indexState: "enabled", consentVersion: "media-retrieval-consent-v1", indexEpoch: 1 }),
   createOrGetMediaRetrievalRun: async () => ({
     reused: false,
     run: { id: "33333333-3333-4333-8333-333333333333", traceId: "a".repeat(32) },
   }),
-  transitionMediaRetrievalRun: async (input) => { transitions.push(input); return null; },
-  reserveProviderBudget: async () => approvedReservation,
-  settleProviderBudget: async () => null,
-  searchMediaRetrievalSegments: async () => {
-    throw new Error("malformed parser candidate must not reach retrieval");
-  },
+  transitionMediaRetrievalRun: async (input) => { transitions.push(input); },
+  reserveProviderBudget: async () => reservation,
+  settleProviderBudget: async (input) => { settlements.push(input); },
 });
 
 const malformedCases = [
@@ -158,45 +129,47 @@ test("production parser schema rejects every malformed response before retrieval
   for (const scenario of malformedCases) {
     const requests = [];
     const transitions = [];
-    const provider = createMediaRetrievalProvider({
-      config: configuredRuntime,
-      fetchImpl: async (url, options) => {
-        requests.push({ kind: requestKind(url), url, options });
-        if (requestKind(url) === "parse") return responseJson(providerPayload(scenario.candidate));
-        throw new Error("embedding request must not occur");
+    const settlements = [];
+    const clipProvider = createMediaRetrievalClipProvider({
+      baseUrl: "http://127.0.0.1:18772", modelBaseUrl: modelUrl, apiKey: "fixture-key", model,
+      fetchImpl: async (url) => {
+        requests.push(url);
+        assert.equal(url, modelUrl + "/responses");
+        return malformedResponse(scenario.candidate);
       },
     });
 
-    await assert.rejects(
-      () => provider.parseRetrievalQuery({
-        query: "yellow dress on a beach",
-        reservation: approvedReservation,
-      }),
-      (error) => {
-        assert.equal(error.code, "retrieval_policy_unverifiable", scenario.label);
-        assert.equal(error.status, 422, scenario.label);
-        assert.equal(String(error.message).includes(scenario.marker), false, scenario.label);
-        return true;
-      },
-    );
-    assert.deepEqual(requests.map((request) => request.kind), ["parse"], scenario.label);
+    await assert.rejects(() => clipProvider.parseRetrievalQuery({ query, reservation }), (error) => {
+      assert.equal(error.code, "retrieval_policy_unverifiable", scenario.label);
+      assert.equal(error.status, 422, scenario.label);
+      assert.equal(String(error.message).includes(scenario.marker), false, scenario.label);
+      return true;
+    });
+    assert.deepEqual(requests.splice(0), [modelUrl + "/responses"], scenario.label);
 
-    requests.length = 0;
     const service = createMediaRetrievalUserService({
-      provider,
-      repository: repositoryForSearch(transitions),
+      clipProvider,
+      clipAllConsented: true,
+      clipRepository: {
+        getAccountState: active,
+        searchImageSegments: async () => assert.fail("Malformed parser output reached retrieval"),
+      },
+      clipVideoRepository: { getVideoAccountState: active },
+      getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
+      repository: repositoryForSearch(transitions, settlements),
     });
     let serviceError = null;
     await assert.rejects(
-      () => service.searchMediaRetrieval({ userId: USER_ID, query: "yellow dress on a beach" }),
+      () => service.searchMediaRetrieval({ userId: USER_ID, kind: "image", query }),
       (error) => {
         serviceError = error;
         return error instanceof MediaRetrievalServiceError && error.code === "retrieval_policy_unverifiable";
       },
     );
 
-    assert.deepEqual(requests.map((request) => request.kind), ["parse"], scenario.label);
-    assert.equal(requests.filter((request) => request.kind === "embedding").length, 0, scenario.label);
+    assert.deepEqual(requests, [modelUrl + "/responses"], scenario.label);
+    assert.equal(settlements.length, 1, scenario.label);
+    assert.equal(settlements[0].disposition, "estimated", scenario.label);
     assert.equal(transitions.at(-1)?.failureCode, "retrieval_policy_unverifiable", scenario.label);
     const publicError = toPublicMediaRetrievalError(serviceError);
     assert.deepEqual(Object.keys(publicError).sort(), ["code", "message", "retryable"], scenario.label);

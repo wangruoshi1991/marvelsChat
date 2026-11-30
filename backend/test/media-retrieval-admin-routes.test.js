@@ -5,6 +5,7 @@ process.env.DEFAULT_ADMIN_PASSWORD ||= "test-only-password";
 
 const { buildMediaRetrievalRuntimeStatus } = await import("../src/media-retrieval-runtime-status.js");
 const { registerAdminMediaRetrievalRoutes } = await import("../src/routes/admin-media-retrieval-routes.js");
+const { config } = await import("../src/config.js");
 
 test("runtime status remains temporarily unavailable when provider, worker, vector, budget, or controls are not ready", async () => {
   const status = await buildMediaRetrievalRuntimeStatus({
@@ -65,6 +66,37 @@ test("runtime status becomes route-eligible only for a live, ready, budgeted lim
   });
   assert.equal(status.routeEligibility.canRouteNewRun, true);
   assert.equal(status.publicAvailability.state, "available");
+});
+
+test("a stalled loopback encoder probe leaves the worker live and media retrieval not ready", { timeout: 5_000 }, async (t) => {
+  const { mediaRetrieval, mediaRetrievalClip, newApi } = config;
+  t.after(() => Object.assign(config, { mediaRetrieval, mediaRetrievalClip, newApi }));
+  Object.assign(config, {
+    mediaRetrieval: { ...mediaRetrieval, enabled: true, providerCallsEnabled: true },
+    mediaRetrievalClip: { baseUrl: "http://127.0.0.1:18772", userIds: ["test-account"] },
+    newApi: { ...newApi, baseUrl: "https://responses.example.invalid", apiKey: "test-only-key", albumModel: "fixture-album-model" },
+  });
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const readinessDeadline = t.mock.method(AbortSignal, "timeout", () => timeout(10));
+  const fetch = t.mock.method(globalThis, "fetch", async () => new Promise(() => {}));
+
+  const evaluatedAt = new Date("2026-08-06T00:00:00.000Z");
+  const status = await buildMediaRetrievalRuntimeStatus({
+    evaluatedAt,
+    vectorReady: true,
+    ossReady: true,
+    overview: {
+      controls: { agent_enabled: true, provider_calls_enabled: true, index_requests_enabled: true, lifecycle: "available" },
+      workerLastSeenAt: evaluatedAt,
+    },
+  });
+
+  assert.deepEqual(readinessDeadline.mock.calls.map(call => call.arguments), [[2_000]]);
+  assert.deepEqual(fetch.mock.calls.map(call => call.arguments[0]), ["http://127.0.0.1:18772/internal/clip/v1/ready"]);
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
+  assert.equal(status.liveness.state, "healthy");
+  assert.equal(status.readiness.state, "not-ready");
+  assert.equal(status.routeEligibility.canRouteNewRun, false);
 });
 
 test("runtime status treats NULL cost ceiling as available without hiding actual spend", async () => {

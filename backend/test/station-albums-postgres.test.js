@@ -54,6 +54,8 @@ async function albumApi(t) {
   const url = `http://127.0.0.1:${server.address().port}/api/station/albums`;
   return {
     userId,
+    otherUserId,
+    list: (params = '', moreHeaders = {}) => fetch(`${url}${params}`, { headers: moreHeaders }),
     create: (key, body, moreHeaders = {}) => fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": key, ...moreHeaders },
@@ -74,6 +76,35 @@ if (!skip) {
   assert.match(url.pathname, /_migration_test$/);
   after(closeDatabase);
 }
+
+test("owned album pages are stable, exclude deleted and other owners, and reject cross-owner cursors", { skip }, async t => {
+  const { userId, otherUserId, list } = await albumApi(t);
+  const own = await Promise.all(["First", "Second", "Third", "Deleted"].map(title => createStationAlbum({ userId, title })));
+  const other = await createStationAlbum({ userId: otherUserId, title: "Other public album", visibility: "public" });
+  const empty = await list("?limit=2", { "X-Other-Owner": "yes" });
+  assert.equal(empty.status, 200);
+  assert.deepEqual((await empty.json()).data.albums.map(album => album.id), [other.id]);
+  await query(`UPDATE station_albums SET created_at = '2026-01-01 00:00:00.000123+00' WHERE user_id = ?`, [userId]);
+  await query("UPDATE station_albums SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", [own[3].id]);
+  const ordered = own.slice(0, 3).map(album => album.id).sort().reverse();
+  const response = await list("?limit=2");
+  assert.equal(response.status, 200);
+  const first = (await response.json()).data;
+  assert.deepEqual(first.albums.map(album => album.id), ordered.slice(0, 2));
+  assert.ok(first.albums.every(album => album.userId === userId && album.visibility === "private"));
+  assert.equal(first.nextCursor, ordered[1]);
+  // Even deleting the anchor does not shift the following page.
+  await query("UPDATE station_albums SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", [first.nextCursor]);
+  const next = await list(`?limit=2&after=${first.nextCursor}`);
+  assert.equal(next.status, 200);
+  const second = (await next.json()).data;
+  assert.deepEqual(second.albums.map(album => album.id), ordered.slice(2));
+  assert.equal(second.nextCursor, null);
+  assert.equal((await list(`?after=${other.id}`)).status, 404);
+  assert.equal((await list(`?after=${own[0].id}`, { "X-Other-Owner": "yes" })).status, 404);
+  assert.equal((await list("?after=invalid")).status, 400);
+  assert.equal((await list("?limit=51")).status, 400);
+});
 
 test("concurrent same-key album POSTs return one receipt and write one usage event", { skip }, async t => {
   const { userId, create } = await albumApi(t);

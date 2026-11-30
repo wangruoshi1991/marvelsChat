@@ -15,7 +15,7 @@ const productEntries = [
 ].map((entry) => path.resolve(backendRoot, entry));
 
 const importPattern = /(?:import|export)\s+(?:[^'";]*?\s+from\s+)?["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g;
-const forbiddenProductPath = /(?:^|\/)(?:paper|research|privsearch)(?:\/|-|$)|(?:^|\/)IEEE(?:\/|$)|formal-(?:evaluator|receipt)|experiment-manifest/i;
+const forbiddenProductPath = /legacy-media-retrieval|(?:^|\/)(?:paper|research|privsearch)(?:\/|-|$)|(?:^|\/)IEEE(?:\/|$)|formal-(?:evaluator|receipt)|experiment-manifest/i;
 
 const resolveRelativeImport = (sourceFile, specifier) => {
   const candidate = path.resolve(path.dirname(sourceFile), specifier);
@@ -39,23 +39,21 @@ const collectProductImportGraph = (entries) => {
       const resolved = resolveRelativeImport(current, specifier);
       const relative = path.relative(repositoryRoot, resolved).split(path.sep).join("/");
       assert.equal(relative.startsWith("../"), false, `Product import escapes the repository: ${relative}`);
-      assert.doesNotMatch(relative, forbiddenProductPath, `Product entry imports research code: ${relative}`);
+      assert.doesNotMatch(relative, forbiddenProductPath, `Product entry imports archived or research code: ${relative}`);
       pending.push(resolved);
     }
   }
   return new Set([...visited].map((file) => path.relative(repositoryRoot, file).split(path.sep).join("/")));
 };
 
-test("all media retrieval product entries remain isolated from research runtime code", () => {
+test("all media retrieval product entries remain isolated from archived or research runtime code", () => {
   const graph = collectProductImportGraph(productEntries);
   for (const required of [
     "backend/src/media-retrieval-user-service.js",
-    "backend/src/media-retrieval-b7-service.js",
-    "backend/src/media-retrieval-b7-core.js",
-    "backend/src/media-retrieval-provider.js",
     "backend/src/media-retrieval-repository.js",
-    "backend/src/media-retrieval-service.js",
     "backend/src/media-retrieval-worker.js",
+    "backend/src/media-retrieval-purge-job.js",
+    "backend/src/media-retrieval-clip-provider.js",
   ]) {
     assert.equal(graph.has(required), true, `Product import graph did not reach ${required}`);
   }

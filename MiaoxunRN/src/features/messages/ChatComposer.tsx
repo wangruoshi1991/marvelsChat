@@ -219,6 +219,7 @@ export function ChatComposer({
   onReviewAttachments,
   ordinaryChat = false,
   workspaceActions,
+  contextScopeAction,
   quickCommands,
   contextAccessWarning,
   onOpenAgentAccess,
@@ -269,6 +270,7 @@ export function ChatComposer({
   onReviewAttachments?: (submittedText?: string) => void;
   ordinaryChat?: boolean;
   workspaceActions?: React.ReactNode;
+  contextScopeAction?: React.ReactNode;
   quickCommands?: string[];
   contextAccessWarning?: string;
   onOpenAgentAccess?: () => void;
@@ -661,6 +663,7 @@ export function ChatComposer({
         },
       ]}
     >
+      {contextScopeAction}
       {workspaceActions}
       {contextAccessWarning ? (
         <Pressable

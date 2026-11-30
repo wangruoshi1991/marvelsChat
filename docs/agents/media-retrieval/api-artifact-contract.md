@@ -17,6 +17,10 @@
 | `DELETE` | `/api/station/media-retrieval/index` | 停用索引并创建清除运行。 |
 | `GET` | `/api/agent-runs/:runId/events` | 回放当前用户自己的脱敏事件。 |
 
+图片搜索满足试点条件时，响应的 `method` 为 `chinese-clip-image-v1`。未限定类型的试点搜索返回 `chinese-clip-mixed-v1`，合并新图片与现有视频结果。全媒体模式同时支持 `chinese-clip-video-v1`，混合搜索会使用本地两种索引，视频结果携带确认的帧时间。各方法继续使用同一个受保护的素材引用合同。试点账号覆盖不完整时搜索暂不可用。同一搜索请求键绑定查询内容、范围、索引代次及检索方法。切换或回退检索时需要新的请求键。 [试点运行方式](runbook.md#512-维图片检索试点)
+
+相册 Agent 的内部素材信息查询使用 `owned-media-metadata-v1`，走已有会话和工作区入口。结果引用使用同一个完成事件和素材交付合同。视频的 `matchedFrameTimestampMs` 为 `null`，表示整个视频。查询键绑定方法、字段、范围、类型、条件及授权代次。正式交付和历史回放必须核对当前档案版本、相册归属及授权。公开运行事件只记录生命周期，不返回素材信息查询的内部结果或版本快照。
+
 ## 生命周期和事件
 
 运行遵循 `accepted -> queued -> running -> awaiting_user | succeeded | failed | cancelled | blocked`。索引使用 `enumerating`、`reading-asset`、`extracting-frames`、`describing`、`embedding`、`committing` 与 `purging` 阶段。当前不提供用户主动取消接口，公开 AgentCard 的 `cancellable` 为 `false`；撤回同意会进入独立的清除流程。事件以 `runId + attempt + sequence` 单调排序，`deliveryKey` 去重，断线后用 `afterSequence` 续读。
@@ -31,4 +35,4 @@ Checkpoint 只保存游标、阶段、已处理数量、跳过数量、最近已
 
 `retrieval_client_update_required`、`retrieval_not_enabled`、`retrieval_consent_required`、`retrieval_budget_exhausted`、`retrieval_service_unavailable`、`asset_not_indexable`、`run_not_found`、`retrieval_policy_unverifiable`、`retrieval_request_invalid`。
 
-公开响应不得包含向量、对象路径、签名 URL、模型配置、原始错误、原始搜索文本或其他用户信息。旧客户端升级错误为 `retrieval_client_update_required`（HTTP 426）。
+公开响应不得包含向量、对象路径、签名 URL、模型配置、原始错误、原始搜索文本或其他用户信息。旧客户端升级错误为 `retrieval_client_update_required`（HTTP 426）。试点图片描述超过编码器的 64 个模型 token 时返回 `retrieval_query_too_long`（HTTP 422），应缩短描述并提交新请求。

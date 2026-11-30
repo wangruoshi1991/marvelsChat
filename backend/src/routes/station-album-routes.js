@@ -2,6 +2,7 @@ import { z } from "zod";
 import { HttpError } from "../http-error.js";
 import { createUsageEvent, hashRequestIp } from "../repositories.js";
 import {
+  listOwnedStationAlbums,
   submitStationAlbum,
   updateStationAlbum,
 } from "../station-library-repository.js";
@@ -12,7 +13,22 @@ import {
   stationAlbumUpdateSchema,
 } from "../schemas.js";
 
+const albumListQuery = z.object({
+  after: z.string().uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(30),
+}).strict();
+
 export function registerStationAlbumRoutes(app, { authenticate, asyncHandler }) {
+  app.get(
+    "/api/station/albums",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { after, limit } = albumListQuery.parse(req.query);
+      const page = await listOwnedStationAlbums({ userId: req.user.id, after, limit });
+      res.json({ data: page });
+    }),
+  );
+
   app.post(
     "/api/station/albums",
     authenticate,

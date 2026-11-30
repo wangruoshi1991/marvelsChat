@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { createAlbumAssistantTools } from "../src/album-assistant-tools.js";
 import { MediaRetrievalServiceError } from "../src/media-retrieval-user-service.js";
@@ -171,4 +172,103 @@ test("zero ready assets report account status alongside the requested search sco
     assert.deepEqual(result.accountIndexCoverage, { indexedAssets: 0, unavailableAssets: 1, pendingAssets: 1, totalAssets: 2 });
     assert.deepEqual(searches, []);
   }
+});
+
+function metadataFixture({ allowedAlbumIds = null, assertAccess = async () => {}, searchMetadata, allowSemantic = false } = {}) {
+  const owner = `metadata-owner-${randomUUID()}`;
+  const searches = [];
+  const tool = createAlbumAssistantTools({
+    userId: owner,
+    operationKey: `isolated-metadata:${owner}`,
+    allowedAlbumIds,
+    assertAccess,
+    listAlbums: async userId => {
+      assert.equal(userId, owner);
+      return [{ id: albumId, title: "旅行" }];
+    },
+    service: {
+      getMediaRetrievalStatus: async () => {
+        assert.ok(allowSemantic, "metadata lookup must not call the visual retrieval status API");
+        return { enabled: true, availability: { canStartRun: true }, backfill: { indexedAssets: 1, totalAssets: 1, skippedAssets: 0 } };
+      },
+      searchMediaRetrieval: async () => {
+        assert.ok(allowSemantic, "metadata lookup must not call semantic search");
+        return { agentRunId: "semantic-fixture-run", results: [] };
+      },
+    },
+    beforeRetrievalCall: async () => assert.fail("metadata lookup must not reserve a model call"),
+    afterRetrievalCall: async () => assert.fail("metadata lookup must not record a model call"),
+    searchMetadata: async args => {
+      searches.push(args);
+      return { agentRunId: "metadata-fixture-run", results: await (searchMetadata
+        ? searchMetadata(args) : [{ mediaAssetId: "asset-1", kind: "video", matchedFrameTimestampMs: null }]) };
+    },
+  });
+  return { owner, tool, searches };
+}
+
+test("metadata search uses server owner and selected album without the visual provider or paid hooks", async () => {
+  const { owner, tool, searches } = metadataFixture({ allowedAlbumIds: [albumId] });
+  assert.ok(tool.definitions.some(({ name }) => name === "search_media_metadata"));
+  const result = await tool.execute("search_media_metadata", { query: "  trip.mp4  ", field: "filename", kind: "video", albumId, limit: 3 });
+  assert.equal(result.state, "found");
+  assert.equal(result.matchedQuery, "trip.mp4");
+  assert.equal(result.matchedField, "filename");
+  assert.deepEqual(result.searchScope, { kind: "album", albumId });
+  assert.deepEqual(result.results, [{ mediaAssetId: "asset-1", kind: "video", matchedFrameTimestampMs: null }]);
+  assert.equal(Object.hasOwn(result, "accountIndexCoverage"), false);
+  assert.equal(searches.length, 1);
+  assert.deepEqual(Object.fromEntries(["userId", "query", "field", "kind", "albumId", "limit"].map(key => [key, searches[0][key]])),
+    { userId: owner, query: "trip.mp4", field: "filename", kind: "video", albumId, limit: 3 });
+  assert.deepEqual(tool.metadata().retrievalRunIds, ["metadata-fixture-run"]);
+  result.results[0].mediaAssetId = "forged";
+  assert.equal(tool.results()[0].mediaAssetId, "asset-1");
+});
+
+test("metadata lookup rejects arbitrary fields, owner input and albums outside the permitted scope", async () => {
+  const valid = { query: "trip.mp4", field: "filename" };
+  const otherAlbumId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  for (const args of [valid, { ...valid, albumId: otherAlbumId }, { ...valid, albumId, userId: "other-owner" },
+    { ...valid, albumId, field: "sql" }]) {
+    const { tool, searches } = metadataFixture({ allowedAlbumIds: [albumId] });
+    await assert.rejects(tool.execute("search_media_metadata", args));
+    assert.equal(searches.length, 0);
+  }
+  const unlisted = metadataFixture();
+  await assert.rejects(unlisted.tool.execute("search_media_metadata", { ...valid, albumId }));
+  assert.equal(unlisted.searches.length, 0);
+
+  const listed = metadataFixture({ searchMetadata: () => [] });
+  await listed.tool.execute("list_albums", {});
+  const result = await listed.tool.execute("search_media_metadata", { ...valid, albumId });
+  assert.equal(result.state, "empty");
+  assert.deepEqual(result.results, []);
+  assert.equal(listed.searches.length, 1);
+});
+
+test("metadata and semantic tools share one search allowance", async () => {
+  const metadataFirst = metadataFixture({ allowSemantic: true });
+  await metadataFirst.tool.execute("search_media_metadata", { query: "trip.mp4", field: "filename" });
+  await assert.rejects(metadataFirst.tool.execute("search_media", { query: "night market" }));
+  assert.equal(metadataFirst.searches.length, 1);
+
+  const semanticFirst = metadataFixture({ allowSemantic: true });
+  await semanticFirst.tool.execute("search_media", { query: "night market" });
+  await assert.rejects(semanticFirst.tool.execute("search_media_metadata", { query: "trip.mp4", field: "filename" }));
+  assert.equal(semanticFirst.searches.length, 0);
+});
+
+test("metadata lookup rechecks product access after reading and does not expose results after revocation", async () => {
+  let access = true;
+  const denial = new Error("revoked during metadata lookup");
+  const { tool, searches } = metadataFixture({
+    assertAccess: async () => { if (!access) throw denial; },
+    searchMetadata: async () => {
+      access = false;
+      return [{ mediaAssetId: "asset-1", kind: "image", matchedFrameTimestampMs: null }];
+    },
+  });
+  await assert.rejects(tool.execute("search_media_metadata", { query: "trip.jpg", field: "filename" }), error => error === denial);
+  assert.equal(searches.length, 1);
+  assert.deepEqual(tool.results(), []);
 });

@@ -4,6 +4,7 @@
 
 ## 产品与实现
 
+- [Chinese-CLIP 相册检索评测](../tools/chinese-clip-evaluation/README.md)覆盖固定模型、公开图库与现有相册 Agent 合同，供检索候选方案对照。
 - [11 月 25 日 Build 70 反馈与全项目复核](reviews/2026-11-25-build70-project-review.md)记录交互修复、开源参考、冗余清理、跨层问题及后续实现顺序。
 - [11 月 25 日微信聊天对标范围与妙讯现状](reviews/2026-11-25-wechat-chat-benchmark.md)覆盖会话、消息、媒体、群管理、通知、通话和迁移，附微信公开资料与开源客户端源码。
 - [11 月 23 日聊天体验、语音消息与通话方案](reviews/2026-11-23-chat-voice-and-calls.md)记录 Signal、Telegram Web K 的源码参考、已有能力和缺口，以及一对一语音通话的实施方案。

@@ -1,22 +1,10 @@
-import { config } from "../config.js";
 import { ZodError } from "zod";
-import { query, withTransaction } from "../db.js";
-import { createMediaRetrievalProvider } from "../media-retrieval-provider.js";
-import { createMediaRetrievalRepository } from "../media-retrieval-repository.js";
-import {
-  createMediaRetrievalUserService,
-  MediaRetrievalServiceError,
-} from "../media-retrieval-user-service.js";
+import { mediaRetrievalUserService } from "../media-retrieval-default-service.js";
+import { MediaRetrievalServiceError } from "../media-retrieval-user-service.js";
 import {
   mediaRetrievalEventsQuerySchema,
   mediaRetrievalRunParamsSchema,
 } from "../schemas.js";
-
-const createDefaultService = () =>
-  createMediaRetrievalUserService({
-    repository: createMediaRetrievalRepository({ query, withTransaction }),
-    provider: createMediaRetrievalProvider({ config }),
-  });
 
 const safeMediaRetrievalHandler = (asyncHandler, handler) =>
   asyncHandler(async (req, res, next) => {
@@ -31,7 +19,7 @@ const safeMediaRetrievalHandler = (asyncHandler, handler) =>
     }
   });
 
-export function registerAgentRunRoutes(app, { authenticate, asyncHandler, service = createDefaultService() }) {
+export function registerAgentRunRoutes(app, { authenticate, asyncHandler, service = mediaRetrievalUserService }) {
   app.get(
     "/api/agent-runs/:runId/events",
     authenticate,

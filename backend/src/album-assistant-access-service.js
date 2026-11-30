@@ -1,4 +1,8 @@
+import { config } from "./config.js";
 import { HttpError } from "./http-error.js";
+import { CLIP_IMAGE_ENCODER } from "./media-retrieval-clip-provider.js";
+import { createMediaRetrievalClipRepository } from "./media-retrieval-clip-repository.js";
+import { createMediaRetrievalClipVideoRepository } from "./media-retrieval-clip-video-repository.js";
 import { MEDIA_RETRIEVAL_CONSENT_VERSION } from "./media-retrieval-constants.js";
 import { createMediaRetrievalRepository } from "./media-retrieval-repository.js";
 import { createMediaRetrievalUserService } from "./media-retrieval-user-service.js";
@@ -8,15 +12,21 @@ import {
   setUserAgentAccess,
 } from "./repositories.js";
 
-export function createAlbumProductLifecycleHook({ getRuntimeStatus }) {
+export function createAlbumProductLifecycleHook({ getRuntimeStatus, clipConfig = config.mediaRetrievalClip }) {
   return async ({ userId, enabled, consentVersion, idempotencyKey, connection }) => {
-    const repository = createMediaRetrievalRepository({
+    const database = {
       query: connection.query.bind(connection),
       withTransaction: (work) => work(connection),
-    });
+    };
+    const repository = createMediaRetrievalRepository(database);
+    const clipDatabase = { ...database, modelRevision: CLIP_IMAGE_ENCODER.revision };
     const service = createMediaRetrievalUserService({
       repository,
       getRuntimeStatus,
+      clipUserIds: clipConfig?.userIds ?? [],
+      clipAllConsented: clipConfig?.allConsented === true,
+      clipRepository: createMediaRetrievalClipRepository(clipDatabase),
+      clipVideoRepository: createMediaRetrievalClipVideoRepository(clipDatabase),
     });
     const profile = await repository.getMediaRetrievalProfile({ userId });
     if (enabled) {
@@ -39,8 +49,10 @@ export function createAlbumProductLifecycleHook({ getRuntimeStatus }) {
 export function createAlbumAssistantAccessService({
   withTransaction,
   getRuntimeStatus,
+  clipConfig,
   setAccess = setUserAgentAccess,
 }) {
+  const hook = createAlbumProductLifecycleHook({ getRuntimeStatus, clipConfig });
   return async ({ userId, agent, body, idempotencyKey }) => {
     if (body.enabled) resolveAgentGrantedScopes(agent, body.grantedScopes);
     const operationKey = mediaRetrievalIdempotencyKeySchema.parse(
@@ -53,7 +65,6 @@ export function createAlbumAssistantAccessService({
         [userId]
       );
       if (!users[0]) throw new HttpError(404, "User not found");
-      const hook = createAlbumProductLifecycleHook({ getRuntimeStatus });
       await hook({
         userId,
         enabled: body.enabled,

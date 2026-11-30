@@ -1,15 +1,19 @@
-import { getMediaRetrievalConfigStatus, config } from "./config.js";
+import { config } from "./config.js";
 import { query, withTransaction } from "./db.js";
 import { getOssRuntimeStatus } from "./asset-storage-service.js";
+import { createMediaRetrievalClipRuntime } from "./media-retrieval-clip-runtime.js";
 import { createMediaRetrievalRepository } from "./media-retrieval-repository.js";
 
 const LIFECYCLE_ROUTEABLE = new Set(["limited_release", "available"]);
+const CLIP_READINESS_TIMEOUT_MS = 2_000;
 const toTimestamp = (value) => new Date(value).toISOString().replace(/\.\d{3}Z$/, "Z");
 const safeNumber = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
 
 const defaultOverview = async () => {
   try {
-    return await createMediaRetrievalRepository({ query, withTransaction }).getMediaRetrievalAdminOverview();
+    return await createMediaRetrievalRepository({ query, withTransaction }).getMediaRetrievalAdminOverview({
+      workerBackend: "chinese-clip",
+    });
   } catch {
     return {
       controls: null,
@@ -21,23 +25,44 @@ const defaultOverview = async () => {
 
 const defaultVectorReady = async () => {
   try {
-    const rows = await query("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') AS ready");
+    const rows = await query(
+      `SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')
+        AND to_regclass('media_retrieval_clip_images') IS NOT NULL
+        AND to_regclass('media_retrieval_clip_video_frames') IS NOT NULL AS ready`,
+    );
     return rows[0]?.ready === true;
   } catch {
     return false;
   }
 };
 
+async function resolveConfigStatus() {
+  const { enabled, providerCallsEnabled } = config.mediaRetrieval;
+  let configured = false;
+  if (enabled && providerCallsEnabled) {
+    try {
+      const provider = createMediaRetrievalClipRuntime()?.provider;
+      if (provider) {
+        configured = Boolean(await provider.checkReady({ signal: AbortSignal.timeout(CLIP_READINESS_TIMEOUT_MS) }));
+      }
+    } catch {
+      configured = false;
+    }
+  }
+  return { enabled, providerCallsEnabled, configured };
+}
+
 export async function buildMediaRetrievalRuntimeStatus({
   evaluatedAt = new Date(),
-  configStatus = getMediaRetrievalConfigStatus(config),
+  configStatus = null,
   vectorReady,
   ossReady,
   overview,
 } = {}) {
-  const [resolvedVectorReady, resolvedOverview] = await Promise.all([
+  const [resolvedVectorReady, resolvedOverview, runtimeConfig] = await Promise.all([
     vectorReady === undefined ? defaultVectorReady() : Boolean(vectorReady),
     overview === undefined ? defaultOverview() : overview,
+    configStatus || resolveConfigStatus(),
   ]);
   const resolvedOssReady = ossReady === undefined ? Boolean(getOssRuntimeStatus().configured) : Boolean(ossReady);
   const controls = resolvedOverview?.controls || {};
@@ -48,7 +73,7 @@ export async function buildMediaRetrievalRuntimeStatus({
   const workerHealthy = heartbeatAgeMs >= 0 && heartbeatAgeMs <= 30_000;
   const operatorEnabled = Boolean(controls.agent_enabled);
   const queueEnabled = Boolean(controls.index_requests_enabled);
-  const providerEnabled = Boolean(controls.provider_calls_enabled && configStatus.providerCallsEnabled);
+  const providerEnabled = Boolean(controls.provider_calls_enabled && runtimeConfig.providerCallsEnabled);
   const lifecycle = controls.lifecycle || "draft";
   const budget = controls.global_daily_budget_fen == null
     ? null
@@ -65,8 +90,8 @@ export async function buildMediaRetrievalRuntimeStatus({
   const dependenciesReady = Boolean(
     resolvedVectorReady &&
       resolvedOssReady &&
-      configStatus.configured &&
-      configStatus.enabled &&
+      runtimeConfig.configured &&
+      runtimeConfig.enabled &&
       providerEnabled &&
       workerHealthy,
   );

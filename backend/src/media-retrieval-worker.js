@@ -2,20 +2,16 @@ import crypto from "crypto";
 import { config } from "./config.js";
 import { query, withTransaction } from "./db.js";
 import {
-  createEphemeralProviderUrl,
   extractRepresentativeFrames,
   loadOwnedMediaBytes,
-  normalizeImageForProvider,
 } from "./media-retrieval-media.js";
-import { createMediaRetrievalProvider } from "./media-retrieval-provider.js";
+import { createMediaRetrievalClipRuntime } from "./media-retrieval-clip-runtime.js";
 import { createMediaRetrievalRepository } from "./media-retrieval-repository.js";
-import { processMediaRetrievalJob } from "./media-retrieval-service.js";
+import { processMediaRetrievalPurgeJob } from "./media-retrieval-purge-job.js";
 import { createWorkerHealthReporter } from "./worker-health.js";
 import {
-  createOssGetSignedUrl,
   deleteOssObject,
   fetchOssObject,
-  putOssObject,
 } from "./oss-service.js";
 
 const sleep = (milliseconds, signal) =>
@@ -66,41 +62,76 @@ export function createMediaRetrievalWorkerFailureLog(error) {
 
 export function createMediaRetrievalWorkerDependencies({
   repository = createMediaRetrievalRepository({ query, withTransaction }),
-  provider = createMediaRetrievalProvider({ config }),
+  imageClip = createMediaRetrievalClipRuntime(),
   media,
 } = {}) {
   return {
     repository,
-    provider,
+    imageClip,
     media: media || {
       loadOwnedMediaBytes: (input) => loadOwnedMediaBytes({ ...input, fetchOssObject }),
-      normalizeImageForProvider,
       extractRepresentativeFrames,
-      createEphemeralProviderUrl: (input) =>
-        createEphemeralProviderUrl({
-          ...input,
-          putPrivateObject: ({ key, bytes, contentType }) =>
-            putOssObject({ objectKey: key, body: bytes, contentType }),
-          createGetSignedUrl: createOssGetSignedUrl,
-          deleteObject: deleteOssObject,
-        }),
       deleteEphemeralProviderObject: ({ objectKey }) => deleteOssObject({ objectKey }),
     },
   };
 }
 
+async function processNextClipImage({ imageClip, media, workerId, signal }) {
+  const { repository, provider, userIds, allConsented } = imageClip;
+  const job = await repository.claimNextImage({ workerId, userIds, ...(allConsented ? { allConsented } : {}) });
+  if (!job) return false;
+  try {
+    const { bytes } = await media.loadOwnedMediaBytes({ asset: job });
+    if (!Buffer.isBuffer(bytes) || bytes.length !== job.byteSize) {
+      throw new Error("Media retrieval source changed during read.");
+    }
+    if (signal?.aborted || !await repository.assertCurrentImageClaim({ job })) return true;
+    const vector = await provider.embedImage({ bytes, signal });
+    await repository.completeImage({ job, vector });
+  } catch (error) {
+    if (!signal?.aborted) await repository.failImage({ job, retryable: error?.code !== "asset_not_indexable" });
+  }
+  return true;
+}
+
+async function processNextClipVideo({ imageClip, media, workerId, signal, maxVideoFrames }) {
+  const { videoRepository, provider, userIds, allConsented } = imageClip;
+  const job = await videoRepository.claimNextVideo({ workerId, userIds, ...(allConsented ? { allConsented } : {}) });
+  if (!job) return false;
+  try {
+    const { bytes, mimeType } = await media.loadOwnedMediaBytes({ asset: job });
+    if (!Buffer.isBuffer(bytes) || bytes.length !== job.byteSize) {
+      throw new Error("Media retrieval video source changed during read.");
+    }
+    if (signal?.aborted || !await videoRepository.assertCurrentVideoClaim({ job })) return true;
+    const sourceFrames = await media.extractRepresentativeFrames({ bytes, mimeType, maxFrames: maxVideoFrames });
+    const frames = [];
+    for (const frame of sourceFrames) {
+      if (signal?.aborted || !await videoRepository.assertCurrentVideoClaim({ job })) return true;
+      const vector = await provider.embedImage({ bytes: frame.bytes, signal });
+      frames.push({ timestampMs: frame.timestampMs, vector });
+    }
+    await videoRepository.completeVideo({ job, frames });
+  } catch (error) {
+    if (!signal?.aborted) await videoRepository.failVideo({ job, retryable: error?.code !== "asset_not_indexable" });
+  }
+  return true;
+}
+
 export async function runMediaRetrievalWorker({
   repository,
-  provider,
   media,
+  imageClip = null,
   signal,
-  workerId = `media-retrieval-${crypto.randomUUID()}`,
+  workerId = `media-retrieval-clip-${crypto.randomUUID()}`,
+  maxVideoFrames = config.mediaRetrieval.maxVideoFrames,
   pollMs = config.mediaRetrieval.workerPollMs,
   now = () => Date.now(),
   reportHealth = null,
 } = {}) {
-  if (!repository || !provider || !media) {
-    throw new TypeError("Media retrieval worker requires repository, provider, and media dependencies.");
+  if (!repository || !media || (imageClip?.videoRepository &&
+    typeof media.extractRepresentativeFrames !== "function")) {
+    throw new TypeError("Media retrieval worker dependencies are incomplete.");
   }
   const requiredRepositoryMethods = [
     "heartbeatMediaRetrievalWorker",
@@ -164,18 +195,44 @@ export async function runMediaRetrievalWorker({
         reportHealth?.(true);
         continue;
       }
+      let processedClip = false;
+      if (imageClip?.provider) {
+        let ready = false;
+        try {
+          await imageClip.provider.checkReady({ signal });
+          ready = true;
+        } catch {
+          // Keep purge and existing maintenance runnable during encoder outages.
+        }
+        if (ready && !signal?.aborted) {
+          processing = true;
+          try {
+            const enrolled = imageClip.allConsented
+              ? await imageClip.repository.enrollConsentedAccounts() : 0;
+            const processedImage = await processNextClipImage({ imageClip, media, workerId, signal });
+            const processedVideo = imageClip.videoRepository && !signal?.aborted
+              && await processNextClipVideo({ imageClip, media, workerId, signal, maxVideoFrames });
+            const activated = imageClip.allConsented && !signal?.aborted
+              ? await imageClip.repository.activateCoveredConsentedAccounts() : 0;
+            processedClip = processedImage || processedVideo || enrolled > 0 || activated > 0;
+          } finally {
+            processing = false;
+          }
+        }
+        if (signal?.aborted) break;
+      }
       const job = await repository.claimNextMediaRetrievalJob({ workerId });
       reportHealth?.(true);
       if (job) {
         processing = true;
         try {
-          await processMediaRetrievalJob({ job, repository, provider, media, workerId });
+          await processMediaRetrievalPurgeJob({ job, repository, workerId });
         } finally {
           processing = false;
         }
         continue;
       }
-      await sleep(pollMs, signal);
+      if (!processedClip) await sleep(pollMs, signal);
     }
     if (heartbeatFailure) throw heartbeatFailure;
   } finally {

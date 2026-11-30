@@ -104,7 +104,12 @@ export function assertRetrievalSearch(
       exact(value, ['agentRunId', 'lifecycleStatus', 'method', 'results']) &&
       text(value.agentRunId) &&
       value.lifecycleStatus === 'succeeded' &&
-      value.method === 'b7-product-baseline',
+      [
+        'b7-product-baseline',
+        'chinese-clip-image-v1',
+        'chinese-clip-video-v1',
+        'chinese-clip-mixed-v1',
+      ].includes(value.method),
   );
   assertRetrievalResults(value.results);
 }

@@ -34,6 +34,7 @@ test("registers the station content routes used by the mobile client", () => {
     "POST /api/station/posts/:postId/interactions",
     "PATCH /api/station/diary/:entryId",
     "DELETE /api/station/diary/:entryId",
+    "GET /api/station/albums",
     "PATCH /api/station/albums/:albumId",
     "DELETE /api/station/albums/:albumId",
     "PATCH /api/station/media-assets/:mediaAssetId",

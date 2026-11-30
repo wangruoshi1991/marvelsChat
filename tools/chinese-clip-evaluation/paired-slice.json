@@ -1,0 +1,6 @@
+{
+  "version": "miaoxun-chinese-clip-public-paired-60x10-v1",
+  "assetCount": 60,
+  "shortlistLimit": 5,
+  "cases": ["a01", "a05", "s08", "s09", "s12", "n01", "n02", "hn03", "hn05", "hn04"]
+}

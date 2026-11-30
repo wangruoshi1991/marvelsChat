@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   cpSync,
@@ -53,6 +53,12 @@ test("packages only a clean committed source tree with fresh frontend builds", (
       "backend/scripts/check-chat-attachment-operations.js",
       "backend/scripts/check-ui-preference-upgrade.js",
       "backend/scripts/db-migrate.js",
+      "backend/scripts/media-retrieval-clip-cohort.js",
+      "backend/scripts/media-retrieval-reconcile-cost.js",
+      "backend/database/090_media_retrieval_manual_cost_reconciliation.sql",
+      "tools/chinese-clip-evaluation/clip_service.py",
+      "tools/chinese-clip-evaluation/requirements.lock.txt",
+      "deploy/marvels-chat-clip-encoder.service.example",
       "backend/scripts/migrate-site-documents.js",
       "backend/scripts/live-eval-provider.js",
       "backend/test/server.test.js",
@@ -99,6 +105,10 @@ test("packages only a clean committed source tree with fresh frontend builds", (
     // catches a missing shared or backend module even when the archive itself
     // and the Agent registry build successfully.
     cpSync(join(repositoryRoot, "backend/src"), join(fixture, "backend/src"), { recursive: true });
+    for (const path of ["backend/scripts/media-retrieval-reconcile-cost.js",
+      "backend/database/090_media_retrieval_manual_cost_reconciliation.sql"]) {
+      copyFileSync(join(repositoryRoot, path), join(fixture, path));
+    }
     for (const name of ["agent-catalog.js", "site-document.js", "media-retrieval-public-contract.js", "ui-preferences.js", "legacy-ui-preferences.js"]) {
       copyFileSync(join(repositoryRoot, "shared", name), join(fixture, "shared", name));
     }
@@ -246,6 +256,19 @@ test("packages only a clean committed source tree with fresh frontend builds", (
     assert.ok(existsSync(join(runtime, "backend/scripts/check-ai-task-operations.js")));
     assert.ok(existsSync(join(runtime, "backend/scripts/check-chat-attachment-operations.js")));
     assert.ok(existsSync(join(runtime, "backend/scripts/check-ui-preference-upgrade.js")));
+    assert.ok(existsSync(join(runtime, "backend/scripts/media-retrieval-clip-cohort.js")));
+    assert.ok(existsSync(join(runtime, "backend/scripts/media-retrieval-reconcile-cost.js")));
+    assert.ok(existsSync(join(runtime, "backend/database/090_media_retrieval_manual_cost_reconciliation.sql")));
+    const rejectedConfirmation = spawnSync("node", ["backend/scripts/media-retrieval-reconcile-cost.js"], {
+      cwd: runtime, encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "test", MIAOXUN_DOTENV_ENABLED: "false" },
+    });
+    assert.equal(rejectedConfirmation.status, 1);
+    assert.equal(JSON.parse(rejectedConfirmation.stderr).code, "invalid_amount");
+    assert.equal(rejectedConfirmation.stdout, "");
+    assert.ok(existsSync(join(runtime, "tools/chinese-clip-evaluation/clip_service.py")));
+    assert.ok(existsSync(join(runtime, "tools/chinese-clip-evaluation/requirements.lock.txt")));
+    assert.ok(existsSync(join(runtime, "deploy/marvels-chat-clip-encoder.service.example")));
     assert.equal(existsSync(join(runtime, "backend/scripts/live-eval-provider.js")), false);
     assert.ok(existsSync(join(runtime, "scripts/harden-production-release.sh")));
     const runtimePackage = JSON.parse(readFileSync(join(runtime, "backend/package.json"), "utf8"));

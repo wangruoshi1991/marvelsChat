@@ -28,7 +28,6 @@ test("model-backed Agents are unavailable until every model setting exists", asy
     "virtual-character",
     "site-builder",
     "model-3d",
-    "album-manager",
     "file-preprocessor",
     "comic-diary",
     "video-production",
@@ -58,7 +57,6 @@ test("model-backed Agents become ready only with a configured provider", async (
     "virtual-character",
     "site-builder",
     "model-3d",
-    "album-manager",
     "file-preprocessor",
     "comic-diary",
     "video-production",
@@ -70,6 +68,26 @@ test("model-backed Agents become ready only with a configured provider", async (
   assert.deepEqual(readiness["video-production"].capabilityNeeds, ["video_generation_provider", "render_queue"]);
   assert.deepEqual(readiness["ui-agent"].capabilityNeeds, ["ui_preference_preview"]);
   assert.deepEqual(Object.keys(readiness["ui-agent"].providers), ["model"]);
+});
+
+test("unified album reports its own model readiness while ordinary text and generation keep their routes", async () => {
+  const base = {
+    modelStatus: { provider: "text", configured: true, missing: [] },
+    ossStatus: { provider: "oss", configured: true, missing: [] },
+    mediaRetrievalStatus, mediaImageStatus, aiTaskWorkerStatus,
+  };
+  const missing = await buildAgentReadiness({ ...base,
+    albumModelStatus: { provider: "agent-responses-stream", configured: false, missing: ["NEW_API_ALBUM_MODEL"] } });
+  assert.equal(missing["album-manager"].configured, false);
+  assert.deepEqual(missing["album-manager"].missingEnv, ["NEW_API_ALBUM_MODEL"]);
+  assert.ok(missing["album-manager"].requiredEnv.includes("NEW_API_ALBUM_MODEL"));
+  assert.equal(missing["miaoxun-butler"].configured, true);
+  assert.equal(missing["comic-diary"].providers.image.provider, "fixture-image");
+  const ready = await buildAgentReadiness({ ...base,
+    modelStatus: { provider: "text", configured: false, missing: ["NEW_API_MODEL"] },
+    albumModelStatus: { provider: "agent-responses-stream", configured: true, missing: [] } });
+  assert.equal(ready["album-manager"].configured, true);
+  assert.equal(ready["miaoxun-butler"].configured, false);
 });
 
 test("video script readiness depends on text configuration without claiming rendering or requiring media storage", async () => {

@@ -17,6 +17,7 @@ const safeMessages = {
   WORKSPACE_MEDIA_INDEX_UNAVAILABLE: "相册素材的索引暂不可用，请在相册检索中查看索引状态。",
   WORKSPACE_MEDIA_LIBRARY_EMPTY: "相册中暂无已上传素材，请先上传图片或视频。",
   WORKSPACE_MEDIA_NOT_FOUND: "未找到符合目标的可用素材，请调整检索目标后重新发起。",
+  WORKSPACE_MEDIA_QUERY_TOO_LONG: "图片检索描述超出长度限制，请缩短后重新发起。",
   WORKSPACE_MEDIA_REQUEST_IN_PROGRESS: "素材检索仍在进行中，本次协作已停止等待，不会自动重复提交。",
   WORKSPACE_MEDIA_UNUSED: "页面方案没有使用交付素材，未作为已完成成果保存。",
   WORKSPACE_DIARY_UNUSED: "页面方案没有使用所选日记，未作为已完成成果保存。",

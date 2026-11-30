@@ -14,6 +14,7 @@ import {
   createMediaRetrievalUserService as createUserService,
   MediaRetrievalServiceError,
 } from "../src/media-retrieval-user-service.js";
+import { resolveTestCandidateVisuals } from "./helpers/media-retrieval-visual-fixture.js";
 import { toPublicMediaRetrievalError } from "../src/media-retrieval-errors.js";
 
 process.env.DEFAULT_ADMIN_PASSWORD ||= "test-only-password";
@@ -44,6 +45,7 @@ const createRecordedRoutes = () => {
   };
 };
 
+const visualQuery = "yellow dress";
 const createActualSearchService = () => createMediaRetrievalUserService({
   repository: {
     getMediaRetrievalProfile: async () => ({
@@ -58,28 +60,34 @@ const createActualSearchService = () => createMediaRetrievalUserService({
         traceId: "a".repeat(32),
       },
     }),
-    transitionMediaRetrievalRun: async () => null,
+    transitionMediaRetrievalRun: async () => true,
     reserveProviderBudget: async () => ({ reserved: true, reservationId: "fixture-reservation", amountFen: 1 }),
     settleProviderBudget: async () => null,
-    searchMediaRetrievalSegments: async () => [{
-      mediaAssetId: "asset-1",
-      kind: "image",
-      matchedFrameTimestampMs: null,
-      summary: "yellow dress",
-      score: null,
-      caption: "Alice",
-      tags: [],
-      descriptor: { ocrText: [] },
-      metadata: {},
+  },
+  clipAllConsented: true,
+  clipRepository: {
+    getAccountState: async () => ({ state: "active", complete: true }),
+    searchImageSegments: async () => ({
+      state: "ready",
+      candidates: [{ mediaAssetId: "asset-1", kind: "image", matchedFrameTimestampMs: null, summary: visualQuery }],
+    }),
+    assertCurrentSearch: async () => {},
+  },
+  clipVideoRepository: {},
+  clipProvider: {
+    parseRetrievalQuery: async () => ({ spans: [{ text: visualQuery, role: "visual" }], parseConfidence: "high" }),
+    embedText: async () => [1, ...Array(511).fill(0)],
+    rerankMediaCandidates: async ({ candidates: [candidate] }) => [{
+      ...candidate,
+      score: 0.8,
+      matchReasons: ["semantic-match"],
+      constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }],
     }],
   },
-  provider: {
-    getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-    parseRetrievalQuery: async () => ({ spans: [{ text: "Alice", role: "identity" }], parseConfidence: "high" }),
-  },
+  resolveCandidateVisuals: resolveTestCandidateVisuals,
 });
 
-test("the real B7 search service and HTTP route emit the canonical search DTO fixture", async () => {
+test("the Chinese-CLIP search service and HTTP route emit the canonical search DTO fixture", async () => {
   const [fixture, outputSchema] = await Promise.all([
     readJson(fixturePath),
     readJson(outputSchemaPath),
@@ -87,7 +95,8 @@ test("the real B7 search service and HTTP route emit the canonical search DTO fi
   const service = createActualSearchService();
   const directResult = await service.searchMediaRetrieval({
     userId: USER_ID,
-    query: "Alice",
+    query: visualQuery,
+    kind: "image",
   });
 
   assert.deepEqual(directResult, fixture.searchSuccess);
@@ -112,7 +121,7 @@ test("the real B7 search service and HTTP route emit the canonical search DTO fi
   };
   const request = {
     user: { id: USER_ID },
-    body: { query: "Alice", limit: 10 },
+    body: { query: visualQuery, kind: "image", limit: 10 },
     get: (name) => ({
       "Idempotency-Key": "search-operation-0001",
       "X-Miaoxun-Retrieval-Contract": "2",

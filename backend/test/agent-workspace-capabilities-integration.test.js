@@ -6,6 +6,8 @@ import { getAgent } from "../../agents/registry.js";
 import { createConnectionAdapter } from "../src/db.js";
 import { resolveAIContextReferences } from "../src/ai-context.js";
 import { createWorkspaceCapabilityExecutor, validateWorkspaceMediaSources, validateWorkspaceSiteSources } from "../src/agent-workspace-capabilities.js";
+import { createMediaRetrievalRepository } from "../src/media-retrieval-repository.js";
+import { createMediaRetrievalUserService } from "../src/media-retrieval-user-service.js";
 
 const enabled = process.env.RUN_AGENT_WORKSPACE_INTEGRATION === "1";
 const integration = (name, work) => test(name, { skip: !enabled && "RUN_AGENT_WORKSPACE_INTEGRATION=1 with loopback _migration_test PostgreSQL" }, work);
@@ -112,6 +114,115 @@ integration("owner boundaries and a re-enabled index epoch cannot reuse an old m
   await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, other.user.id, selected.artifact)), error => error.details.code === "WORKSPACE_MEDIA_CHANGED");
   await query("UPDATE media_retrieval_profiles SET index_epoch = index_epoch + 1 WHERE user_id = ?", [f.user.id]);
   await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact)), error => error.details.code === "WORKSPACE_MEDIA_CHANGED");
+});
+
+integration("metadata video selection is evidenced by the current account and can deliver without a matched scene timestamp", async () => {
+  const f = await fixture();
+  const foreign = await fixture();
+  const video = crypto.randomUUID();
+  const outsideScope = crypto.randomUUID();
+  const otherOwner = crypto.randomUUID();
+  const deleted = crypto.randomUUID();
+  const pending = crypto.randomUUID();
+  const similarName = crypto.randomUUID();
+  await query(`INSERT INTO station_media_assets(id,user_id,album_id,kind,status,caption,original_filename,tags) VALUES
+    (?,?,?,'video','uploaded','Trip recap','trip_01%.mp4','["family trip"]'::jsonb),
+    (?,?,?,'video','uploaded','Other album','trip_01%.mp4','[]'::jsonb),
+    (?,?,?,'video','uploaded','Different account','trip_01%.mp4','[]'::jsonb),
+    (?,?,?,'video','deleted','Deleted','trip_01%.mp4','[]'::jsonb),
+    (?,?,?,'video','pending_upload','Still uploading','trip_01%.mp4','[]'::jsonb),
+    (?,?,?,'video','uploaded','A different file','tripA010.mp4','[]'::jsonb)`,
+  [video, f.user.id, f.album, outsideScope, f.user.id, f.otherAlbum, otherOwner, foreign.user.id, foreign.album,
+    deleted, f.user.id, f.album, pending, f.user.id, f.album, similarName, f.user.id, f.album]);
+
+  const retrievalService = createMediaRetrievalUserService({
+    repository: createMediaRetrievalRepository({ query, withTransaction: transaction }),
+    getRuntimeStatus: () => assert.fail("metadata delivery must not require a visual provider"),
+  });
+  let searches = 0;
+  const execute = createWorkspaceCapabilityExecutor({
+    transaction, retrievalService,
+    runAgentRuntime: async ({ tools }) => {
+      searches++;
+      const result = await tools.execute("search_media_metadata", {
+        query: "trip_01%.mp4", field: "filename", kind: "video", albumId: f.album, limit: 10,
+      });
+      assert.equal(result.state, "found");
+      assert.equal(result.matchedField, "filename");
+      assert.deepEqual(result.results, [{ mediaAssetId: video, kind: "video", matchedFrameTimestampMs: null }]);
+      return { reply: "Selected", provider: "isolated-test", tokenUsage: null, latencyMs: 1 };
+    },
+  });
+  const selected = await execute(f.mediaArgs);
+  assert.equal(searches, 1);
+  assert.equal(selected.artifact.kind, "media_selection");
+  const [asset] = selected.artifact.assets;
+  assert.equal(selected.artifact.assets.length, 1);
+  assert.deepEqual({ id: asset.id, kind: asset.kind, matchedFrameTimestampMs: asset.matchedFrameTimestampMs },
+    { id: video, kind: "video", matchedFrameTimestampMs: null });
+  assert.match(asset.version, /^[a-f0-9]{64}$/u);
+  assert.equal(selected.artifact.retrievalRunIds.length, 1);
+  const [runId] = selected.artifact.retrievalRunIds;
+  const [event] = await query(`SELECT payload FROM agent_run_events
+    WHERE agent_run_id=? AND user_id=? AND event_type='completed'`, [runId, f.user.id]);
+  assert.equal(event.payload.searchResponse.method, "owned-media-metadata-v1");
+  assert.deepEqual(event.payload.searchResponse.results.map(item => item.mediaAssetId), [video]);
+  assert.equal(event.payload.matchedAlbumId, f.album);
+  assert.equal(typeof event.payload.matchedMediaVersions[video], "string");
+  const visibleRun = await retrievalService.getAgentRunEvents({ userId: f.user.id, agentRunId: runId, afterSequence: 0 });
+  const visibleCompletion = visibleRun.events.find(item => item.eventType === "completed");
+  assert.ok(visibleCompletion);
+  assert.equal(Object.hasOwn(visibleCompletion.payload, "matchedAlbumId"), false);
+  assert.equal(Object.hasOwn(visibleCompletion.payload, "matchedMediaVersions"), false);
+  assert.equal(Object.hasOwn(visibleCompletion.payload, "searchResponse"), false);
+  const [charge] = await query("SELECT count(*)::int AS count FROM media_retrieval_cost_ledger WHERE agent_run_id=?", [runId]);
+  assert.equal(charge.count, 0);
+  await transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact));
+  await query("UPDATE agent_run_events SET payload=jsonb_set(payload,'{searchResponse,method}',to_jsonb('b7-product-baseline'::text)) WHERE agent_run_id=? AND event_type='completed'", [runId]);
+  await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact)),
+    error => ["WORKSPACE_MEDIA_CHANGED", "WORKSPACE_MEDIA_INVALID"].includes(error.details?.code));
+  await query("UPDATE agent_run_events SET payload=?::jsonb WHERE agent_run_id=? AND event_type='completed'", [JSON.stringify(event.payload), runId]);
+  await transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact));
+  await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, foreign.user.id, selected.artifact)),
+    { details: { code: "WORKSPACE_MEDIA_CHANGED" } });
+
+  const lookup = (field, text) => ({ userId: f.user.id, albumId: f.album, field, query: text,
+    kind: "video", idempotencyKey: crypto.randomUUID() });
+  const lookups = [
+    ["filename", "trip_01%.mp4", "UPDATE station_media_assets SET original_filename='renamed.mp4' WHERE id=?"],
+    ["caption", "Trip recap", "UPDATE station_media_assets SET caption='changed caption' WHERE id=?"],
+    ["tag", "family trip", "UPDATE station_media_assets SET tags='[]'::jsonb WHERE id=?"],
+  ];
+  for (const [field, text, update] of lookups) {
+    const request = lookup(field, text);
+    const found = await retrievalService.searchMediaMetadata(request);
+    assert.equal(found.method, "owned-media-metadata-v1");
+    assert.deepEqual(found.results.map(item => item.mediaAssetId), [video]);
+    assert.deepEqual(await retrievalService.searchMediaMetadata(request), found);
+    await assert.rejects(retrievalService.searchMediaMetadata({ ...request, query: "changed metadata" }),
+      error => error.code === "retrieval_request_invalid");
+    await query(update, [video]);
+    assert.deepEqual(await retrievalService.searchMediaMetadata(request), { ...found, results: [] });
+  }
+
+  await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact)),
+    { details: { code: "WORKSPACE_MEDIA_CHANGED" } });
+  await query("UPDATE station_media_assets SET original_filename='trip_01%.mp4' WHERE id=?", [video]);
+  const moveSearch = lookup("filename", "trip_01%.mp4");
+  const beforeMove = await retrievalService.searchMediaMetadata(moveSearch);
+  assert.deepEqual(beforeMove.results.map(item => item.mediaAssetId), [video]);
+  await query("UPDATE station_media_assets SET album_id=? WHERE id=?", [f.otherAlbum, video]);
+  assert.deepEqual(await retrievalService.searchMediaMetadata(moveSearch), { ...beforeMove, results: [] });
+
+  await query("UPDATE station_media_assets SET album_id=? WHERE id=?", [f.album, video]);
+  const deletionSearch = lookup("filename", "trip_01%.mp4");
+  const beforeDeletion = await retrievalService.searchMediaMetadata(deletionSearch);
+  assert.deepEqual(beforeDeletion.results.map(item => item.mediaAssetId), [video]);
+  await query("UPDATE station_media_assets SET status='deleted', deleted_at=clock_timestamp() WHERE id=?", [video]);
+  assert.deepEqual(await retrievalService.searchMediaMetadata(deletionSearch), { ...beforeDeletion, results: [] });
+  await query("UPDATE media_retrieval_profiles SET index_state='disabled' WHERE user_id=?", [f.user.id]);
+  await assert.rejects(transaction(connection => validateWorkspaceMediaSources(connection, f.user.id, selected.artifact)),
+    { details: { code: "WORKSPACE_ACCESS_REVOKED" } });
 });
 
 integration("consent revocation blocks on delivery snapshot lock and stops later delivery", async () => {

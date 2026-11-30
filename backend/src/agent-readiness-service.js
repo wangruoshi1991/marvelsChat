@@ -1,4 +1,5 @@
-import { getModelRuntimeStatus } from "./agent-runtime.js";
+import { getAlbumModelRuntimeStatus, getModelRuntimeStatus } from "./agent-runtime.js";
+import { albumResponsesRequiredEnvironment } from "./agent-model-config.js";
 import { getOssRuntimeStatus } from "./asset-storage-service.js";
 import { buildMediaRetrievalRuntimeStatus } from "./media-retrieval-runtime-status.js";
 import { getComicImageProviderStatus } from "./comic-image-provider.js";
@@ -35,12 +36,14 @@ const readiness = ({
 
 export async function buildAgentReadiness({
   modelStatus = getModelRuntimeStatus(),
+  albumModelStatus = getAlbumModelRuntimeStatus(),
   ossStatus = getOssRuntimeStatus(),
   mediaRetrievalStatus,
   mediaImageStatus = getComicImageProviderStatus(),
   aiTaskWorkerStatus,
 } = {}) {
   const model = providerStatus(modelStatus, "new-api");
+  const albumModel = providerStatus(albumModelStatus, "agent-responses-stream");
   const oss = providerStatus(ossStatus, "oss");
   const modelRequired = ["NEW_API_BASE_URL", "NEW_API_KEY", "NEW_API_MODEL"];
   const ossRequired = ["OSS_BUCKET", "OSS_ENDPOINT", "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"];
@@ -94,11 +97,11 @@ export async function buildAgentReadiness({
       providers: { model },
     }),
     "album-manager": readiness({
-      configured: model.configured && oss.configured,
-      requiredEnv: [...modelRequired, ...ossRequired],
-      missingEnv: [...model.missing, ...oss.missing],
-      capabilityNeeds: ["vision_captioning"],
-      providers: { model, oss },
+      configured: albumModel.configured && oss.configured,
+      requiredEnv: [...albumResponsesRequiredEnvironment, ...ossRequired],
+      missingEnv: [...albumModel.missing, ...oss.missing],
+      capabilityNeeds: ["media_retrieval"],
+      providers: { model: albumModel, oss },
     }),
     "file-preprocessor": readiness({
       configured: model.configured,

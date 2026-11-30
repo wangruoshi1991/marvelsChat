@@ -251,6 +251,36 @@ test('polling replaces the waiting message once all indexing work is terminal', 
   }
 });
 
+test('a video found by tag displays a match reason without a frame time', async () => {
+  let renderer!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <RetrievalResultCard
+        result={{
+          ...hit,
+          kind: 'video',
+          scoreBucket: 'low',
+          summary: '',
+          matchedFrameTimestampMs: null,
+          matchReasons: ['metadata-tag'],
+        }}
+        token="owner"
+        palette={palettes.light}
+        language="zh"
+        disabled={false}
+        onPress={jest.fn()}
+      />,
+    );
+  });
+  const displayed = renderer.root
+    .findAllByType(Text)
+    .map(node => String(node.props.children));
+  expect(displayed).toContain('视频');
+  expect(displayed).toContain('标签匹配');
+  expect(displayed.join(' ')).not.toContain('0:00');
+  await act(async () => renderer.unmount());
+});
+
 test('message references load owned results; changing accounts clears them and ignores stale previews', async () => {
   jest.mocked(request).mockResolvedValueOnce([hit]).mockResolvedValueOnce([]);
   let complete!: (value: never) => void;

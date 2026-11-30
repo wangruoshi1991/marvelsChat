@@ -1,3 +1,4 @@
+import { OWNED_MEDIA_METADATA_METHOD } from "./media-retrieval-constants.js";
 import {
   CLIENT_EVENT_VISIBILITY,
   TERMINAL_LIFECYCLE_STATUSES,
@@ -182,7 +183,7 @@ export function createMediaRetrievalRunEventRepository({
     return rows[0] ? mapRun(rows[0]) : null;
   };
 
-  const getMediaRetrievalSearchResponse = async ({ userId, agentRunId }) => {
+  const getMediaRetrievalSearchResponse = async ({ userId, agentRunId, albumId = null }) => {
     const rows = await query(
       `SELECT jsonb_set(event.payload -> 'searchResponse', '{results}', COALESCE((
         SELECT jsonb_agg(result.item ORDER BY result.position)
@@ -195,6 +196,20 @@ export function createMediaRetrievalRunEventRepository({
           AND asset.status = 'uploaded'
           AND asset.deleted_at IS NULL
           AND asset.content_revision_at <= event.created_at
+          AND (?::char(36) IS NULL OR asset.album_id = ?)
+          AND ((
+            event.payload -> 'searchResponse' ->> 'method' IS DISTINCT FROM ?
+            AND run.input_summary ->> 'method' IS DISTINCT FROM ?
+          ) OR (
+            event.payload -> 'searchResponse' ->> 'method' = ?
+            AND run.input_summary ->> 'method' = ?
+            AND asset.updated_at = (event.payload -> 'matchedMediaVersions' ->> asset.id::text)::timestamptz
+            AND (event.payload ->> 'matchedAlbumId' IS NULL OR EXISTS (
+              SELECT 1 FROM station_albums album WHERE album.id = asset.album_id
+                AND album.id = event.payload ->> 'matchedAlbumId'
+                AND album.user_id = asset.user_id AND album.deleted_at IS NULL
+            ))
+          ))
       ), '[]'::jsonb)) AS search_response
       FROM agent_run_events AS event
       JOIN agent_runs AS run
@@ -210,7 +225,8 @@ export function createMediaRetrievalRunEventRepository({
         AND event.payload ->> 'indexEpoch' = profile.index_epoch::text
       ORDER BY event.sequence DESC
       LIMIT 1`,
-      [userId, agentRunId],
+      [albumId, albumId, OWNED_MEDIA_METADATA_METHOD, OWNED_MEDIA_METADATA_METHOD,
+        OWNED_MEDIA_METADATA_METHOD, OWNED_MEDIA_METADATA_METHOD, userId, agentRunId],
     );
     if (!rows[0]?.search_response) return null;
     return assertMediaRetrievalSearchResponse(parseJson(rows[0].search_response, null));

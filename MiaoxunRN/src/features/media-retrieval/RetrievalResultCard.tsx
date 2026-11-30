@@ -28,11 +28,14 @@ export function RetrievalResultCard({
   const [imageFailed, setImageFailed] = useState(false);
   const c = resolveStationColors(palette);
   const t = (zh: string, en: string) => textFor(language, zh, en);
-  const seconds = Math.floor((result.matchedFrameTimestampMs || 0) / 1000);
-  const time = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(
-    2,
-    '0',
-  )}`;
+  const seconds =
+    result.matchedFrameTimestampMs === null
+      ? null
+      : Math.floor(result.matchedFrameTimestampMs / 1000);
+  const time =
+    seconds === null
+      ? null
+      : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const labels = [
     ...new Set(
       result.matchReasons
@@ -44,8 +47,10 @@ export function RetrievalResultCard({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={t(
-        `打开${result.kind === 'video' ? '视频' : '图片'}：${result.summary}`,
-        `Open ${result.kind}: ${result.summary}`,
+        `打开${result.kind === 'video' ? '视频' : '图片'}${
+          result.summary ? `：${result.summary}` : ''
+        }`,
+        `Open ${result.kind}${result.summary ? `: ${result.summary}` : ''}`,
       )}
       disabled={disabled}
       onPress={onPress}
@@ -74,7 +79,7 @@ export function RetrievalResultCard({
           )}
           <Text style={[styles.caption, { color: c.secondaryText }]}>
             {result.kind === 'video'
-              ? time
+              ? time ?? t('视频', 'Video')
               : t('预览未加载', 'Preview unavailable')}
           </Text>
         </View>
@@ -99,7 +104,7 @@ export function RetrievalResultCard({
               ))
             : null}
         </View>
-        {result.kind === 'video' && result.matchedFrameTimestampMs !== null ? (
+        {result.kind === 'video' && time !== null ? (
           <Text style={[styles.caption, { color: c.secondaryText }]}>
             {t(`从 ${time} 查看匹配画面`, `View match at ${time}`)}
           </Text>

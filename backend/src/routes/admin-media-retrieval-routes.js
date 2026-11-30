@@ -35,7 +35,9 @@ const defaultDependencies = () => {
   const repository = createMediaRetrievalRepository({ query, withTransaction });
   return {
     repository,
-    getOverview: () => repository.getMediaRetrievalAdminOverview(),
+    getOverview: () => repository.getMediaRetrievalAdminOverview({
+      workerBackend: "chinese-clip",
+    }),
     listDiagnostics: createMediaRetrievalDiagnostics().list,
     listRuns: (input) => repository.listMediaRetrievalAdminRuns(input),
     updateControls: (input) => repository.updateMediaRetrievalOperatorControls(input),

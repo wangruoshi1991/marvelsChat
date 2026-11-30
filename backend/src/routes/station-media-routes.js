@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { config } from "../config.js";
-import { query, withTransaction } from "../db.js";
+import { withTransaction } from "../db.js";
 import { HttpError } from "../http-error.js";
 import {
   fetchLocalMediaObject,
@@ -9,10 +9,7 @@ import {
   writeLocalMediaObject,
 } from "../local-media-storage.js";
 import { buildMediaSearchMatcher } from "../media-text-search.js";
-import { createMediaRetrievalProvider } from "../media-retrieval-provider.js";
-import { createMediaRetrievalRepository } from "../media-retrieval-repository.js";
-import { buildMediaRetrievalRuntimeStatus } from "../media-retrieval-runtime-status.js";
-import { createMediaRetrievalUserService } from "../media-retrieval-user-service.js";
+import { mediaRetrievalUserService } from "../media-retrieval-default-service.js";
 import {
   buildStationMediaObjectKey,
   createOssPutSignedUrl,
@@ -87,19 +84,12 @@ const createStationMediaUpload = ({ asset, objectKey, contentType }) => {
   };
 };
 
-const createMediaRetrievalService = () =>
-  createMediaRetrievalUserService({
-    repository: createMediaRetrievalRepository({ query, withTransaction }),
-    provider: createMediaRetrievalProvider({ config }),
-    getRuntimeStatus: buildMediaRetrievalRuntimeStatus,
-  });
-
 export function registerStationMediaRoutes(
   app,
   {
     authenticate,
     asyncHandler,
-    mediaRetrievalService = createMediaRetrievalService(),
+    mediaRetrievalService = mediaRetrievalUserService,
     fetchMediaObject = fetchOssObject,
   },
 ) {
@@ -305,6 +295,7 @@ export function registerStationMediaRoutes(
         const indexing = await mediaRetrievalService.enqueueUploadedMediaAsset({
           userId: req.user.id,
           mediaAssetId: asset.id,
+          kind: asset.kind,
         });
         res.json({ data: asset, indexing });
         return;
@@ -365,6 +356,7 @@ export function registerStationMediaRoutes(
           const indexing = await mediaRetrievalService.enqueueUploadedMediaAsset({
             userId: req.user.id,
             mediaAssetId,
+            kind: current.kind,
           });
           res.json({ data: current, indexing });
           return;
@@ -388,6 +380,7 @@ export function registerStationMediaRoutes(
         await mediaRetrievalService.enqueueUploadedMediaAsset({
           userId: req.user.id,
           mediaAssetId: uploadedAsset.id,
+          kind: uploadedAsset.kind,
         });
       if (!indexingOutcome?.queued) {
         await createUsageEvent({

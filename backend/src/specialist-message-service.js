@@ -7,6 +7,7 @@ import { HttpError } from "./http-error.js";
 import { agentScopesMatchDeclaration, assertAgentProductEntitlement } from "./ai-agent-access.js";
 import { resolveAIContextReferences } from "./ai-context.js";
 import { assertAgentExecutionMode, runAgent } from "./agent-runtime.js";
+import { AgentResponsesError } from "./agent-responses-transport.js";
 import { listExecutableWorkspaceCapabilities } from "./agent-workspace-capabilities.js";
 import * as workspaceService from "./agent-workspace-service.js";
 import { hashSiteDocumentValue } from "./site-document-repository.js";
@@ -29,7 +30,7 @@ const pendingFailure = () => fail(409, "SPECIALIST_MESSAGE_PENDING", "当前会�
 const interruptedFailure = () => fail(409, "SPECIALIST_MESSAGE_INTERRUPTED", "原消息的模型调用状态未知，未创建任务；原请求已保留，不会自动再次调用模型。请核对会话后另发一条消息。");
 const knownFailures = new Set(["AGENT_PRODUCT_ENTITLEMENT_REQUIRED", "AI_ACCESS_REVOKED", "AI_AGENT_VERSION_CHANGED", "AI_CONTEXT_CHANGED", "AI_CONTEXT_NOT_FOUND",
   "AI_CONTEXT_SCOPE_REQUIRED", "SPECIALIST_INPUT_CHANGED", "SPECIALIST_CONTEXT_CHANGED", "SPECIALIST_CONTEXT_LIMIT",
-  "SPECIALIST_DISPATCH_INVALID", "SPECIALIST_MESSAGE_PENDING", "SPECIALIST_MESSAGE_INTERRUPTED",
+  "SPECIALIST_DISPATCH_INVALID", "SPECIALIST_MESSAGE_PENDING", "SPECIALIST_MESSAGE_INTERRUPTED", "ALBUM_MODEL_NOT_CONFIGURED",
   "WORKSPACE_CAPABILITY_UNAVAILABLE", "WORKSPACE_CONTEXT_INVALID", "WORKSPACE_ACCESS_REVOKED",
   "WORKSPACE_AGENT_CHANGED", "WORKSPACE_ORIGIN_CHANGED", "WORKSPACE_INPUT_TOO_LARGE", "WORKSPACE_ACCESS_REQUIRED",
   "AI_AGENT_MODE_UNSUPPORTED", "CHAT_CONTENT_CHANGED", "CHAT_CONTENT_SOURCE_CHANGED", "CHAT_CONTENT_SOURCE_LIMIT", "CHAT_CONTENT_SOURCE_UNSUPPORTED", "CHAT_CONTENT_AUTHORITY_CHANGED"]);
@@ -135,7 +136,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
     return { message: mapMessage(row), output: output ? mapMessage(output) : null,
       failure: row.metadata.specialistMessage.failure || null, reused: true };
   }
-  async function completeFailure(connection, row, failure, senderName) {
+  async function completeFailure(connection, row, failure, senderName, modelReceipt = null) {
     const prior = await readReceipt(connection, row);
     if (prior.output || prior.failure) return prior;
     const saved = row.metadata.specialistMessage;
@@ -143,7 +144,8 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
     const [updated] = await connection.query("UPDATE chat_messages SET metadata = ?::jsonb WHERE id = ? RETURNING *", [JSON.stringify(metadata), row.id]);
     if (row.deleted_at || row.recalled_at) return { message: mapMessage(updated), failure, reused: true };
     const completed = await completeMessage({ connection, userId: row.user_id, threadId: row.thread_id, inputMessageId: row.id,
-      agentId: saved.agentId, senderName, content: failure.message, status: "error", provider: "runtime-error",
+      agentId: saved.agentId, senderName, content: failure.message, status: "error",
+      provider: modelReceipt ? "agent-responses-stream" : "runtime-error", tokenUsage: modelReceipt?.tokenUsage,
       latencyMs: Math.max(0, now() - new Date(row.created_at).getTime()), errorMessage: failure.code,
       metadata: { specialistMessage: { version: receiptVersion, mode, agentId: saved.agentId, agentVersion: saved.agentVersion }, errorCode: failure.code } });
     return { message: mapMessage(updated), output: completed.outputMessage, failure, reused: true };
@@ -277,6 +279,8 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
     if (admission.replay) return deliver(admission.replay);
     const saved = admission.row.metadata.specialistMessage;
     let dispatched = false;
+    let modelCompleted = false;
+    let modelReceipt = null;
     try {
       const result = await runAgentRuntime({ agentId: saved.agentId, mode, input: body.content,
         user: admission.current.user, thread: null, messages: admission.messages,
@@ -295,7 +299,13 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
           await connection.query("UPDATE chat_messages SET metadata = jsonb_set(metadata,'{specialistMessage,state}','\"dispatched\"'::jsonb) WHERE id = ?", [row.id]);
           dispatched = true;
         }),
+        ...(saved.agentId === "album-manager" ? { afterModelCall: receipt => {
+          if (dispatched && receipt.provider === "agent-responses-stream" && receipt.servedModel && receipt.servedModel === receipt.model) {
+            modelReceipt = receipt;
+          }
+        } } : {}),
       });
+      modelCompleted = true;
       if (!dispatched) throw fail(502, "SPECIALIST_DISPATCH_INVALID", "Agent 执行没有经过权限复验，未创建任务。");
       let decision = validateSpecialistDispatch(result.reply, { agentId: saved.agentId, capabilities: saved.authorityCeiling });
       if (["workspace","content_preview"].includes(decision.type) && saved.pendingContextMissing) decision = { type: "clarify",
@@ -346,13 +356,25 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
       return deliver(outcome);
     } catch (error) {
       const failure = safeFailure(error);
+      if (saved.agentId === "album-manager" && failure.code === "SPECIALIST_MESSAGE_FAILED") {
+        const cause = error instanceof AgentResponsesError && /^[a-z_]{1,80}$/.test(error.code)
+          ? error.code : "unclassified";
+        const upstreamStatus = error instanceof AgentResponsesError && error.httpStatus >= 100 && error.httpStatus <= 599
+          ? error.httpStatus : null;
+        const terminal = error instanceof AgentResponsesError ? error.terminal ?? null : null;
+        const transport = error instanceof AgentResponsesError ? error.transport : null;
+        console.warn(JSON.stringify({ type: "album_specialist_dispatch_failed",
+          stage: modelCompleted ? "handoff" : dispatched ? "model" : "pre-dispatch", cause, upstreamStatus, terminal,
+          ...(transport ? { transport } : {}),
+          servedModelMatched: modelReceipt !== null, tokenUsagePresent: modelReceipt?.tokenUsage?.total != null }));
+      }
       const outcome = await transaction(async connection => {
         await lockThread(connection, userId, threadId);
         const row = await findInput(connection, userId, body.clientMessageId);
         if (!row) return null;
         // A committed success wins over transport failure or a late response.
         // No rejected model text, provider error or private history is exposed.
-        return completeFailure(connection, row, failure, admission.current.thread.title);
+        return completeFailure(connection, row, failure, admission.current.thread.title, modelReceipt);
       });
       if (outcome && !outcome.failure) {
         await transaction(async connection => { const current = await access(connection, userId, threadId, saved);

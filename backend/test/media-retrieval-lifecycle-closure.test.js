@@ -3,13 +3,26 @@ import test from "node:test";
 
 import fixture from "../../shared/media-retrieval-public-contract.fixture.json" with { type: "json" };
 import {
-  createMediaRetrievalUserService as createUserService,
+  createMediaRetrievalUserService,
   MediaRetrievalServiceError,
 } from "../src/media-retrieval-user-service.js";
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
 const RUN_ID = "33333333-3333-4333-8333-333333333333";
 const available = async () => ({ routeEligibility: { canRouteNewRun: true } });
+const covered = { state: "active", complete: true, indexedAssets: 0, failedAssets: 0, totalAssets: 0 };
+const createUserService = input => createMediaRetrievalUserService({
+  clipUserIds: [USER_ID],
+  clipProvider: {},
+  clipRepository: { getAccountState: async () => covered, startBackfill: async () => covered },
+  clipVideoRepository: { getVideoAccountState: async () => covered, resetVideoBackfill: async () => covered },
+  ...input,
+});
+const searchSuccess = {
+  ...fixture.searchSuccess,
+  method: "chinese-clip-mixed-v1",
+  results: fixture.searchSuccess.results.map(result => ({ ...result, matchReasons: ["semantic-match"] })),
+};
 const run = (overrides = {}) => ({
   id: RUN_ID,
   traceId: "a".repeat(32),
@@ -33,10 +46,8 @@ test("enable and reindex runs finish immediately when they enqueue no new jobs",
         indexEpoch: 1,
       }),
       enableMediaRetrievalProfile: async () => null,
-      enqueueBackfillJobs: async () => ({ totalAssets: 0, enqueued: 0, reused: 0 }),
-      enqueueReindexJobs: async () => ({ totalAssets: 3, enqueued: 0, reused: 3 }),
     };
-    const service = createUserService({ repository, provider: {}, getRuntimeStatus: available });
+    const service = createUserService({ repository, getRuntimeStatus: available });
     const result = action === "enable"
       ? await service.enableMediaRetrieval({
         userId: USER_ID,
@@ -64,8 +75,7 @@ test("a repeated search key replays the stored response without provider or budg
   let transitions = 0;
   const service = createUserService({
     getRuntimeStatus: available,
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+    clipProvider: {
       parseRetrievalQuery: async () => { providerCalls += 1; },
     },
     repository: {
@@ -78,7 +88,7 @@ test("a repeated search key replays the stored response without provider or budg
         reused: true,
         run: run({ lifecycleStatus: "succeeded" }),
       }),
-      getMediaRetrievalSearchResponse: async () => fixture.searchSuccess,
+      getMediaRetrievalSearchResponse: async () => searchSuccess,
       transitionMediaRetrievalRun: async () => { transitions += 1; },
       reserveProviderBudget: async () => { throw new Error("budget must not be touched"); },
     },
@@ -91,7 +101,7 @@ test("a repeated search key replays the stored response without provider or budg
     idempotencyKey: "search-operation-0001",
   });
 
-  assert.deepEqual(result, fixture.searchSuccess);
+  assert.deepEqual(result, searchSuccess);
   assert.equal(providerCalls, 0);
   assert.equal(transitions, 0);
 });
@@ -99,7 +109,6 @@ test("a repeated search key replays the stored response without provider or budg
 test("a concurrent search replay reports an explicit retryable in-progress state", async () => {
   const service = createUserService({
     getRuntimeStatus: available,
-    provider: {},
     repository: {
       getMediaRetrievalProfile: async () => ({
         indexState: "enabled",
@@ -143,22 +152,28 @@ test("search repository failures become terminal and replay never reruns the pro
       transitions.push(input);
       savedRun = { ...savedRun, ...input };
     },
-    searchMediaRetrievalSegments: async () => {
-      searches += 1;
-      throw new Error("private database detail must not escape");
-    },
     getMediaRetrievalSearchResponse: async () => null,
     reserveProviderBudget: async () => ({ reserved: true, reservationId: "fixture-reservation", amountFen: 1 }),
     settleProviderBudget: async () => null,
   };
-  const service = createUserService({ repository, provider: {
-    getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-    parseRetrievalQuery: async () => {
-      parses += 1;
-      return { spans: [{ text: "Alice", role: "identity" }], parseConfidence: "high" };
+  const service = createUserService({
+    repository, getRuntimeStatus: available,
+    clipRepository: {
+      getAccountState: async () => covered,
+      searchImageSegments: async () => {
+        searches += 1;
+        throw new Error("private database detail must not escape");
+      },
     },
-  }, getRuntimeStatus: available });
-  const input = { userId: USER_ID, query: "Alice", idempotencyKey: "failed-search-0001" };
+    clipProvider: {
+      parseRetrievalQuery: async ({ query }) => {
+        parses += 1;
+        return { spans: [{ text: query, role: "visual" }], parseConfidence: "high" };
+      },
+      embedText: async () => [1, ...Array(511).fill(0)],
+    },
+  });
+  const input = { userId: USER_ID, query: "blue sky", kind: "image", idempotencyKey: "failed-search-0001" };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await assert.rejects(service.searchMediaRetrieval(input), (error) =>
       error.code === "retrieval_repository_write_failed" && !error.message.includes("private"),
@@ -170,9 +185,10 @@ test("search repository failures become terminal and replay never reruns the pro
   assert.equal(parses, 1);
 });
 
-test("status tracks an active reindex before a newer completed index", async () => {
+test("status preserves an active historical reindex without counting retired work as coverage", async () => {
   const active = { ...run({ lifecycleStatus: "running" }), runType: "media-reindex" };
   const service = createUserService({
+    clipUserIds: [],
     repository: {
       getMediaRetrievalStatusForUser: async () => ({
         profile: { indexState: "enabled" },
@@ -189,8 +205,8 @@ test("status tracks an active reindex before a newer completed index", async () 
   const status = await service.getMediaRetrievalStatus({ userId: USER_ID });
   assert.equal(status.backfill.agentRunId, active.id);
   assert.equal(status.backfill.lifecycleStatus, "running");
-  assert.equal(status.backfill.totalAssets, 4);
-  assert.equal(status.backfill.indexedAssets, 2);
+  assert.equal(status.backfill.totalAssets, 0);
+  assert.equal(status.backfill.indexedAssets, 0);
 });
 
 test("lifecycle write failures terminate enable, reindex and purge runs without leaking internals", async () => {
@@ -200,13 +216,14 @@ test("lifecycle write failures terminate enable, reindex and purge runs without 
       createOrGetMediaRetrievalRun: async () => ({ reused: false, run: run() }),
       getMediaRetrievalProfile: async () => ({ indexState: "enabled", consentVersion: "media-retrieval-consent-v1" }),
       enableMediaRetrievalProfile: async () => {},
-      enqueueBackfillJobs: async () => { throw new Error("private SQL detail"); },
-      enqueueReindexJobs: async () => { throw new Error("private SQL detail"); },
       beginIndexPurge: async () => ({ jobType: "purge" }),
       appendAgentRunEvent: async () => { throw new Error("private SQL detail"); },
       transitionMediaRetrievalRun: async (input) => { transitions.push(input); },
     };
-    const service = createUserService({ repository, provider: {}, getRuntimeStatus: available });
+    const service = createUserService({
+      repository, getRuntimeStatus: available,
+      clipRepository: { startBackfill: async () => { throw new Error("private SQL detail"); } },
+    });
     const common = { userId: USER_ID, idempotencyKey: `failed-${action}-operation-0001` };
     const request = action === "enable"
       ? service.enableMediaRetrieval({ ...common, consentVersion: "media-retrieval-consent-v1" })
@@ -224,11 +241,10 @@ test("enable during purge reports its canonical conflict and never queues new in
   const transitions = [];
   const service = createUserService({
     getRuntimeStatus: available,
-    provider: {},
+    clipRepository: { startBackfill: () => assert.fail("must not enqueue during purge") },
     repository: {
       createOrGetMediaRetrievalRun: async () => ({ reused: false, run: run() }),
       enableMediaRetrievalProfile: async () => { throw new MediaRetrievalServiceError("retrieval_purge_incomplete"); },
-      enqueueBackfillJobs: async () => { assert.fail("must not enqueue during purge"); },
       transitionMediaRetrievalRun: async (input) => { transitions.push(input); },
     },
   });

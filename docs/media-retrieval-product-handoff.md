@@ -84,7 +84,7 @@ shared/media-retrieval-search-response.schema.json
 - B0-B6/U1 论文 baseline adapter 和任何正式实验结果。
 - `paper/privsearch` 旧快照或 `/Users/I772673/Workspace/IEEE` 中的内容。
 - 正式移动端界面；`media-retrieval-web` 仅是开发验证工具。
-- 生产 Provider 调用、真实用户素材及正式质量/延迟/成本/隐私结论。`backend/scripts/media-retrieval-calibrate.js` 可在明确授权下对公开素材执行小批次开发校准；预留金额不是账单金额，必须另行核对账单。
+- 生产 Provider 调用、真实用户素材及正式质量/延迟/成本/隐私结论。当时的旧供应商校准脚本已退役，历史结果及其结算边界见发布证据。
 
 产品 HTTP 请求的 import graph 不经过论文 formal harness。B7 不依赖论文数据、manifest、receipt 或 evaluator 才能运行。
 

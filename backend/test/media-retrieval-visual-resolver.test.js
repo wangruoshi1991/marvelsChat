@@ -82,6 +82,99 @@ test("each model batch is bounded and a failure in a later batch rejects the ent
   }), /later batch failed/);
   assert.deepEqual(calls, [1, 1]);
 });
+
+test("result limit counts only distinct verified assets and stops dispatch in recall order", async () => {
+  const recalled = [
+    ["no-match", null], ["first", 1000], ["first", 4000], ["second", null], ["unvisited", null],
+  ].map(([mediaAssetId, matchedFrameTimestampMs]) => ({
+    ...visualFixture, mediaAssetId, matchedFrameTimestampMs,
+    kind: matchedFrameTimestampMs === null ? "image" : "video",
+  }));
+  const calls = [];
+  const result = await rerankMediaRetrievalVisualCandidates({
+    candidates: recalled, visualConstraints: ["a visible object"], resultLimit: 2,
+    invoke: async ([candidate]) => {
+      calls.push(candidate.mediaAssetId);
+      if (candidate.mediaAssetId === "no-match") return [];
+      if (candidate.mediaAssetId === "unvisited") assert.fail("the limit should stop dispatch");
+      return [{ ...candidate, score: 0.8, matchReasons: ["semantic-match"],
+        constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }] }];
+    },
+  });
+  assert.deepEqual(calls, ["no-match", "first", "first", "second"]);
+  assert.deepEqual(result.map(item => item.mediaAssetId), ["first", "second"]);
+  assert.equal(result[0].matchedFrameTimestampMs, 1000);
+});
+
+test("a result limit still verifies each attempted response and returns real empty results", async () => {
+  const recalled = ["first", "second"].map(mediaAssetId => ({
+    ...visualFixture, mediaAssetId, kind: "image", matchedFrameTimestampMs: null,
+  }));
+  const calls = [];
+  const request = {
+    candidates: recalled, visualConstraints: ["a visible object"], resultLimit: 2,
+    invoke: async ([candidate]) => {
+      calls.push(candidate.mediaAssetId);
+      return [];
+    },
+  };
+  assert.deepEqual(await rerankMediaRetrievalVisualCandidates(request), []);
+  assert.deepEqual(calls, ["first", "second"]);
+  await assert.rejects(rerankMediaRetrievalVisualCandidates({
+    ...request,
+    invoke: async ([candidate]) => [{ ...candidate, score: 0.8, matchReasons: ["semantic-match"],
+      constraintEvidence: candidate.mediaAssetId === "second" ? [] : [
+        { constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] },
+      ] }],
+  }), { code: "retrieval_policy_unverifiable" });
+  for (const resultLimit of [0, 21, 1.5, "2"]) {
+    await assert.rejects(rerankMediaRetrievalVisualCandidates({
+      ...request, resultLimit, invoke: async () => assert.fail("invalid limits must not dispatch"),
+    }), TypeError);
+  }
+});
+
+test("a lazy resolver opens only the next needed candidate with its matching authorization check", async () => {
+  const recalled = ["first", "second"].map(mediaAssetId => ({
+    mediaAssetId, contentRevisionAt: revision, kind: "image", matchedFrameTimestampMs: null,
+  }));
+  const reads = [];
+  let checked = 0;
+  const result = await rerankMediaRetrievalVisualCandidates({
+    candidates: recalled, visualConstraints: ["a visible object"], resultLimit: 1,
+    resolveBatch: async ([candidate]) => {
+      reads.push(candidate.mediaAssetId);
+      return {
+        candidates: [{ ...candidate, ...visualFixture }],
+        assertCurrent: async () => { checked++; },
+      };
+    },
+    invoke: async ([candidate], { assertCurrent }) => {
+      await assertCurrent();
+      return [{ ...candidate, score: 0.8, matchReasons: ["semantic-match"],
+        constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }] }];
+    },
+  });
+  assert.deepEqual(reads, ["first"]);
+  assert.equal(checked, 1);
+  assert.equal(result[0].mediaAssetId, "first");
+  assert.equal(Object.hasOwn(result[0], "imageUrl"), false);
+});
+
+test("a lazy resolver cannot substitute a different photo, version or corrupt image", async () => {
+  const original = { mediaAssetId: "original", contentRevisionAt: revision, kind: "image", matchedFrameTimestampMs: null };
+  for (const mutation of [
+    { mediaAssetId: "other" }, { contentRevisionAt: "different" }, { matchedFrameTimestampMs: 1000 },
+    { kind: "video" }, { imageSha256: "wrong" },
+  ]) await assert.rejects(rerankMediaRetrievalVisualCandidates({
+    candidates: [original], visualConstraints: ["a visible object"], resultLimit: 1,
+    resolveBatch: async () => ({
+      candidates: [{ ...original, ...visualFixture, ...mutation }], assertCurrent: async () => {},
+    }),
+    invoke: async () => assert.fail("unverified image must not dispatch"),
+  }), { code: "retrieval_policy_unverifiable" });
+});
+
 test("forged image hashes, external URLs, old descriptor-only candidates and oversized batches are rejected", () => {
   for (const input of [
     [{ ...visualFixture, imageSha256: "0".repeat(64) }],

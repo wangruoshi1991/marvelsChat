@@ -135,6 +135,7 @@ import {
   type MessageMenuFrame,
 } from './messageMenuGeometry';
 import { AlbumAssistantStatus } from './AlbumAssistantStatus';
+import { AlbumScopePickerSheet } from './AlbumScopePickerSheet';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import {
   androidKeyboardOverlap,
@@ -432,6 +433,10 @@ export function ChatScreen({
   const assist = useAIAssist();
   const professional = usesAgentDispatch(thread.agentId);
   const isComic = thread.agentId === 'comic-diary' && thread.kind !== 'group';
+  const isAlbumAssistant =
+    thread.kind === 'agent' && thread.agentId === 'album-manager';
+  const [albumPicker, setAlbumPicker] = useState<{ scope: string }>();
+  const activeAlbumPicker = useRef<typeof albumPicker>(undefined);
   const [comicDetail, setComicDetail] = useState<{
     comicId?: string;
     preview?: ContentPreview;
@@ -457,6 +462,12 @@ export function ChatScreen({
     thread.messages.slice(-12).map(message => message.id),
   );
   const chatScope = `${token || ''}:${currentUserId}:${thread.id}`;
+  const albumScopeOpen = albumPicker?.scope === chatScope;
+  const closeAlbumPicker = (picker: typeof albumPicker) => {
+    if (!picker || activeAlbumPicker.current !== picker) return;
+    activeAlbumPicker.current = undefined;
+    setAlbumPicker(undefined);
+  };
   const chatScopeRef = useRef(chatScope);
   chatScopeRef.current = chatScope;
   const historyRevision = thread.historyRevision ?? 0;
@@ -1451,7 +1462,8 @@ export function ChatScreen({
     !deleteSelection &&
     !attachmentMessage &&
     !libraryOpen &&
-    !sourcesOpen;
+    !sourcesOpen &&
+    !albumScopeOpen;
   reportVisibleRead.current = () => {
     const visible = visibleRead.current;
     if (
@@ -2414,6 +2426,8 @@ export function ChatScreen({
     setComicDetail(undefined);
     setLibraryOpen(false);
     setSourcesOpen(false);
+    activeAlbumPicker.current = undefined;
+    setAlbumPicker(undefined);
     setReplyTarget(null);
     setMessageSelection(undefined);
     setForwardSelection(undefined);
@@ -2652,6 +2666,7 @@ export function ChatScreen({
       chatScopeRef.current !== chatScope ||
       mediaPicker.current?.scope === chatScope ||
       attachmentReviewScopeRef.current === chatScope ||
+      activeAlbumPicker.current?.scope === chatScope ||
       selection
     ) {
       return;
@@ -2742,7 +2757,7 @@ export function ChatScreen({
     follow();
     scrollToBottom(true);
     setDraft('');
-    const selectedReferences = contextRefs;
+    const selectedReferences = contextRefsRef.current;
     const selectedSource = assistSource;
     const selectedWorkspace = workspaceContext;
     const selectedPreview = contentContext;
@@ -2751,7 +2766,8 @@ export function ChatScreen({
     const submittedScope = chatScopeRef.current;
     draftEdited.current = false;
     continuingClarification.current = false;
-    setContextRefs([]);
+    contextRefsRef.current = [];
+    setContextRefs(contextRefsRef.current);
     setAssistSource(undefined);
     setIsSending(true);
     const targetId = replyTarget?.id || null;
@@ -3291,7 +3307,8 @@ export function ChatScreen({
         !chatScopeActive.current ||
         chatScopeRef.current !== chatScope ||
         submitting.current ||
-        mediaPicker.current?.scope === chatScope
+        mediaPicker.current?.scope === chatScope ||
+        activeAlbumPicker.current?.scope === chatScope
       )
         return;
       if (tool === '妙猜猜') {
@@ -3314,6 +3331,20 @@ export function ChatScreen({
       ) {
         if (previewAttachments.length) setAttachmentReviewScope(chatScope);
         else pickChatAttachment(tool);
+        return;
+      }
+      if (
+        isAlbumAssistant &&
+        tool !== '位置' &&
+        contextRefsRef.current.some(ref => ref.kind === 'station-album')
+      ) {
+        onActionError(
+          textFor(
+            language,
+            '已限定检索相册，请先移除相册引用再添加其他素材。',
+            'An album is selected for search. Remove its reference before adding other material.',
+          ),
+        );
         return;
       }
       if (!onPrepareComposerTool) {
@@ -3402,6 +3433,7 @@ export function ChatScreen({
       thread.id,
       thread.kind,
       thread.agentId,
+      isAlbumAssistant,
       ordinaryAttachmentTarget,
       chatScope,
       chatLocationEnabled,
@@ -4176,6 +4208,87 @@ export function ChatScreen({
                     ? ['生成今日待办', '今晚只提醒紧急事项', '同步相关 Agent']
                     : undefined
                 }
+                contextScopeAction={
+                  isAlbumAssistant && token && !workspaceContext ? (
+                    <Pressable
+                      testID="chat-album-scope-action"
+                      accessibilityRole="button"
+                      accessibilityLabel={textFor(
+                        language,
+                        '选择检索相册',
+                        'Choose search album',
+                      )}
+                      accessibilityHint={
+                        contextRefs.some(ref => ref.kind === 'station-album')
+                          ? textFor(
+                              language,
+                              '本次检索已限定相册',
+                              'Album scope selected',
+                            )
+                          : textFor(
+                              language,
+                              '本次检索未限定相册',
+                              'No album scope selected',
+                            )
+                      }
+                      disabled={isSending || mediaPickerScope === chatScope}
+                      onPress={() => {
+                        if (
+                          !chatScopeActive.current ||
+                          chatScopeRef.current !== chatScope ||
+                          submitting.current ||
+                          mediaPicker.current ||
+                          activeAlbumPicker.current
+                        )
+                          return;
+                        if (
+                          contextRefsRef.current.some(
+                            ref => ref.kind !== 'station-album',
+                          )
+                        ) {
+                          onActionError(
+                            textFor(
+                              language,
+                              '请先移除其他素材引用，再选择检索相册。',
+                              'Remove other references before selecting an album to search.',
+                            ),
+                          );
+                          return;
+                        }
+                        const picker = { scope: chatScope };
+                        activeAlbumPicker.current = picker;
+                        setAlbumPicker(picker);
+                        Keyboard.dismiss();
+                      }}
+                      style={[
+                        taskStyles.albumScopeAction,
+                        { borderColor: messagePalette.border },
+                      ]}
+                    >
+                      <Text style={{ color: messagePalette.secondaryText }}>
+                        {contextRefs.some(ref => ref.kind === 'station-album')
+                          ? textFor(
+                              language,
+                              '本次检索已限定相册',
+                              'Album scope selected',
+                            )
+                          : textFor(
+                              language,
+                              '本次检索未限定相册',
+                              'No album scope selected',
+                            )}
+                      </Text>
+                      <Text
+                        style={[
+                          taskStyles.albumScopeLabel,
+                          { color: messagePalette.text },
+                        ]}
+                      >
+                        {textFor(language, '选择检索相册', 'Choose album')}
+                      </Text>
+                    </Pressable>
+                  ) : null
+                }
                 workspaceActions={
                   isComic && contentContext ? (
                     <View
@@ -4302,21 +4415,37 @@ export function ChatScreen({
                 onOpenAgentAccess={openAgentAccess}
                 onOpenContextReference={openContextReference}
                 onRemoveContextReference={index => {
+                  if (
+                    !chatScopeActive.current ||
+                    chatScopeRef.current !== chatScope ||
+                    submitting.current ||
+                    activeAlbumPicker.current
+                  )
+                    return;
+                  const selected = contextRefs[index];
+                  const current = contextRefsRef.current;
+                  const next = current.filter(
+                    item =>
+                      item.kind !== selected?.kind || item.id !== selected.id,
+                  );
+                  if (next.length === current.length) return;
                   draftEdited.current = true;
-                  setContextRefs(current => {
-                    const next = current.filter(
-                      (_, itemIndex) => index !== itemIndex,
-                    );
+                  if (continuingClarification.current) {
                     if (
-                      continuingClarification.current &&
-                      next.length < current.length
+                      isAlbumAssistant &&
+                      selected?.kind === 'station-album'
                     ) {
-                      contextReset.current = true;
-                      contextGeneration.current += 1;
-                      setContextResetNotice(true);
+                      continuingClarification.current = false;
+                      handledClarification.current =
+                        clarification?.messageId || null;
+                      setAssistSource(undefined);
                     }
-                    return next;
-                  });
+                    contextReset.current = true;
+                    contextGeneration.current += 1;
+                    setContextResetNotice(true);
+                  }
+                  contextRefsRef.current = next;
+                  setContextRefs(next);
                 }}
                 mentionContext={mentionContext}
                 groupMentions={draftMentions}
@@ -4472,6 +4601,73 @@ export function ChatScreen({
             }}
             onSend={() => submitAttachments()}
           />
+        ) : null}
+        {isAlbumAssistant && token && albumScopeOpen && !workspaceContext ? (
+          <Modal
+            visible
+            presentationStyle="fullScreen"
+            onRequestClose={() => closeAlbumPicker(albumPicker)}
+          >
+            <SafeAreaProvider>
+              <SafeAreaView
+                style={[
+                  styles.chatSwipeSurface,
+                  { backgroundColor: messagePalette.background },
+                ]}
+              >
+                <AlbumScopePickerSheet
+                  key={chatScope}
+                  token={token}
+                  userId={currentUserId}
+                  currentAlbumId={
+                    contextRefs.find(ref => ref.kind === 'station-album')?.id
+                  }
+                  palette={messagePalette}
+                  language={language}
+                  onClose={() => closeAlbumPicker(albumPicker)}
+                  onSelect={album => {
+                    if (
+                      !chatScopeActive.current ||
+                      chatScopeRef.current !== chatScope ||
+                      !albumPicker ||
+                      activeAlbumPicker.current !== albumPicker ||
+                      submitting.current ||
+                      album.userId !== currentUserId
+                    )
+                      return;
+                    const current = contextRefsRef.current;
+                    if (current.some(ref => ref.kind !== 'station-album'))
+                      return;
+                    draftEdited.current = true;
+                    const previous = current.find(ref => ref.id === album.id);
+                    if (
+                      continuingClarification.current &&
+                      (current.length !== 1 || previous === undefined)
+                    ) {
+                      continuingClarification.current = false;
+                      contextReset.current = true;
+                      contextGeneration.current += 1;
+                      handledClarification.current =
+                        clarification?.messageId || null;
+                      setAssistSource(undefined);
+                      setContextResetNotice(true);
+                    }
+                    const reference: AIContextReference = {
+                      kind: 'station-album',
+                      id: album.id,
+                      title: album.title,
+                      ...(previous?.version
+                        ? { version: previous.version }
+                        : {}),
+                    };
+                    contextRefsRef.current = [reference];
+                    setContextRefs(contextRefsRef.current);
+                    closeAlbumPicker(albumPicker);
+                  }}
+                />
+              </SafeAreaView>
+            </SafeAreaProvider>
+          </Modal>
         ) : null}
         {isComic && token && (comicDetail || libraryOpen || sourcesOpen) ? (
           <Modal
@@ -4799,5 +4995,20 @@ const taskStyles = StyleSheet.create({
     justifyContent: 'center',
   },
   comicContextTitle: { flex: 1 },
+  albumScopeLabel: { fontWeight: '600' },
+  albumScopeAction: {
+    minHeight: 44,
+    marginHorizontal: 12,
+    marginBottom: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   contextResetNotice: { paddingHorizontal: 16, paddingVertical: 8 },
 });

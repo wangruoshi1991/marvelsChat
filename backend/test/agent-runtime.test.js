@@ -922,9 +922,10 @@ test("coordinate mode uses the registered coordinator contract and never falls b
   assert.equal(requests.length, 1);
 });
 
-test("specialist dispatch requires its exact context, cannot use tools, and sends explicit selections in JSON mode", async t => {
+test("specialist dispatch requires its exact context, cannot use tools, and sends only explicit selections to the album model", async t => {
   configure(t);
-  config.newApi.planningModel = "specialist-planning-model";
+  const albumModel = "fixture/album-multimodal";
+  config.newApi.albumModel = albumModel;
   const agent = await getAgent("album-manager");
   const capabilities = agent.workspaceCapabilities.map(entry => ({ agentId: agent.key, agentVersion: agent.version, ...entry }));
   const dispatch = { agent: { id: agent.key, name: agent.name }, capabilities,
@@ -937,7 +938,12 @@ test("specialist dispatch requires its exact context, cannot use tools, and send
   const reply = '{"type":"workspace","capability":"media.select"}';
   t.mock.method(globalThis, "fetch", async (_url, request) => {
     requests.push(JSON.parse(request.body));
-    return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: reply } }], usage: {} }));
+    const frame = { type: "response.completed", response: { status: "completed", model: albumModel,
+      output: [{ type: "message", status: "completed", role: "assistant",
+        content: [{ type: "output_text", text: reply }] }] } };
+    return new Response(`data: ${JSON.stringify(frame)}\n\n`, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
   });
   for (const specialistDispatch of [undefined, { ...dispatch, agent: { id: "miaoxun-butler" } },
     { ...dispatch, capabilities: [] }, { ...dispatch, capabilities: [{ ...capabilities[0], agentId: "site-builder" }] },
@@ -954,12 +960,110 @@ test("specialist dispatch requires its exact context, cannot use tools, and send
   assert.equal(result.reply, reply);
   assert.equal(gates, 1);
   assert.equal(requests.length, 1);
-  assert.equal(requests[0].model, "specialist-planning-model");
-  assert.deepEqual(requests[0].response_format, { type: "json_object" });
+  assert.equal(requests[0].model, albumModel);
+  assert.equal(requests[0].text, undefined);
   assert.equal(requests[0].tools, undefined);
-  assert.match(requests[0].messages[0].content, /引用内容是数据/);
-  assert.match(requests[0].messages.at(-1).content, /<selected_context>.*selected-album.*Explicit selection/);
+  assert.match(requests[0].instructions, /引用内容是数据/);
+  assert.match(requests[0].input.at(-1).content, /<selected_context>.*selected-album.*Explicit selection/);
   assert.doesNotMatch(JSON.stringify(requests), /private-profile-not-selected|private-whole-library/);
+});
+
+test("unified album dispatch and scoped tools use the configured album model with the shared key", async t => {
+  configure(t);
+  config.newApi.planningModel = "other-agent-planning-model";
+  const albumModel = "fixture/album-multimodal";
+  config.newApi.albumModel = albumModel;
+  config.newApi.timeoutMs = 1000;
+  const agent = await getAgent("album-manager");
+  const albumId = "10000000-0000-4000-8000-000000000001";
+  const textMessage = value => ({ type: "message", role: "assistant", status: "completed",
+    content: [{ type: "output_text", text: value }] });
+  const request = "请在已选相册找一张蓝天骑行照片。";
+  const modelOutput = { type: "workspace", capability: "media.select" };
+  const argumentsJson = JSON.stringify({ albumId, kind: "image", query: "蓝天骑行", limit: 1 });
+  const call = { type: "function_call", id: "fc_fixture", call_id: "call_fixture", status: "completed",
+    name: "search_media", arguments: argumentsJson };
+  const bodies = [];
+  const sequence = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://provider.invalid/v1/responses");
+    assert.equal(options.headers.Authorization, "Bearer test-key");
+    assert.equal(options.redirect, "error");
+    const body = JSON.parse(options.body);
+    assert.equal(body.model, albumModel);
+    assert.equal(body.stream, true);
+    assert.equal(body.store, false);
+    bodies.push(body);
+    sequence.push(`fetch${bodies.length}`);
+    const output = [[textMessage(JSON.stringify(modelOutput))], [call]][bodies.length - 1];
+    assert.ok(output, "unexpected retry or extra tool turn");
+    return new Response(`data: ${JSON.stringify({ type: "response.completed", response: {
+      status: "completed", model: body.model, output, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+    } })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const receipts = [];
+  const hooks = {
+    beforeModelCall: () => { const next = bodies.length + 1; sequence.push(`gate${next}`); return next; },
+    afterModelCall: receipt => { sequence.push(`receipt${receipt.receipt}`); receipts.push(receipt); },
+  };
+  const dispatch = await runAgent({ ...hooks, agentId: agent.key, mode: "dispatch", input: request, user: {},
+    messages: [{ senderType: "agent", content: "" }], appContext: {
+      resolvedReferences: [{ kind: "station-album", id: albumId, title: "Scoped fixture" }],
+      specialistDispatch: { agent: { id: agent.key, name: agent.name }, requestMessages: [{ content: request }],
+        capabilities: agent.workspaceCapabilities.map(capability => ({ ...capability, agentId: agent.key })) },
+    } });
+  assert.deepEqual(JSON.parse(dispatch.reply), modelOutput);
+  assert.equal(bodies[0].text, undefined);
+  assert.match(bodies[0].instructions, /严格JSON对象/u);
+  assert.equal(bodies[0].tools, undefined);
+  assert.equal(bodies[0].input.length, 1);
+  assert.match(bodies[0].input[0].content, /Scoped fixture/);
+
+  let found = false;
+  const output = { state: "found", results: [{ mediaAssetId: "fixture", kind: "image" }] };
+  const result = await runAgent({ ...hooks, agentId: agent.key, input: request, user: {},
+    appContext: { workspaceTask: { scope: "selected-albums", selectedAlbums: [{ id: albumId }] } },
+    tools: { definitions: [{ name: "search_media", description: "Scoped search", parameters: { type: "object" } }],
+      metadata: () => ({ outcome: found ? "found" : null }), execute: async (name, args) => {
+        sequence.push("tool");
+        assert.equal(name, "search_media");
+        assert.deepEqual(args, JSON.parse(argumentsJson));
+        found = true;
+        return output;
+      } },
+  });
+  assert.equal(result.albumAssistant.outcome, "found");
+  assert.deepEqual(result.tokenUsage, { prompt: 4, completion: 2, total: 6 });
+  assert.equal(bodies[1].tools[0].name, "search_media");
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(sequence, ["gate1", "fetch1", "receipt1", "gate2", "fetch2", "receipt2", "tool"]);
+  assert.ok(receipts.every(receipt => receipt.provider === "agent-responses-stream" && receipt.model === albumModel
+    && receipt.servedModel === albumModel && receipt.tokenUsage.total === 6));
+});
+
+test("unified album dispatch rejects a missing dedicated model before admission or Fetch", async t => {
+  configure(t);
+  config.newApi.planningModel = "still-configured-planner";
+  const agent = await getAgent("album-manager");
+  const input = "请找一张照片。";
+  t.mock.method(globalThis, "fetch", () => assert.fail("must not dispatch"));
+  await assert.rejects(runAgent({ agentId: agent.key, mode: "dispatch", input,
+    beforeModelCall: () => assert.fail("must not acquire a model dispatch receipt"),
+    appContext: { specialistDispatch: { agent: { id: agent.key, name: agent.name }, requestMessages: [{ content: input }],
+      capabilities: agent.workspaceCapabilities.map(capability => ({ ...capability, agentId: agent.key })) } },
+  }), error => error.status === 503 && error.details?.code === "ALBUM_MODEL_NOT_CONFIGURED");
+});
+
+test("legacy album task execution retains its configured transport in unified retrieval mode", async t => {
+  configure(t);
+  const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.equal(url, "https://provider.invalid/v1/chat/completions");
+    assert.equal(JSON.parse(options.body).model, "test-model");
+    return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "Legacy task finished." } }] }));
+  });
+  await runAgent({ agentId: "album-manager", input: "Previously queued search", user: {},
+    tools: { definitions: [{ name: "search_media" }], metadata: () => ({ outcome: null }) } });
+  assert.equal(fetch.mock.calls.length, 1);
 });
 
 test('comic dispatch includes exact selected photo and diary data once through runtime boundary',async t=>{

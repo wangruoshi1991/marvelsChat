@@ -5,6 +5,9 @@ import { createInMemoryRateLimiter } from "./rate-limit-service.js";
 
 const searchLimiter = createInMemoryRateLimiter({ limit: 30, windowMs: 60000 });
 
+const metadataFields = ["filename", "caption", "tag"];
+const metadataSearchSchema = mediaRetrievalSearchSchema.extend({ field: z.enum(metadataFields) }).strict();
+
 const albumAssistantToolDefinitions = [
   {
     name: "list_albums",
@@ -13,7 +16,7 @@ const albumAssistantToolDefinitions = [
   },
   {
     name: "search_media",
-    description: "调用检索 Agent 在当前用户已上传的图片和视频中查找。根据对话补全查询；相册范围只使用 list_albums 返回的 ID。searchScope 是本次检索范围，accountIndexCoverage 始终是全账号索引状态，不是所选相册计数。matchedQuery 是本次实际执行的查询，found 结果已满足该查询，视频带匹配时间；只用 results 数量说明本次返回数量，不能据此推算范围内素材总数。当前结果优先于历史回复中的猜测，不再判定画面或推断额外细节。空结果不代表整个相册不存在相关内容。",
+    description: "调用检索 Agent 在当前用户已上传的图片和视频中查找。根据对话补全查询；相册范围只使用 list_albums 返回的 ID。searchScope 是本次检索范围，accountIndexCoverage 统计账号索引覆盖，采用本地索引的指定类型查询只统计该类型，不是所选相册计数。matchedQuery 是本次实际执行的查询，found 结果已满足该查询，视频带匹配时间；只用 results 数量说明本次返回数量，不能据此推算范围内素材总数。当前结果优先于历史回复中的猜测，不再判定画面或推断额外细节。空结果不代表整个相册不存在相关内容。",
     parameters: {
       type: "object",
       properties: {
@@ -26,9 +29,26 @@ const albumAssistantToolDefinitions = [
       additionalProperties: false,
     },
   },
+  {
+    name: "search_media_metadata",
+    description: "在已上传的图片和视频中按明确指定的文件名、说明或标签查找。文件名和说明匹配连续文字，标签匹配完整值。查询只传字段的实际文字，相册 ID 必须在允许的范围内。视频结果没有画面匹配时间。用户要求画面特征、画面内文字或同时满足文字和画面条件时，不得仅用此工具满足部分条件。",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", minLength: 1, maxLength: 240 },
+        field: { type: "string", enum: metadataFields },
+        kind: { type: ["string", "null"], enum: ["image", "video", null] },
+        albumId: { type: ["string", "null"] },
+        limit: { type: "integer", minimum: 1, maximum: 10 },
+      },
+      required: ["query", "field"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 export function createAlbumAssistantTools({ userId, operationKey, service, listAlbums, assertAccess,
+  searchMetadata = service?.searchMediaMetadata,
   allowedAlbumIds = null, beforeRetrievalCall = null, afterRetrievalCall = null }) {
   if (typeof operationKey !== "string" || !operationKey || operationKey.length > 140) throw new TypeError("Album tools require an explicit operation key");
   if (allowedAlbumIds !== null && (!Array.isArray(allowedAlbumIds) || !allowedAlbumIds.length ||
@@ -41,7 +61,9 @@ export function createAlbumAssistantTools({ userId, operationKey, service, listA
   let albums = null;
   let searchResults = [];
   return {
-    definitions: albumAssistantToolDefinitions,
+    definitions: typeof searchMetadata === "function"
+      ? albumAssistantToolDefinitions
+      : albumAssistantToolDefinitions.filter(tool => tool.name !== "search_media_metadata"),
     metadata: () => ({ version: 1, retrievalRunIds: [...retrievalRunIds], outcome }),
     results: () => searchResults.map(item => ({ ...item })),
     async execute(name, rawArguments) {
@@ -53,9 +75,10 @@ export function createAlbumAssistantTools({ userId, operationKey, service, listA
         albums = scoped.slice(0, 50);
         return { albums: albums.map(({ id, title }) => ({ id, title })), truncated: scoped.length > 50 };
       }
-      if (name !== "search_media" || searched) throw new Error("Agent tool call is not allowed");
+      const matchMetadata = name === "search_media_metadata" && typeof searchMetadata === "function";
+      if ((!matchMetadata && name !== "search_media") || searched) throw new Error("Agent tool call is not allowed");
       searched = true;
-      const args = mediaRetrievalSearchSchema.strict().parse(rawArguments);
+      const args = (matchMetadata ? metadataSearchSchema : mediaRetrievalSearchSchema.strict()).parse(rawArguments);
       if (allowedAlbumIds !== null && (!args.albumId || !allowedAlbumIds.includes(args.albumId))) {
         throw new Error("Agent album scope is not allowed");
       }
@@ -68,7 +91,24 @@ export function createAlbumAssistantTools({ userId, operationKey, service, listA
         return { state: "error", code: outcome, message: "检索请求过于频繁，请稍后再试。", results: [], searchScope };
       }
       try {
-        const status = await service.getMediaRetrievalStatus({ userId });
+        if (matchMetadata) {
+          const response = await searchMetadata({
+            userId, ...args, limit: Math.min(args.limit, 10), idempotencyKey: `${operationKey}:search`,
+          });
+          await assertAccess();
+          retrievalRunIds.push(response.agentRunId);
+          searchResults = response.results.map(({ mediaAssetId, kind, matchedFrameTimestampMs }) => ({
+            mediaAssetId, kind, matchedFrameTimestampMs,
+          }));
+          outcome = searchResults.length ? "found" : "empty";
+          return {
+            state: outcome, matchedQuery: args.query, matchedField: args.field,
+            results: searchResults.map(item => ({ ...item })), searchScope,
+          };
+        }
+        const status = await service.getMediaRetrievalStatus({
+          userId, ...(args.kind ? { kind: args.kind } : {}), ...(args.albumId ? { albumId: args.albumId } : {}),
+        });
         if (!status.enabled) throw new MediaRetrievalServiceError("retrieval_consent_required");
         if (!status.availability.canStartRun) throw new MediaRetrievalServiceError("retrieval_service_unavailable");
         const { indexedAssets, skippedAssets, totalAssets } = status.backfill;

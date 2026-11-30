@@ -1,3 +1,4 @@
+import { OWNED_MEDIA_METADATA_METHOD } from "./media-retrieval-constants.js";
 import crypto from "crypto";
 import { assertMediaRetrievalSearchResponse } from "../../shared/media-retrieval-public-contract.js";
 import { MEDIA_RETRIEVAL_LIFECYCLE_STATUSES } from "./media-retrieval-constants.js";
@@ -29,13 +30,23 @@ export const mapRun = (row = {}) => ({
   finishedAt: toIso(row.finished_at),
 });
 
+const publicEventPayload = value => {
+  const payload = { ...parseJson(value, {}) };
+  if (payload.searchResponse?.method === OWNED_MEDIA_METADATA_METHOD || payload.matchedMediaVersions) {
+    delete payload.searchResponse;
+    delete payload.matchedMediaVersions;
+    delete payload.matchedAlbumId;
+  }
+  return payload;
+};
+
 export const mapEvent = (row = {}) => ({
   id: row.id,
   sequence: toInteger(row.sequence),
   lifecycleStatus: row.lifecycle_status,
   eventType: row.event_type,
   visibility: row.visibility,
-  payload: parseJson(row.payload, {}),
+  payload: publicEventPayload(row.payload),
   createdAt: toIso(row.created_at),
 });
 
@@ -139,6 +150,9 @@ export const redactInputSummary = (input = {}) => {
       summary[key] = value;
     }
   }
+  if (["chinese-clip-image-v1", "chinese-clip-mixed-v1", "chinese-clip-video-v1", OWNED_MEDIA_METADATA_METHOD].includes(input.method)) {
+    summary.method = input.method;
+  }
   if (typeof input.requestHash === "string" && /^[a-f0-9]{64}$/.test(input.requestHash)) {
     summary.requestHash = input.requestHash;
   }
@@ -174,6 +188,19 @@ export const safeEventPayload = (payload = {}) => {
   }
   if (Object.hasOwn(payload, "searchResponse")) {
     safe.searchResponse = assertMediaRetrievalSearchResponse(payload.searchResponse);
+    if (safe.searchResponse.method === OWNED_MEDIA_METADATA_METHOD) {
+      if (typeof payload.matchedAlbumId === "string" &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(payload.matchedAlbumId)) {
+        safe.matchedAlbumId = payload.matchedAlbumId;
+      }
+      safe.matchedMediaVersions = Object.fromEntries(safe.searchResponse.results.map(({ mediaAssetId }) => {
+        const version = payload.matchedMediaVersions?.[mediaAssetId];
+        if (typeof version !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(version)) {
+          throw new TypeError("Metadata search results require exact source versions.");
+        }
+        return [mediaAssetId, version];
+      }));
+    }
   }
   return safe;
 };

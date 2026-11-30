@@ -6,6 +6,12 @@ import { query, closeDatabase } from "../src/db.js";
 import { authenticate, hashToken } from "../src/auth.js";
 import { getAgent } from "../../agents/registry.js";
 import { createSpecialistMessageService } from "../src/specialist-message-service.js";
+import { runAgent } from "../src/agent-runtime.js";
+import { config } from "../src/config.js";
+import { createAgentWorkspaceService } from "../src/agent-workspace-service.js";
+import { createAgentWorkspaceRunner } from "../src/agent-workspace-runner.js";
+import { HttpError } from "../src/http-error.js";
+import { createWorkspaceCapabilityExecutor } from "../src/agent-workspace-capabilities.js";
 import { submitAlbumMessageTask } from "../src/ai-message-task-service.js";
 import { messageSchema } from "../src/schemas.js";
 import { messageRequestFingerprint } from "../src/message-request.js";
@@ -16,6 +22,7 @@ import { seedPublishedAgentConsent, cleanupPublishedAgentConsent } from "./helpe
 
 const enabled = process.env.RUN_SPECIALIST_MESSAGE_INTEGRATION === "1";
 const integration = (name, run) => test(name, { skip: !enabled && "Requires a migrated disposable loopback *_migration_test PostgreSQL database" }, run);
+const albumModel = "fixture/album-multimodal";
 const owners = [];
 const publicationFixtures = [];
 let server, origin, fixture, runtime, invocations, modelCalls;
@@ -43,6 +50,7 @@ after(async () => {
   if (!enabled) return;
   await new Promise(resolve => server.close(resolve));
   await cleanupPublishedAgentConsent({ userIds: owners });
+  await query("DELETE FROM agent_runs WHERE agent_id='media-retrieval' AND user_id=ANY(?::text[])", [owners]);
   await query("DELETE FROM users WHERE id = ANY(?::text[])", [owners]);
   for (const publication of publicationFixtures.reverse()) await publication.cleanup();
   await closeDatabase();
@@ -410,6 +418,218 @@ integration("new album messages create only a direct workspace while an accepted
   assert.equal((await workspaces()).length, 1);
   assert.deepEqual((await query("SELECT id FROM ai_tasks WHERE user_id=?", [fixture.userId])).map(row => row.id), [legacy.task.id]);
   assert.equal(modelCalls, 1);
+});
+
+for (const outcome of ["found", "empty", "unknown"]) integration(`unified album workspace handles scoped search outcome ${outcome} without a summary request`, async t => {
+  // Earlier HTTP scenarios intentionally leave tasks queued to prove the
+  // dispatch boundary. Remove only those test owners' fixtures before using
+  // the global worker claim for this end-to-end case.
+  await query("DELETE FROM agent_workspace_submissions WHERE user_id = ANY(?::text[])", [owners]);
+  await query("DELETE FROM agent_workspaces WHERE user_id = ANY(?::text[])", [owners]);
+  fixture = await makeOwner("album-manager");
+  const albumId = crypto.randomUUID(), photoId = crypto.randomUUID(), runId = crypto.randomUUID();
+  const otherAlbumId = crypto.randomUUID();
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  await query("INSERT INTO station_albums(id,user_id,title) VALUES(?,?,'Scoped fixture'),(?,?,'Outside fixture')",
+    [albumId, fixture.userId, otherAlbumId, fixture.userId]);
+  await query("INSERT INTO station_media_assets(id,user_id,album_id,kind,mime_type,original_filename,status) VALUES(?,?,?,'image','image/jpeg','scene.jpg','uploaded')", [photoId, fixture.userId, albumId]);
+  const previousModel = config.newApi;
+  config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
+  t.after(() => { config.newApi = previousModel; });
+  runtime = runAgent;
+
+  const text = value => ({ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: value }] });
+  const toolArgs = { query: "蓝天骑行", albumId, kind: "image", limit: 1 };
+  const outputs = [
+    [text('{"type":"workspace","capability":"media.select"}')],
+    [{ type: "function_call", call_id: "call_scope", name: "search_media", arguments: JSON.stringify(toolArgs) }],
+  ];
+  const localFetch = globalThis.fetch;
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    const destination = new URL(url);
+    if (destination.origin === origin) return localFetch(url, options);
+    assert.equal(destination.href, "https://scoped-qa.invalid/v1/responses");
+    assert.equal(options.headers.Authorization, "Bearer test-only");
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.model, albumModel);
+    assert.equal(payload.store, false);
+    assert.doesNotMatch(options.body, /Outside fixture|private-profile-not-model/);
+    const output = outputs[requests.push(payload) - 1];
+    assert.ok(output, "Unexpected model call or re-dispatch");
+    return new Response(`data: ${JSON.stringify({ type: "response.completed", response: {
+      status: "completed", model: payload.model, output, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+    } })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  });
+  let searches = 0;
+  const executor = createWorkspaceCapabilityExecutor({ retrievalService: {
+    getMediaRetrievalStatus: async () => ({ enabled: true, availability: { canStartRun: true },
+      backfill: { indexedAssets: 1, totalAssets: 1, skippedAssets: 0 } }),
+    searchMediaRetrieval: async args => {
+      searches++;
+      assert.equal(args.userId, fixture.userId);
+      for (const [key, value] of Object.entries(toolArgs)) assert.equal(args[key], value);
+      if (outcome === "unknown") {
+        await args.beforeModelCall();
+        throw new HttpError(504, "Retrieval model result unknown", { code: "WORKSPACE_MODEL_RESULT_UNKNOWN" });
+      }
+      const [profile] = await query("SELECT index_epoch FROM media_retrieval_profiles WHERE user_id=?", [fixture.userId]);
+      await query("INSERT INTO agent_runs(id,user_id,agent_id,status,run_type,lifecycle_status) VALUES(?,?,'media-retrieval','success','media-search','succeeded')", [runId, fixture.userId]);
+      const searchResponse = { agentRunId: runId, method: "chinese-clip-image-v1",
+        results: outcome === "found" ? [{ mediaAssetId: photoId, kind: "image", matchedFrameTimestampMs: null }] : [] };
+      await query(`INSERT INTO agent_run_events(id,agent_run_id,user_id,sequence,lifecycle_status,event_type,payload,delivery_key)
+        VALUES(?,?,?,1,'succeeded','completed',?::jsonb,?)`, [crypto.randomUUID(), runId, fixture.userId,
+        JSON.stringify({ searchResponse, indexEpoch: profile.index_epoch }), crypto.randomUUID()]);
+      return searchResponse;
+    },
+  } });
+  const workspaceService = createAgentWorkspaceService({ executeCapability: executor,
+    run: () => assert.fail("Scoped album requests must skip the coordinator") });
+  const input = { ...body("请在所选相册找蓝天下骑车的照片。"), contextRefs: [{ kind: "station-album", id: albumId }] };
+  const submitted = await send(input);
+  assert.equal(submitted.status, 201, JSON.stringify(submitted));
+  assert.equal(requests.length, 1);
+  const [workspace] = await workspaces();
+  assert.equal(workspace.execution_mode, "direct");
+  assert.equal(workspace.context_refs[0].id, albumId);
+  const runner = createAgentWorkspaceRunner({ execute: workspaceService.executeWorkspaceNode, logger: { error() {} } });
+  assert.equal(await runner.runOnce(), true);
+  assert.equal(await runner.runOnce(), false);
+  const [finished] = await workspaces();
+  assert.equal(finished.usage.coordinatorTurns, 0);
+  if (outcome === "found") {
+    assert.equal(finished.status, "succeeded");
+    assert.deepEqual(finished.result.artifact.assets.map(asset => asset.id), [photoId]);
+  } else {
+    assert.equal(finished.status, outcome === "empty" ? "failed" : "interrupted");
+    assert.equal(finished.error.code, outcome === "empty" ? "WORKSPACE_MEDIA_NOT_FOUND" : "WORKSPACE_MODEL_RESULT_UNKNOWN");
+    assert.equal(finished.result, null);
+  }
+  assert.equal(searches, 1);
+  assert.equal(Object.hasOwn(requests[0], "text"), false);
+  assert.equal(Object.hasOwn(requests[0], "tools"), false);
+  assert.match(requests[0].instructions, /严格JSON对象/);
+  assert.match(requests[0].input.at(-1).content, /Scoped fixture/);
+  assert.ok(requests[1].tools.some(tool => tool.name === "search_media"));
+  const [node] = await query("SELECT model_calls, model_receipts FROM agent_workspace_nodes WHERE workspace_id=?", [workspace.id]);
+  assert.equal(node.model_calls, outcome === "unknown" ? 2 : 1);
+  assert.deepEqual(node.model_receipts.map(receipt => receipt.status), outcome === "unknown" ? ["received", "unknown"] : ["received"]);
+  const [toolReceipt] = node.model_receipts;
+  assert.equal(toolReceipt.provider, "agent-responses-stream");
+  assert.equal(toolReceipt.model, albumModel);
+  assert.equal(toolReceipt.servedModel, albumModel);
+  assert.equal((await send(input)).status, 200);
+  assert.equal(requests.length, 2);
+});
+
+integration("a received but unusable album Responses dispatch persists usage without replay or delivery", async t => {
+  fixture = await makeOwner("album-manager");
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  const previousModel = config.newApi;
+  config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
+  t.after(() => { config.newApi = previousModel; });
+  runtime = runAgent;
+  const localFetch = globalThis.fetch;
+  let providerCalls = 0;
+  const logs = t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (new URL(url).origin === origin) return localFetch(url, options);
+    assert.equal(url, "https://scoped-qa.invalid/v1/responses");
+    providerCalls++;
+    return new Response(`data: ${JSON.stringify({ type: "response.incomplete", response: {
+      status: "incomplete", model: albumModel, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+      error: { code: "unexposed-fixture-code", message: "unexposed fixture detail" },
+      incomplete_details: { reason: "max_output_tokens" },
+    } })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  });
+  const input = body("查找蓝天照片");
+  const failed = await send(input);
+  assert.equal(failed.status, 503);
+  assert.equal(code(failed), "SPECIALIST_MESSAGE_FAILED");
+  assert.doesNotMatch(JSON.stringify(failed), /unexposed fixture detail/);
+  assert.equal(code(await send(input)), "SPECIALIST_MESSAGE_FAILED");
+  assert.equal(providerCalls, 1);
+  assert.equal((await workspaces()).length, 0);
+  assert.equal(logs.mock.calls.length, 1);
+  assert.deepEqual(JSON.parse(logs.mock.calls[0].arguments[0]), {
+    type: "album_specialist_dispatch_failed", stage: "model", cause: "responses_terminal_failure", upstreamStatus: null,
+    terminal: { kind: "incomplete", status: "incomplete", providerCode: "other", incompleteReason: "max_output_tokens" },
+    servedModelMatched: true, tokenUsagePresent: true,
+  });
+  const runs = await query("SELECT status,provider,token_total FROM agent_runs WHERE user_id=? AND agent_id='album-manager'", [fixture.userId]);
+  assert.deepEqual(runs.map(r => [r.status, r.provider, Number(r.token_total)]), [["error", "agent-responses-stream", 6]]);
+});
+
+integration("album stream interruption captures phase and HTTP status without retry or task creation", async t => {
+  fixture = await makeOwner("album-manager");
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  const previousModel = config.newApi;
+  config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
+  t.after(() => { config.newApi = previousModel; });
+  runtime = runAgent;
+  const localFetch = globalThis.fetch;
+  let providerCalls = 0;
+  const logs = t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (new URL(url).origin === origin) return localFetch(url, options);
+    assert.equal(url, "https://scoped-qa.invalid/v1/responses");
+    providerCalls++;
+    return new Response(new ReadableStream({
+      start(controller) {
+        const cause = Object.assign(new Error("unexposed private socket detail"), { code: "UND_ERR_SOCKET" });
+        controller.error(new TypeError("terminated", { cause }));
+      },
+    }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  });
+  const input = body("查找蓝天照片");
+  const failed = await send(input);
+  assert.equal(failed.status, 503);
+  assert.equal(code(failed), "SPECIALIST_MESSAGE_FAILED");
+  assert.doesNotMatch(JSON.stringify(failed), /unexposed private socket detail|UND_ERR_SOCKET/);
+  assert.equal(code(await send(input)), "SPECIALIST_MESSAGE_FAILED");
+  assert.equal(providerCalls, 1);
+  assert.equal((await workspaces()).length, 0);
+  assert.equal(logs.mock.calls.length, 1);
+  assert.deepEqual(JSON.parse(logs.mock.calls[0].arguments[0]), {
+    type: "album_specialist_dispatch_failed", stage: "model", cause: "responses_transport_failed", upstreamStatus: 200,
+    terminal: null, transport: { phase: "stream-read", code: "UND_ERR_SOCKET" },
+    servedModelMatched: false, tokenUsagePresent: false,
+  });
+});
+
+integration("a completed album Responses dispatch rejects extra decision fields without replay or a workspace", async t => {
+  fixture = await makeOwner("album-manager");
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  const previousModel = config.newApi;
+  config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
+  t.after(() => { config.newApi = previousModel; });
+  runtime = runAgent;
+
+  const localFetch = globalThis.fetch;
+  let providerCalls = 0;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (new URL(url).origin === origin) return localFetch(url, options);
+    assert.equal(url, "https://scoped-qa.invalid/v1/responses");
+    providerCalls++;
+    const request = JSON.parse(options.body);
+    assert.equal(Object.hasOwn(request, "text"), false);
+    const reply = JSON.stringify({ type: "workspace", capability: "media.select", goal: "Invented model goal" });
+    const output = [{ type: "message", role: "assistant", status: "completed", content: [{ type: "output_text", text: reply }] }];
+    return new Response(`data: ${JSON.stringify({ type: "response.completed", response: {
+      status: "completed", model: albumModel, output, usage: { input_tokens: 4, output_tokens: 2, total_tokens: 6 },
+    } })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+  });
+
+  const input = body("查找蓝天照片");
+  const failed = await send(input);
+  assert.equal(failed.status, 502);
+  assert.equal(code(failed), "SPECIALIST_DISPATCH_INVALID");
+  const replay = await send(input);
+  assert.equal(replay.status, 502);
+  assert.equal(code(replay), "SPECIALIST_DISPATCH_INVALID");
+  assert.equal(invocations, 1);
+  assert.equal(providerCalls, 1);
+  assert.equal((await workspaces()).length, 0);
 });
 
 integration("linked workspace discussion is dispatched before the new specialist classifier", async () => {

@@ -75,6 +75,33 @@ export async function getStationDiaryEntryForUser({ userId, diaryEntryId }) {
   return rows[0] ? mapStationDiaryEntry(rows[0]) : null;
 }
 
+export async function listOwnedStationAlbums({ userId, after = null, limit = 30 }) {
+  let anchor = null;
+  if (after) {
+    [anchor] = await query(
+      `SELECT id, created_at::text AS created_at
+      FROM station_albums WHERE id = ? AND user_id = ?`,
+      [after, userId],
+    );
+    if (!anchor) throw new HttpError(404, "Album page is unavailable. Restart from the first page.");
+  }
+  const rows = await query(
+    `SELECT id, user_id, title, visibility, created_at
+    FROM station_albums
+    WHERE user_id = ? AND deleted_at IS NULL
+    ${anchor ? "AND (created_at, id) < (?::timestamptz, ?::char(36))" : ""}
+    ORDER BY created_at DESC, id DESC
+    LIMIT ?`,
+    [userId, ...(anchor ? [anchor.created_at, anchor.id] : []), limit + 1],
+  );
+  const page = rows.slice(0, limit);
+  return {
+    albums: page.map(row => ({ id: row.id, userId: row.user_id, title: row.title,
+      visibility: row.visibility, createdAt: row.created_at.toISOString() })),
+    nextCursor: rows.length > limit ? page.at(-1).id : null,
+  };
+}
+
 export async function createStationAlbum({ userId, title, description = "", visibility = "private" }, runQuery = query) {
   const id = crypto.randomUUID();
   const rows = await runQuery(

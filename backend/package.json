@@ -11,7 +11,6 @@
     "test:agent-publishing": "node scripts/check-agent-publishing-integration.js",
     "test:media-retrieval": "NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node --test test/media-retrieval-*.test.js",
     "test:media-retrieval-migration": "RUN_MEDIA_RETRIEVAL_MIGRATION_INTEGRATION=1 NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node --test test/media-retrieval-migration.test.js",
-    "smoke:media-retrieval": "NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node scripts/media-retrieval-smoke.js",
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "worker:media-retrieval": "node src/media-retrieval-worker.js",

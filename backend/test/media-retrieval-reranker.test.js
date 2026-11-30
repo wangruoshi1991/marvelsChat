@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { visualFixture } from "./helpers/media-retrieval-visual-fixture.js";
-import { retrieveB7ProductBaselineCore } from "../src/media-retrieval-b7-core.js";
-import { buildVisualEmbeddingInput, createVisualEmbeddingBinding } from "../src/media-retrieval-embedding-input.js";
 import { projectMediaRetrievalRerankCandidates, projectMediaRetrievalRerankedCandidates, validateMediaRetrievalRerankResponse, rerankMediaRetrievalVisualCandidates } from "../src/media-retrieval-reranker.js";
 
 const frames = [
@@ -14,19 +12,9 @@ const frames = [
 const match = (frame, score = 0.8) => ({ ...frame, score, matchReasons: ["semantic-match"],
   constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }] });
 
-test("semantic recall preserves different frames of the same video until relevance judging", async () => {
-  const rawQuery = "a person riding a bicycle";
-  const input = buildVisualEmbeddingInput({ rawQuery,
-    candidate: { spans: [{ text: rawQuery, role: "visual" }], parseConfidence: "high" } });
-  const binding = createVisualEmbeddingBinding({ input,
-    vector: Array(1024).fill(0.1), modelId: "test-model", modelVersion: "v1", configurationHash: "test-config" });
-  const result = await retrieveB7ProductBaselineCore({
-    repository: { searchMediaRetrievalSegments: async () => frames },
-    userId: "owner", normalizedQuery: { visualQuery: input.text, identityTerms: [], parseConfidence: "high" }, queryEmbedding: binding,
-  });
-  assert.deepEqual(result.semanticCandidates.map((frame) => frame.matchedFrameTimestampMs), [1000, 5000]);
-  const visuals = result.semanticCandidates.map(candidate => ({ ...candidate, ...visualFixture }));
-  const projected = await rerankMediaRetrievalVisualCandidates({ candidates: visuals, visualConstraints: input.visualConstraints,
+test("reranking can select a later frame after rejecting a higher-scored frame of the same video", async () => {
+  const projected = await rerankMediaRetrievalVisualCandidates({
+    candidates: frames, visualConstraints: ["bicycle"],
     invoke: async ([frame]) => frame.matchedFrameTimestampMs === 5000 ? [match(frame)] : [],
   });
   assert.equal(projected[0].matchedFrameTimestampMs, 5000);

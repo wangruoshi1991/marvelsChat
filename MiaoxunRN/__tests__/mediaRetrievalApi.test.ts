@@ -77,6 +77,30 @@ describe('media retrieval frozen API contract', () => {
       status: 422,
     });
   });
+  it.each([
+    ['chinese-clip-image-v1', 'image'],
+    ['chinese-clip-video-v1', 'video'],
+    ['chinese-clip-mixed-v1', undefined],
+  ] as const)('accepts the %s search response', async (method, kind) => {
+    const image = fixture.searchSuccess.results[0];
+    const video = {
+      ...image,
+      mediaAssetId: 'video-1',
+      kind: 'video',
+      matchedFrameTimestampMs: 500,
+    };
+    const results =
+      kind === 'image' ? [image] : kind === 'video' ? [video] : [image, video];
+    const payload = { ...fixture.searchSuccess, method, results };
+    globalThis.fetch = jest.fn(async () => response(payload));
+    await expect(
+      mediaRetrievalApi.search(
+        'owner-token',
+        { query: 'yellow dress', kind },
+        'search-operation-clip',
+      ),
+    ).resolves.toEqual(payload);
+  });
   it('sends fixed consent and operation keys, and DELETE has no JSON body', async () => {
     globalThis.fetch = jest.fn(async () =>
       response(

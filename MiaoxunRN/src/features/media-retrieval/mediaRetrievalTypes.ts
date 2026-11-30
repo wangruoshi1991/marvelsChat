@@ -62,7 +62,11 @@ export type MediaRetrievalSearchResult = {
 export type RetrievalSearchResponse = {
   agentRunId: string;
   lifecycleStatus: 'succeeded';
-  method: 'b7-product-baseline';
+  method:
+    | 'b7-product-baseline'
+    | 'chinese-clip-image-v1'
+    | 'chinese-clip-video-v1'
+    | 'chinese-clip-mixed-v1';
   results: MediaRetrievalSearchResult[];
 };
 

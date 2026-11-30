@@ -18,6 +18,7 @@
         "retrieval_budget_exhausted",
         "retrieval_service_unavailable",
         "retrieval_request_invalid",
+        "retrieval_query_too_long",
         "retrieval_request_in_progress",
         "asset_not_indexable",
         "run_not_found",

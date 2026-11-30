@@ -1,6 +1,5 @@
-import { config } from "./config.js";
 import { query, withTransaction } from "./db.js";
-import { createMediaRetrievalProvider } from "./media-retrieval-provider.js";
+import { createMediaRetrievalClipRuntime, mediaRetrievalClipRepository } from "./media-retrieval-clip-runtime.js";
 import { createMediaRetrievalRepository } from "./media-retrieval-repository.js";
 import { buildMediaRetrievalRuntimeStatus } from "./media-retrieval-runtime-status.js";
 import { createMediaRetrievalUserService } from "./media-retrieval-user-service.js";
@@ -9,9 +8,14 @@ import { loadOwnedMediaBytes, normalizeImageForReranking, extractVideoFramesAtTi
 import { fetchOssObject } from "./oss-service.js";
 
 export const mediaRetrievalRepository = createMediaRetrievalRepository({ query, withTransaction });
+const clip = createMediaRetrievalClipRuntime();
 export const mediaRetrievalUserService = createMediaRetrievalUserService({
   repository: mediaRetrievalRepository,
-  provider: createMediaRetrievalProvider({ config }),
+  clipVideoRepository: clip?.videoRepository,
+  clipRepository: mediaRetrievalClipRepository,
+  clipProvider: clip?.provider,
+  clipUserIds: clip?.userIds,
+  clipAllConsented: clip?.allConsented,
   resolveCandidateVisuals: createMediaRetrievalVisualResolver({
     repository: mediaRetrievalRepository,
     media: {

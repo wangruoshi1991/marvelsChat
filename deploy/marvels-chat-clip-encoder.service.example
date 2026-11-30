@@ -1,0 +1,26 @@
+[Unit]
+Description=Miaoxun loopback Chinese-CLIP encoder
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=marvels
+WorkingDirectory=/opt/projects/marvels-chat/app/tools/chinese-clip-evaluation
+Environment=MIAOXUN_CLIP_MODEL_DIR=/opt/projects/marvels-chat/clip-model
+Environment=MIAOXUN_CLIP_DEVICE=cpu
+Environment=MIAOXUN_CLIP_PORT=18772
+Environment=HF_HUB_OFFLINE=1
+Environment=TRANSFORMERS_OFFLINE=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=OMP_NUM_THREADS=4
+ExecStart=/opt/projects/marvels-chat/clip-python/bin/python clip_service.py
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

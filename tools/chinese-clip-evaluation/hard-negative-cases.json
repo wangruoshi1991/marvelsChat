@@ -1,0 +1,18 @@
+{
+  "version": "pr10-hard-negatives-2026-11-27-v1",
+  "pr_head": "38e5da278f823d358bacc8bbf5313cc1fcdde311",
+  "model_revision": "36e679e65c2a2fead755ae21162091293ad37834",
+  "source_manifest_sha256": "4fbb30581c992db438ffede7152086e4fa0c47bf4ee7548b82c7c7fe4516fea6",
+  "round2_queries_sha256": "41b1048a10fdc2480a8c82c43b68f9c2e900827fa34eefe6c4d3909b996d623f",
+  "missing": [],
+  "cases": [
+    {"id":"hn01","contrast":"a09","constraint":"数量","text":"雪地里有两只虎斑猫并排站着，其中一只抬起一只前爪。","expected_ids":[],"basis":"photo-002 只有一只虎斑猫"},
+    {"id":"hn02","contrast":"a11","constraint":"数量与持物","text":"草地上有两只浅棕色长毛狗一起跑，两只都各咬着一个球。","expected_ids":[],"basis":"photo-011 两只狗中仅一只咬球"},
+    {"id":"hn03","contrast":"s09","constraint":"颜色与文字","text":"湖边公路上有人骑车，左边立着一块红色的 64 路牌。","expected_ids":[],"basis":"photo-030 的 64 路牌为绿色"},
+    {"id":"hn04","contrast":"s10","constraint":"位置","text":"水面漂着碎冰，船停在画面最左侧，天空是粉橙色。","expected_ids":[],"basis":"photo-035 的船位于画面右侧"},
+    {"id":"hn05","contrast":"s12","constraint":"邻接与数量","text":"桌板上的灰色纸杯印有红色标志，纸杯左右各有一瓶透明瓶装水。","expected_ids":[],"basis":"photo-053 无水瓶，photo-059 有一瓶水而无纸杯"},
+    {"id":"hn06","contrast":"s04","constraint":"动作与物品","text":"有人用一把叉子从金属分格餐盘里叉起白米饭。","expected_ids":[],"basis":"photo-055 用手取米饭"},
+    {"id":"hn07","contrast":"a02","constraint":"动作与持物","text":"一只黑猫站在绿色草地上，嘴里叼着一个球。","expected_ids":[],"basis":"photo-009 在草地上趴着，没有叼球"},
+    {"id":"hn08","contrast":"a04","constraint":"场景与持物","text":"棕色长毛狗在沙滩上跑，嘴里叼着一只红色飞盘。","expected_ids":[],"basis":"photo-020 在沙滩上跑，嘴里没有飞盘"}
+  ]
+}

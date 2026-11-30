@@ -4,8 +4,6 @@ import {
   buildVisualEmbeddingInput,
   verifyVisualEmbeddingInput,
   toProviderVisualEmbeddingInput,
-  createVisualEmbeddingBinding,
-  verifyVisualEmbeddingBinding,
 } from "../src/media-retrieval-embedding-input.js";
 
 const visual = text => ({ spans: [{ text, role: "visual" }], parseConfidence: "high" });
@@ -74,7 +72,7 @@ test("translation, added details, omitted names and reordered or missing text fa
   }
 });
 
-test("an explicit high-confidence identity-only request can use exact owner filters", () => {
+test("an explicit identity-only request cannot be sent to the visual encoder", () => {
   const input = buildVisualEmbeddingInput({ rawQuery: "找小岚的照片", candidate: {
     spans: [{ text: "找", role: "syntax" }, { text: "小岚", role: "identity" }, { text: "的照片", role: "syntax" }],
     parseConfidence: "high",
@@ -116,16 +114,4 @@ test("complete visual text and every relation remain bound through embedding and
   assert.throws(() => verifyVisualEmbeddingInput({ ...input, semanticText: "a cat", text: "semantic-v2 a cat" }), /embedding input/i);
   assert.throws(() => verifyVisualEmbeddingInput({ ...input, coverage: [{ ...input.coverage[0], end: 1 }] }), /coverage/);
   assert.throws(() => verifyVisualEmbeddingInput({ ...input, textHash: "0".repeat(64) }), /serialization/);
-});
-
-test("query, vector and embedding-space provenance cannot be substituted", () => {
-  const input = buildVisualEmbeddingInput({ rawQuery: "a copper vessel", candidate: visual("a copper vessel") });
-  const binding = createVisualEmbeddingBinding({
-    input, vector: Array.from({ length: 1024 }, () => 0.1), modelId: "test", modelVersion: "1", configurationHash: "test-hash",
-  });
-  assert.deepEqual(verifyVisualEmbeddingBinding(binding).input, input);
-  assert.throws(() => verifyVisualEmbeddingBinding({ ...binding, vector: binding.vector.map(() => 0.2) }), /binding/i);
-  assert.throws(() => verifyVisualEmbeddingBinding(binding, { expectedEmbeddingSpace: {
-    modelId: "another", modelVersion: "1", dimension: 1024, normalization: "l2-v1", configurationHash: "test-hash",
-  } }), /space/i);
 });

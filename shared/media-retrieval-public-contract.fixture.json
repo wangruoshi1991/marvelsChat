@@ -2,7 +2,7 @@
   "searchSuccess": {
     "agentRunId": "33333333-3333-4333-8333-333333333333",
     "lifecycleStatus": "succeeded",
-    "method": "b7-product-baseline",
+    "method": "chinese-clip-image-v1",
     "results": [
       {
         "mediaAssetId": "asset-1",
@@ -10,9 +10,9 @@
         "matchedFrameTimestampMs": null,
         "summary": "yellow dress",
         "matchReasons": [
-          "identity-caption-exact"
+          "semantic-match"
         ],
-        "scoreBucket": "low"
+        "scoreBucket": "high"
       }
     ]
   },

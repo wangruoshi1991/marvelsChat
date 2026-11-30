@@ -1,13 +1,7 @@
 import assert from "node:assert/strict";
-import crypto from "node:crypto";
 import test from "node:test";
 
 const { createMediaRetrievalRepository } = await import("../src/media-retrieval-repository.js");
-const {
-  createDescriptorProvenance,
-  createEmbeddingProvenance,
-} = await import("../src/media-retrieval-provenance.js");
-
 const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const RUN_A = "33333333-3333-4333-8333-333333333333";
@@ -43,34 +37,6 @@ function makeRepository({ respond = () => [] } = {}) {
 
 function hasSql(calls, fragment) {
   return calls.some((call) => call.sql.replace(/\s+/g, " ").includes(fragment));
-}
-
-function vector() {
-  return Array.from({ length: 1024 }, () => 0.1);
-}
-
-function indexingProvenance() {
-  return {
-    descriptorProvenance: createDescriptorProvenance({
-      modelId: "test-caption-model",
-      modelVersion: "v1",
-      configuration: { provider: "contract-test" },
-    }),
-    embeddingProvenance: createEmbeddingProvenance({
-      modelId: "test-embedding-model",
-      modelVersion: "v1",
-      dimension: 1024,
-      normalization: "provider-native-dense-v1",
-      configuration: { provider: "contract-test", outputType: "dense" },
-    }),
-  };
-}
-
-function assetFingerprint({ id = ASSET_A, storageKey = "private/a.jpg", byteSize = 1, updatedAt = "2026-08-06T00:00:00.000Z" } = {}) {
-  return crypto
-    .createHash("sha256")
-    .update(JSON.stringify({ id, storageKey, byteSize, updatedAt }))
-    .digest("hex");
 }
 
 test("createOrGetMediaRetrievalRun redacts its input summary and reuses a user-owned idempotent run", async () => {
@@ -232,13 +198,12 @@ test("stored search responses are loaded only through the owner-scoped run join"
   assert.equal(hasSql(calls, "run.id = event.agent_run_id AND run.user_id = event.user_id"), true);
 });
 
-test("owner-scoped retrieval methods never query a run, profile, event, or segment without user_id", async () => {
+test("owner-scoped retrieval methods never query a run, profile, event, or visual source without user_id", async () => {
   const { calls, repository } = makeRepository({
     respond: (sql) => {
       if (sql.includes("FROM agent_runs") && sql.includes("WHERE id = ?")) return [];
       if (sql.includes("FROM agent_run_events")) return [];
       if (sql.includes("FROM media_retrieval_profiles")) return [];
-      if (sql.includes("FROM media_retrieval_segments")) return [];
       return [];
     },
   });
@@ -250,17 +215,15 @@ test("owner-scoped retrieval methods never query a run, profile, event, or segme
   );
   assert.equal(await repository.getMediaRetrievalProfile({ userId: USER_B }), null);
   assert.deepEqual(
-    await repository.searchMediaRetrievalSegments({
+    await repository.getMediaRetrievalVisualSources({
       userId: USER_B,
-      vector: null,
-      kind: null,
-      albumId: null,
-      limit: 10,
+      mediaAssetIds: [ASSET_A],
+      indexEpoch: 1,
     }),
     [],
   );
 
-  const protectedSelects = calls.filter((call) => /FROM (agent_runs|agent_run_events|media_retrieval_profiles|media_retrieval_segments)/.test(call.sql));
+  const protectedSelects = calls.filter((call) => /FROM (agent_runs|agent_run_events|media_retrieval_profiles|station_media_assets)/.test(call.sql));
   assert.ok(protectedSelects.length >= 4);
   for (const call of protectedSelects) {
     assert.match(call.sql, /user_id\s*=\s*\?/i);
@@ -576,7 +539,7 @@ test("retention uses UTC rollups and scopes event deletion to this Agent only", 
   assert.equal(diagnosticDeletion.params[0].toISOString(), "2026-07-07T00:00:00.000Z");
 });
 
-test("workers claim jobs and lifecycle records with SKIP LOCKED", async () => {
+test("workers claim only purge jobs and lifecycle records with SKIP LOCKED", async () => {
   const { calls, repository } = makeRepository({ respond: () => [] });
 
   assert.equal(await repository.claimNextMediaRetrievalJob({ workerId: "worker-one" }), null);
@@ -585,9 +548,10 @@ test("workers claim jobs and lifecycle records with SKIP LOCKED", async () => {
   assert.equal(hasSql(calls, "FOR UPDATE SKIP LOCKED"), true);
   assert.equal(hasSql(calls, "FROM media_retrieval_jobs"), true);
   assert.equal(hasSql(calls, "FROM media_retrieval_lifecycle_outbox"), true);
+  assert.equal(hasSql(calls, "job_type IN ('purge-user', 'purge-asset')"), true);
 });
 
-test("expired running jobs with reserved or unknown provider charges are blocked, while settled estimated work may resume", async () => {
+test("expired jobs with unresolved charges are blocked, retired index jobs are cancelled, and only purge jobs are requeued", async () => {
   const { calls, repository } = makeRepository({
     respond: (sql) => {
       if (sql.includes("failure_code = 'retrieval_unknown_charge_no_retry'")) {
@@ -607,7 +571,10 @@ test("expired running jobs with reserved or unknown provider charges are blocked
   assert.equal(hasSql(calls, "disposition IN ('reserved', 'unknown')"), true);
   assert.equal(hasSql(calls, "SET disposition = 'unknown'"), true);
   assert.equal(hasSql(calls, "unknown_fen = unknown_fen + ?"), true);
-  assert.equal(hasSql(calls, "SET status = 'queued'"), true);
+  const retired = calls.find(({ sql }) => sql.includes("SET status = 'cancelled'"));
+  assert.match(retired?.sql, /WHERE \(job\.job_type = 'index'\)/u);
+  const requeued = calls.find(({ sql }) => sql.includes("SET status = 'queued'"));
+  assert.match(requeued?.sql, /job\.job_type IN \('purge-user', 'purge-asset'\)/u);
 });
 
 test("purgeMediaRetrievalArtifacts physically deletes derived artifacts and verifies residue in the database", async () => {
@@ -635,142 +602,6 @@ test("purgeMediaRetrievalArtifacts physically deletes derived artifacts and veri
   assert.ok(residueCheck.params.includes(ASSET_A));
 });
 
-test("final segment persistence rejects a revoked profile before inserting any segment", async () => {
-  const { calls, repository } = makeRepository({
-    respond: (sql) => {
-      if (sql.includes("FROM media_retrieval_jobs AS job")) {
-        return [{
-          job_id: "index-job",
-          job_user_id: USER_A,
-          job_media_asset_id: ASSET_A,
-          job_content_fingerprint: assetFingerprint(),
-          job_processing_version: "v1",
-          profile_epoch: 1,
-          index_epoch: 2,
-          index_state: "purging",
-          consent_version: "media-retrieval-consent-v1",
-          job_status: "running",
-          asset_id: ASSET_A,
-          asset_status: "uploaded",
-          deleted_at: null,
-          storage_key: "private/a.jpg",
-          byte_size: 1,
-          content_revision_at: "2026-08-06T00:00:00.000Z",
-        }];
-      }
-      return [];
-    },
-  });
-
-  const result = await repository.persistMediaRetrievalSegments({
-    userId: USER_A,
-    agentRunId: RUN_A,
-    jobId: "index-job",
-    workerId: "worker-a",
-    mediaAssetId: ASSET_A,
-    processingVersion: "v1",
-    contentFingerprint: assetFingerprint(),
-    segments: [{
-      segmentIndex: 0,
-      sourceKind: "image",
-      frameTimestampMs: null,
-      descriptor: { summary: "yellow dress" },
-      embedding: vector(),
-      ...indexingProvenance(),
-    }],
-  });
-
-  assert.deepEqual(result, { status: "invalidated", reasonCode: "retrieval_not_enabled", persistedCount: 0 });
-  assert.equal(hasSql(calls, "INSERT INTO media_retrieval_segments"), false);
-});
-
-test("provider dispatch verification binds an index call to live consent, epoch, owner, claim, lease, fingerprint, and processing version", async () => {
-  const { calls, repository } = makeRepository({
-    respond: (sql) => {
-      if (sql.includes("FROM media_retrieval_jobs AS job") && sql.includes("job.claimed_by = ?")) {
-        return [{
-          job_id: "index-job",
-          job_user_id: USER_A,
-          job_media_asset_id: ASSET_A,
-          job_content_fingerprint: assetFingerprint(),
-          job_processing_version: "v1",
-          job_profile_epoch: 4,
-          job_status: "running",
-          job_claimed_by: "worker-a",
-          profile_index_epoch: 4,
-          index_state: "enabled",
-          consent_version: "media-retrieval-consent-v1",
-          asset_id: ASSET_A,
-          asset_status: "uploaded",
-          deleted_at: null,
-          storage_key: "private/a.jpg",
-          byte_size: 1,
-          content_revision_at: "2026-08-06T00:00:00.000Z",
-        }];
-      }
-      return [];
-    },
-  });
-
-  const verified = await repository.verifyMediaRetrievalJobDispatch({
-    jobId: "index-job",
-    workerId: "worker-a",
-    userId: USER_A,
-    mediaAssetId: ASSET_A,
-    profileEpoch: 4,
-    contentFingerprint: assetFingerprint(),
-    processingVersion: "v1",
-  });
-
-  assert.deepEqual(verified, { allowed: true, reasonCode: null });
-  const select = calls.find((call) => call.sql.includes("job.claimed_by = ?"));
-  assert.ok(select);
-  assert.match(select.sql, /FOR UPDATE OF job, profile, asset/i);
-  assert.match(select.sql, /lease_expires_at > CURRENT_TIMESTAMP/i);
-  assert.deepEqual(select.params, ["index-job", USER_A, "worker-a"]);
-});
-
-test("provider dispatch verification fails closed when consent or epoch is no longer current", async () => {
-  const { repository } = makeRepository({
-    respond: (sql) => {
-      if (sql.includes("FROM media_retrieval_jobs AS job") && sql.includes("job.claimed_by = ?")) {
-        return [{
-          job_id: "index-job",
-          job_user_id: USER_A,
-          job_media_asset_id: ASSET_A,
-          job_content_fingerprint: assetFingerprint(),
-          job_processing_version: "v1",
-          job_profile_epoch: 4,
-          job_status: "running",
-          job_claimed_by: "worker-a",
-          profile_index_epoch: 5,
-          index_state: "purging",
-          consent_version: null,
-          asset_id: ASSET_A,
-          asset_status: "uploaded",
-          deleted_at: null,
-          storage_key: "private/a.jpg",
-          byte_size: 1,
-          content_revision_at: "2026-08-06T00:00:00.000Z",
-        }];
-      }
-      return [];
-    },
-  });
-
-  const verified = await repository.verifyMediaRetrievalJobDispatch({
-    jobId: "index-job",
-    workerId: "worker-a",
-    userId: USER_A,
-    mediaAssetId: ASSET_A,
-    profileEpoch: 4,
-    contentFingerprint: assetFingerprint(),
-    processingVersion: "v1",
-  });
-
-  assert.deepEqual(verified, { allowed: false, reasonCode: "retrieval_not_enabled" });
-});
-
 test("temporary cleanup failures are persisted as an owner-scoped retry task", async () => {
   const { calls, repository } = makeRepository({
     respond: (sql) => {
@@ -792,124 +623,4 @@ test("temporary cleanup failures are persisted as an owner-scoped retry task", a
   assert.ok(insert);
   assert.equal(insert.params.includes(`users/${USER_A}/media-retrieval-tmp/object.webp`), true);
   assert.equal(insert.params.includes(USER_A), true);
-});
-
-test("final segment persistence supersedes every existing ready version before inserting the new active version", async () => {
-  const { calls, repository } = makeRepository({
-    respond: (sql) => {
-      if (sql.includes("FROM media_retrieval_jobs AS job")) {
-        return [{
-          job_id: "index-job",
-          job_user_id: USER_A,
-          job_media_asset_id: ASSET_A,
-          job_content_fingerprint: assetFingerprint(),
-          job_processing_version: "v1",
-          profile_epoch: 1,
-          index_epoch: 1,
-          index_state: "enabled",
-          consent_version: "media-retrieval-consent-v1",
-          job_status: "running",
-          asset_id: ASSET_A,
-          asset_status: "uploaded",
-          deleted_at: null,
-          storage_key: "private/a.jpg",
-          byte_size: 1,
-          content_revision_at: "2026-08-06T00:00:00.000Z",
-        }];
-      }
-      if (sql.includes("INSERT INTO media_retrieval_segments")) return [{ id: "new-segment" }];
-      return [];
-    },
-  });
-
-  const result = await repository.persistMediaRetrievalSegments({
-    userId: USER_A,
-    agentRunId: RUN_A,
-    jobId: "index-job",
-    workerId: "worker-a",
-    mediaAssetId: ASSET_A,
-    processingVersion: "v1",
-    contentFingerprint: assetFingerprint(),
-    segments: [{
-      segmentIndex: 0,
-      sourceKind: "image",
-      frameTimestampMs: null,
-      descriptor: { summary: "yellow dress" },
-      embedding: vector(),
-      ...indexingProvenance(),
-    }],
-  });
-
-  assert.deepEqual(result, { status: "persisted", persistedCount: 1 });
-  const supersedeIndex = calls.findIndex((call) => call.sql.includes("SET state = 'superseded'"));
-  const insertIndex = calls.findIndex((call) => call.sql.includes("INSERT INTO media_retrieval_segments"));
-  assert.ok(supersedeIndex >= 0);
-  assert.ok(insertIndex > supersedeIndex);
-  const supersede = calls[supersedeIndex];
-  assert.match(supersede.sql, /media_asset_id = \?/);
-  assert.match(supersede.sql, /state = 'ready'/);
-});
-
-test("B7 retrieval candidates retain only internal source fields needed for local evidence ranking", async () => {
-  const { calls, repository } = makeRepository({
-    respond: (sql) => {
-      if (sql.includes("FROM media_retrieval_segments")) {
-        return [{
-          media_asset_id: ASSET_A,
-          frame_timestamp_ms: null,
-          descriptor: { summary: "yellow dress", ocrText: ["SUMMER"] },
-          caption: "Alice",
-          tags: ["yellow"],
-          metadata: { album: "summer" },
-          kind: "image",
-          score: 0.8,
-          match_reasons: [],
-        }];
-      }
-      return [];
-    },
-  });
-
-  const candidates = await repository.searchMediaRetrievalSegments({
-    userId: USER_A,
-    vector: null,
-    identityTerms: ["Alice"],
-    limit: 10,
-  });
-
-  assert.equal(candidates[0].caption, "Alice");
-  assert.deepEqual(candidates[0].tags, ["yellow"]);
-  assert.deepEqual(candidates[0].descriptor.ocrText, ["SUMMER"]);
-  assert.deepEqual(candidates[0].metadata, { album: "summer" });
-  const select = calls.find((call) => call.sql.includes("FROM media_retrieval_segments"));
-  assert.match(select.sql, /asset\.caption/i);
-  assert.match(select.sql, /asset\.tags/i);
-  assert.match(select.sql, /asset\.metadata/i);
-});
-
-test("B7 can fetch a larger internal candidate pool before local asset-level deduplication", async () => {
-  const { calls, repository } = makeRepository({
-    respond: (sql) => (sql.includes("FROM media_retrieval_segments") ? [] : []),
-  });
-
-  await repository.searchMediaRetrievalSegments({
-    userId: USER_A,
-    vector: vector(),
-    embeddingProvenance: indexingProvenance().embeddingProvenance,
-    identityTerms: [],
-    limit: 80,
-  });
-
-  const select = calls.find((call) => call.sql.includes("FROM media_retrieval_segments"));
-  assert.equal(select.params.at(-1), 80);
-  assert.match(select.sql, /s\.embedding_provenance = \?::jsonb/);
-  assert.ok(select.params.includes(JSON.stringify(indexingProvenance().embeddingProvenance)));
-});
-
-test("vector repository access rejects missing or invalid provenance before executing SQL", async () => {
-  const { calls, repository } = makeRepository();
-  for (const embeddingProvenance of [null, {}, { ...indexingProvenance().embeddingProvenance, dimension: 512 }]) {
-    await assert.rejects(repository.searchMediaRetrievalSegments({ userId: USER_A, vector: vector(), embeddingProvenance }), /provenance/);
-  }
-  assert.equal(calls.length, 0);
 });

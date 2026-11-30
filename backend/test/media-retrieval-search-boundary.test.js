@@ -9,21 +9,24 @@ const {
   MediaRetrievalServiceError,
 } = await import("../src/media-retrieval-user-service.js");
 const { toPublicMediaRetrievalError } = await import("../src/media-retrieval-errors.js");
-const { createEmbeddingProvenance } = await import("../src/media-retrieval-provenance.js");
 
 const USER_ID = "11111111-1111-4111-8111-111111111111";
-const VECTOR = Array.from({ length: 1024 }, () => 0.1);
-const TEST_EMBEDDING_PROVENANCE = createEmbeddingProvenance({
-  modelId: "synthetic-test-embedding",
-  modelVersion: "1",
-  dimension: 1024,
-  normalization: "synthetic-test-normalization",
-  configuration: { fixture: "media-retrieval-search-boundary" },
-});
-const getTestIndexingProvenance = () => ({ embeddingProvenance: TEST_EMBEDDING_PROVENANCE });
-const createMediaRetrievalUserService = (input) => createUserService({
+const VECTOR = [1, ...Array(511).fill(0)];
+const coverage = { state: "active", complete: true, indexedAssets: 0, totalAssets: 0 };
+const createMediaRetrievalUserService = ({ recall = async () => [], ...input }) => createUserService({
   getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
   resolveCandidateVisuals: resolveTestCandidateVisuals,
+  clipUserIds: [USER_ID],
+  clipRepository: {
+    getAccountState: async () => coverage,
+    searchImageSegments: async request => ({ state: "ready", candidates: await recall(request) }),
+    assertCurrentSearch: async () => {},
+  },
+  clipVideoRepository: {
+    getVideoAccountState: async () => coverage,
+    searchVideoSegments: async () => ({ state: "ready", candidates: [] }),
+    assertCurrentVideoSearch: async () => {},
+  },
   ...input,
 });
 
@@ -33,7 +36,7 @@ const enabledProfile = () => ({
   indexEpoch: 1,
 });
 
-function repositoryForSearch({ searched = [], transitions = [] } = {}) {
+function repositoryForSearch({ transitions = [] } = {}) {
   return {
     getMediaRetrievalProfile: async () => enabledProfile(),
     createOrGetMediaRetrievalRun: async () => ({
@@ -46,10 +49,6 @@ function repositoryForSearch({ searched = [], transitions = [] } = {}) {
     },
     reserveProviderBudget: async () => ({ reserved: true, reservationId: "reservation", amountFen: 1 }),
     settleProviderBudget: async () => null,
-    searchMediaRetrievalSegments: async (input) => {
-      searched.push(input);
-      return [];
-    },
   };
 }
 
@@ -60,21 +59,20 @@ test("an unverifiable index epoch blocks a search before any run or provider wor
         getMediaRetrievalProfile: async () => ({ ...enabledProfile(), indexEpoch }),
         createOrGetMediaRetrievalRun: async () => assert.fail("must not create a run"),
       },
-      provider: {},
+      clipProvider: {},
     });
     await assert.rejects(service.searchMediaRetrieval({ userId: USER_ID, query: "a bicycle" }),
       (error) => error.code === "retrieval_policy_unverifiable");
   }
 });
 
-test("actual object search binds bilingual queries and forwards the current vector provenance", async () => {
+test("actual object search binds bilingual queries and recalls the owner candidates with the local vector", async () => {
   const searched = [];
   const embedded = [];
   const service = createMediaRetrievalUserService({
-    repository: repositoryForSearch({ searched }),
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: getTestIndexingProvenance,
+    repository: repositoryForSearch(),
+    recall: async input => { searched.push(input); return []; },
+    clipProvider: {
       parseRetrievalQuery: async ({ query }) => ({ spans: [{ text: query, role: "visual" }], parseConfidence: "high" }),
       embedText: async ({ input }) => {
         embedded.push(input.text);
@@ -87,9 +85,9 @@ test("actual object search binds bilingual queries and forwards the current vect
     assert.deepEqual(response.results, []);
   }
   assert.deepEqual(embedded, ["semantic-v2 自行车的照片", "semantic-v2 photos of a car", "semantic-v2 公园里的自行车"]);
-  assert.ok(searched.some((input) => input.vector));
-  for (const input of searched.filter((item) => item.vector)) {
-    assert.deepEqual(input.embeddingProvenance, TEST_EMBEDDING_PROVENANCE);
+  assert.equal(searched.length, 3);
+  for (const input of searched) {
+    assert.deepEqual(input.vector, VECTOR);
     assert.equal(input.userId, USER_ID);
   }
 });
@@ -99,9 +97,7 @@ test("old parser output cannot activate keyword or identity compatibility paths"
   const searched = [];
   let parseCalls = 0;
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: getTestIndexingProvenance,
+    clipProvider: {
       parseRetrievalQuery: async ({ query }) => {
         parseCalls += 1;
         return query === "yellow dress on a beach"
@@ -113,7 +109,8 @@ test("old parser output cannot activate keyword or identity compatibility paths"
         return VECTOR;
       },
     },
-    repository: repositoryForSearch({ searched }),
+    repository: repositoryForSearch(),
+    recall: async input => { searched.push(input); return []; },
   });
 
   for (const query of [
@@ -163,76 +160,25 @@ test("old parser output cannot activate keyword or identity compatibility paths"
   assert.equal(JSON.stringify(embeddedInputs).includes("周杰伦"), false);
   assert.equal(JSON.stringify(embeddedInputs).includes("小明"), false);
   assert.equal(JSON.stringify(embeddedInputs).includes("欧阳娜娜"), false);
-  for (const input of searched.filter((item) => item.identityTerms.length)) {
-    assert.equal(Object.hasOwn(input, "lexicalTerms"), false);
-  }
+  assert.equal(searched.length, 1);
 });
 
-test("identity terms are exact owner filters and never enter query embeddings", async () => {
-  const cases = [
-    {
-      label: "high-confidence season homonym",
-      query: "Summer yellow dress",
-      candidate: { spans: [{ text: "Summer", role: "identity" }, { text: " yellow dress", role: "visual" }], parseConfidence: "high" },
-      expectedIdentityTerms: ["Summer"],
-    },
-    {
-      label: "high-confidence color homonym",
-      query: "Brown yellow dress",
-      candidate: { spans: [{ text: "Brown", role: "identity" }, { text: " yellow dress", role: "visual" }], parseConfidence: "high" },
-      expectedIdentityTerms: ["Brown"],
-    },
-    {
-      label: "low-confidence arbitrary parser identity term",
-      query: "yellow dress on a beach",
-      candidate: { spans: [{ text: "yellow", role: "identity" }, { text: " dress on a beach", role: "visual" }], parseConfidence: "low" },
-      expectedIdentityTerms: ["yellow"],
-    },
-  ];
-
-  for (const scenario of cases) {
-    const embeddedInputs = [];
-    const searched = [];
-    let parseCalls = 0;
+test("identity terms cannot reach the CLIP encoder or owner candidate query", async () => {
+  for (const name of ["Summer", "Brown"]) {
+    const query = name + " yellow dress";
     const service = createMediaRetrievalUserService({
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-        getIndexingProvenance: getTestIndexingProvenance,
-        parseRetrievalQuery: async () => {
-          parseCalls += 1;
-          return scenario.candidate;
-        },
-        embedText: async ({ input }) => {
-          embeddedInputs.push(input);
-          return VECTOR;
-        },
+      repository: repositoryForSearch(),
+      recall: () => assert.fail("identity query must not recall visual candidates"),
+      clipProvider: {
+        parseRetrievalQuery: async () => ({
+          spans: [{ text: name, role: "identity" }, { text: " yellow dress", role: "visual" }],
+          parseConfidence: "high",
+        }),
+        embedText: () => assert.fail("identity query must not embed"),
       },
-      repository: repositoryForSearch({ searched }),
     });
-
-    if (scenario.candidate.parseConfidence === "low") {
-      await assert.rejects(service.searchMediaRetrieval({ userId: USER_ID, query: scenario.query }), error => error.code === "retrieval_policy_unverifiable");
-      assert.equal(searched.length, 0);
-      assert.equal(embeddedInputs.length, 0);
-      continue;
-    }
-    await service.searchMediaRetrieval({ userId: USER_ID, query: scenario.query });
-
-    assert.equal(parseCalls, 1, scenario.label);
-    assert.equal(embeddedInputs.length, scenario.candidate.parseConfidence === "high" ? 1 : 0, scenario.label);
-    assert.ok(searched.length >= 1, scenario.label);
-    assert.ok(
-      searched.every((stage) => JSON.stringify(stage.identityTerms) === JSON.stringify(scenario.expectedIdentityTerms)),
-      scenario.label,
-    );
-    assert.ok(
-      searched.every((stage) => !Object.hasOwn(stage, "lexicalTerms")),
-      scenario.label,
-    );
-    if (embeddedInputs.length) {
-      assert.deepEqual(embeddedInputs[0].identityTerms, []);
-      assert.equal(JSON.stringify(embeddedInputs[0]).includes(scenario.expectedIdentityTerms[0]), false);
-    }
+    await assert.rejects(service.searchMediaRetrieval({ userId: USER_ID, query }),
+      { code: "retrieval_policy_unverifiable" });
   }
 });
 
@@ -246,8 +192,7 @@ test("source-incomplete classification blocks before embedding even when parser 
     const embeddedInputs = [];
     let parseCalls = 0;
     const service = createMediaRetrievalUserService({
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+      clipProvider: {
         parseRetrievalQuery: async () => {
           parseCalls += 1;
           return { spans: [{ text: "untrusted", role: "visual" }], parseConfidence: "high" };
@@ -271,8 +216,7 @@ test("actual search service fails closed when a low-confidence parser supplies a
   const embeddedInputs = [];
   let parseCalls = 0;
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+    clipProvider: {
       parseRetrievalQuery: async () => {
         parseCalls += 1;
         return {
@@ -301,9 +245,7 @@ test("actual service rejects parser replacement text before embedding or retriev
   const embeddedInputs = [];
   let parseCalls = 0;
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: getTestIndexingProvenance,
+    clipProvider: {
       parseRetrievalQuery: async () => {
         parseCalls += 1;
         return { spans: [{ text: "untrusted replacement text", role: "visual" }], parseConfidence: "high" };
@@ -327,35 +269,12 @@ test("search service rejects reranker IDs outside the current owner's candidate 
   const transitions = [];
   const searched = [];
   const service = createMediaRetrievalUserService({
-    repository: {
-      ...repositoryForSearch({ searched, transitions }),
-      searchMediaRetrievalSegments: async (input) => {
-        searched.push(input);
-        return input.vector
-          ? [
-              {
-                mediaAssetId: "owner-asset",
-                kind: "image",
-                matchedFrameTimestampMs: null,
-                summary: "yellow dress at dusk",
-                descriptor: {
-                  clothing: [{ type: "dress", color: "yellow" }],
-                  scene: ["outdoors"],
-                  actions: [],
-                  objects: [],
-                },
-                score: 0.91,
-                caption: "",
-                tags: [],
-                metadata: {},
-              },
-            ]
-          : [];
-      },
+    repository: repositoryForSearch({ transitions }),
+    recall: async input => {
+      searched.push(input);
+      return [{ mediaAssetId: "owner-asset", kind: "image", matchedFrameTimestampMs: null, score: 0.91 }];
     },
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: getTestIndexingProvenance,
+    clipProvider: {
       parseRetrievalQuery: async () => ({ spans: [{ text: "a yellow dress at dusk", role: "visual" }], parseConfidence: "high" }),
       embedText: async () => VECTOR,
       rerankMediaCandidates: async () => [
@@ -383,13 +302,9 @@ test("search service rejects reranker IDs outside the current owner's candidate 
 test("a disabled provider does not disguise a generic visual search as local lexical success", async () => {
   let searched = false;
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: false, enabled: false, providerCallsEnabled: false }),
-    },
-    repository: {
-      ...repositoryForSearch(),
-      searchMediaRetrievalSegments: async () => { searched = true; return []; },
-    },
+    clipProvider: null,
+    repository: repositoryForSearch(),
+    recall: async () => { searched = true; return []; },
   });
 
   await assert.rejects(
@@ -402,11 +317,11 @@ test("a disabled provider does not disguise a generic visual search as local lex
 test("a parser failure blocks identity and visual queries without switching to local retrieval", async () => {
   const searched = [];
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+    clipProvider: {
       parseRetrievalQuery: async () => { throw new Error("synthetic parse failure"); },
     },
-    repository: repositoryForSearch({ searched }),
+    repository: repositoryForSearch(),
+    recall: async input => { searched.push(input); return []; },
   });
 
   for (const query of ["Alice wearing a yellow dress", "yellow dress on a beach"]) {
@@ -433,8 +348,7 @@ test("actual search service blocks every explicit falsy or non-object parser can
     const transitions = [];
     let parseCalls = 0;
     const service = createMediaRetrievalUserService({
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+      clipProvider: {
         parseRetrievalQuery: async () => {
           parseCalls += 1;
           return scenario.candidate;
@@ -444,7 +358,8 @@ test("actual search service blocks every explicit falsy or non-object parser can
           return VECTOR;
         },
       },
-      repository: repositoryForSearch({ searched, transitions }),
+      repository: repositoryForSearch({ transitions }),
+      recall: async input => { searched.push(input); return []; },
     });
 
     await assert.rejects(
@@ -471,8 +386,7 @@ test("falsy parser candidates cannot serialize Summer or Brown visual homonyms",
     const transitions = [];
     let parseCalls = 0;
     const service = createMediaRetrievalUserService({
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+      clipProvider: {
         parseRetrievalQuery: async () => {
           parseCalls += 1;
           return scenario.candidate;
@@ -542,14 +456,12 @@ test("revocation during a search stops subsequent model dispatch and result pers
           return { reserved: true, reservationId: "reservation", amountFen: 1 };
         },
         settleProviderBudget: async (value) => settlements.push(value),
-        searchMediaRetrievalSegments: async () => {
-          dispatch("recall");
-          return [asset];
-        },
       },
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-        getIndexingProvenance: getTestIndexingProvenance,
+      recall: async () => {
+        dispatch("recall");
+        return [asset];
+      },
+      clipProvider: {
         parseRetrievalQuery: async () => {
           dispatch("query-parse");
           return { spans: [{ text: "a yellow dress outdoors", role: "visual" }], parseConfidence: "high" };
@@ -603,8 +515,7 @@ test("a cleared and re-enabled epoch invalidates an in-flight search", async () 
         indexEpoch: epoch,
       }),
     },
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+    clipProvider: {
       parseRetrievalQuery: async () => {
         epoch = 3;
         return { spans: [{ text: "a yellow dress outdoors", role: "visual" }], parseConfidence: "high" };
@@ -631,9 +542,8 @@ test("an empty recall skips paid reranking while rerank failure cannot become em
     let reranks = 0;
     const transitions = [];
     const service = createMediaRetrievalUserService({
-      repository: {
-        ...repositoryForSearch({ transitions }),
-        searchMediaRetrievalSegments: async () =>
+      repository: repositoryForSearch({ transitions }),
+      recall: async () =>
           hasCandidate
             ? [
                 {
@@ -649,10 +559,7 @@ test("an empty recall skips paid reranking while rerank failure cannot become em
                 },
               ]
             : [],
-      },
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-        getIndexingProvenance: getTestIndexingProvenance,
+      clipProvider: {
         parseRetrievalQuery: async () => ({ spans: [{ text: "a bicycle outdoors", role: "visual" }], parseConfidence: "high" }),
         embedText: async () => VECTOR,
         rerankMediaCandidates: async () => {
@@ -683,18 +590,16 @@ test("each visual batch reserves separately and a later provider failure cannot 
     summary: "a ceramic bowl", score: 0.9,
   }));
   const service = createMediaRetrievalUserService({
+    recall: async () => rows,
     repository: {
       ...repositoryForSearch({ transitions }),
-      searchMediaRetrievalSegments: async () => rows,
       reserveProviderBudget: async ({ operation }) => {
         reservedOperations.push(operation);
         return { reserved: true, reservationId: "reservation-" + reservedOperations.length, amountFen: 1 };
       },
       settleProviderBudget: async ({ disposition }) => { dispositions.push(disposition); },
     },
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
-      getIndexingProvenance: getTestIndexingProvenance,
+    clipProvider: {
       parseRetrievalQuery: async ({ query }) => ({ spans: [{ text: query, role: "visual" }], parseConfidence: "high" }),
       embedText: async () => VECTOR,
       rerankMediaCandidates: async ({ candidates }) => {
@@ -708,8 +613,8 @@ test("each visual batch reserves separately and a later provider failure cannot 
   await assert.rejects(service.searchMediaRetrieval({ userId: USER_ID, query: "a ceramic bowl" }),
     error => error.code === "retrieval_service_unavailable");
   assert.deepEqual(batchSizes, [1, 1]);
-  assert.deepEqual(reservedOperations, ["query-parse", "query-embedding", "query-rerank", "query-rerank"]);
-  assert.deepEqual(dispositions, ["estimated", "estimated", "estimated", "unknown"]);
+  assert.deepEqual(reservedOperations, ["query-parse", "query-rerank", "query-rerank"]);
+  assert.deepEqual(dispositions, ["estimated", "estimated", "unknown"]);
   assert.equal(transitions.some(transition => transition.lifecycleStatus === "succeeded"), false);
 });
 
@@ -760,8 +665,7 @@ test("actual search service persists provider failures only through the canonica
     let embedTextCalls = 0;
     const providerMessage = `raw provider message ${rawMarker}`;
     const service = createMediaRetrievalUserService({
-      provider: {
-        getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+      clipProvider: {
         parseRetrievalQuery: async () => {
           parseCalls += 1;
           throw Object.assign(new Error(providerMessage), { code: scenario.code });
@@ -771,7 +675,8 @@ test("actual search service persists provider failures only through the canonica
           return VECTOR;
         },
       },
-      repository: repositoryForSearch({ searched, transitions }),
+      repository: repositoryForSearch({ transitions }),
+      recall: async input => { searched.push(input); return []; },
     });
 
     let serviceError = null;
@@ -802,7 +707,7 @@ test("actual search service persists provider failures only through the canonica
   }
 });
 
-test("workspace reservations and receipts cover every parse, embedding and visual model call", async () => {
+test("workspace receipts cover remote parse and visual calls, with local embedding unbilled", async () => {
   const events = [], receipts = [], transitions = [];
   const rows = Array.from({ length: 2 }, (_, index) => ({ mediaAssetId: `owned-${index}`, kind: "image", matchedFrameTimestampMs: null,
     summary: "a ceramic bowl", score: 0.9 }));
@@ -813,12 +718,13 @@ test("workspace reservations and receipts cover every parse, embedding and visua
       tokenUsage: { prompt: 2, completion: 1, total: 3 }, latencyMs: 7 });
   };
   const service = createMediaRetrievalUserService({
-    repository: { ...repositoryForSearch({ transitions }), searchMediaRetrievalSegments: async () => rows,
+    recall: async () => rows,
+    repository: { ...repositoryForSearch({ transitions }),
       reserveProviderBudget: async ({ operation }) => { events.push(`budget:${operation}`); return { reserved: true, reservationId: String(++reservationCount), amountFen: 1 }; },
       settleProviderBudget: async ({ disposition }) => { events.push(`settle:${disposition}`); } },
-    provider: { getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }), getIndexingProvenance: getTestIndexingProvenance,
+    clipProvider: {
       parseRetrievalQuery: async ({ query, onModelResponse }) => { capture("parse", onModelResponse); return { spans: [{ text: query, role: "visual" }], parseConfidence: "high" }; },
-      embedText: async ({ onModelResponse }) => { capture("embed", onModelResponse); return VECTOR; },
+      embedText: async () => { events.push("local:embed"); return VECTOR; },
       rerankMediaCandidates: async ({ candidates, onModelResponse }) => { capture("rerank", onModelResponse); return candidates.map(candidate => ({ ...candidate, score: 0.8,
         matchReasons: ["semantic-match"], constraintEvidence: [{ constraintIndex: 0, citations: [{ field: "image", itemIndex: 0 }] }] })); } },
   });
@@ -826,10 +732,11 @@ test("workspace reservations and receipts cover every parse, embedding and visua
     beforeModelCall: async () => { events.push("workspace:reserve"); return { nodeModelCalls: reservationCount }; },
     afterModelCall: async receipt => { events.push("workspace:received"); receipts.push(receipt); } });
   assert.equal(response.results.length, 2);
-  assert.equal(receipts.length, 4);
-  assert.deepEqual(receipts.map(item => item.receipt.nodeModelCalls), [1, 2, 3, 4]);
-  assert.deepEqual(receipts.map(item => item.model), ["parse", "embed", "rerank", "rerank"]);
-  assert.deepEqual(receipts.map(item => item.servedModel), ["served-parse", "served-embed", "served-rerank", "served-rerank"]);
+  assert.equal(receipts.length, 3);
+  assert.deepEqual(receipts.map(item => item.receipt.nodeModelCalls), [1, 2, 3]);
+  assert.deepEqual(receipts.map(item => item.model), ["parse", "rerank", "rerank"]);
+  assert.deepEqual(receipts.map(item => item.servedModel), ["served-parse", "served-rerank", "served-rerank"]);
+  assert.equal(events.splice(5, 1)[0], "local:embed");
   for (let index = 0; index < events.length; index += 5) {
     assert.match(events[index], /^budget:/); assert.equal(events[index + 1], "workspace:reserve");
     assert.match(events[index + 2], /^provider:/); assert.equal(events[index + 3], "settle:estimated"); assert.equal(events[index + 4], "workspace:received");
@@ -842,7 +749,7 @@ test("workspace guard errors release retrieval reservation and survive the retri
   const service = createMediaRetrievalUserService({ repository: { ...repositoryForSearch(),
     reserveProviderBudget: async () => { events.push("retrieval-reserved"); return { reserved: true, reservationId: "r", amountFen: 1 }; },
     settleProviderBudget: async value => events.push(value.disposition) },
-    provider: { getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }),
+    clipProvider: {
       parseRetrievalQuery: async () => assert.fail("provider must never be called") } });
   await assert.rejects(service.searchMediaRetrieval({ userId: USER_ID, query: "照片",
     beforeModelCall: async () => { events.push("workspace-rejected"); throw denied; }, afterModelCall: async () => assert.fail("no response exists") }), error => error === denied);
@@ -854,7 +761,7 @@ test("receipt persistence failure or missing response stops retrieval without su
     const receipts = [], calls = [], settlements = [];
     const rejected = new Error("workspace receipt store failed");
     const service = createMediaRetrievalUserService({ repository: { ...repositoryForSearch(), settleProviderBudget: async value => settlements.push(value.disposition) },
-      provider: { getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true }), getIndexingProvenance: getTestIndexingProvenance,
+      clipProvider: {
         parseRetrievalQuery: async ({ query, onModelResponse }) => {
           calls.push("parse");
           if (missingResponse) throw new TypeError("provider connection interrupted");

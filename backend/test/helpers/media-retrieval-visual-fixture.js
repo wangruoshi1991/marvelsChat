@@ -6,7 +6,6 @@ export const visualFixture = {
   imageUrl: "data:image/webp;base64," + bytes.toString("base64"),
   imageSha256: crypto.createHash("sha256").update(bytes).digest("hex"),
 };
-export const resolveCalibrationImage = async () => ({ imageUrl: visualFixture.imageUrl, sha256: visualFixture.imageSha256 });
 export const resolveTestCandidateVisuals = async ({ candidates, assertAuthorized }) => {
   await assertAuthorized();
   return { candidates: candidates.map(candidate => ({ ...candidate, ...visualFixture })), assertCurrent: assertAuthorized };

@@ -9,7 +9,13 @@ const {
 } = await import("../src/media-retrieval-user-service.js");
 const { toPublicMediaRetrievalError } = await import("../src/media-retrieval-errors.js");
 
+const userId = "11111111-1111-4111-8111-111111111111";
+const availableCoverage = { state: "active", complete: true, indexedAssets: 0, totalAssets: 0 };
+const enabledProfile = { indexState: "enabled", consentVersion: "media-retrieval-consent-v1", indexEpoch: 1 };
 const createMediaRetrievalUserService = (input) => createUserService({
+  clipUserIds: [userId],
+  clipRepository: { getAccountState: async () => availableCoverage },
+  clipVideoRepository: { getVideoAccountState: async () => availableCoverage },
   getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
   ...input,
 });
@@ -52,49 +58,23 @@ test("another user receives a safe not-found result for an Agent run and no even
 });
 
 test("a disabled provider rejects a generic visual query instead of silently falling back to loose local matching", async () => {
-  const createdInputs = [];
-  let providerCalled = false;
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: false, enabled: false, providerCallsEnabled: false }),
-      parseRetrievalQuery: async () => {
-        providerCalled = true;
-      },
-    },
+    clipProvider: null,
     repository: {
-      getMediaRetrievalProfile: async () => ({ indexState: "enabled", consentVersion: "media-retrieval-consent-v1", indexEpoch: 1 }),
-      createOrGetMediaRetrievalRun: async (input) => {
-        createdInputs.push(input);
-        return { reused: false, run: { id: "33333333-3333-4333-8333-333333333333", traceId: "a".repeat(32) } };
-      },
-      transitionMediaRetrievalRun: async () => null,
-      searchMediaRetrievalSegments: async () => {
-        throw new Error("must not run a loose local fallback");
-      },
+      getMediaRetrievalProfile: async () => enabledProfile,
+      createOrGetMediaRetrievalRun: async () => assert.fail("disabled provider must not create a run"),
     },
   });
-
-  await assert.rejects(
-    () => service.searchMediaRetrieval({
-      userId: "11111111-1111-4111-8111-111111111111",
-      query: "黄色连衣裙",
-    }),
-    (error) => error.code === "retrieval_service_unavailable",
-  );
-  assert.equal(providerCalled, false);
-  assert.equal(JSON.stringify(createdInputs).includes("示例姓名"), false);
+  await assert.rejects(service.searchMediaRetrieval({ userId, kind: "image", query: "黄色连衣裙" }),
+    { code: "retrieval_service_unavailable" });
 });
 
 test("incomplete model source coverage rejects without embedding or exact identity fallback", async () => {
   const embeddedTexts = [];
   const service = createMediaRetrievalUserService({
-    provider: {
-      getRuntimeStatus: () => ({ configured: true, enabled: true, providerCallsEnabled: true, userDailyRequestLimit: 3, globalDailyBudgetFen: 100 }),
+    clipProvider: {
       parseRetrievalQuery: async () => ({ spans: [{ text: "Alice wearing a yellow dress", role: "visual" }], parseConfidence: "high" }),
-      embedText: async ({ input }) => {
-        embeddedTexts.push(input.text);
-        return Array.from({ length: 1024 }, () => 0.1);
-      },
+      embedText: async ({ input }) => { embeddedTexts.push(input.text); },
     },
     repository: {
       getMediaRetrievalProfile: async () => ({ indexState: "enabled", consentVersion: "media-retrieval-consent-v1", indexEpoch: 1 }),
@@ -102,9 +82,6 @@ test("incomplete model source coverage rejects without embedding or exact identi
       transitionMediaRetrievalRun: async () => null,
       reserveProviderBudget: async () => ({ reserved: true, reservationId: "reservation" }),
       settleProviderBudget: async () => null,
-      searchMediaRetrievalSegments: async () => {
-        assert.fail("incomplete parser response cannot search any repository stage");
-      },
     },
   });
 
@@ -116,13 +93,13 @@ test("incomplete model source coverage rejects without embedding or exact identi
   assert.equal(embeddedTexts.length, 0);
 });
 
-test("a non-routeable runtime blocks a new run before consent, query text, or provider work is touched", async () => {
+test("a non-routeable runtime blocks a new run and model dispatch", async () => {
   let repositoryCalled = false;
   const service = createMediaRetrievalUserService({
     getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: false } }),
-    provider: { parseRetrievalQuery: async () => { throw new Error("must not be called"); } },
+    clipProvider: { parseRetrievalQuery: async () => { throw new Error("must not be called"); } },
     repository: {
-      getMediaRetrievalProfile: async () => { repositoryCalled = true; },
+      getMediaRetrievalProfile: async () => enabledProfile,
       createOrGetMediaRetrievalRun: async () => { repositoryCalled = true; },
     },
   });
@@ -206,9 +183,7 @@ test("user status returns NULL for explicitly unlimited search and spending limi
 test("upload indexing exposes a recoverable not-queued outcome instead of silently returning null", async () => {
   const service = createMediaRetrievalUserService({
     getRuntimeStatus: async () => ({ routeEligibility: { canRouteNewRun: true } }),
-    provider: {
-      getRuntimeStatus: () => ({ configured: false, enabled: false, providerCallsEnabled: false }),
-    },
+    clipProvider: null,
     repository: {},
   });
 

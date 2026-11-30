@@ -1,8 +1,9 @@
 import { MEDIA_RETRIEVAL_CONSENT_VERSION } from "./media-retrieval-constants.js";
-import { ASSET_CONTENT_FINGERPRINT_SQL, mapRun, toInteger, toNonNegativeInteger } from "./media-retrieval-repository-shared.js";
+import { mapRun, toInteger, toNonNegativeInteger } from "./media-retrieval-repository-shared.js";
 import { toIso } from "./repository-mappers.js";
 import { MediaRetrievalRepositoryError } from "./media-retrieval-errors.js";
 import { HttpError } from "./http-error.js";
+import { lockMediaRetrievalCostReconciliation } from "./media-retrieval-cost-reconciliation.js";
 
 const toNullableNonNegativeInteger = (value) => {
   if (value === null || value === undefined) return null;
@@ -48,7 +49,7 @@ export function createMediaRetrievalBudgetAdminRepository({
   }
 
   const getMediaRetrievalStatusForUser = async ({ userId }) => {
-    const [profile, runRows, jobRows, dailyQuotaRows, monthlyQuotaRows, controlRows] = await Promise.all([
+    const [profile, runRows, dailyQuotaRows, monthlyQuotaRows, controlRows] = await Promise.all([
       getMediaRetrievalProfile({ userId }),
       query(
         `SELECT *
@@ -58,44 +59,6 @@ export function createMediaRetrievalBudgetAdminRepository({
           (lifecycle_status NOT IN ('succeeded', 'failed', 'cancelled', 'blocked')) DESC,
           created_at DESC, id DESC
         LIMIT 12`,
-        [userId],
-      ),
-      query(
-        `WITH asset_progress AS (
-          SELECT CASE
-            WHEN EXISTS (
-              SELECT 1 FROM media_retrieval_segments AS segment
-              WHERE segment.user_id = asset.user_id
-                AND segment.media_asset_id = asset.id
-                AND segment.state = 'ready'
-                AND segment.content_fingerprint = current_content.fingerprint
-                AND profile.index_state = 'enabled'
-            ) THEN 'succeeded'
-            WHEN latest_job.status IN ('queued', 'running') THEN 'queued'
-            WHEN latest_job.status IN ('failed', 'blocked') THEN latest_job.status
-            -- No current job, cancelled jobs, and stale completed jobs have no
-            -- work in progress. This asset is unavailable, not still queued.
-            ELSE 'blocked'
-          END AS status
-          FROM station_media_assets AS asset
-          CROSS JOIN LATERAL (SELECT ${ASSET_CONTENT_FINGERPRINT_SQL} AS fingerprint) AS current_content
-          LEFT JOIN media_retrieval_profiles AS profile ON profile.user_id = asset.user_id
-          LEFT JOIN LATERAL (
-            SELECT job.status FROM media_retrieval_jobs AS job
-            WHERE job.user_id = asset.user_id
-              AND job.media_asset_id = asset.id
-              AND job.job_type = 'index'
-              AND job.profile_epoch = profile.index_epoch
-              AND job.content_fingerprint = current_content.fingerprint
-            ORDER BY (job.status IN ('queued', 'running')) DESC, job.created_at DESC, job.id DESC
-            LIMIT 1
-          ) AS latest_job ON TRUE
-          WHERE asset.user_id = ?
-            AND asset.kind IN ('image', 'video')
-            AND asset.status = 'uploaded'
-            AND asset.deleted_at IS NULL
-        )
-        SELECT status, COUNT(*) AS total FROM asset_progress GROUP BY status`,
         [userId],
       ),
       query(
@@ -127,7 +90,6 @@ export function createMediaRetrievalBudgetAdminRepository({
     return {
       profile,
       recentRuns: runRows.map(mapRun),
-      jobs: jobRows.reduce((result, row) => ({ ...result, [row.status]: toNonNegativeInteger(row.total) }), {}),
       quota: {
         ...(dailyQuotaRows[0] || { action_count: 0, reserved_fen: 0, estimated_fen: 0, unknown_fen: 0 }),
         monthly_committed_fen: toNonNegativeInteger(monthlyQuotaRows[0]?.committed_fen),
@@ -171,6 +133,15 @@ export function createMediaRetrievalBudgetAdminRepository({
       if (!profile || profile.index_state !== "enabled" || profile.consent_version !== MEDIA_RETRIEVAL_CONSENT_VERSION) {
         return { reserved: false, reasonCode: "retrieval_not_enabled" };
       }
+      const [retirement] = await connection.query(`SELECT 1 FROM media_retrieval_legacy_image_retirements
+        WHERE user_id = ? AND (
+          EXISTS (SELECT 1 FROM media_retrieval_jobs job WHERE job.id = ? AND job.user_id = ?
+            AND job.job_type = 'index' AND media_retrieval_legacy_image_job_retired(job.user_id, job.media_asset_id))
+          OR (?::text IS NULL AND EXISTS (SELECT 1 FROM agent_runs run WHERE run.id = ? AND run.user_id = ?
+            AND run.agent_id = 'media-retrieval' AND run.run_type = 'media-search'
+            AND media_retrieval_run_uses_legacy_images(run.input_summary)))
+        )`, [userId, jobId, userId, jobId, agentRunId, userId]);
+      if (retirement) return { reserved: false, reasonCode: "retrieval_not_enabled" };
       const runRows = countUserAction && agentRunId
         ? await connection.query(
           `SELECT provider_action_counted
@@ -309,9 +280,19 @@ export function createMediaRetrievalBudgetAdminRepository({
     withTransaction(async (connection) => {
       const cutoffRuns = new Date(retentionNow.getTime() - 180 * 24 * 60 * 60 * 1000);
       const cutoffRollups = new Date(retentionNow.getTime() - 730 * 24 * 60 * 60 * 1000);
+      await lockMediaRetrievalCostReconciliation(connection);
+      // Never age out an unresolved charge or its supporting history. Future
+      // manual reviews require the original ledger and both UTC rollups, even
+      // before legacy retirement starts or if a mixed charge is ambiguous.
+      const retainedUnsettledCall = "ledger.disposition IN ('reserved', 'unknown')";
       await connection.query(
-        `DELETE FROM usage_events
-        WHERE event_type = 'media_retrieval.provider.failed' AND created_at < ?`,
+        `DELETE FROM usage_events AS diagnostic
+        WHERE event_type = 'media_retrieval.provider.failed' AND created_at < ?
+          AND NOT EXISTS (
+            SELECT 1 FROM media_retrieval_cost_ledger ledger
+            WHERE ledger.agent_run_id = diagnostic.target_id AND ledger.user_id = diagnostic.user_id
+              AND ${retainedUnsettledCall}
+          )`,
         [new Date(retentionNow.getTime() - 30 * 24 * 60 * 60 * 1000)],
       );
       await connection.query(
@@ -353,35 +334,69 @@ export function createMediaRetrievalBudgetAdminRepository({
         USING agent_runs AS run
         WHERE event.agent_run_id = run.id
           AND run.agent_id = 'media-retrieval'
-          AND event.created_at < ?`,
+          AND event.created_at < ?
+          AND NOT EXISTS (
+            SELECT 1 FROM media_retrieval_cost_ledger ledger
+            WHERE ledger.agent_run_id = run.id AND ledger.user_id = run.user_id
+              AND ${retainedUnsettledCall}
+          )`,
         [cutoffRuns],
       );
       await connection.query(
-        `DELETE FROM agent_runs
-        WHERE agent_id = 'media-retrieval'
-          AND lifecycle_status IN ('succeeded', 'failed', 'cancelled', 'blocked')
-          AND finished_at < ?`,
+        `DELETE FROM agent_runs AS run
+        WHERE run.agent_id = 'media-retrieval'
+          AND run.lifecycle_status IN ('succeeded', 'failed', 'cancelled', 'blocked')
+          AND run.finished_at < ?
+          AND NOT EXISTS (
+            SELECT 1 FROM media_retrieval_cost_ledger ledger
+            WHERE ledger.agent_run_id = run.id AND ledger.user_id = run.user_id
+              AND ${retainedUnsettledCall}
+          )`,
         [cutoffRuns],
       );
       await connection.query(
-        `DELETE FROM media_retrieval_cost_ledger
-        WHERE created_at < ?`,
+        `DELETE FROM media_retrieval_cost_ledger AS ledger
+        USING agent_runs run
+        WHERE run.id = ledger.agent_run_id AND run.user_id = ledger.user_id
+          AND ledger.created_at < ? AND NOT (${retainedUnsettledCall})`,
         [cutoffRuns],
       );
       await connection.query(
-        `DELETE FROM media_retrieval_cost_daily_rollups
-        WHERE utc_day < ?::date`,
+        `DELETE FROM media_retrieval_cost_daily_rollups AS rollup
+        WHERE utc_day < ?::date AND NOT EXISTS (
+          SELECT 1 FROM media_retrieval_cost_ledger ledger
+          WHERE ${retainedUnsettledCall}
+            AND (rollup.scope = 'global' OR ledger.user_id = rollup.user_id)
+            AND ledger.created_at >= (rollup.utc_day::timestamp AT TIME ZONE 'UTC')
+            AND ledger.created_at < ((rollup.utc_day + 1)::timestamp AT TIME ZONE 'UTC')
+        )`,
         [cutoffRollups.toISOString().slice(0, 10)],
+      );
+      await connection.query(
+        "DELETE FROM media_retrieval_cost_reconciliations WHERE confirmed_at < ?",
+        [cutoffRollups],
       );
       return { sweptAt: retentionNow.toISOString() };
     });
 
-  const getMediaRetrievalAdminOverview = async () => {
+  const getMediaRetrievalAdminOverview = async ({ workerBackend = null } = {}) => {
     const [controlsRows, healthRows, queueRows, segmentRows, costRows, runRows] = await Promise.all([
       query("SELECT * FROM media_retrieval_operator_controls WHERE id = TRUE LIMIT 1"),
-      query("SELECT MAX(last_seen_at) AS last_seen_at FROM media_retrieval_worker_heartbeats WHERE state = 'ready'"),
-      query(`SELECT status, COUNT(*) AS total FROM media_retrieval_jobs GROUP BY status`),
-      query(`SELECT COUNT(*) AS total FROM media_retrieval_segments WHERE state = 'ready'`),
+      query(`SELECT MAX(last_seen_at) AS last_seen_at FROM media_retrieval_worker_heartbeats
+        WHERE state = 'ready' AND (
+          ?::text IS NULL OR (worker_id LIKE 'media-retrieval-clip-%') = (? = 'chinese-clip')
+        )`, [workerBackend, workerBackend]),
+      workerBackend === "chinese-clip" ? query(`SELECT status, COUNT(*) AS total FROM (
+        SELECT CASE state WHEN 'ready' THEN 'succeeded' WHEN 'pending' THEN 'queued'
+          WHEN 'processing' THEN 'running' ELSE state END AS status FROM media_retrieval_clip_images
+        UNION ALL SELECT CASE state WHEN 'ready' THEN 'succeeded' WHEN 'pending' THEN 'queued'
+          WHEN 'processing' THEN 'running' ELSE state END FROM media_retrieval_clip_video_assets
+        UNION ALL SELECT status FROM media_retrieval_jobs WHERE job_type IN ('purge-user', 'purge-asset')
+      ) AS work GROUP BY status`) : query(`SELECT status, COUNT(*) AS total FROM media_retrieval_jobs GROUP BY status`),
+      workerBackend === "chinese-clip" ? query(`SELECT
+        (SELECT COUNT(*) FROM media_retrieval_clip_images WHERE state = 'ready') +
+        (SELECT COUNT(*) FROM media_retrieval_clip_video_frames) AS total`)
+        : query(`SELECT COUNT(*) AS total FROM media_retrieval_segments WHERE state = 'ready'`),
       query(`SELECT reserved_fen, estimated_fen, unknown_fen
         FROM media_retrieval_cost_daily_rollups
         WHERE utc_day = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date

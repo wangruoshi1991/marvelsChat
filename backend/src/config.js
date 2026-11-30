@@ -2,8 +2,7 @@ import dotenv from "dotenv";
 import path from "path";
 import { fileURLToPath } from "url";
 import { avatar3dCostVersion } from "./avatar-3d-quality.js";
-import { isModelQueryConfigured } from "./model-provider-endpoint.js";
-import { AGENT_MODEL_ROLE_POLICY, createAgentModelConfig, resolveAgentModelRoute } from "./agent-model-config.js";
+import { createAgentModelConfig } from "./agent-model-config.js";
 import { createAgentWorkspaceConfig } from "./agent-workspace-config.js";
 import { createChatAttachmentConfig } from "./chat-attachment-config.js";
 import { createVoiceCallConfig } from "./voice-call-config.js";
@@ -57,35 +56,6 @@ const parseStrictBoolean = ({ env, name, fallback = false }) => {
   if (["1", "true", "yes", "on"].includes(normalized)) return true;
   if (["0", "false", "no", "off"].includes(normalized)) return false;
   throw new Error(`${name} must be a boolean.`);
-};
-
-const parseRequiredString = ({ env, name, fallback, maximum = 160 }) => {
-  const value = String(env[name] ?? fallback ?? "").trim();
-  if (!value || value.length > maximum) {
-    throw new Error(`${name} must be a non-empty string up to ${maximum} characters.`);
-  }
-  return value;
-};
-
-const parseMediaRetrievalBaseUrl = (value) => {
-  const normalized = String(value || "").trim().replace(/\/+$/, "");
-  if (!normalized) return "";
-  try {
-    const url = new URL(normalized);
-    if (
-      url.protocol !== "https:"
-      || url.search
-      || url.hash
-      || !url.pathname.endsWith("/api/v1")
-    ) {
-      throw new Error("invalid");
-    }
-  } catch {
-    throw new Error(
-      "MEDIA_RETRIEVAL_DASHSCOPE_API_BASE_URL must be an HTTPS regional or workspace /api/v1 URL.",
-    );
-  }
-  return normalized;
 };
 
 export const parseTrustProxyHops = (value, fallback = 0) => {
@@ -148,6 +118,27 @@ export const parseCorsOrigin = (
   return origin;
 };
 
+export const createMediaRetrievalClipConfig = (env = process.env) => {
+  const backend = String(env.MEDIA_RETRIEVAL_BACKEND ?? "").trim();
+  if (backend && backend !== "chinese-clip") {
+    throw new Error("MEDIA_RETRIEVAL_BACKEND only supports chinese-clip.");
+  }
+  const allConsented = parseStrictBoolean({ env, name: "MEDIA_RETRIEVAL_CLIP_ALL_CONSENTED" });
+  const baseUrl = String(env.MEDIA_RETRIEVAL_CLIP_BASE_URL || "").trim();
+  const userIds = listFromEnv(env.MEDIA_RETRIEVAL_CLIP_USER_IDS);
+  if (userIds.length > 50 || new Set(userIds).size !== userIds.length ||
+    userIds.some(value => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(value))) {
+    throw new Error("MEDIA_RETRIEVAL_CLIP_USER_IDS must contain up to 50 distinct account UUIDs.");
+  }
+  if (allConsented && userIds.length) {
+    throw new Error("MEDIA_RETRIEVAL_CLIP_ALL_CONSENTED requires an empty pilot account list.");
+  }
+  if (Boolean(baseUrl) !== Boolean(userIds.length || allConsented)) {
+    throw new Error("Configure MEDIA_RETRIEVAL_CLIP_BASE_URL with an explicit account scope.");
+  }
+  return { baseUrl, userIds, allConsented };
+};
+
 export const createMediaRetrievalConfig = (env = process.env) => ({
   enabled: parseStrictBoolean({
     env,
@@ -158,48 +149,6 @@ export const createMediaRetrievalConfig = (env = process.env) => ({
     env,
     name: "MEDIA_RETRIEVAL_PROVIDER_CALLS_ENABLED",
     fallback: false,
-  }),
-  dashscopeApiKey: String(env.MEDIA_RETRIEVAL_DASHSCOPE_API_KEY || ""),
-  dashscopeApiBaseUrl: parseMediaRetrievalBaseUrl(
-    env.MEDIA_RETRIEVAL_DASHSCOPE_API_BASE_URL,
-  ),
-  captionModel: parseRequiredString({
-    env,
-    name: "MEDIA_RETRIEVAL_CAPTION_MODEL",
-    fallback: "qwen3.6-flash",
-  }),
-  captionModelVersion: parseRequiredString({
-    env,
-    name: "MEDIA_RETRIEVAL_CAPTION_MODEL_VERSION",
-    fallback: String(
-      env.MEDIA_RETRIEVAL_CAPTION_MODEL || "qwen3.6-flash",
-    ).trim(),
-  }),
-  embeddingModel: parseRequiredString({
-    env,
-    name: "MEDIA_RETRIEVAL_EMBEDDING_MODEL",
-    fallback: "qwen3-vl-embedding",
-  }),
-  embeddingModelVersion: parseRequiredString({
-    env,
-    name: "MEDIA_RETRIEVAL_EMBEDDING_MODEL_VERSION",
-    fallback: String(
-      env.MEDIA_RETRIEVAL_EMBEDDING_MODEL || "qwen3-vl-embedding",
-    ).trim(),
-  }),
-  embeddingNormalization: parseRequiredString({
-    env,
-    name: "MEDIA_RETRIEVAL_EMBEDDING_NORMALIZATION",
-    fallback: "provider-native-dense-v1",
-    maximum: 80,
-  }),
-  embeddingDimension: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_EMBEDDING_DIMENSION",
-    fallback: MEDIA_RETRIEVAL_LIMITS.embeddingDimension,
-    minimum: MEDIA_RETRIEVAL_LIMITS.embeddingDimension,
-    maximum: MEDIA_RETRIEVAL_LIMITS.embeddingDimension,
-    exact: MEDIA_RETRIEVAL_LIMITS.embeddingDimension,
   }),
   maxVideoFrames: parseBoundedInteger({
     env,
@@ -214,48 +163,6 @@ export const createMediaRetrievalConfig = (env = process.env) => ({
     fallback: 5000,
     minimum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.minWorkerPollMs,
     maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxWorkerPollMs,
-  }),
-  captionTimeoutMs: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_CAPTION_TIMEOUT_MS",
-    fallback: 90000,
-    minimum: 10000,
-    maximum: 120000,
-  }),
-  userDailyRequestLimit: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_USER_DAILY_REQUEST_LIMIT",
-    fallback: 0,
-    minimum: 0,
-    maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxUserDailyRequestLimit,
-  }),
-  userMonthlyBudgetFen: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_USER_MONTHLY_BUDGET_FEN",
-    fallback: 0,
-    minimum: 0,
-    maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxUserMonthlyBudgetFen,
-  }),
-  globalDailyBudgetFen: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_GLOBAL_DAILY_BUDGET_FEN",
-    fallback: 0,
-    minimum: 0,
-    maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxGlobalDailyBudgetFen,
-  }),
-  captionReserveFen: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_CAPTION_RESERVE_FEN",
-    fallback: 0,
-    minimum: 0,
-    maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxProviderCallReservationFen,
-  }),
-  embeddingReserveFen: parseBoundedInteger({
-    env,
-    name: "MEDIA_RETRIEVAL_EMBEDDING_RESERVE_FEN",
-    fallback: 0,
-    minimum: 0,
-    maximum: MEDIA_RETRIEVAL_RUNTIME_LIMITS.maxProviderCallReservationFen,
   }),
 });
 
@@ -282,47 +189,6 @@ export const createMediaGenerationConfig = (env = process.env) => {
     apiKey: String(env.MEDIA_GENERATION_API_KEY || "").trim(),
     imageModel: String(env.MEDIA_GENERATION_IMAGE_MODEL || "").trim(),
     timeoutMs: parseBoundedInteger({ env, name: "MEDIA_GENERATION_TIMEOUT_MS", fallback: 90000, minimum: 1, maximum: 300000 }),
-  };
-};
-
-export const getMediaRetrievalConfigStatus = (runtimeConfig) => {
-  const retrieval = runtimeConfig?.mediaRetrieval || runtimeConfig;
-  const queryRoute = resolveAgentModelRoute(runtimeConfig?.newApi, AGENT_MODEL_ROLE_POLICY.mediaQueryParsing);
-  const parserConfigured = isModelQueryConfigured({ ...runtimeConfig?.newApi, model: queryRoute.model });
-  const missing = [];
-  if (!retrieval?.dashscopeApiKey) missing.push("credentials-not-configured");
-  if (!retrieval?.dashscopeApiBaseUrl) missing.push("model-api-not-configured");
-  if (!parserConfigured) missing.push("query-model-not-configured");
-  if (!retrieval?.enabled) missing.push("feature-disabled");
-  if (!retrieval?.providerCallsEnabled) missing.push("provider-calls-disabled");
-  return {
-    configured: Boolean(
-      retrieval?.dashscopeApiKey && retrieval?.dashscopeApiBaseUrl && parserConfigured,
-    ),
-    enabled: Boolean(retrieval?.enabled),
-    providerCallsEnabled: Boolean(retrieval?.providerCallsEnabled),
-    missing,
-    queryModel: queryRoute.model || null,
-    captionModel: retrieval?.captionModel || "qwen3.6-flash",
-    captionModelVersion:
-      retrieval?.captionModelVersion
-      || retrieval?.captionModel
-      || "qwen3.6-flash",
-    embeddingModel: retrieval?.embeddingModel || "qwen3-vl-embedding",
-    embeddingModelVersion:
-      retrieval?.embeddingModelVersion
-      || retrieval?.embeddingModel
-      || "qwen3-vl-embedding",
-    embeddingDimension:
-      retrieval?.embeddingDimension
-      || MEDIA_RETRIEVAL_LIMITS.embeddingDimension,
-    embeddingNormalization:
-      retrieval?.embeddingNormalization || "provider-native-dense-v1",
-    maxVideoFrames:
-      retrieval?.maxVideoFrames || MEDIA_RETRIEVAL_LIMITS.maxVideoFrames,
-    userDailyRequestLimit: retrieval?.userDailyRequestLimit || 0,
-    userMonthlyBudgetFen: retrieval?.userMonthlyBudgetFen || 0,
-    globalDailyBudgetFen: retrieval?.globalDailyBudgetFen || 0,
   };
 };
 
@@ -461,6 +327,7 @@ export const config = {
   chatAttachments: createChatAttachmentConfig(process.env),
   chatVoiceCalls: createVoiceCallConfig(process.env),
   mediaRetrieval: createMediaRetrievalConfig(process.env),
+  mediaRetrievalClip: createMediaRetrievalClipConfig(process.env),
   geocoding: {
     provider: (process.env.GEOCODING_PROVIDER || "nominatim").trim().toLowerCase(),
     reverseUrl: (process.env.GEOCODING_REVERSE_URL || "").trim(),

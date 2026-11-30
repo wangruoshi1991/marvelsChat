@@ -2,11 +2,15 @@
 
 后台 [Agent 接入与上架](agent-onboarding.md) 的 key 是代码标识，供应商 API Key 继续由服务端受限环境配置。后台只读缺项和脱敏状态；改名、上传头像、创建产品不会生成执行器或自动测试供应商。
 
-`backend/src/agent-model-config.js` 集中管理文本模型环境读取、chat/planning 选择与 Agent 执行模式映射。`config.js`、Agent runtime 和媒体检索原文解析均消费此入口；配置缺失仍明确报错，调用失败不改模型、协议或供应商。这里不是后台或 App 页面，也不改变 Agent 授权与执行能力。
+`backend/src/agent-model-config.js` 集中管理共享连接、默认聊天、规划和相册模型。`config.js`、Agent runtime 和相册检索模型配置均消费此入口；配置缺失仍明确报错，调用失败不改模型、协议或供应商。这里不是后台或 App 页面，也不改变 Agent 授权与执行能力。
 
-所有文本角色共享 `NEW_API_BASE_URL` 和 `NEW_API_KEY`。`NEW_API_MODEL` 用于显式`chat`与媒体检索原文解析；`NEW_API_PLANNING_MODEL` 用于`plan/dispatch/coordinate/contribute`，缺省或空值明确继承 `NEW_API_MODEL`。角色只按执行模式选择，不再按有无chat方法猜测plan用途；普通会话不回落生成方法。普通聊天使用`NEW_API_TIMEOUT_MS`；持久工作区的coordinate/contribute使用独立`NEW_API_WORKSPACE_TIMEOUT_MS`，默认180000毫秒，且仍受20分钟工作区总期限约束。超时记录未知结果，不自动重放。视觉/图文向量继续使用独立MEDIA_RETRIEVAL配置，3D继续使用独立供应商。
+所有文本角色共享 `NEW_API_BASE_URL` 和 `NEW_API_KEY`。`NEW_API_MODEL` 用于显式 `chat`；`NEW_API_PLANNING_MODEL` 用于`plan/dispatch/coordinate/contribute`，缺省或空值明确继承 `NEW_API_MODEL`。角色只按执行模式选择，不再按有无chat方法猜测plan用途；普通会话不回落生成方法。普通聊天使用`NEW_API_TIMEOUT_MS`；持久工作区的coordinate/contribute使用独立`NEW_API_WORKSPACE_TIMEOUT_MS`，默认180000毫秒，且仍受20分钟工作区总期限约束。超时记录未知结果，不自动重放。现行检索视觉与图文向量使用独立 MEDIA_RETRIEVAL 配置，3D 使用独立供应商。
 
-文件导出的浮生推荐profile只有非密钥配置：`https://fushengyunsuan.cn/v1`、chat/planning均为`gpt-6.1-sol`，以及所需环境变量名。三份环境样例也列出该地址和普通模型，planning留空明确继承同一模型。profile与样例不会自动覆盖实际环境；Key只放受限运行配置，不进入代码。当前正式环境的实际配置与验证边界统一见[CURRENT](handoffs/CURRENT.md)，不再在多份文档重复维护部署状态。
+启用 Chinese-CLIP 试点或统一检索时，显式设置 `NEW_API_ALBUM_MODEL`，并共用服务端 `NEW_API_BASE_URL` 和 `NEW_API_KEY`。所配模型需支持 HTTPS 流式 Responses、图像输入、函数工具调用和工具结果续接。该模型负责原文解析、图片或视频帧复核。Chinese-CLIP 在本机计算图片、帧和查询的 512 维向量。统一模式显式启用全部有效检索同意账号范围，按账号完整覆盖后自动启用。 [运行手册](agents/media-retrieval/runbook.md#图片和视频统一检索)
+
+统一相册后端的专业分派和工具规划使用同一个相册模型配置。分派指令要求返回 JSON 对象，服务端按严格分派 Schema 和当前能力目录校验。相册流式分派省略网关原生 `text.format` 参数。工具执行逐轮复验授权。列册等中间结果会回传模型以继续选材。检索工具给出终态后，工作区按已有权限、来源和回执校验交付素材或返回明确失败。请求显式关闭存储，续接内容只保留在本轮进程内。分派和相册工具由 `agent-responses-stream` 标识，画面解析及复核继续标识为 `responses-stream`。响应失败以原消息回执结束。分派诊断只记录阶段、固定错误类别、可确认的 HTTP 状态、经过白名单投影的流式终态及用量是否存在。传输异常另外记录请求、流读取或解码阶段，以及固定的底层错误码。已收到 Fetch 响应时保留 HTTP 状态，包括 2xx。普通对话、规划、漫画生图和 3D 各自沿用已有模型角色配置。 [相册 Agent](agents/album-assistant.md#调用与数据边界)
+
+换模型时更新受限运行配置里的 `NEW_API_ALBUM_MODEL`，并让 API、AI Worker 和媒体 Worker 同步加载。更换兼容接口或轮换 Key 时更新共享连接配置，并核对使用共享连接的其他 Agent。缺少合法相册模型时统一相册分派明确返回未配置，CLIP 搜索显示不可用。模型用量回执严格核对本次请求的模型标识。只替换远程模型时保留有效的本地向量，无需迁移数据库。验收通过能力测试覆盖分派、选册工具往返、文本解析和图片复核。
 
 用户指定vip；正式Agent不引入评测批次的调用次数或费用限制。独立评测保留有限案例和超时；按2026-11-05最新开发要求，token/费用上限暂不启用，只在仓库外验收配置 `budget.maxOutputTokens` / `budget.maxCostFen` 留可选入口（显式null关闭）。这是验收工具设置，不是Admin可编辑预算页。未知回执不重放，不虚构费用或上游身份。此前真实调用与部署证据保留在[Build48历史](handoffs/2026-10-14-build48-history.md)，不代表任意需求、延迟或当前版本已经验收。旧cicadas项目凭据和临时材料已清理，用户Codex或CC Switch连接不属于项目配置。
 

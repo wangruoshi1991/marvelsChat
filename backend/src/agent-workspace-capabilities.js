@@ -6,6 +6,7 @@ import { mapProfile } from "./repository-mappers.js";
 import { aiContextReferenceSchema, resolveAIContextReferences } from "./ai-context.js";
 import { runAgent } from "./agent-runtime.js";
 import { createAlbumAssistantTools } from "./album-assistant-tools.js";
+import { OWNED_MEDIA_METADATA_METHOD } from "./media-retrieval-constants.js";
 import { mediaRetrievalUserService } from "./media-retrieval-default-service.js";
 import { buildSiteDraftResponse, validateSiteDraftContent } from "./site-builder-service.js";
 import { hashSiteDocumentValue, validateStoredSiteDocument } from "./site-document-repository.js";
@@ -25,6 +26,7 @@ const workspaceMediaOutcomeCodes = {
   "no-media": "WORKSPACE_MEDIA_LIBRARY_EMPTY",
   empty: "WORKSPACE_MEDIA_NOT_FOUND",
   retrieval_request_in_progress: "WORKSPACE_MEDIA_REQUEST_IN_PROGRESS",
+  retrieval_query_too_long: "WORKSPACE_MEDIA_QUERY_TOO_LONG",
 };
 const executorContracts = Object.freeze({
   "album-manager/media.select": {
@@ -204,9 +206,25 @@ async function readDeliveredMedia(connection, userId, asset, retrievalRunIds, al
       AND run.user_id = asset.user_id AND run.agent_id = 'media-retrieval' AND run.run_type = 'media-search'
       AND profile.index_state = 'enabled' AND profile.consent_version = 'media-retrieval-consent-v1'
       AND event.payload ->> 'indexEpoch' = profile.index_epoch::text AND asset.content_revision_at <= event.created_at
-      AND (event.payload -> 'searchResponse' -> 'results') @> ?::jsonb) FOR SHARE OF asset`,
+      AND (event.payload -> 'searchResponse' -> 'results') @> ?::jsonb
+      AND (?::boolean = FALSE OR event.payload -> 'searchResponse' ->> 'method' = ?)
+      AND ((
+        event.payload -> 'searchResponse' ->> 'method' IS DISTINCT FROM ?
+        AND run.input_summary ->> 'method' IS DISTINCT FROM ?
+      ) OR (
+        event.payload -> 'searchResponse' ->> 'method' = ?
+        AND run.input_summary ->> 'method' = ?
+        AND asset.updated_at = (event.payload -> 'matchedMediaVersions' ->> asset.id::text)::timestamptz
+        AND (event.payload ->> 'matchedAlbumId' IS NULL OR EXISTS (
+          SELECT 1 FROM station_albums album WHERE album.id = asset.album_id
+            AND album.id = event.payload ->> 'matchedAlbumId'
+            AND album.user_id = asset.user_id AND album.deleted_at IS NULL
+        ))
+      ))) FOR SHARE OF asset`,
   [asset.id, userId, asset.kind, ...(allowedAlbumIds ? [allowedAlbumIds] : []), retrievalRunIds,
-    JSON.stringify([{ mediaAssetId: asset.id, kind: asset.kind, matchedFrameTimestampMs: asset.matchedFrameTimestampMs }])]);
+    JSON.stringify([{ mediaAssetId: asset.id, kind: asset.kind, matchedFrameTimestampMs: asset.matchedFrameTimestampMs }]),
+    asset.kind === "video" && asset.matchedFrameTimestampMs === null, OWNED_MEDIA_METADATA_METHOD,
+    OWNED_MEDIA_METADATA_METHOD, OWNED_MEDIA_METADATA_METHOD, OWNED_MEDIA_METADATA_METHOD, OWNED_MEDIA_METADATA_METHOD]);
   if (!rows[0]) fail(409, "WORKSPACE_MEDIA_CHANGED", "检索素材已变化、超出相册范围或不可访问。");
   return rows[0];
 }
@@ -225,7 +243,7 @@ export async function validateWorkspaceMediaSources(connection, userId, artifact
   await lockMediaConsent(connection, userId);
   if (new Set(parsed.assets.map(item => item.id)).size !== parsed.assets.length) fail(409, "WORKSPACE_MEDIA_INVALID", "素材交付重复。");
   for (const asset of parsed.assets) {
-    if (asset.kind === "image" ? asset.matchedFrameTimestampMs !== null : !Number.isSafeInteger(asset.matchedFrameTimestampMs)) {
+    if (asset.kind === "image" && asset.matchedFrameTimestampMs !== null) {
       fail(409, "WORKSPACE_MEDIA_INVALID", "素材类型或匹配时间无效。");
     }
     const current = await readDeliveredMedia(connection, userId, asset, parsed.retrievalRunIds);
