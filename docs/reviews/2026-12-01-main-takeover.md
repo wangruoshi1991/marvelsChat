@@ -36,5 +36,6 @@
 - Linux 后端镜像构建与缺数据库拒绝就绪回归通过。联接隔离 PG18 后，Compose 三个服务和数据库均 healthy，宿主回环 health 和 ready 均为 200。真实 API 与双 Worker 的集成及管理发布 HTTP 套件通过。
 - 管理台生产构建通过，现有五组浏览器脚本和连接真实隔离后端的 9 项走查通过。覆盖桌面及 390 px。3D Web Chromium 30 项通过，覆盖 320、430 与 1440 px。媒体检索 Web 在 320 和 1440 px 实测同键回执恢复。
 - 本地 iOS 74 Release 模拟器和通用设备构建均使用 Xcode 27.2，构建号通过命令行覆盖。与历史 Build 73 比对，74 产物包含聊天安全区修复。iPhone 17 模拟器确认顶栏返回、慢侧滑、跨册查询及双向翻图，抽取的 72 帧均未见底栏偏移。Android API 36 Debug 模拟器验证跨册搜索、双向翻图和系统返回两层。Android Release 以本地 QA 签名编译并通过验签，包含四种 ABI、Hermes 与目标功能入口，非法 HTTP origin 在构建时被明确拒绝。
+- 首次推送的 GitHub 整仓门禁发现 Android Release 测试仍匹配修复前的 Gradle 调用。已更新断言，校验 Node 命令从 React Native 扩展读取并在执行块外解析。macOS 和 Linux Node 22 各通过 11 项 Release 网络配置回归。
 - iPhone 14 Pro（iOS 17.6.1）实读正式 Build 73，另安装并启动独立签名 QA 74，其 Hermes bundle 与本地设备候选字节一致。物理 XCTest 在首个操作前因 DTX 通道拒绝退出。跨册、翻图、底栏和妙页麦克风仍需在实体设备完成交互验收。现有 iOS 模拟器不具备可用的系统语音识别输入。
 - 付费供应商结果必须在获得对应授权后用配套发布环境复验。实际分发包仍需校验源码与内嵌 bundle。

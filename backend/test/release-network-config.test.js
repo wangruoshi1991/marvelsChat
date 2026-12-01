@@ -33,7 +33,7 @@ test("mobile Release builds invoke the shared origin validator", async () => {
   ]);
 
   assert.match(iosProject, /validate-ios-release-api-origin\.sh/);
-  assert.match(androidBuild, /react\.nodeExecutableAndArgs\.get\(\)/);
+  assert.match(androidBuild, /def nodeExecutableAndArgs = project\.extensions\.getByName\("react"\)\.getNodeExecutableAndArgs\(\)\.get\(\)\s+def validation = project\.providers\.exec \{\s*commandLine\(nodeExecutableAndArgs/);
   assert.match(androidBuild, /\.\.\/\.\.\/scripts\/validate-release-api-origin\.mjs/);
   assert.match(androidBuild, /environment\("MIAOXUN_API_BASE_URL",/);
   assert.match(androidBuild, /if \(requiresReleaseSigning\) \{\s*validateReleaseApiOrigin\(miaoxunApiBaseUrl\)/);
