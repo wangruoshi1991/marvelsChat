@@ -5,6 +5,7 @@ import { config } from './config.js';
 import { HttpError } from './http-error.js';
 import { activeGroupMemberMute, assertGroupMemberCanSend } from './group-member-mute.js';
 import { parseUploadedText } from './file-content.js';
+import { aiTaskDisplayGoalSql } from './ai-task-repository.js';
 export { collectExpiredChatAttachments, readChatAttachmentCapacity } from './chat-attachment-lifecycle.js';
 
 export const maxChatAttachmentBytes = 8 * 1024 * 1024;
@@ -293,9 +294,10 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
     } else if (structured.kind === 'task') {
       const table = structured.taskKind === 'workspace' ? 'agent_workspaces' : structured.taskKind === 'ai' ? 'ai_tasks' : null;
       if (!table) fail(400, 'CHAT_TASK_KIND', '任务类型无效。');
-      const [task] = await queryFn(`SELECT id, goal, status FROM ${table} WHERE id=? AND user_id=?`, [structured.taskId,userId]);
+      const goal = table === 'ai_tasks' ? aiTaskDisplayGoalSql : 'goal';
+      const [task] = await queryFn(`SELECT id, ${goal} AS goal, status FROM ${table} WHERE id=? AND user_id=?`, [structured.taskId,userId]);
       if (!task) fail(404, 'CHAT_TASK_NOT_FOUND', '任务不存在。');
-      title = String(task.goal).slice(0,160);
+      title = String(task.goal ?? '').slice(0,160);
       data = { taskId: task.id, taskKind: structured.taskKind, title, status: task.status };
     } else fail(400, 'CHAT_ATTACHMENT_KIND', '附件类型无效。');
     normalized = { kind: structured.kind, filename: title, title, mimeType: null, durationMs: null, content: null, data };

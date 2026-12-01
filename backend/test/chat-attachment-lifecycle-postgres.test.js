@@ -126,6 +126,27 @@ test('attachment retention, message references, concurrent sends and hard capaci
       await assert.rejects(upload(target, { limits: { ...policy, globalMaxCount: Number(count) } }), error => error.status === 409 && error.details.code === 'CHAT_ATTACHMENT_GLOBAL_CAPACITY');
       assert.equal((await query('SELECT attachment_id FROM chat_attachment_references LIMIT 1')).length, 1);
     });
+    await t.test('an AI task card takes its title from the derived task goal, not a missing column', async () => {
+      // ai_tasks has no goal column: agent messages use the source chat message
+      // and site drafts use input.prompt, exactly as the task API displays them.
+      const [sharer, outsider] = await Promise.all([fixture(), fixture()]), messageId = crypto.randomUUID();
+      await query("INSERT INTO chat_messages(id,thread_id,user_id,sender_type,sender_name,content) VALUES(?,?,?,'user','Fixture','Summarise the launch notes')", [messageId, sharer.threadId, sharer.id]);
+      const insertTask = (kind, threadId, inputMessageId, input) => {
+        const id = crypto.randomUUID();
+        return query(`INSERT INTO ai_tasks(id,user_id,kind,agent_id,agent_version,thread_id,input_message_id,input,idempotency_key,request_hash)
+          VALUES(?,?,?,'fixture-agent','1.0.0',?,?,?::jsonb,?,?) RETURNING id`, [id, sharer.id, kind, threadId, inputMessageId, JSON.stringify(input), crypto.randomUUID(), 'a'.repeat(64)])
+          .then(([row]) => row.id);
+      };
+      const messageTask = await insertTask('agent_message', sharer.threadId, messageId, {});
+      const draftTask = await insertTask('site_draft', null, null, { prompt: 'Draft the station landing page' });
+      const share = taskId => lifecycle.createChatAttachment({ userId: sharer.id, threadId: sharer.threadId, idempotencyKey: crypto.randomUUID(),
+        structured: { kind: 'task', taskKind: 'ai', taskId }, limits: policy });
+      const fromMessage = await share(messageTask), fromDraft = await share(draftTask);
+      assert.equal(fromMessage.title, 'Summarise the launch notes');
+      assert.equal(fromDraft.title, 'Draft the station landing page');
+      await assert.rejects(lifecycle.createChatAttachment({ userId: outsider.id, threadId: outsider.threadId, idempotencyKey: crypto.randomUUID(),
+        structured: { kind: 'task', taskKind: 'ai', taskId: draftTask }, limits: policy }), error => error.status === 404 && error.details.code === 'CHAT_TASK_NOT_FOUND');
+    });
     await t.test('capacity operations are an actual read-only consistent database transaction',async()=>{
       const status=await checkChatAttachmentOperations({pool:await getPool()});
       assert.equal(status.ok,true);assert.ok(status.storedBytes>0);assert.ok(status.attachmentCount>0);
