@@ -168,6 +168,9 @@ jobs:
           - suite: chat-attachments
             test: test/chat-attachments-postgres.test.js
             feature_env: RUN_CHAT_ATTACHMENTS_POSTGRES
+          - suite: chat-attachment-lifecycle
+            test: test/chat-attachment-lifecycle-postgres.test.js
+            feature_env: RUN_CHAT_ATTACHMENT_LIFECYCLE_POSTGRES
           - suite: chat-message-batch-delete
             test: test/chat-message-batch-delete-postgres.test.js
             feature_env: RUN_CHAT_MESSAGE_BATCH_DELETE_POSTGRES
