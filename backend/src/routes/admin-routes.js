@@ -59,6 +59,7 @@ const operationsMutationSchema = z.object({ idempotencyKey: z.string().trim().mi
 function accountMutationRequest(req, operation, input = {}) {
   return {
     actor: req.user,
+    requestId: req.requestId,
     targetId: req.params.userId,
     operation,
     idempotencyKey: req.get("Idempotency-Key")?.trim(),
@@ -104,6 +105,7 @@ export function createAdminAgentAccessHandler({
         enabled: body.enabled,
         targetEmail: target.email,
         targetLoginName: target.login_name || null,
+        requestId: req.requestId,
       },
       ipHash: hashRequestIp(req.ip),
       userAgent: req.get("user-agent") || "",
@@ -208,7 +210,7 @@ export function registerAdminRoutes(
           operation,
           idempotencyKey: body.idempotencyKey,
           actor: req.user.id,
-          requestId: req.get("X-Request-ID") || null,
+          requestId: req.requestId,
           ipHash: hashRequestIp(req.ip),
           userAgent: req.get("user-agent") || "",
         });
@@ -252,6 +254,7 @@ export function registerAdminRoutes(
           displayName: body.displayName,
           role: body.role,
           status: body.status,
+          requestId: req.requestId,
         },
         ipHash: hashRequestIp(req.ip),
         userAgent: req.get("user-agent") || "",
@@ -307,36 +310,9 @@ export function registerAdminRoutes(
     requireAdmin("users:write"),
     asyncHandler(async (req, res) => {
       const { permissions } = adminPermissionsSchema.parse(req.body);
-      const target = await getRawUserById(req.params.userId);
-      if (!target) throw new HttpError(404, "User not found");
-      assertAdminAccountMutationAllowed(req.user, { targetRole: "admin" });
-      if (target.role !== "admin") {
-        throw new HttpError(
-          400,
-          "Only admin users can receive admin permissions"
-        );
-      }
-      if (target.id === req.user.id && !permissions.includes("*")) {
-        throw new HttpError(
-          400,
-          "You cannot reduce your own super admin permission"
-        );
-      }
-
-      const user = await updateUserAdminPermissions(target.id, permissions, {
-        audit: {
-          userId: req.user.id,
-          eventType: "admin.user.permissions",
-          targetType: "user",
-          targetId: target.id,
-          payload: {
-            permissions,
-            targetEmail: target.email,
-            targetLoginName: target.login_name || null,
-          },
-          ipHash: hashRequestIp(req.ip),
-          userAgent: req.get("user-agent") || "",
-        },
+      const user = await updateUserAdminPermissions({
+        userId: req.params.userId, permissions, actor: req.user, requestId: req.requestId,
+        ipHash: hashRequestIp(req.ip), userAgent: req.get("user-agent") || "",
       });
       res.json({ data: { user } });
     })
@@ -348,26 +324,13 @@ export function registerAdminRoutes(
     requireAdmin("users:write"),
     asyncHandler(async (req, res) => {
       const body = profileAdminSchema.parse(req.body);
-      const target = await getRawUserById(req.params.userId);
-      if (!target) throw new HttpError(404, "User not found");
-      assertAdminAccountMutationAllowed(req.user, { targetRole: target.role });
-
       const profile = await updateUserProfileAdmin({
-        userId: target.id,
+        userId: req.params.userId,
         ...body,
-        audit: {
-          userId: req.user.id,
-          eventType: "admin.user.profile",
-          targetType: "user",
-          targetId: target.id,
-          payload: {
-            nickname: body.nickname,
-            targetEmail: target.email,
-            targetLoginName: target.login_name || null,
-          },
-          ipHash: hashRequestIp(req.ip),
-          userAgent: req.get("user-agent") || "",
-        },
+        actor: req.user,
+        requestId: req.requestId,
+        ipHash: hashRequestIp(req.ip),
+        userAgent: req.get("user-agent") || "",
       });
       res.json({ data: { profile } });
     })

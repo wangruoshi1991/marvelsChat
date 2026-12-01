@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { createAdminAccountMutator, mutateAdminAccount } from "../src/admin-repository.js";
+import { createAdminAccountMutator, mutateAdminAccount, updateUserAdminPermissions } from "../src/admin-repository.js";
 import { getActiveRealtimeSessionIds, verifyPassword } from "../src/auth.js";
 import { closeDatabase, query, withTransaction } from "../src/db.js";
 import { getAgent } from "../../agents/registry.js";
@@ -28,6 +28,21 @@ test("admin account mutations roll back, serialize and return credential-free re
     await query(`INSERT INTO users(id,email,password_hash,display_name,ai_id,role)
       VALUES (?, ?, 'previous-fixture', ?, ?, ?)`, [id, `${id}@example.invalid`, id, `92000000000${index}`, id === actor.id ? "admin" : "user"]);
   }
+  await t.test("permission changes and their audit commit or roll back together", async () => {
+    await assert.rejects(
+      () => updateUserAdminPermissions({ userId: actor.id, permissions: ["*"], actor }, {
+        recordAudit: async (event, runQuery) => {
+          await createUsageEvent(event, runQuery);
+          throw new Error("permission audit fixture failed");
+        },
+      }),
+      /permission audit fixture failed/,
+    );
+    const [unchanged] = await query("SELECT admin_permissions FROM users WHERE id = ?", [actor.id]);
+    assert.deepEqual(unchanged.admin_permissions, []);
+    const audit = await query("SELECT id FROM usage_events WHERE event_type = 'admin.user.permissions' AND target_id = ?", [actor.id]);
+    assert.deepEqual(audit, []);
+  });
   const butler = await getAgent("miaoxun-butler");
   const butlerIdentity = {
     key: butler.key,

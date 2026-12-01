@@ -36,7 +36,7 @@ test("a failed identity request clears the administrator session only when unaut
   globalThis.fetch = async () => { throw new Error("offline"); };
   try {
     const { authProvider, writeAuth, readAuth } = await import("../src/platform.js");
-    writeAuth({ token: "session-token", user: { id: "admin" } });
+    writeAuth({ token: "session-token", user: { id: "admin", role: "admin", adminPermissions: ["users:read"] } });
     const result = await authProvider.check();
     assert.equal(result.authenticated, true);
     assert.equal(readAuth().token, "session-token");
@@ -50,6 +50,23 @@ test("a failed identity request clears the administrator session only when unaut
     assert.deepEqual(await authProvider.check(), { authenticated: false, redirectTo: "/login" });
     assert.deepEqual(readAuth(), {});
     store.set("miaoxun.admin.auth.v2", "null");
+    assert.deepEqual(readAuth(), {});
+
+    globalThis.fetch = async (_path, { body }) => {
+      assert.equal(JSON.parse(body).audience, "admin");
+      return Response.json({ data: { user: { role: "user" }, session: { token: "ordinary-token" } } });
+    };
+    await assert.rejects(authProvider.login({ username: "user", password: "fixture" }), /没有后台访问权限/);
+    assert.deepEqual(readAuth(), {});
+
+    writeAuth({ token: "previous-admin", user: { role: "admin", adminPermissions: ["*"] } });
+    globalThis.fetch = async () => Response.json({ data: { user: { role: "user", adminPermissions: [] } } });
+    assert.deepEqual(await authProvider.check(), { authenticated: false, redirectTo: "/login" });
+    assert.deepEqual(readAuth(), {});
+
+    writeAuth({ token: "logout-token" });
+    globalThis.fetch = async () => { throw new Error("offline"); };
+    await assert.rejects(authProvider.logout(), /offline/);
     assert.deepEqual(readAuth(), {});
   } finally { globalThis.window = savedWindow; globalThis.sessionStorage = savedSessionStorage; globalThis.fetch = savedFetch; }
 });

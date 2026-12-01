@@ -86,8 +86,8 @@ export async function findUserByLoginIdentifier(identifier) {
   return rows[0] || null;
 }
 
-export async function findUserByDisplayName(displayName) {
-  const rows = await query(
+export async function findUserByDisplayName(displayName, runQuery = query) {
+  const rows = await runQuery(
     "SELECT * FROM users WHERE lower(display_name) = ? LIMIT 1",
     [normalizeDisplayName(displayName)],
   );
@@ -208,15 +208,20 @@ export async function createManagedUserWithAudit({
   return readUser(userId);
 }
 
-export async function createSessionForUser(userId, { verifiedPasswordHash } = {}) {
+export async function createSessionForUser(userId, { verifiedPasswordHash, audience } = {}) {
   const token = createPlainToken();
   const sessionId = crypto.randomUUID();
   const expiresAt = sessionExpiryDate();
 
   await withTransaction(async ({ query: runQuery }) => {
-    const [user] = await runQuery("SELECT status, password_hash FROM users WHERE id = ? FOR UPDATE", [userId]);
+    const [user] = await runQuery(
+      "SELECT status, password_hash, role, admin_permissions FROM users WHERE id = ? FOR UPDATE", [userId],
+    );
     if (user?.status !== "active" || (verifiedPasswordHash !== undefined && user.password_hash !== verifiedPasswordHash)) {
       throw new HttpError(401, "Account credentials changed. Sign in again.", { code: "LOGIN_CREDENTIALS_CHANGED" });
+    }
+    if (audience === "admin" && (user.role !== "admin" || !Array.isArray(user.admin_permissions) || !user.admin_permissions.length)) {
+      throw new HttpError(403, "此账号没有后台访问权限。");
     }
     await runQuery(
       `INSERT INTO auth_sessions (id, user_id, token_hash, expires_at)

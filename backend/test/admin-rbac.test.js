@@ -85,14 +85,15 @@ test("user detail omits Agent and audit data without their independent grants", 
 test("admin permission audit failure aborts the same transaction", async () => {
   let committed = false;
   await assert.rejects(
-    () => updateUserAdminPermissions("user-1", ["users:read"], {
+    () => updateUserAdminPermissions({
+      userId: "user-1", permissions: ["users:read"], actor: { id: "admin", role: "admin", adminPermissions: ["*"] },
+    }, {
       transaction: async work => {
-        const connection = { query: async () => [] };
+        const connection = { query: async () => [{ id: "user-1", role: "admin" }] };
         await work(connection);
         committed = true;
       },
       recordAudit: async () => { throw new Error("audit failure"); },
-      audit: { userId: "admin" },
     }),
     /audit failure/,
   );

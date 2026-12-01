@@ -937,6 +937,31 @@ try {
       [restricted.user.id]
     );
     await request("/api/admin/overview", { token: restricted.session.token });
+    for (const [account, expectedStatus] of [[user, 403], [restricted, 200]]) {
+      await request("/api/auth/login", {
+        method: "POST",
+        status: expectedStatus,
+        body: { identifier: account.user.email, password: adminPassword, audience: "admin" },
+      });
+    }
+    const ordinarySessions = await verify.query("SELECT COUNT(*)::int AS count FROM auth_sessions WHERE user_id=$1", [user.user.id]);
+    assert.equal(ordinarySessions.rows[0].count, 1, "Admin login must not create a session for a regular user");
+    const permissionPath = `/api/admin/users/${restricted.user.id}/permissions`;
+    await request(permissionPath, {
+      method: "PATCH", token: restricted.session.token, status: 403, body: { permissions: ["*"] },
+    });
+    await request(permissionPath, {
+      method: "PATCH", token, body: { permissions: ["users:read", "tasks:read"] },
+    });
+    const { rows: permissionEvents } = await verify.query(`SELECT user_id, payload FROM usage_events
+      WHERE event_type='admin.user.permissions' AND target_id=$1`, [restricted.user.id]);
+    assert.equal(permissionEvents.length, 1);
+    assert.equal(permissionEvents[0].user_id, login.user.id);
+    assert.deepEqual(permissionEvents[0].payload.permissions, ["users:read", "tasks:read"]);
+    assert.match(permissionEvents[0].payload.requestId, /^[a-f0-9-]{36}$/);
+    await request(permissionPath, {
+      method: "PATCH", token, body: { permissions: ["users:read"] },
+    });
     for (const restrictedToken of [
       user.session.token,
       restricted.session.token,

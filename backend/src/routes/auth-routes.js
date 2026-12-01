@@ -111,8 +111,10 @@ export function registerAuthRoutes(app, { authenticate, asyncHandler }) {
     asyncHandler(async (req, res) => {
       const body = loginSchema.parse(req.body);
       const userRow = await verifyLoginCredentials(body);
-
-      const session = await createSessionForUser(userRow.id, { verifiedPasswordHash: userRow.password_hash });
+      const session = await createSessionForUser(userRow.id, {
+        verifiedPasswordHash: userRow.password_hash,
+        audience: body.audience,
+      });
       await markLogin(userRow.id);
       await createUsageEvent({
         userId: userRow.id,

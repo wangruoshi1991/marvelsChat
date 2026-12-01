@@ -6,6 +6,8 @@ const target = typeof __MIAOXUN_ADMIN_API_TARGET__ === "string" && __MIAOXUN_ADM
 const tokenKey = "miaoxun.admin.auth.v2";
 const apiPathPattern = /^\/api(?:[/?#]|$)/;
 const requestTimeoutMs = 20_000;
+const hasConsoleAccess = user => user?.role === "admin" &&
+  Array.isArray(user.adminPermissions) && user.adminPermissions.length > 0;
 
 export function readAuth() {
   try {
@@ -98,12 +100,44 @@ export const dataProvider = {
 
 export const authProvider = {
   async login({ username, password }) {
-    const result = await request("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: username, password }) });
+    const result = await request("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ identifier: username, password, audience: "admin" }),
+    });
+    if (!hasConsoleAccess(result.user)) throw new Error("此账号没有后台访问权限。");
     writeAuth({ token: result.session.token, user: result.user });
     return { success: true, redirectTo: "/overview" };
   },
-  async logout() { try { await request("/api/auth/logout", { method: "POST" }); } finally { clearAuth(); } return { success: true, redirectTo: "/login" }; },
-  async check() { const auth = readAuth(); if (!auth.token) return { authenticated: false, redirectTo: "/login" }; try { const value = await request("/api/me"); writeAuth({ ...auth, user: value.user || value }); return { authenticated: true }; } catch (error) { if (error?.status === 401) { clearAuth(); return { authenticated: false, redirectTo: "/login" }; } return { authenticated: true, user: auth.user || null, error }; } },
+  async logout() {
+    try {
+      await request("/api/auth/logout", { method: "POST" });
+    } catch (error) {
+      if (error.status !== 401) throw error;
+    } finally {
+      clearAuth();
+    }
+    return { success: true, redirectTo: "/login" };
+  },
+  async check() {
+    const auth = readAuth();
+    const signedOut = { authenticated: false, redirectTo: "/login" };
+    if (!auth.token) return signedOut;
+    try {
+      const { user } = await request("/api/me");
+      if (!hasConsoleAccess(user)) {
+        clearAuth();
+        return signedOut;
+      }
+      writeAuth({ ...auth, user });
+      return { authenticated: true, user };
+    } catch (error) {
+      if (error.status === 401 || !hasConsoleAccess(auth.user)) {
+        clearAuth();
+        return signedOut;
+      }
+      return { authenticated: true, user: auth.user, error };
+    }
+  },
   async getIdentity() { const auth = readAuth(); return auth.user || null; },
   async getPermissions() { return readAuth().user?.adminPermissions || []; },
   onError: async (error) => { if (error?.status === 401) { clearAuth(); return { logout: true, redirectTo: "/login" }; } return {}; },

@@ -7,7 +7,6 @@ import {
   createUsageEvent,
   findUserByDisplayName,
   getRawUserById,
-  getUserById,
   listAgentAccessForUser,
   revokeSessionsForUser,
 } from "./repositories.js";
@@ -187,7 +186,7 @@ export function createAdminUserProfileUpdater({
   findByDisplayName = findUserByDisplayName,
   transaction = withTransaction,
   getProfile = getProfileForUser,
-  recordAudit = null,
+  recordAudit = createUsageEvent,
 } = {}) {
   return async function updateUserProfileAdmin({
     userId,
@@ -199,14 +198,22 @@ export function createAdminUserProfileUpdater({
     publicLocation,
     experienceYears,
     languages,
-    audit = null,
+    actor,
+    requestId = null,
+    ipHash = null,
+    userAgent = "",
   }) {
     const resolvedNickname = String(nickname || "").trim();
-    const existing = await findByDisplayName(resolvedNickname);
-    if (existing && existing.id !== userId) {
-      throw new HttpError(409, "Display name already registered");
-    }
     await transaction(async (connection) => {
+      const [target] = await connection.query(
+        "SELECT id, role, email, login_name FROM users WHERE id = ? FOR UPDATE", [userId],
+      );
+      if (!target) throw new HttpError(404, "User not found");
+      assertAdminAccountMutationAllowed(actor, { targetRole: target.role });
+      const existing = await findByDisplayName(resolvedNickname, connection.query);
+      if (existing && existing.id !== userId) {
+        throw new HttpError(409, "Display name already registered");
+      }
       await connection.execute("UPDATE users SET display_name = ? WHERE id = ?", [resolvedNickname, userId]);
       await connection.execute(
         `UPDATE user_profiles
@@ -229,14 +236,22 @@ export function createAdminUserProfileUpdater({
           userId,
         ],
       );
-      if (recordAudit && audit) await recordAudit(audit, connection.query.bind(connection));
+      await recordAudit({
+        userId: actor.id,
+        eventType: "admin.user.profile",
+        targetType: "user",
+        targetId: target.id,
+        payload: { nickname: resolvedNickname, targetEmail: target.email, targetLoginName: target.login_name, requestId },
+        ipHash,
+        userAgent,
+      }, connection.query);
     });
 
     return getProfile(userId);
   };
 }
 
-export const updateUserProfileAdmin = createAdminUserProfileUpdater({ recordAudit: createUsageEvent });
+export const updateUserProfileAdmin = createAdminUserProfileUpdater();
 
 const adminAccountIntentConflict = () => new HttpError(409,
   "操作标识已用于其他请求，或原密码已被新的重置替换。", { code: "ADMIN_ACCOUNT_IDEMPOTENCY_CONFLICT" });
@@ -248,7 +263,7 @@ const accountSelfOperationErrors = {
 
 export function createAdminAccountMutator({ transaction = withTransaction, recordAudit = createUsageEvent } = {}) {
   return async function mutateAdminAccount({ actor, targetId, operation, requestValue = null, password,
-    idempotencyKey, ipHash, userAgent }) {
+    idempotencyKey, requestId = null, ipHash, userAgent }) {
     if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 160) {
       throw new HttpError(400, "Idempotency-Key must contain 8 to 160 characters", { code: "IDEMPOTENCY_KEY_REQUIRED" });
     }
@@ -304,6 +319,7 @@ export function createAdminAccountMutator({ transaction = withTransaction, recor
           ...(requestValue === null ? {} : { [operation]: requestValue }),
           targetEmail: target.email,
           targetLoginName: target.login_name || null,
+          requestId,
         },
         ipHash,
         userAgent,
@@ -322,19 +338,35 @@ export function createAdminAccountMutator({ transaction = withTransaction, recor
 
 export const mutateAdminAccount = createAdminAccountMutator();
 
-export async function updateUserAdminPermissions(userId, permissions = [], {
+export async function updateUserAdminPermissions({
+  userId, permissions, actor, requestId = null, ipHash = null, userAgent = "",
+}, {
   transaction = withTransaction,
-  recordAudit = null,
-  audit = null,
+  recordAudit = createUsageEvent,
 } = {}) {
-  await transaction(async (connection) => {
-    await connection.query("UPDATE users SET admin_permissions = ?::jsonb WHERE id = ?", [
-      JSON.stringify(permissions),
-      userId,
-    ]);
-    if (recordAudit && audit) await recordAudit(audit, connection.query.bind(connection));
+  assertAdminAccountMutationAllowed(actor, { targetRole: "admin" });
+  return transaction(async ({ query: runQuery }) => {
+    const [target] = await runQuery("SELECT * FROM users WHERE id = ? FOR UPDATE", [userId]);
+    if (!target) throw new HttpError(404, "User not found");
+    if (target.role !== "admin") throw new HttpError(400, "Only admin users can receive admin permissions");
+    if (target.id === actor.id && !permissions.includes("*")) {
+      throw new HttpError(400, "You cannot reduce your own super admin permission");
+    }
+    const [user] = await runQuery(
+      "UPDATE users SET admin_permissions = ?::jsonb WHERE id = ? RETURNING *",
+      [JSON.stringify(permissions), target.id],
+    );
+    await recordAudit({
+      userId: actor.id,
+      eventType: "admin.user.permissions",
+      targetType: "user",
+      targetId: target.id,
+      payload: { permissions, targetEmail: target.email, targetLoginName: target.login_name, requestId },
+      ipHash,
+      userAgent,
+    }, runQuery);
+    return publicUser(user);
   });
-  return getUserById(userId);
 }
 
 export async function adminAgentRuns({ limit = 80 } = {}) {

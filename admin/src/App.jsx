@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { App as AntApp, Alert, Avatar, Button, Form, Input, Layout, Menu, Spin, Tag, Typography } from "antd";
 import { AppstoreOutlined, AuditOutlined, DashboardOutlined, DatabaseOutlined, LogoutOutlined, MonitorOutlined, RobotOutlined, SettingOutlined, TeamOutlined, UnorderedListOutlined } from "@ant-design/icons";
-import { apiOrigin, authProvider, readAuth } from "./platform.js";
+import { apiOrigin, authProvider } from "./platform.js";
 import { ResourcesPage } from "./ResourcesPage.jsx";
 import { activeAdminPage, filterAdminNav } from "./components/admin-workspace.js";
 
@@ -20,8 +20,8 @@ const pages = [
   { key: "system", label: "服务配置", group: "system", icon: <SettingOutlined />, permission: "model:operate", description: "模型、依赖和服务状态" },
 ];
 
-function Login({ onLogin }) {
-  const [error, setError] = useState("");
+function Login({ onLogin, logoutError }) {
+  const [error, setError] = useState(logoutError || "");
   const [busy, setBusy] = useState(false);
   return <div className="login-page"><div className="login-brand"><img className="brand-mark" src={`${import.meta.env.BASE_URL}miaoxun-app-icon.png`} alt="妙讯" width={48} height={48} /><Title>妙讯运营后台</Title><Text>管理账号、Agent、产品与服务运行</Text></div><div className="login-panel"><Title level={3}>管理员登录</Title><Text type="secondary">使用已授权的管理员账号登录</Text>{error && <Alert type="error" showIcon message={error} className="login-error" />}<Form layout="vertical" onFinish={async (values) => { setBusy(true); setError(""); try { await authProvider.login(values); await onLogin(); } catch (e) { setError(e.message || "登录失败"); } finally { setBusy(false); } }}><Form.Item label="账号 / 手机号 / 邮箱" name="username" rules={[{ required: true, message: "请输入账号" }]}><Input autoComplete="username" size="large" /></Form.Item><Form.Item label="密码" name="password" rules={[{ required: true, message: "请输入密码" }]}><Input.Password autoComplete="current-password" size="large" /></Form.Item><Button type="primary" htmlType="submit" block size="large" loading={busy}>登录</Button></Form></div></div>;
 }
@@ -60,9 +60,27 @@ function Shell({ user, onLogout, sessionError }) {
 
 export default function App() {
   const [ready, setReady] = useState(false);
-  const [user, setUser] = useState(null); const [sessionError, setSessionError] = useState(null);
-  const sync = async () => { const result = await authProvider.check(); setUser(result.authenticated ? (result.user || readAuth().user) : null); setSessionError(result.error || null); setReady(true); };
+  const [user, setUser] = useState(null);
+  const [sessionError, setSessionError] = useState(null);
+  const [logoutError, setLogoutError] = useState("");
+  const sync = async () => {
+    const result = await authProvider.check();
+    setUser(result.authenticated ? result.user : null);
+    setSessionError(result.error || null);
+    setReady(true);
+  };
+  const logout = async () => {
+    try {
+      await authProvider.logout();
+      setLogoutError("");
+    } catch {
+      setLogoutError("已退出此标签页，服务端未确认本次会话已撤销。");
+    } finally {
+      setUser(null);
+      setSessionError(null);
+    }
+  };
   useEffect(() => { sync(); }, []);
   if (!ready) return <div className="loading-screen"><Spin size="large" /><Typography.Text>正在检查管理员身份</Typography.Text></div>;
-  return <AntApp><Routes><Route path="/login" element={user ? <Navigate to="/overview" replace /> : <Login onLogin={sync} />} /><Route path="/*" element={user ? <Shell user={user} sessionError={sessionError} onLogout={async () => { await authProvider.logout(); setUser(null); setSessionError(null); }} /> : <Navigate to="/login" replace />} /></Routes></AntApp>;
+  return <AntApp><Routes><Route path="/login" element={user ? <Navigate to="/overview" replace /> : <Login onLogin={sync} logoutError={logoutError} />} /><Route path="/*" element={user ? <Shell user={user} sessionError={sessionError} onLogout={logout} /> : <Navigate to="/login" replace />} /></Routes></AntApp>;
 }

@@ -14,6 +14,8 @@ const identity = {
   experienceYears: 5,
   languages: ["zh", "en"],
 };
+const actor = { id: "admin", role: "admin", adminPermissions: ["*"] };
+const target = { id: "user-1", role: "user" };
 
 for (const [name, schema] of [["self", profileSelfSchema], ["admin", profileAdminSchema]]) {
   test(`${name} profile identity validates structured years and language codes`, () => {
@@ -54,13 +56,17 @@ function updateHarness(createUpdater) {
   const persistedProfile = { userId: "user-1", nickname: "林未", ...identity };
   const update = createUpdater({
     findByDisplayName: async () => null,
-    transaction: async (work) => work({ execute: async (sql, params) => calls.push({ sql, params }) }),
+    transaction: async (work) => work({
+      query: async () => [target],
+      execute: async (sql, params) => calls.push({ sql, params }),
+    }),
+    recordAudit: async () => {},
     getProfile: async (userId) => {
       assert.equal(userId, "user-1");
       return persistedProfile;
     },
   });
-  return { update, calls, persistedProfile };
+  return { update: (values) => update({ ...values, actor }), calls, persistedProfile };
 }
 
 for (const [name, createUpdater] of [["self", createUserProfileUpdater], ["admin", createAdminUserProfileUpdater]]) {
@@ -91,9 +97,12 @@ for (const [name, createUpdater] of [["self", createUserProfileUpdater], ["admin
     let mutated = false;
     const update = createUpdater({
       findByDisplayName: async () => ({ id: "user-2" }),
-      transaction: async () => { mutated = true; },
+      transaction: async work => work({
+        query: async () => [target],
+        execute: async () => { mutated = true; },
+      }),
     });
-    await assert.rejects(() => update({ userId: "user-1", nickname: "Other" }), /already registered/);
+    await assert.rejects(() => update({ userId: "user-1", nickname: "Other", actor }), /already registered/);
     assert.equal(mutated, false);
   });
 }
@@ -110,7 +119,7 @@ test("admin profile audit failure aborts the same transaction", async () => {
   const update = createAdminUserProfileUpdater({
     findByDisplayName: async () => null,
     transaction: async work => {
-      const connection = { execute: async () => undefined, query: async () => [] };
+      const connection = { execute: async () => undefined, query: async () => [target] };
       const result = await work(connection);
       committed = true;
       return result;
@@ -119,7 +128,7 @@ test("admin profile audit failure aborts the same transaction", async () => {
     getProfile: async () => ({ userId: "user-1" }),
   });
   await assert.rejects(
-    () => update({ userId: "user-1", nickname: "林未", audit: { userId: "admin" } }),
+    () => update({ userId: "user-1", nickname: "林未", actor }),
     /audit failure/,
   );
   assert.equal(committed, false);

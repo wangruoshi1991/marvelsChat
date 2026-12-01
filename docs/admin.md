@@ -31,7 +31,7 @@ http://127.0.0.1:5175
 
 后台管理系统的后端接口仍在 `backend/` 中，通过 `/api/admin/*` 提供；不单独拆一个后台后端，避免重复鉴权、数据库连接和审计逻辑。
 
-React 页面经 `platform.js` 发送请求。客户端校验 API 路径、附带请求编号，20 秒截止时间覆盖响应体读取。任务操作在确认框显示失败，重试沿用原幂等键。媒体控制保存需要服务端版本，缺失时停用保存。
+React 页面经 `platform.js` 发送请求。客户端校验 API 路径、附带请求编号，20 秒截止时间覆盖响应体读取。任务操作在确认框显示失败，重试沿用原幂等键。媒体控制保存需要服务端版本，缺失时停用保存。退出请求遇到网络错误时清除当前标签的登录状态，并提示服务端尚未确认撤销该会话。
 
 本地开发默认代理到官方开发运行器使用的 `http://127.0.0.1:4391`。如果需要管理其他本地后端（例如仍运行在 `4390`）或 TestFlight 正在使用的线上后端，启动后台时显式指定：
 
@@ -49,7 +49,7 @@ npm run dev:prod-api
 
 Vite 代理必须开启 `changeOrigin`，否则本地后台代理 HTTPS 线上域名时可能出现 502。默认管理员只用于开发或生产环境的一次性初始化，初始化密码不能常驻服务器环境文件。
 
-登录后的顶栏显示实际 API host，用于确认正在管理本机后端还是线上后端。账号不存在和密码错误统一提示“账号或密码不正确”，避免泄露账号是否存在；网络失败显式显示连接错误。
+登录后的顶栏显示实际 API host，用于确认正在管理本机后端还是线上后端。后台登录调用 `POST /api/auth/login`，提交 `audience: "admin"`。服务端核验密码并锁定账号后，仅为有效且有后台授权的管理员签发会话。普通 App 的登录请求保持原合同。账号不存在和密码错误返回同一提示，网络失败显式显示连接错误。
 
 开发默认管理员：
 
@@ -91,6 +91,7 @@ POST /api/admin/users
 GET /api/admin/users/:userId
 PATCH /api/admin/users/:userId/status
 PATCH /api/admin/users/:userId/role
+PATCH /api/admin/users/:userId/permissions
 PATCH /api/admin/users/:userId/profile
 POST /api/admin/users/:userId/revoke-sessions
 PATCH /api/admin/users/:userId/agents/:agentId（仅撤销产品 entitlement；`enabled:true` 返回 `USER_CONSENT_REQUIRED`）
@@ -139,6 +140,8 @@ Authorization: Bearer <token>
 上述五个列表接口在传入 `page` 或 `pageSize` 时统一返回 `data: { items, total, page, pageSize }`。`query`、状态/角色/Agent/用户筛选和排序均在 PostgreSQL 查询中执行；`pageSize` 最大为 200。为兼容旧后台调用，不传分页参数时保留原数组响应，并接受 `limit` 作为 `pageSize` 的别名。
 
 任务运营接口需要 `tasks:read`；任务取消和重试还需要 `tasks:write`。产品接口使用 `products:read` 和 `products:write`。监控和审计接口需要 `audit:read`。时间窗口只接受 7、30 或 90 天，成本和 Token 没有账单证据时返回 `null` 或“未知”，不使用估算值。
+
+账号权限更新需要超级管理员，并在目标账号锁内核验角色。权限和对应的 `admin.user.permissions` 审计同事务提交，审计保留操作者、目标、权限及服务端请求 ID。管理员修改资料也在目标账号锁内检查修改权限。
 
 任务列表和详情仅返回白名单运营元数据，不返回用户输入、目标正文、审批内容或供应商原始错误；失败仅显示格式受限的错误代码。`allowedOperations` 来自后端状态机，前端还校验 `tasks:write`：失败 AI task 可重试，排队/等待确认的 AI task 可取消，非终态 workspace 可申请取消，workspace 不提供后台重试。详情的 `eventKind` 区分 AI 状态事件与 workspace 节点当前状态，最多返回 200 条，超出时 `eventsTruncated=true`；节点快照不能当作历史时间线。
 

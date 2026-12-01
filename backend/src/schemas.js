@@ -41,9 +41,11 @@ export const loginSchema = z.object({
   identifier: z.string().trim().min(1).max(190).optional(),
   email: z.string().trim().min(1).max(190).optional(),
   password: z.string().min(1).max(128),
+  audience: z.literal("admin").optional(),
 }).transform((value) => ({
   identifier: (value.identifier || value.email || "").toLowerCase().trim(),
   password: value.password,
+  audience: value.audience,
 })).refine((value) => value.identifier.length > 0, {
   message: "Login identifier is required",
   path: ["identifier"],
