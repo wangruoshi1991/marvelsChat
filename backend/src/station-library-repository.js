@@ -173,31 +173,45 @@ export async function updateStationAlbum({
   title,
   description,
   visibility,
+  audit,
 }) {
-  const rows = await query(
-    `WITH updated AS (
-      UPDATE station_albums
-      SET
-        title = COALESCE(?::text, title),
-        description = COALESCE(?::text, description),
-        visibility = COALESCE(?::text, visibility)
-      WHERE id = ? AND user_id = ? AND deleted_at IS NULL
-      RETURNING *
-    )
-    SELECT
-      updated.*,
-      (
-        SELECT COUNT(m.id)
-        FROM station_media_assets m
-        WHERE
-          m.album_id = updated.id
-          AND m.deleted_at IS NULL
-          AND m.status <> 'deleted'
-      ) AS media_count
-    FROM updated`,
-    [title ?? null, description ?? null, visibility ?? null, albumId, userId],
-  );
-  return rows[0] ? mapStationAlbum(rows[0]) : null;
+  return withTransaction(async connection => {
+    const [updated] = await connection.query(
+      `WITH updated AS (
+        UPDATE station_albums
+        SET
+          title = COALESCE(?::text, title),
+          description = COALESCE(?::text, description),
+          visibility = COALESCE(?::text, visibility)
+        WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+        RETURNING *
+      )
+      SELECT
+        updated.*,
+        (
+          SELECT COUNT(m.id)
+          FROM station_media_assets m
+          WHERE
+            m.album_id = updated.id
+            AND m.deleted_at IS NULL
+            AND m.status <> 'deleted'
+        ) AS media_count
+      FROM updated`,
+      [title ?? null, description ?? null, visibility ?? null, albumId, userId],
+    );
+    if (!updated) return null;
+
+    const album = mapStationAlbum(updated);
+    await createUsageEvent({
+      ...audit,
+      userId,
+      eventType: "station.album.update",
+      targetType: "station_album",
+      targetId: album.id,
+      payload: { visibility: album.visibility },
+    }, connection.query);
+    return album;
+  });
 }
 
 async function queueStationStorage(connection, { scope, userId, targetId, assets }) {

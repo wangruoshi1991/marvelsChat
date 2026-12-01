@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { HttpError } from "../http-error.js";
-import { createUsageEvent, hashRequestIp } from "../repositories.js";
+import { hashRequestIp } from "../repositories.js";
 import {
   listOwnedStationAlbums,
   submitStationAlbum,
@@ -55,19 +55,11 @@ export function registerStationAlbumRoutes(app, { authenticate, asyncHandler }) 
         userId: req.user.id,
         albumId,
         ...body,
+        audit: { ipHash: hashRequestIp(req.ip), userAgent: req.get("user-agent") || "" },
       });
       if (!album) {
         throw new HttpError(404, "Album not found");
       }
-      await createUsageEvent({
-        userId: req.user.id,
-        eventType: "station.album.update",
-        targetType: "station_album",
-        targetId: album.id,
-        payload: { visibility: album.visibility },
-        ipHash: hashRequestIp(req.ip),
-        userAgent: req.get("user-agent") || "",
-      });
       res.json({ data: album });
     }),
   );

@@ -61,9 +61,9 @@ async function albumApi(t) {
       headers: { "Content-Type": "application/json", "Idempotency-Key": key, ...moreHeaders },
       body: JSON.stringify(body),
     }),
-    update: (id, body) => fetch(`${url}/${id}`, {
+    update: (id, body, moreHeaders = {}) => fetch(`${url}/${id}`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...moreHeaders },
       body: JSON.stringify(body),
     }),
     remove: id => fetch(`${url}/${id}`, { method: "DELETE" }),
@@ -166,6 +166,50 @@ test("lost album receipt replays original data, rejects changed input, and new k
   assert.equal(other.status, 201);
   assert.notEqual((await other.json()).data.id, committed.id);
   assert.equal((await query("SELECT id FROM station_albums WHERE user_id = ? AND title = ?", [userId, body.title])).length, 2);
+});
+
+test("album PATCH commits the owner change and its usage event together", { skip }, async t => {
+  const { userId, update } = await albumApi(t);
+  const initial = { title: "Private album", description: "Original", visibility: "private" };
+  const album = await createStationAlbum({ userId, ...initial });
+  await createStationMediaAsset({ userId, albumId: album.id });
+  const changed = { title: "Published album", description: "Updated", visibility: "public" };
+  const headers = { "User-Agent": "album-update-audit-fixture" };
+  const readAlbum = () => query("SELECT title, description, visibility FROM station_albums WHERE id = ?", [album.id]);
+  const readEvents = () => query(`SELECT user_id, event_type, target_type, target_id, payload, user_agent, ip_hash
+    FROM usage_events WHERE target_id = ?`, [album.id]);
+
+  const forbidden = await update(album.id, changed, { ...headers, "X-Other-Owner": "yes" });
+  assert.equal(forbidden.status, 404);
+  assert.deepEqual(await readAlbum(), [initial]);
+  assert.deepEqual(await readEvents(), []);
+
+  await query(`ALTER TABLE usage_events ADD CONSTRAINT test_album_update_audit_failure
+    CHECK (event_type <> 'station.album.update' OR user_agent <> 'album-update-audit-fixture') NOT VALID`);
+  try {
+    const rejected = await update(album.id, changed, headers);
+    assert.equal(rejected.status, 500);
+    assert.deepEqual(await readAlbum(), [initial]);
+    assert.deepEqual(await readEvents(), []);
+  } finally {
+    await query("ALTER TABLE usage_events DROP CONSTRAINT test_album_update_audit_failure");
+  }
+
+  const accepted = await update(album.id, changed, headers);
+  assert.equal(accepted.status, 200);
+  const { data } = await accepted.json();
+  assert.deepEqual(data, {
+    ...album, ...changed, mediaCount: 1, updatedAt: data.updatedAt,
+  });
+  assert.ok(Number.isFinite(Date.parse(data.updatedAt)));
+  assert.deepEqual(await readAlbum(), [changed]);
+  const [event, extra] = await readEvents();
+  assert.equal(extra, undefined);
+  assert.match(event.ip_hash, /^[a-f0-9]{32}$/);
+  assert.deepEqual(event, {
+    user_id: userId, event_type: "station.album.update", target_type: "station_album",
+    target_id: album.id, payload: { visibility: "public" }, user_agent: headers["User-Agent"], ip_hash: event.ip_hash,
+  });
 });
 
 async function waitForAlbumLock(coordinator, blockerPid) {

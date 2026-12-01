@@ -186,6 +186,9 @@ jobs:
           - suite: admin-account
             test: test/admin-account-mutations-postgres.test.js
             feature_env: RUN_ADMIN_ACCOUNT_POSTGRES
+          - suite: station-albums
+            test: test/station-albums-postgres.test.js
+            feature_env: RUN_ACCOUNT_STORAGE_CLEANUP_POSTGRES
     services:
       postgres:
         image: pgvector/pgvector:pg16
