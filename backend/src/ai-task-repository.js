@@ -70,11 +70,17 @@ const conflict = (code, message) => {
 const missing = () => new HttpError(404, "AI task not found", { code: "AI_TASK_NOT_FOUND" });
 const json = value => JSON.stringify(value);
 const nullableJson = value => value == null ? null : json(value);
-const readFields = `*, clock_timestamp() AS database_now,
-  CASE WHEN kind = 'agent_message' THEN
+/**
+ * `ai_tasks` stores no goal column. The user-visible goal is the source chat
+ * message for agent messages and the prompt for other task kinds. Queries that
+ * read `FROM ai_tasks` share this expression instead of selecting `goal`.
+ */
+export const aiTaskDisplayGoalSql = `CASE WHEN kind = 'agent_message' THEN
     (SELECT m.content FROM chat_messages m WHERE m.id = ai_tasks.input_message_id
       AND m.user_id = ai_tasks.user_id AND m.deleted_at IS NULL AND m.recalled_at IS NULL)
-    ELSE input ->> 'prompt' END AS display_goal`;
+    ELSE input ->> 'prompt' END`;
+const readFields = `*, clock_timestamp() AS database_now,
+  ${aiTaskDisplayGoalSql} AS display_goal`;
 
 function toDTO(row) {
   const diagnostic = errorSchema.nullable().safeParse(row.error);
