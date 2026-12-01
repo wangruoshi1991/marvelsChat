@@ -28,7 +28,7 @@ function publicAttachments(value) {
       !text(item.filename) || !text(item.title) || !Number.isInteger(item.byteSize) ||
       item.byteSize < 0 || item.byteSize > 8388608 || !record(item.data)) return [];
     const data = {};
-    const dataKeys = item.kind === 'location' ? ['latitude','longitude','label'] :
+    const dataKeys = item.kind === 'location' ? ['latitude','longitude','label','address'] :
       item.kind === 'contact' ? ['userId','name','aiId'] : item.kind === 'task' ? ['taskId','taskKind','title','status'] : [];
     for (const key of dataKeys) if (text(item.data[key]) || (['latitude','longitude'].includes(key) && Number.isFinite(item.data[key]))) data[key] = item.data[key];
     const downloadPath = ['image','audio','file','video'].includes(item.kind) ? `/api/chat-attachments/${item.id}/content` : null;
@@ -153,10 +153,11 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
     }
   }
   if (
+    !suppressAttachments && isAgent &&
     record(value.albumAssistant) &&
-    value.albumAssistant.outcome === "found"
+    ["pending", "found", "empty", "error"].includes(value.albumAssistant.outcome)
   ) {
-    metadata.albumAssistant = { outcome: "found" };
+    metadata.albumAssistant = { outcome: value.albumAssistant.outcome };
   }
   return metadata;
 }

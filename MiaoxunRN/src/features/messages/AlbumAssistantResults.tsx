@@ -10,6 +10,7 @@ import type { Language } from '../session/sessionTypes';
 import { RetrievalResultCard } from '../media-retrieval/RetrievalResultCard';
 import { MediaRetrievalSearchResult } from '../media-retrieval/mediaRetrievalTypes';
 import { assertRetrievalResults } from '../media-retrieval/mediaRetrievalContract';
+import { StationPhotoViewer } from '../station/StationPhotoViewer';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 
 export function AlbumAssistantResults({
@@ -104,6 +105,7 @@ export function AlbumAssistantResults({
           palette={palette}
           language={language}
           disabled={false}
+          inline
           onPress={() => {
             if (!isCurrentScope()) return;
             const currentGeneration = ++generation.current;
@@ -126,12 +128,36 @@ export function AlbumAssistantResults({
           }}
         />
       ))}
+      {preview?.result.kind === 'image' ? (
+        <StationPhotoViewer
+          key={preview.generation}
+          initialId={preview.result.mediaAssetId}
+          photos={results
+            .filter(result => result.kind === 'image')
+            .map(result => ({
+              id: result.mediaAssetId,
+              filename:
+                result.summary ||
+                textFor(language, '检索到的图片', 'Retrieved image'),
+            }))}
+          token={token}
+          language={language}
+          onClose={closePreview}
+          onUnavailable={assetId => {
+            if (generation.current !== preview.generation) return;
+            closePreview();
+            setResults(current =>
+              current.filter(result => result.mediaAssetId !== assetId),
+            );
+          }}
+        />
+      ) : null}
       <Modal
-        visible={preview !== null}
+        visible={preview?.result.kind === 'video'}
         presentationStyle="fullScreen"
         onRequestClose={closePreview}
       >
-        {preview ? (
+        {preview?.result.kind === 'video' ? (
           <SafeAreaProvider>
             <SafeAreaView style={local.preview} edges={['top', 'bottom']}>
               <StationMediaPreviewScreen

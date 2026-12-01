@@ -1,5 +1,7 @@
 import { StyleSheet } from 'react-native';
 
+const messageBubbleRadius = 10;
+
 export const chatLayoutStyles = StyleSheet.create({
   message: { width: '100%', gap: 8, paddingVertical: 5 },
   sender: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 36 },
@@ -14,6 +16,12 @@ export const chatLayoutStyles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 12,
+  },
+  messageBubble: {
+    borderRadius: messageBubbleRadius,
+    borderTopLeftRadius: messageBubbleRadius,
+    borderTopRightRadius: messageBubbleRadius,
+    borderWidth: 1,
   },
   body: { flexShrink: 1, fontSize: 15, lineHeight: 23 },
   composer: {

@@ -70,6 +70,16 @@ export const retrievalStyles = StyleSheet.create({
     gap: 12,
     flexDirection: 'row',
   },
+  inlinePhoto: {
+    width: 184,
+    maxWidth: '100%',
+    borderRadius: 14,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  inlinePhotoImage: { width: '100%', height: '100%' },
   thumbnail: { width: 84, height: 96, borderRadius: 10 },
   video: {
     width: 84,

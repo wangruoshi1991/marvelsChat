@@ -18,12 +18,30 @@ const integration = (name, work) => test(name, {
       CREATE TEMP TABLE chat_messages (id text, user_id text, metadata jsonb);
       CREATE TEMP TABLE agent_workspace_nodes (user_id text, agent_id text, workspace_id text, round_number integer, status text);
       CREATE TEMP TABLE agent_workspace_rounds (user_id text, workspace_id text, round_number integer, status text);
-      CREATE TEMP TABLE agent_workspaces (id text, user_id text, current_round integer, status text)`);
+      CREATE TEMP TABLE agent_workspaces (id text, user_id text, current_round integer, status text, input jsonb DEFAULT '{}')`);
     await work(client, (owner = "owner", keys = ["a", "b"]) =>
       listAgentUserMetrics(owner, keys, createConnectionAdapter(client).query));
   } finally {
     await client.end();
   }
+});
+
+integration("album chat counts a delivered answer once and ignores its internal workspace", async (client, metrics) => {
+  await client.query(`INSERT INTO chat_messages VALUES
+    ('found','owner','{"albumAssistant":{"workspaceId":"w1","outcome":"found"}}'),
+    ('empty','owner','{"albumAssistant":{"workspaceId":"w2","outcome":"empty"}}'),
+    ('pending','owner','{"albumAssistant":{"workspaceId":"w3","outcome":"pending"}}'),
+    ('error','owner','{"albumAssistant":{"workspaceId":"w4","outcome":"error"}}');
+    INSERT INTO agent_runs VALUES
+    ('owner','a','found','success','succeeded'),('owner','a','empty','success','succeeded'),
+    ('owner','a','pending','success','succeeded'),('owner','a','error','success','succeeded');
+    INSERT INTO agent_workspaces VALUES ('w1','owner',1,'succeeded','{"albumChatDelivery":true}');
+    INSERT INTO agent_workspace_rounds VALUES ('owner','w1',1,'succeeded');
+    INSERT INTO agent_workspace_nodes VALUES ('owner','a','w1',1,'succeeded')`);
+  const result = await metrics();
+  assert.equal(result.get("a").successfulConversations, 2);
+  assert.equal(result.get("a").completedWorkspaceRounds, 0);
+  assert.equal(result.get("a").completedInteractions, 2);
 });
 
 integration("metrics count unique delivered messages and successful workspace rounds", async (client, metrics) => {

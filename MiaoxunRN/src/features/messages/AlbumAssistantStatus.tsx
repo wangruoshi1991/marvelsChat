@@ -83,7 +83,7 @@ export function AlbumAssistantStatus({
             ? '部分素材暂不可检索；可以查找已完成索引的素材。'
             : state === 'loading'
             ? '正在读取相册 AI 状态…'
-            : '直接描述要找的图片或视频，也可以继续补充条件。',
+            : '直接描述要找的图片或视频，我会检索你账号中已授权的已上传素材。',
           state === 'consent'
             ? 'Allow Album AI once to find media in this conversation.'
             : state === 'unavailable'
@@ -100,7 +100,7 @@ export function AlbumAssistantStatus({
             ? 'Some media is unavailable for search. You can search completed items.'
             : state === 'loading'
             ? 'Loading Album AI status…'
-            : 'Describe an image or video, then refine your request in the conversation.',
+            : 'Describe an image or video to search the uploaded media you have authorized for this account.',
         )}
       </Text>
       {unavailableAssets > 0 &&

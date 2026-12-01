@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getAgent } from "../../agents/registry.js";
 import { withTransaction } from "./db.js";
 import { config } from "./config.js";
+import { albumModelRequestTimeout } from "./ai-client-contract.js";
 import { HttpError } from "./http-error.js";
 import { agentScopesMatchDeclaration, assertAgentProductEntitlement } from "./ai-agent-access.js";
 import { resolveAIContextReferences } from "./ai-context.js";
@@ -185,7 +186,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
       requestSnapshots: saved.requestSnapshots } } : null;
   }
 
-  return async function submitSpecialistMessage({ userId, threadId, body: inputBody }) {
+  return async function submitSpecialistMessage({ userId, threadId, body: inputBody, albumChatDelivery = false }) {
     const body = messageSchema.parse(inputBody);
     if (!body.clientMessageId) throw fail(400, "SPECIALIST_MESSAGE_ID_REQUIRED", "发送专业 Agent 消息需要稳定的消息标识，请更新客户端。");
     if (body.workspaceContext || body.butlerContextReset !== undefined) throw fail(400, "SPECIALIST_CONTEXT_INVALID", "专业会话不能混用任务讨论或管家上下文。");
@@ -202,6 +203,10 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
           checkInput(existing, { threadId, fingerprint });
           if (!existing.metadata?.specialistMessage) return { replay: { legacy: mapMessage(existing) } };
           return { replay: await replay(connection, existing, current) };
+        }
+        const deliverAlbumInChat = current.agent.key === "album-manager" && albumChatDelivery;
+        if (deliverAlbumInChat && !config.albumChatAdmissionEnabled) {
+          throw fail(503, "ALBUM_CHAT_TEMPORARILY_UNAVAILABLE", "相册助手暂时无法接收新消息，请稍后再试。");
         }
         const pending = await connection.query(`SELECT * FROM chat_messages WHERE user_id = ? AND thread_id = ? AND sender_type = 'user'
           AND metadata->'specialistMessage'->>'state' IN ('admitted','dispatched') AND deleted_at IS NULL AND recalled_at IS NULL
@@ -259,6 +264,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
         const requestRows = [...chain, { id, sender_type: "user", content: body.content }];
         const saved = { version: receiptVersion, mode, state: "admitted", agentId: current.agent.key,
           agentVersion: current.agent.version, authorityCeiling: current.capabilities,
+          ...(deliverAlbumInChat ? { albumChatDelivery: true } : {}),
           ...(current.agent.key==="comic-diary"?{contentAuthority:current.entitlement}:{}),
           requestMessageIds: requestRows.map(row => row.id), requestSnapshots: requestRows.map(snapshot),
           history: history.map(snapshot), pendingContextRefs, pendingContextMissing, source: previous?.source || source,
@@ -287,6 +293,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
         appContext: { client: { language: body.clientContext?.language || "zh" }, resolvedReferences: admission.selected.context.map(item => item.kind === "station-file" ? { kind: item.kind, id: item.id, title: item.title, parseVersion: item.parseVersion, contentAvailableInTask: true } : item),
           ...(admission.continuation ? {contentPreviewContext:{kind:admission.continuation.kind,snapshot:admission.continuation.snapshot}}:{}),
           specialistDispatch: { agent: { id: saved.agentId, name: admission.current.agent.name }, capabilities: saved.authorityCeiling,
+            ...(saved.albumChatDelivery ? { albumChatDelivery: true } : {}),
             requestMessages: admission.requestRows.map(({ content }) => ({ content })), pendingContextMissing: saved.pendingContextMissing,
             contextReset: body.agentContextReset === true || saved.contextResetReason === "agent_updated" } },
         beforeModelCall: async () => transaction(async connection => {
@@ -339,10 +346,18 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
               return {metadata:{contentPreview:{version:1,id:preview.id}}};
             }
             if (decision.type !== "workspace") return {};
+            const albumChatDelivery = saved.albumChatDelivery === true && decision.capability === "media.select";
             const workspace = await submitDirectAgentWorkspace({ user: current.user, threadId, inputMessageId: row.id,
               requestMessageIds: saved.requestMessageIds, capability: decision.capability, contextRefs: row.metadata.contextRefs,
               source: { page: saved.source.currentPage, module: null }, idempotencyKey: `specialist-message:${row.id}`,
-              authorityCeiling: saved.authorityCeiling, connection: lockedConnection });
+              authorityCeiling: saved.authorityCeiling, connection: lockedConnection, albumChatDelivery });
+            if (albumChatDelivery) {
+              const language = body.clientContext?.language === "en" ? "en" : "zh";
+              return {
+                content: language === "en" ? "I’m looking for matching media." : "正在查找匹配的素材。",
+                metadata: { albumAssistant: { outcome: "pending", workspaceId: workspace.id, language } },
+              };
+            }
             return { content: body.clientContext?.language === "en" ? "Your task is ready. Follow its progress and results in Miao."
               : "已创建任务，可在妙页查看这位 Agent 的进展和成果。", metadata: { agentWorkspace: { id: workspace.id } } };
           } });
@@ -355,8 +370,12 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
       });
       return deliver(outcome);
     } catch (error) {
-      const failure = safeFailure(error);
-      if (saved.agentId === "album-manager" && failure.code === "SPECIALIST_MESSAGE_FAILED") {
+      const isAlbum = saved.agentId === "album-manager";
+      const albumRequestTimedOut = isAlbum && dispatched && !modelCompleted &&
+        error instanceof AgentResponsesError && error.code === "responses_transport_failed" &&
+        error.transport?.phase === "request" && error.transport.code === "ETIMEDOUT";
+      const failure = albumRequestTimedOut ? albumModelRequestTimeout : safeFailure(error);
+      if (isAlbum && (albumRequestTimedOut || failure.code === "SPECIALIST_MESSAGE_FAILED")) {
         const cause = error instanceof AgentResponsesError && /^[a-z_]{1,80}$/.test(error.code)
           ? error.code : "unclassified";
         const upstreamStatus = error instanceof AgentResponsesError && error.httpStatus >= 100 && error.httpStatus <= 599

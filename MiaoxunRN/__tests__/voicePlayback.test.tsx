@@ -220,3 +220,57 @@ test('paused timing stays unchanged during a position or speed command and trust
   expect(speed.props.accessibilityValue.text).toBe('1×');
   expect(speed.props.disabled).toBe(true);
 });
+
+test('a waveform hold uses the same menu delay without seeking', async () => {
+  const openTools = jest.fn();
+  await act(async () =>
+    tree.update(
+      React.cloneElement(render(), { onOpenMessageActions: openTools }),
+    ),
+  );
+  await press();
+  await tick(100);
+  const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
+  const track = tree.root.findByProps({ testID: 'chat-voice-seek' });
+  const touch = { identifier: '1', pageX: 140, pageY: 260 };
+  const start = {
+    nativeEvent: {
+      ...touch,
+      locationX: 40,
+      touches: [touch],
+      changedTouches: [touch],
+    },
+    touchHistory: { touchBank: [], numberActiveTouches: 0 },
+  };
+  const end = {
+    ...start,
+    nativeEvent: { ...start.nativeEvent, touches: [] },
+  };
+  const holdDelay = button().props.delayLongPress;
+  expect(holdDelay).toBe(420);
+  await act(async () => {
+    track.props.onLayout({ nativeEvent: { layout: { width: 80 } } });
+    expect(track.props.onStartShouldSetResponder(start)).toBe(true);
+    track.props.onResponderGrant(start);
+    jest.advanceTimersByTime(holdDelay - 1);
+  });
+  expect(openTools).not.toHaveBeenCalled();
+  await tick(1);
+  await act(async () => track.props.onResponderRelease(end));
+  expect(openTools).toHaveBeenCalledWith(
+    start,
+    attachment.id,
+    expect.any(Function),
+  );
+  expect(seek).not.toHaveBeenCalled();
+  await act(async () =>
+    track.props.onAccessibilityAction({
+      nativeEvent: { actionName: 'show-menu' },
+    }),
+  );
+  expect(openTools).toHaveBeenLastCalledWith(
+    undefined,
+    attachment.id,
+    expect.any(Function),
+  );
+});

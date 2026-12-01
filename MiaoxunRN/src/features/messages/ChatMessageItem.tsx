@@ -1,6 +1,6 @@
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { ChatMergedForward } from './ChatMergedForward';
-import { Artifact, ContextReference } from '../ai/AIInteraction';
+import { ContextReference } from '../ai/AIInteraction';
 import type { AIContextReference } from '../../models/aiTask';
 import React, { useRef } from 'react';
 import {
@@ -40,6 +40,7 @@ import { isXunPalette } from '../../shared/xunPalette';
 import {
   AIAssistGestureSurface,
   AIAssistGestureHandle,
+  AIAssistGestureTarget,
 } from '../assist/AIAssistGestureSurface';
 import { useAIAssist } from '../assist/AIAssistProvider';
 import {
@@ -55,6 +56,10 @@ import {
 import { UserAvatarRenderer } from './messageTypes';
 import { AgentIconAvatar } from './AgentIconAvatar';
 import { chatLayoutStyles } from './chatLayoutStyles';
+import {
+  chatMessageToolsLabel,
+  chatMessageToolsPressProps,
+} from './chatMessageTools';
 import { AlbumAssistantResults } from './AlbumAssistantResults';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { ChatMessageText } from './ChatMessageText';
@@ -103,6 +108,7 @@ export function ChatMessageItem({
   onEditAgentMessage,
   onActionMessage,
   attachmentAction,
+  onOpenConversationImage,
   onAttachmentActionConsumed,
   attachmentRef,
   onConfirmUIPreferences,
@@ -151,6 +157,9 @@ export function ChatMessageItem({
   onEditAgentMessage?: (message: ChatMessage) => void;
   onActionMessage: (message: string) => void;
   attachmentAction?: ChatMessageAttachmentAction;
+  onOpenConversationImage?: React.ComponentProps<
+    typeof ChatMessageAttachments
+  >['onOpenConversationImage'];
   onAttachmentActionConsumed?: (action: ChatMessageAttachmentAction) => void;
   attachmentRef?: React.Ref<ChatMessageAttachmentsHandle>;
   onConfirmUIPreferences?: (
@@ -183,6 +192,13 @@ export function ChatMessageItem({
       item.localFailure?.code || '',
     );
   const workspaceId = messageWorkspaceId(item, thread.agentId, thread.id);
+  const albumOutcome =
+    thread.agentId === 'album-manager' &&
+    item.senderType === 'agent' &&
+    !item.deletedAt &&
+    !item.recalledAt
+      ? item.metadata?.albumAssistant?.outcome
+      : undefined;
   const discussionContext =
     (thread.agentId === 'miaoxun-butler' ||
       Boolean(item.metadata?.workspaceContext?.nodeId)) &&
@@ -442,6 +458,10 @@ export function ChatMessageItem({
     !item.localStatus &&
     !item.metadata?.contextRefs?.length &&
     !protectedDiscussion;
+  const standaloneVoice =
+    standaloneAttachment &&
+    isVoiceBubble &&
+    visibleAttachments.every(isChatVoiceAttachment);
   const sticker =
     token &&
     !item.deletedAt &&
@@ -466,6 +486,19 @@ export function ChatMessageItem({
         Boolean(presentedMessageContent.trim()))
     );
   });
+  const openTools = (
+    event?: GestureResponderEvent,
+    target?: AIAssistGestureTarget,
+  ) => {
+    if (event) {
+      assistSurface.current?.openAt(
+        { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
+        target,
+      );
+    } else {
+      assistSurface.current?.activateAt(undefined, target);
+    }
+  };
   const openAttachmentTools = (
     event?: GestureResponderEvent,
     attachmentId?: string,
@@ -514,19 +547,11 @@ export function ChatMessageItem({
             }
           : action,
       );
-    const target = {
+    openTools(event, {
       actions,
       object: imageObject,
       measureInWindow: measureSource,
-    };
-    if (event) {
-      assistSurface.current?.openAt(
-        { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY },
-        target,
-      );
-    } else {
-      assistSurface.current?.activateAt(undefined, target);
-    }
+    });
   };
 
   const xunTheme = isXunPalette(palette);
@@ -551,7 +576,6 @@ export function ChatMessageItem({
       !item.metadata?.contextRefs?.length &&
       Boolean(standaloneAttachment || sticker));
   const ordinaryTextBubble =
-    xunTheme &&
     ordinaryConversation &&
     Boolean(presentedMessageContent.trim()) &&
     !hasVisibleAttachment &&
@@ -559,23 +583,10 @@ export function ChatMessageItem({
     !mergedForward &&
     !pendingAttachmentOnly &&
     !item.metadata?.contextRefs?.length;
-  const messageToolsLabel = textFor(language, '妙讯工具', 'Miaoxun tools');
-  const openCaptionTools = (event?: GestureResponderEvent) => {
-    if (event)
-      assistSurface.current?.openAt({
-        x: event.nativeEvent.pageX,
-        y: event.nativeEvent.pageY,
-      });
-    else assistSurface.current?.activateAt();
-  };
-  const captionTools = {
-    accessibilityActions: [{ name: 'show-menu', label: messageToolsLabel }],
-    onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => {
-      if (event.nativeEvent.actionName === 'show-menu') openCaptionTools();
-    },
-    delayLongPress: 420,
-    onLongPress: openCaptionTools,
-  };
+  const compactBubble =
+    ordinaryTextBubble || (ordinaryConversation && isVoiceBubble);
+  const messageToolsLabel = chatMessageToolsLabel(language);
+  const captionTools = chatMessageToolsPressProps(language, openTools);
   const messageText = (
     <ChatMessageText
       testID={`chat-message-content-${item.id}`}
@@ -619,7 +630,8 @@ export function ChatMessageItem({
     <View
       style={[
         chatLayoutStyles.content,
-        xunTheme && (isMine ? xunStyles.contentMine : xunStyles.contentOther),
+        (ordinaryConversation || xunTheme) &&
+          (isMine ? xunStyles.contentMine : xunStyles.contentOther),
       ]}
     >
       {item.metadata?.forwarded ? (
@@ -631,7 +643,7 @@ export function ChatMessageItem({
       ) : null}
       <AIAssistGestureSurface
         ref={assistSurface}
-        passive={photoMessage}
+        passive={photoMessage || standaloneVoice}
         accessible={
           !protectedDiscussion && !standaloneAttachment && !photoMessage
         }
@@ -661,7 +673,10 @@ export function ChatMessageItem({
         style={[
           chatLayoutStyles.card,
           xunTheme && (isMine ? xunStyles.cardMine : xunStyles.cardOther),
-          ordinaryTextBubble && xunStyles.textBubble,
+          compactBubble && [
+            chatLayoutStyles.messageBubble,
+            xunStyles.compactBubble,
+          ],
           {
             backgroundColor: cardBackground,
             borderColor: focused ? palette.mint : cardBorder,
@@ -772,10 +787,23 @@ export function ChatMessageItem({
             language={language}
             reduceMotion={reduceMotion}
             action={attachmentAction}
+            onOpenConversationImage={
+              !item.deletedAt &&
+              !item.recalledAt &&
+              !item.localStatus &&
+              !protectedDiscussion &&
+              !item.metadata?.workspaceContext?.nodeId &&
+              !item.metadata?.agentWorkspace?.id
+                ? onOpenConversationImage
+                : undefined
+            }
             onActionConsumed={onAttachmentActionConsumed}
             onActionMessage={onActionMessage}
             standalone={standaloneAttachment || photoMessage}
             focused={focused && (standaloneAttachment || photoMessage)}
+            voiceBubbleBackground={
+              ordinaryConversation ? cardBackground : undefined
+            }
             onOpenMessageActions={openAttachmentTools}
           />
         ) : null}
@@ -823,31 +851,14 @@ export function ChatMessageItem({
           onOpen={onOpenWorkspace}
         />
       ) : null}
-      {token &&
-      thread.agentId === 'album-manager' &&
-      item.senderType === 'agent' &&
-      typeof item.metadata?.albumAssistant === 'object' &&
-      item.metadata.albumAssistant !== null &&
-      'outcome' in item.metadata.albumAssistant &&
-      item.metadata.albumAssistant.outcome === 'found' ? (
-        <Artifact
-          artifact={{
-            kind: 'message',
-            id: item.id,
-            threadId: thread.id,
-            title: textFor(language, '找到的素材', 'Matching media'),
-          }}
+      {token && albumOutcome === 'found' ? (
+        <AlbumAssistantResults
+          token={token}
+          threadId={thread.id}
+          messageId={item.id}
           palette={palette}
           language={language}
-        >
-          <AlbumAssistantResults
-            token={token}
-            threadId={thread.id}
-            messageId={item.id}
-            palette={palette}
-            language={language}
-          />
-        </Artifact>
+        />
       ) : null}
       {item.senderType === 'agent' &&
       item.metadata?.agentDispatch?.contextResetReason === 'agent_updated' ? (
@@ -1288,11 +1299,12 @@ const xunStyles = StyleSheet.create({
     maxWidth: '92%',
     width: 'auto',
   },
-  textBubble: {
+  compactBubble: {
     maxWidth: '86%',
     paddingHorizontal: 12,
     paddingVertical: 9,
     justifyContent: 'center',
+    width: 'auto',
   },
   body: { fontSize: 14, lineHeight: 20 },
 });

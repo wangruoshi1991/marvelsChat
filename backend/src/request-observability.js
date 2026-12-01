@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { ZodError } from "zod";
 import { config } from "./config.js";
+import { albumModelRequestTimeout } from "./ai-client-contract.js";
 import {
   getMediaRetrievalErrorContract,
   isMediaRetrievalPublicError,
@@ -75,12 +76,15 @@ export function createSafeErrorResponse(error, {
         : normalizeStatus(error?.status);
   const hideInternalError = production && status >= 500;
   const code = publicErrorCode(error);
+  const serverMessage = status === albumModelRequestTimeout.status && code === albumModelRequestTimeout.code
+    ? albumModelRequestTimeout.message
+    : "Internal Server Error";
   const message = isValidationError
     ? "Invalid request payload"
     : isInvalidJson
       ? "Invalid JSON payload"
       : hideInternalError
-        ? "Internal Server Error"
+        ? serverMessage
         : isMissingDatabase
           ? "Database is not migrated. Run `cd backend && npm run db:migrate`."
           : error?.message || "Internal Server Error";

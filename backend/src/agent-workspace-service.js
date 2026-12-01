@@ -69,7 +69,7 @@ const directRequestSchema = workspaceRequestSchema.omit({ goal: true }).extend({
   }
 });
 const directInputSchema = z.object({ requestMessageIds: z.array(z.string().uuid()).min(1),
-  requestMessagesHash: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+  requestMessagesHash: z.string().regex(/^[a-f0-9]{64}$/), albumChatDelivery: z.literal(true).optional() }).strict();
 
 export function createAgentWorkspaceService({ transaction = withTransaction, query: runQuery = query, repo = repository,
   loadAgent = getAgent, loadAgents = listAgents, run = runAgent, executeCapability = executeWorkspaceCapability,
@@ -115,9 +115,13 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
       grantedScopes: expected.scopes, queryFn: connection.query.bind(connection), lock });
     return { ...current, selected };
   }
-  async function directRequestMessages(connection, userId, origin, requestMessageIds, lock = true) {
+  async function directRequestMessages(connection, userId, origin, requestMessageIds, lock = true, albumChatDelivery = false) {
+    // Album chat completion updates the thread timestamp after locking its
+    // messages. A key-share lock protects the thread identity without forcing
+    // concurrent searches to upgrade their thread locks against each other.
+    const threadLock = lock ? (albumChatDelivery ? " FOR KEY SHARE" : " FOR SHARE") : "";
     const [thread] = await connection.query(`SELECT id,agent_id,kind,peer_user_id FROM chat_threads
-      WHERE id = ? AND user_id = ?${lock ? " FOR SHARE" : ""}`, [origin.threadId, userId]);
+      WHERE id = ? AND user_id = ?${threadLock}`, [origin.threadId, userId]);
     if (!thread || thread.kind !== "agent" || thread.peer_user_id !== null || !thread.agent_id || thread.agent_id === coordinatorId ||
       (origin.agentId && thread.agent_id !== origin.agentId)) fail(409, "WORKSPACE_ORIGIN_CHANGED", "原专业会话已不可用或归属发生变化。");
     const rows = await connection.query(`SELECT id,content FROM chat_messages
@@ -145,7 +149,7 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
       hashSiteDocumentValue(entry) !== hashSiteDocumentValue(workspace.authority.capabilities[0])) {
       fail(403, "WORKSPACE_ACCESS_REVOKED", "任务固定的专业能力或授权已变化，不能改由其他 Agent 执行。");
     }
-    const original = await directRequestMessages(connection, workspace.userId, origin, input.requestMessageIds, lock);
+    const original = await directRequestMessages(connection, workspace.userId, origin, input.requestMessageIds, lock, input.albumChatDelivery);
     if (original.hash !== input.requestMessagesHash) fail(409, "WORKSPACE_ORIGIN_CHANGED", "原需求内容已变化，不能按旧任务执行。");
     const selected = await resolveAIContextReferences({ userId: workspace.userId, refs: workspace.contextRefs,
       grantedScopes: entry.requiredScopes, queryFn: connection.query.bind(connection), lock });
@@ -385,21 +389,27 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     return outcome.workspace;
   };
 
-  const submitDirectAgentWorkspace = async ({ user, connection: submissionConnection = null, authorityCeiling, ...request }) => {
+  const submitDirectAgentWorkspace = async ({ user, connection: submissionConnection = null, authorityCeiling,
+    albumChatDelivery = false, ...request }) => {
     const body = directRequestSchema.parse(request);
     if (!Array.isArray(authorityCeiling) || !authorityCeiling.length) fail(403, "WORKSPACE_ACCESS_REQUIRED", "专业任务缺少原请求的能力授权范围。");
     const submit = async connection => {
       await access(connection, user.id, false);
       const original = await directRequestMessages(connection, user.id, body, body.requestMessageIds, false);
+      if (albumChatDelivery && (original.agentId !== "album-manager" || body.capability !== "media.select")) {
+        throw new TypeError("Album chat delivery requires the album selection capability");
+      }
       const ceiling = authorityCeiling.find(entry => entry.agentId === original.agentId && entry.capability === body.capability);
       if (!ceiling) fail(403, "WORKSPACE_ACCESS_REQUIRED", "本次请求未授权该专业能力。");
       const origin = repository.workspaceOriginSchema.parse({ kind: "agent_conversation", threadId: body.threadId,
         inputMessageId: body.inputMessageId, agentId: original.agentId, agentVersion: ceiling.agentVersion, capability: body.capability });
       const goal = original.messages.map(message => message.content.trim()).join("\n\n");
       if (goal.length > 2000) fail(422, "WORKSPACE_INPUT_TOO_LARGE", "这次需求及补充内容超过2000字，请整理为一条完整需求后发送。");
-      const input = { requestMessageIds: body.requestMessageIds, requestMessagesHash: original.hash };
+      const input = { requestMessageIds: body.requestMessageIds, requestMessagesHash: original.hash,
+        ...(albumChatDelivery && { albumChatDelivery: true }) };
       const requestHash = hashSiteDocumentValue({ executionMode: "direct", origin, goal, source: body.source,
         requestMessageIds: body.requestMessageIds, capability: ceiling,
+        ...(albumChatDelivery && { albumChatDelivery: true }),
         contextRefs: body.contextRefs.map(({ kind, id, version }) => ({ kind, id, ...(version ? { version } : {}) })) });
       const previous = await repo.findWorkspaceSubmission(connection, { userId: user.id, idempotencyKey: body.idempotencyKey, requestHash });
       if (previous) { await access(connection, user.id, false); return previous; }
@@ -557,6 +567,18 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
       return { result: workspace.result, summary: "已保存到我的私有页面" };
     } : undefined });
 
+  const getAlbumChatMediaArtifact = async ({ userId, threadId, workspaceId }) => transaction(async connection => {
+    const workspace = await repo.readOwnedWorkspaceRecord(connection, { userId, workspaceId, albumChatDelivery: true });
+    if (workspace.executionMode !== "direct" || workspace.origin.threadId !== threadId ||
+        workspace.origin.agentId !== "album-manager" || workspace.origin.capability !== "media.select" ||
+        workspace.status !== "succeeded" || workspace.result?.artifact?.kind !== "media_selection") {
+      fail(404, "WORKSPACE_MEDIA_NOT_FOUND", "此消息的素材成果已不可用。");
+    }
+    const node = workspace.nodes.find(item => item.key === workspace.result.resultKey);
+    await validateDelivery(connection, workspace, node);
+    return node.result.artifact;
+  });
+
   const getWorkspaceMedia = async ({ userId, workspaceId, assetId }) => transaction(async connection => {
     const workspace = await repo.readOwnedWorkspaceRecord(connection, { userId, workspaceId });
     if (workspace.executionMode === "direct") {
@@ -607,18 +629,24 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     const unavailable = (id, reason = "unavailable") => ({ unavailable: true, id, ...(includeUnavailableReasons && { reason }) });
     let rows;
     if (before === undefined) {
-      rows = await runQuery(`SELECT id,workspace_id FROM agent_workspace_nodes
-        WHERE user_id = ? AND agent_id = ? AND capability <> 'workspace.coordinate'
-        ORDER BY ${pagination ? 'created_at' : 'updated_at'} DESC,id DESC LIMIT 51`, [userId, agentId]);
+      rows = await runQuery(`SELECT node.id,node.workspace_id FROM agent_workspace_nodes node
+        JOIN agent_workspaces workspace ON workspace.id = node.workspace_id
+        WHERE node.user_id = ? AND node.agent_id = ? AND node.capability <> 'workspace.coordinate'
+          AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb
+        ORDER BY node.${pagination ? 'created_at' : 'updated_at'} DESC,node.id DESC LIMIT 51`, [userId, agentId]);
     } else {
       // Keep cursor validation and page selection in one snapshot, including
       // the valid-but-empty page case, without rounding PostgreSQL timestamps.
       rows = await runQuery(`WITH anchor AS (
-          SELECT id,created_at FROM agent_workspace_nodes
-          WHERE id = ? AND user_id = ? AND agent_id = ? AND capability <> 'workspace.coordinate'
+          SELECT node.id,node.created_at FROM agent_workspace_nodes node
+          JOIN agent_workspaces workspace ON workspace.id = node.workspace_id
+          WHERE node.id = ? AND node.user_id = ? AND node.agent_id = ? AND node.capability <> 'workspace.coordinate'
+            AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb
         ), page AS (
-          SELECT node.id,node.workspace_id,node.created_at FROM agent_workspace_nodes node CROSS JOIN anchor
+          SELECT node.id,node.workspace_id,node.created_at FROM agent_workspace_nodes node
+          JOIN agent_workspaces workspace ON workspace.id = node.workspace_id CROSS JOIN anchor
           WHERE node.user_id = ? AND node.agent_id = ? AND node.capability <> 'workspace.coordinate'
+            AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb
             AND (node.created_at,node.id) < (anchor.created_at,anchor.id)
           ORDER BY node.created_at DESC,node.id DESC LIMIT 51
         )
@@ -677,8 +705,10 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     z.string().uuid().parse(nodeId);
     z.string().regex(/^[a-z0-9-]{1,80}$/).parse(agentId);
     return transaction(async connection => {
-      const [identity] = await connection.query(`SELECT workspace_id FROM agent_workspace_nodes
-        WHERE id = ? AND user_id = ? AND agent_id = ? AND capability <> 'workspace.coordinate'`, [nodeId, userId, agentId]);
+      const [identity] = await connection.query(`SELECT node.workspace_id FROM agent_workspace_nodes node
+        JOIN agent_workspaces workspace ON workspace.id = node.workspace_id
+        WHERE node.id = ? AND node.user_id = ? AND node.agent_id = ? AND node.capability <> 'workspace.coordinate'
+          AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb`, [nodeId, userId, agentId]);
       if (!identity) return { contribution: null };
       const workspace = await repo.readOwnedWorkspaceRecord(connection, { userId, workspaceId: identity.workspace_id });
       const node = workspace.nodes.find(item => item.id === nodeId && item.agentId === agentId && item.capability !== 'workspace.coordinate');
@@ -712,7 +742,7 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     if (draft.workspace_node_id !== binding.workspace_node_id) fail(409, "WORKSPACE_SITE_BINDING_INVALID", "页面草稿所属任务已变化。");
     return draft;
   };
-  return { submitAgentWorkspace, submitDirectAgentWorkspace, executeWorkspaceNode, decideAgentWorkspace, getWorkspaceMedia, getWorkspaceText, readContributionDiscussionContext, listAgentContributions, getAgentContribution, authorizeWorkspaceSiteDraftRead };
+  return { submitAgentWorkspace, submitDirectAgentWorkspace, executeWorkspaceNode, decideAgentWorkspace, getAlbumChatMediaArtifact, getWorkspaceMedia, getWorkspaceText, readContributionDiscussionContext, listAgentContributions, getAgentContribution, authorizeWorkspaceSiteDraftRead };
 }
 
-export const { submitAgentWorkspace, submitDirectAgentWorkspace, executeWorkspaceNode, decideAgentWorkspace, getWorkspaceMedia, getWorkspaceText, readContributionDiscussionContext, listAgentContributions, getAgentContribution, authorizeWorkspaceSiteDraftRead } = createAgentWorkspaceService();
+export const { submitAgentWorkspace, submitDirectAgentWorkspace, executeWorkspaceNode, decideAgentWorkspace, getAlbumChatMediaArtifact, getWorkspaceMedia, getWorkspaceText, readContributionDiscussionContext, listAgentContributions, getAgentContribution, authorizeWorkspaceSiteDraftRead } = createAgentWorkspaceService();

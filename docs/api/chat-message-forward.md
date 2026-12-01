@@ -19,9 +19,15 @@
 
 ## 位置消息
 
-支持端在认证 bootstrap、sync 返回 `chatLocationEnabled: true`。普通私聊及当前群成员从「+ → 位置」获取设备当前坐标，明确确认后调用认证 `POST /api/threads/:threadId/attachments`，请求体含 `kind: "location"`、`latitude`、`longitude`，请求头含 `Idempotency-Key`。超出坐标范围返回 400，重复键改变坐标返回 409，其他账号的会话不可写。随后使用原消息接口提交附件 ID。位置在本地选取和确认阶段无网络提交，取消回到原聊天。
+支持端在认证 bootstrap、sync 返回 `chatLocationEnabled: true`。普通私聊及当前群成员从「+ → 位置」请求系统定位权限并以设备当前坐标打开选点页。移动地图把中心图钉对准要发送的位置，可放大、缩小、回到本次获取的定位，或搜索图钉附近并点选结果。确认页通过认证 `POST /api/location/resolve` 查询选定坐标对应名称和地址。搜索结果已含自己对应的 WGS84 坐标及地址，选中后直接展示。地址查不到时可重查或明确选择仅发送地图位置。关闭选点页丢弃迟到的查询结果，回到原聊天时不产生附件或消息。
 
-消息带 `metadata.attachments` 中的坐标、标签和空下载地址。发送正文含简短的位置占位，供旧客户端显示及用于会话摘要。支持端展示位置卡，用户点按后才将坐标交给系统地图，收件人浏览位置无需给妙讯定位权限。位置转发为目标会话写独立结构化副本，原消息撤回不会撤回已经发送的转发副本。沿用 PostgreSQL 附件及消息表、现有容量限制、撤回与增量同步，无新增迁移或 Worker。
+用户确认后调用认证 `POST /api/threads/:threadId/attachments`，提交 `kind: "location"`、`latitude`、`longitude`，以及可选的 `label`（最多 160 个字符）和 `address`（最多 512 个字符）。请求头含 `Idempotency-Key`。无效坐标或文本返回 400，同键改变位置内容返回 409，其他账号的会话不可写。客户端验证返回的位置与提交一致，再调用原消息接口提交附件 ID。上传和消息发送失败各自沿用原请求键重试。名称和地址是发送方提供的展示文本，地图位置以坐标为准。
+
+消息在 `metadata.attachments` 中保存坐标、标签、可选的地址和空下载地址。发送正文有简短的位置占位，供旧客户端显示及用于会话摘要。收件卡优先显示名称和地址，历史的坐标消息显示通用位置和地图入口。点卡片后才将坐标交给系统地图，收件人浏览位置无需定位权限。位置转发为目标会话写独立结构化副本，原消息撤回不影响已经发送的转发副本。沿用 PostgreSQL 附件及消息表、现有容量限制、撤回与增量同步，无新增迁移或 Worker。
+
+选点能力有独立服务配置。认证 `GET /api/location/chat-map` 返回 `{map, search, attribution}`，配置缺失时界面说明地图或搜索不可用，仍可发送系统定位。认证 `GET /api/location/chat-map/tiles/:z/:x/:y` 代理配置的 256 像素标准 XYZ Web Mercator 图块，支持 2–18 级、PNG、JPEG、WebP。认证 `POST /api/location/chat-map/places` 接受图钉 `{latitude,longitude,query}`，查询配置的 Nominatim 兼容搜索端点，校验并返回附近最多 12 条 `{id,latitude,longitude,label,address?}`。通过提交搜索按钮或键盘请求，不做逐字联想。既有 AMap 地址反查仍用于 `/resolve`，与图块、地点搜索配置独立。
+
+部署者在后端环境中显式配置 `CHAT_LOCATION_TILE_URL_TEMPLATE`、`CHAT_LOCATION_TILE_ATTRIBUTION`、`CHAT_LOCATION_SEARCH_URL` 和 `CHAT_LOCATION_PROVIDER_USER_AGENT`。图块模板的 `{z}`、`{x}`、`{y}` 放在路径或查询参数中。两项上游地址只接收管理员配置的 HTTPS 地址，客户端只提交有范围校验的网格索引、坐标与查询文字。使用允许服务端代理、显示署名和必要缓存的自有或授权提供商，并按供应商额度设置 `CHAT_LOCATION_TILES_PER_MINUTE`、`CHAT_LOCATION_SEARCHES_PER_MINUTE`。默认每进程总量分别为 240、30 次，每账号至多使用一半。供应商允许缓存的图块最多保存 120 秒，客户端响应仍标为私有且禁缓存。第三方仅收到显示图块所需的索引或显式提交的地点搜索内容，不接收妙讯 token。地图加载、限流和查询失败均显示重试入口或失败提示，无新表或 Worker。
 
 ## 多选转发
 
@@ -44,6 +50,14 @@
 `data.results` 按原请求顺序返回 `{messageId, status}`。`deleted` 表示本次删除，`already_deleted` 表示同一副本此前已删除，`unavailable` 表示请求中的消息在该会话不可用。部分失败时显示已确认数量和未确认的条目，重试只提交未确认项。安全重复提交返回已删除状态。数据库仅更新当前账号会话内消息副本的 `deleted_at`，其他成员的消息及附件访问沿用原权限。成功删除会向同一账号的在线会话推送消息 ID，并可由增量同步补齐。
 
 单条删除在确认面板展示待删消息摘要。认证 `DELETE /api/threads/:threadId/messages/:messageId` 首次删除或重试同一已删除的本人消息副本均返回 `{data:{ok:true}}`。不存在或不属于当前账号会话的副本返回 404。普通聊天首次删除向本账号设备发布 `thread.messages.deleted`，重试保留原删除时间且无重复事件。App 记住已确认删除的消息 ID，迟到的历史响应无法恢复这些消息。正在编辑的回复若引用该消息，清除引用并保留文字草稿。删除确认与键盘发送交错时，保留当时的输入并提示重新发送。尚未确认的删除结果保留原引用和失败反馈。
+
+## 图片原图
+
+认证 `/api/app/bootstrap` 和 `/api/app/sync` 的 `chatOriginalImageEnabled: true` 声明服务端支持原图。支持原图导出的客户端在普通私聊和群聊相册里提供「原图」勾选，一次选择共用同一模式。系统原图可能带拍摄位置、方向等元数据，客户端在发送前显示提示。Android 10 及以上另需照片位置元数据权限才能读取未脱敏的文件。准备任一张失败时保留勾选，释放该次已导出的文件。
+
+沿用认证 `POST /api/threads/:threadId/attachments/upload` 及 `application/octet-stream` 正文。原图附加 `X-Miaoxun-Attachment-Image-Mode: original`，种类为 `image`，MIME 为 `image/jpeg`。单个静态 JPEG 必须可解码，原文件上限为 8 MiB、2500 万像素。普通上传省略此请求头，服务端按现有流程旋转、缩放和编码。其他模式值及非图片上传使用该头均返回 400。不支持或无法解码的文件返回 415，超过字节限制返回 413。
+
+原图上传成功及同键重试返回 HTTP 201、`{data: ChatAttachmentDTO, imageMode: "original"}`，附件字节数须与本地文件相符才可提交消息。原图模式纳入幂等校验，同键更改模式或文件返回 409。成功后仍以原附件 ID 提交消息，接收端沿用 JPEG 附件结构及私有内容地址。鉴权下载与转发保留存储字节。新客户端把聊天 JPEG 原文件交给系统相册保存。发送、读取、撤回及容量校验沿用现有规则，无新增数据库迁移或 Worker。
 
 ## 视频附件
 

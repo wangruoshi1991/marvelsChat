@@ -27,7 +27,10 @@ const repositoryForSearch = (transitions, settlements) => ({
     reused: false,
     run: { id: "33333333-3333-4333-8333-333333333333", traceId: "a".repeat(32) },
   }),
-  transitionMediaRetrievalRun: async (input) => { transitions.push(input); },
+  transitionMediaRetrievalRun: async (input) => {
+    transitions.push(input);
+    return { id: input.agentRunId };
+  },
   reserveProviderBudget: async () => reservation,
   settleProviderBudget: async (input) => { settlements.push(input); },
 });

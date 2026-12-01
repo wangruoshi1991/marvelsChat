@@ -60,9 +60,28 @@ test("result references only resolve messages and assets for the authenticated o
 });
 
 test("recalled and non-Agent messages cannot expose result references", async () => {
-  for (const message of [{ senderType: "agent", recalledAt: "2026-10-09" }, { senderType: "user" }]) {
+  for (const message of [{ senderType: "agent", recalledAt: "2026-10-09" }, { senderType: "agent", deletedAt: "2026-10-09" }, { senderType: "user" }]) {
     await assert.rejects(getAuthorizedMediaResults({ ...request, ...dependencies({ getMessage: async () => message }) }), error => error.status === 404);
   }
+});
+
+test("chat delivery reads only the verified workspace result and retains no extra asset or frame", async () => {
+  const match = { mediaAssetId: "image", kind: "image", matchedFrameTimestampMs: null };
+  const deps = dependencies({
+    getMessage: async () => ({ senderType: "agent", metadata: { albumAssistant: {
+      workspaceId: "private-workspace", outcome: "found", retrievalRunIds: ["obsolete-run"],
+    } } }),
+    getChatMediaArtifact: async input => {
+      assert.deepEqual(input, { userId: owner, threadId: request.threadId, workspaceId: "private-workspace" });
+      return { assets: [{ id: "image", kind: "image", version: "private-source-version", matchedFrameTimestampMs: null }],
+        retrievalRunIds: ["verified-run"] };
+    },
+  });
+  deps.retrievalRepository.getMediaRetrievalSearchResponse = async ({ agentRunId }) => {
+    assert.equal(agentRunId, "verified-run");
+    return { results: [match, { ...match, mediaAssetId: "extra" }, { ...match, matchedFrameTimestampMs: 3000 }] };
+  };
+  assert.deepEqual(await getAuthorizedMediaResults({ ...request, ...deps }), [match]);
 });
 
 test("revoked cloud consent blocks reading existing Agent results", async () => {

@@ -3,27 +3,43 @@ import test from "node:test";
 import { albumAssistantE2EHeaders, sendAlbumMessageAndWait } from "../scripts/album-assistant-e2e.js";
 import { requireAIClientContract, requireAgentWorkspaceContract } from "../src/ai-client-contract.js";
 
-const workspaceId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const inputId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const replyId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const mediaId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
-const runId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const otherId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const args = { token: "isolated-fixture", threadId: "thread", content: "找照片", clientMessageId: "stable-message-key" };
-const workspace = (status, overrides = {}) => ({
-  id: workspaceId, executionMode: "direct", status,
-  origin: { kind: "agent_conversation", threadId: args.threadId, inputMessageId: inputId,
-    agentId: "album-manager", agentVersion: "test-version", capability: "media.select" },
-  result: status === "succeeded" ? { kind: "media_selection", title: "实际选材",
-    assets: [{ id: mediaId, version: "a".repeat(64), kind: "image", matchedFrameTimestampMs: null }],
-    retrievalRunIds: [runId] } : null,
-  error: null,
+const messagesRoute = "/api/threads/thread/messages";
+const resultsRoute = `${messagesRoute}/${replyId}/media-results`;
+const copy = value => structuredClone(value);
+const input = {
+  id: inputId, threadId: args.threadId, senderType: "user",
+  content: args.content, clientMessageId: args.clientMessageId,
+};
+const reply = (outcome, overrides = {}) => ({
+  id: replyId, threadId: args.threadId, senderType: "agent",
+  content: outcome === "found" ? "找到了匹配的素材。" : outcome === "empty"
+    ? "这次没有找到匹配的素材。" : outcome === "pending"
+      ? "正在查找匹配的素材。" : "这次检索结果无法确认。",
+  metadata: { agentDispatch: { version: 1, kind: "workspace" }, albumAssistant: { outcome } },
   ...overrides,
 });
-const dispatched = () => ({ messages: [
-  { id: inputId, threadId: args.threadId, senderType: "user", content: args.content, clientMessageId: args.clientMessageId },
-  { id: replyId, threadId: args.threadId, senderType: "agent", content: "已创建任务，可在妙页查看进展和成果。",
-    metadata: { agentDispatch: { version: 1, kind: "workspace" }, agentWorkspace: { id: workspaceId } } },
-] });
+const sent = (outcome = "pending") => ({ messages: [input, reply(outcome)] });
+const validImage = {
+  mediaAssetId: mediaId, kind: "image", matchedFrameTimestampMs: null,
+  summary: "", matchReasons: [], scoreBucket: "high",
+};
+
+function fixture(...responses) {
+  const calls = [];
+  const api = async (route, options) => {
+    calls.push({ route, ...options });
+    assert.ok(responses.length, "The QA client made an unexpected request");
+    const value = responses.shift();
+    if (value instanceof Error) throw value;
+    return copy(value);
+  };
+  return { calls, api };
+}
 
 test("real-provider checks declare the current AI and workspace contracts without starting the CLI on import", () => {
   let accepted = 0;
@@ -34,143 +50,115 @@ test("real-provider checks declare the current AI and workspace contracts withou
   assert.equal(albumAssistantE2EHeaders["X-Miaoxun-Retrieval-Contract"], "2");
 });
 
-test("professional Album messages poll only their direct workspace and replay the exact saved request after selection succeeds", async () => {
-  const calls = [];
-  const responses = [dispatched(), workspace("queued"), workspace("running"), workspace("succeeded"), dispatched()];
-  const result = await sendAlbumMessageAndWait({ ...args, pause: async () => {}, api: async (route, options) => {
-    calls.push({ route, ...options });
-    return responses.shift();
-  } });
-  assert.deepEqual(result, { ...dispatched(), workspace: workspace("succeeded") });
+test("polls the original conversation reply, reads its media and replays exactly the accepted request", async () => {
+  const history = [input, reply("pending"), reply("found", { id: otherId })];
+  const { calls, api } = fixture(sent(), history, sent("found").messages, [validImage], sent("found"));
+  const result = await sendAlbumMessageAndWait({ ...args, api, pause: async () => {} });
+  assert.deepEqual(result, {
+    ...sent("found"), reply: reply("found"), outcome: "found", results: [validImage], resultsRoute,
+  });
   assert.deepEqual(calls.map(call => [call.route, call.method || "GET", call.expected || 200]), [
-    ["/api/threads/thread/messages", "POST", 201],
-    [`/api/agent-workspaces/${workspaceId}`, "GET", 200],
-    [`/api/agent-workspaces/${workspaceId}`, "GET", 200],
-    [`/api/agent-workspaces/${workspaceId}`, "GET", 200],
-    ["/api/threads/thread/messages", "POST", 200],
+    [messagesRoute, "POST", 201],
+    [messagesRoute, "GET", 200],
+    [messagesRoute, "GET", 200],
+    [resultsRoute, "GET", 200],
+    [messagesRoute, "POST", 200],
   ]);
   assert.deepEqual(calls[0].body, calls[4].body);
   assert.equal(calls[0].body.clientMessageId, args.clientMessageId);
   assert.ok(calls.every(call => call.token === args.token));
 });
 
-for (const kind of ["legacy-task", "reply", "clarify"]) {
-  test(`a ${kind} response is not accepted as a new Album selection`, async () => {
-    let calls = 0;
-    const response = kind === "legacy-task" ? { task: { id: "old-task", status: "succeeded" } } : dispatched();
-    if (kind !== "legacy-task") response.messages[1].metadata.agentDispatch.kind = kind;
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, api: async () => {
-      calls++;
-      return response;
-    } }), assert.AssertionError);
-    assert.equal(calls, 1);
-  });
-}
-
-for (const state of ["failed", "interrupted", "cancelled", "awaiting_confirmation", "waiting_input"]) {
-  test(`an unexpected ${state} Album workspace stops without resubmitting a paid operation`, async () => {
-    const calls = [];
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, pause: async () => {}, api: async (route, options) => {
-      calls.push({ route, ...options });
-      return calls.length === 1 ? dispatched() : workspace(state);
-    } }), new RegExp(`without a result: ${state}`));
-    assert.equal(calls.filter(call => call.method === "POST").length, 1);
-    assert.equal(calls.length, 2);
-  });
-}
-
-test("an explicitly expected empty selection verifies the precise failure and replays its existing workspace", async () => {
-  const empty = workspace("failed", { error: { code: "WORKSPACE_MEDIA_NOT_FOUND", message: "No matching media" } });
-  const calls = [];
-  const responses = [dispatched(), empty, dispatched()];
-  const result = await sendAlbumMessageAndWait({ ...args, expectedOutcome: "empty", api: async (route, options) => {
-    calls.push({ route, ...options }); return responses.shift();
-  } });
-  assert.deepEqual(result.workspace, empty);
+test("a directly returned terminal reply does not need a separate history poll", async () => {
+  const video = { ...validImage, kind: "video", matchedFrameTimestampMs: 3500 };
+  const { calls, api } = fixture(sent("found"), [video], sent("found"));
+  const result = await sendAlbumMessageAndWait({ ...args, api });
+  assert.deepEqual(result.results, [video]);
   assert.equal(calls.length, 3);
-  assert.deepEqual(calls[0].body, calls[2].body);
 });
 
-for (const outcome of [
-  workspace("failed", { error: { code: "AI_PROVIDER_RESULT_UNKNOWN" } }),
-  workspace("failed", { error: { code: "WORKSPACE_MEDIA_NOT_FOUND" }, result: workspace("succeeded").result }),
-  workspace("succeeded"),
-]) {
-  test(`negative selection rejects ${outcome.error?.code || outcome.status} with ${outcome.result ? "a result" : "no result"}`, async () => {
-    let calls = 0;
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, expectedOutcome: "empty", api: async () => {
-      calls++; return calls === 1 ? dispatched() : outcome;
-    } }), assert.AssertionError);
-    assert.equal(calls, 2);
+test("empty verifies the unchanged reply ID and its empty authenticated media response", async () => {
+  const { calls, api } = fixture(sent(), sent("empty").messages, [], sent("empty"));
+  const result = await sendAlbumMessageAndWait({ ...args, api, expectedOutcome: "empty" });
+  assert.deepEqual(result.results, []);
+  assert.equal(result.reply.id, replyId);
+  assert.deepEqual(calls[0].body, calls[3].body);
+});
+
+for (const kind of ["legacy-task", "reply", "clarify", "workspace-link", "private-fields"]) {
+  test(`a ${kind} response is not accepted as a chat search`, async () => {
+    const response = kind === "legacy-task" ? { task: { id: "old-task" } } : sent();
+    if (kind === "reply" || kind === "clarify") response.messages[1].metadata.agentDispatch.kind = kind;
+    if (kind === "workspace-link") response.messages[1].metadata.agentWorkspace = { id: otherId };
+    if (kind === "private-fields") response.messages[1].metadata.albumAssistant.workspaceId = otherId;
+    const { calls, api } = fixture(response);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api }), assert.AssertionError);
+    assert.equal(calls.length, 1);
   });
 }
 
-test("a workspace deadline stops polling without resubmission or an invented result", async () => {
+for (const [outcome, expectedOutcome] of [["error", "found"], ["error", "empty"], ["empty", "found"], ["found", "empty"]]) {
+  test(`a terminal ${outcome} cannot satisfy an expected ${expectedOutcome}`, async () => {
+    const { calls, api } = fixture(sent(), sent(outcome).messages);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api, expectedOutcome }),
+      new RegExp(`Unexpected Album AI search outcome: ${outcome}`));
+    assert.equal(calls.filter(call => call.method === "POST").length, 1);
+  });
+}
+
+test("empty never accepts a media response that contains a candidate", async () => {
+  const { calls, api } = fixture(sent("empty"), [validImage]);
+  await assert.rejects(sendAlbumMessageAndWait({ ...args, api, expectedOutcome: "empty" }), /must not deliver media/);
+  assert.equal(calls.length, 2);
+});
+
+test("an unavailable or mismatched history reply is rejected before replay", async () => {
+  for (const overrides of [{ threadId: "different-thread" }, { senderType: "user" }, { recalledAt: "now" }]) {
+    const { calls, api } = fixture(sent(), [input, reply("found", overrides)]);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api }), assert.AssertionError);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("a found result requires unique authentic media and valid public fields", async () => {
+  for (const results of [[], [validImage, validImage], [{ ...validImage, mediaAssetId: "bad" }],
+    [{ ...validImage, retrievalRunIds: [otherId] }], [{ ...validImage, kind: "video" }]]) {
+    const { calls, api } = fixture(sent("found"), results);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api }), assert.AssertionError);
+    assert.equal(calls.length, 2);
+  }
+});
+
+test("a QA deadline stops history polling without another search submission", async () => {
   let elapsed = 0;
-  const calls = [];
-  await assert.rejects(sendAlbumMessageAndWait({ ...args, timeoutMs: 10, pollMs: 5,
-    now: () => elapsed, pause: async ms => { elapsed += ms; }, api: async (route, options) => {
-      calls.push({ route, ...options });
-      return calls.length === 1 ? dispatched() : workspace("running");
-    },
+  const { calls, api } = fixture(sent(), [input], [reply("pending")]);
+  await assert.rejects(sendAlbumMessageAndWait({ ...args, api, timeoutMs: 10, pollMs: 5,
+    now: () => elapsed, pause: async ms => { elapsed += ms; },
   }), /QA deadline/);
   assert.equal(elapsed, 10);
   assert.equal(calls.filter(call => call.method === "POST").length, 1);
 });
 
-for (const patch of [
-  { id: runId }, { executionMode: "coordinated" },
-  ...[{ threadId: "another-thread" }, { inputMessageId: replyId }, { agentId: "miaoxun-butler" },
-    { capability: "text.synthesize" }].map(change => ({ origin: { ...workspace("succeeded").origin, ...change } })),
-]) {
-  test(`a mismatched workspace identity ${JSON.stringify(patch)} is rejected before replay`, async () => {
-    let calls = 0;
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, api: async () => {
-      calls++; return calls === 1 ? dispatched() : workspace("succeeded", patch);
-    } }), assert.AssertionError);
-    assert.equal(calls, 2);
-  });
-}
-
-test("a successful selection requires nonempty, versioned media and persisted retrieval provenance", async () => {
-  const valid = workspace("succeeded").result;
-  for (const result of [
-    { ...valid, assets: [] }, { ...valid, retrievalRunIds: [] },
-    { ...valid, assets: [{ ...valid.assets[0], version: "invented" }] },
-    { ...valid, assets: [{ ...valid.assets[0], kind: "video", matchedFrameTimestampMs: null }] },
-  ]) {
-    let calls = 0;
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, api: async () => {
-      calls++; return calls === 1 ? dispatched() : workspace("succeeded", { result });
-    } }), assert.AssertionError);
-    assert.equal(calls, 2);
-  }
-});
-
-test("replay must preserve the exact input, saved reply and workspace reference", async () => {
+test("same-key replay must preserve the original input and the exact terminal reply", async () => {
   for (const mutate of [
-    response => { response.messages[0].id = runId; },
-    response => { response.messages[1].id = runId; },
-    response => { response.messages[1].metadata.agentWorkspace.id = runId; },
+    response => { response.messages[0].id = otherId; },
+    response => { response.messages[1].id = otherId; },
+    response => { response.messages[1] = reply("pending"); },
   ]) {
-    let calls = 0;
-    const replay = dispatched(); mutate(replay);
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, api: async () => {
-      calls++; return calls === 1 ? dispatched() : calls === 2 ? workspace("succeeded") : replay;
-    } }), assert.AssertionError);
-    assert.equal(calls, 3);
+    const replay = copy(sent("found"));
+    mutate(replay);
+    const { calls, api } = fixture(sent(), sent("found").messages, [validImage], replay);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api }), assert.AssertionError);
+    assert.equal(calls.length, 4);
   }
 });
 
-test("uncertain message submission and workspace reads propagate without any automatic resubmission", async () => {
-  for (const failedCall of [1, 2]) {
-    let calls = 0;
-    const unavailable = new Error("Isolated transport failure");
-    await assert.rejects(sendAlbumMessageAndWait({ ...args, api: async () => {
-      calls++;
-      if (calls === failedCall) throw unavailable;
-      return dispatched();
-    } }), error => error === unavailable);
-    assert.equal(calls, failedCall);
+test("uncertain send, history and result transport each stop without automatic resubmission", async () => {
+  const unavailable = new Error("Isolated transport failure");
+  for (const responses of [[unavailable], [sent(), unavailable], [sent("found"), unavailable]]) {
+    const { calls, api } = fixture(...responses);
+    await assert.rejects(sendAlbumMessageAndWait({ ...args, api }), error => error === unavailable);
+    assert.equal(calls.length, responses.length);
+    assert.equal(calls.filter(call => call.method === "POST").length, 1);
   }
 });

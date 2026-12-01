@@ -33,7 +33,7 @@ const parseNumber = (value, fallback) => {
   return Number.isFinite(parsed) ? parsed : fallback;
 };
 
-const parseBoundedInteger = ({ env, name, fallback, minimum, maximum, exact = null }) => {
+export const parseBoundedInteger = ({ env, name, fallback, minimum, maximum, exact = null }) => {
   const raw = env[name];
   if (raw === undefined || raw === "") return fallback;
   if (!/^-?\d+$/.test(String(raw).trim())) {
@@ -272,6 +272,7 @@ export const config = {
     sessionTtlDays: parseNumber(process.env.SESSION_TTL_DAYS, 30),
   },
   newApi: createAgentModelConfig(process.env),
+  albumChatAdmissionEnabled: parseStrictBoolean({ env: process.env, name: "ALBUM_CHAT_ADMISSION_ENABLED", fallback: true }),
   chatMessageAI: {
     translationEnabled: parseStrictBoolean({ env: process.env, name: "CHAT_MESSAGE_TRANSLATION_ENABLED" }),
     transcriptionEnabled: parseStrictBoolean({ env: process.env, name: "CHAT_MESSAGE_TRANSCRIPTION_ENABLED" }),
@@ -337,6 +338,14 @@ export const config = {
     timeoutMs: parseNumber(process.env.GEOCODING_TIMEOUT_MS, 15000),
     amapKey: (process.env.AMAP_WEB_SERVICE_KEY || "").trim(),
     amapReverseUrl: (process.env.AMAP_REVERSE_URL || "https://restapi.amap.com/v3/geocode/regeo").trim(),
+  },
+  chatLocationMap: {
+    tileUrlTemplate: (process.env.CHAT_LOCATION_TILE_URL_TEMPLATE || "").trim(),
+    tileAttribution: (process.env.CHAT_LOCATION_TILE_ATTRIBUTION || "").trim(),
+    searchUrl: (process.env.CHAT_LOCATION_SEARCH_URL || "").trim(),
+    userAgent: (process.env.CHAT_LOCATION_PROVIDER_USER_AGENT || "").trim(),
+    tilesPerMinute: parseNumber(process.env.CHAT_LOCATION_TILES_PER_MINUTE, 240),
+    searchesPerMinute: parseNumber(process.env.CHAT_LOCATION_SEARCHES_PER_MINUTE, 30),
   },
   oss: {
     region: (process.env.OSS_REGION || "").trim(),

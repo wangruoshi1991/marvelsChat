@@ -105,7 +105,8 @@ import type {
 import type { WorkspaceContribution } from './features/messages/WorkspaceContributionCard';
 import {
   pickStationPhotoFromLibrary,
-  takeStationPhoto,
+  releaseChatCameraPhoto,
+  takeChatPhoto,
 } from './services/stationMediaPicker';
 import {
   pickStationFile,
@@ -880,24 +881,41 @@ function App(): React.JSX.Element {
       if (tool === '相册' || tool === '拍摄') {
         const media =
           tool === '拍摄'
-            ? await takeStationPhoto()
+            ? await takeChatPhoto(session.language, false)
             : await pickStationPhotoFromLibrary();
-        if (!media || !current()) return null;
-        const asset = await session.createStationMediaAsset({
-          kind: media.kind,
-          originalFilename: media.originalFilename,
-          mimeType: media.mimeType,
-          byteSize: media.byteSize,
-          width: media.width,
-          height: media.height,
-          localMedia: media,
-        });
-        if (!current()) return null;
-        return {
-          kind: 'station-photo',
-          id: asset.id,
-          title: asset.originalFilename,
-        };
+        if (!media) return null;
+        try {
+          if (!current()) return null;
+          const asset = await session.createStationMediaAsset({
+            kind: media.kind,
+            originalFilename: media.originalFilename,
+            mimeType: media.mimeType,
+            byteSize: media.byteSize,
+            width: media.width,
+            height: media.height,
+            localMedia: media,
+          });
+          if (!current()) return null;
+          return {
+            kind: 'station-photo',
+            id: asset.id,
+            title: asset.originalFilename,
+          };
+        } finally {
+          if (media.chatCameraKey) {
+            await releaseChatCameraPhoto(media.chatCameraKey).catch(() => {
+              if (current()) {
+                showToast(
+                  textFor(
+                    session.language,
+                    '暂时无法清理拍摄的临时照片。',
+                    'Unable to clear the temporary capture.',
+                  ),
+                );
+              }
+            });
+          }
+        }
       }
 
       if (tool === '文件') {
@@ -941,7 +959,7 @@ function App(): React.JSX.Element {
         ),
       );
     },
-    [session],
+    [session, showToast],
   );
 
   const composeWithButler = useCallback(
@@ -1660,6 +1678,9 @@ function App(): React.JSX.Element {
                         chatMessageText={session.chatMessageText}
                         chatVideoEnabled={session.chatVideoEnabled}
                         chatLocationEnabled={session.chatLocationEnabled}
+                        chatOriginalImageEnabled={
+                          session.chatOriginalImageEnabled
+                        }
                         chatImageAIEnabled={session.chatImageAIEnabled}
                         onStartVoiceCall={
                           callController &&
@@ -1683,6 +1704,9 @@ function App(): React.JSX.Element {
                         }
                         chatHistoryFiltersEnabled={
                           session.chatHistoryFiltersEnabled
+                        }
+                        chatImageHistoryEnabled={
+                          session.chatImageHistoryEnabled
                         }
                         chatGroupManagementEnabled={
                           session.chatGroupManagementEnabled

@@ -10,13 +10,16 @@ import { runAgent } from "../src/agent-runtime.js";
 import { config } from "../src/config.js";
 import { createAgentWorkspaceService } from "../src/agent-workspace-service.js";
 import { createAgentWorkspaceRunner } from "../src/agent-workspace-runner.js";
+import { claimWorkspaceNode, recoverInterruptedWorkspaceNodes, reserveWorkspaceModelCall } from "../src/agent-workspace-repository.js";
 import { HttpError } from "../src/http-error.js";
 import { createWorkspaceCapabilityExecutor } from "../src/agent-workspace-capabilities.js";
 import { submitAlbumMessageTask } from "../src/ai-message-task-service.js";
 import { messageSchema } from "../src/schemas.js";
 import { messageRequestFingerprint } from "../src/message-request.js";
 import { registerMessageRoutes } from "../src/routes/message-routes.js";
+import { registerAgentWorkspaceRoutes } from "../src/routes/agent-workspace-routes.js";
 import { createRequestErrorHandler } from "../src/request-observability.js";
+import { projectMediaRetrievalSearchResponse } from "../../shared/media-retrieval-public-contract.js";
 
 import { seedPublishedAgentConsent, cleanupPublishedAgentConsent } from "./helpers/agent-publishing-fixture.js";
 
@@ -40,8 +43,10 @@ before(async () => {
   assert.match(decodeURIComponent(url.pathname), /_migration_test$/);
   assert.match((await query("SELECT current_database() AS name"))[0].name, /_migration_test$/);
   const app = express(); app.use(express.json());
-  registerMessageRoutes(app, { authenticate, asyncHandler: fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next),
+  const asyncHandler = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+  registerMessageRoutes(app, { authenticate, asyncHandler,
     getOnlineUserIds: () => [], sendRealtimeToUser() {}, runAgentRuntime: invokeRuntime });
+  registerAgentWorkspaceRoutes(app, { authenticate, asyncHandler });
   app.use(createRequestErrorHandler({ production: true, logger: { error() {} } }));
   await new Promise(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -74,12 +79,19 @@ beforeEach(async () => {
   runtime = async options => { assert.equal(options.mode, "dispatch"); await options.beforeModelCall(); modelCalls++;
     return modelResult({ type: "reply", reply: "可以讨论整理思路。" }); };
 });
-async function send(input, owner = fixture, threadId = owner.threadId, contract = "6") {
+async function send(input, owner = fixture, threadId = owner.threadId, contract = "6",
+  albumContract = owner.agent.key === "album-manager" ? "1" : null) {
   const response = await fetch(`${origin}/api/threads/${threadId}/messages`, { method: "POST", headers: {
     Authorization: `Bearer ${owner.token}`, "Content-Type": "application/json", "X-Miaoxun-AI-Contract": "1", "X-Miaoxun-Chat-Content": "1",
     ...(contract === null ? {} : { "X-Miaoxun-Agent-Workspace": contract }),
+    ...(albumContract === null ? {} : { "X-Miaoxun-Album-Chat": albumContract }),
   }, body: JSON.stringify(input) });
   return { status: response.status, ...await response.json() };
+}
+async function get(path, owner = fixture) {
+  const response = await fetch(`${origin}${path}`, { headers: { Authorization: `Bearer ${owner.token}`,
+    "X-Miaoxun-AI-Contract": "1", "X-Miaoxun-Agent-Workspace": "6", "X-Miaoxun-Workspace-Contributions": "4" } });
+  return { status: response.status, cacheControl: response.headers.get("cache-control"), ...await response.json() };
 }
 const inputRows = () => query("SELECT * FROM chat_messages WHERE user_id=? AND sender_type='user' ORDER BY created_at,id", [fixture.userId]);
 const workspaces = () => query("SELECT * FROM agent_workspaces WHERE user_id=? ORDER BY created_at,id", [fixture.userId]);
@@ -402,7 +414,7 @@ integration("workspace and response commit together; an output failure cannot le
   }
 });
 
-integration("new album messages create only a direct workspace while an accepted legacy ai_task key keeps its original target", async () => {
+integration("new album messages return a pending chat reply while a legacy ai_task key keeps its original target", async () => {
   fixture = await makeOwner("album-manager");
   await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
   const legacyBody = messageSchema.parse(body("Legacy search request"));
@@ -416,11 +428,62 @@ integration("new album messages create only a direct workspace while an accepted
     await options.beforeModelCall(); modelCalls++; return modelResult({ type: "workspace", capability: "media.select" }); };
   const fresh = await send(body("Find this week's photos")); assert.equal(fresh.status, 201, JSON.stringify(fresh));
   assert.equal((await workspaces()).length, 1);
+  const workspace = (await workspaces())[0];
+  assert.equal(workspace.input.albumChatDelivery, true);
+  const output = fresh.data.messages.at(-1);
+  assert.deepEqual(output.metadata.albumAssistant, { outcome: "pending" });
+  assert.equal(output.metadata.agentWorkspace, undefined);
+  assert.deepEqual((await get("/api/agent-workspaces")).data, []);
+  assert.equal((await get(`/api/agent-workspaces/${workspace.id}`)).status, 404);
+  const contributions = await get("/api/agent-workspaces/contributions/album-manager");
+  assert.equal(contributions.status, 200, JSON.stringify(contributions));
+  assert.deepEqual(contributions.data, { contributions: [], hasMore: false, nextCursor: null });
+  assert.deepEqual((await get(`/api/threads/${fixture.threadId}/messages`)).data.at(-1), output);
   assert.deepEqual((await query("SELECT id FROM ai_tasks WHERE user_id=?", [fixture.userId])).map(row => row.id), [legacy.task.id]);
   assert.equal(modelCalls, 1);
 });
 
-for (const outcome of ["found", "empty", "unknown"]) integration(`unified album workspace handles scoped search outcome ${outcome} without a summary request`, async t => {
+integration("album chat negotiates delivery and can pause only new inline requests", async t => {
+  fixture = await makeOwner("album-manager");
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  const previousAdmission = config.albumChatAdmissionEnabled;
+  t.after(() => { config.albumChatAdmissionEnabled = previousAdmission; });
+  runtime = async options => {
+    await options.beforeModelCall();
+    modelCalls++;
+    return modelResult({ type: "workspace", capability: "media.select" });
+  };
+  const old = body("找照片，旧客户端");
+  config.albumChatAdmissionEnabled = false;
+  const legacy = await send(old, fixture, fixture.threadId, "6", null);
+  assert.equal(legacy.status, 201, JSON.stringify(legacy));
+  const publicWorkspace = legacy.data.messages.at(-1).metadata.agentWorkspace;
+  assert.ok(publicWorkspace.id);
+  assert.equal((await get(`/api/agent-workspaces/${publicWorkspace.id}`)).status, 200);
+  const rejected = body("找照片，新客户端");
+  const unsupported = await send(rejected, fixture, fixture.threadId, "6", "2");
+  assert.equal(unsupported.status, 426);
+  assert.equal(code(unsupported), "ALBUM_CHAT_CLIENT_UPDATE_REQUIRED");
+  const paused = await send(rejected);
+  assert.equal(paused.status, 503);
+  assert.equal(code(paused), "ALBUM_CHAT_TEMPORARILY_UNAVAILABLE");
+  assert.equal((await inputRows()).length, 1);
+  assert.equal(modelCalls, 1);
+  config.albumChatAdmissionEnabled = true;
+  const accepted = await send(rejected);
+  assert.equal(accepted.status, 201, JSON.stringify(accepted));
+  assert.deepEqual(accepted.data.messages.at(-1).metadata.albumAssistant, { outcome: "pending" });
+  config.albumChatAdmissionEnabled = false;
+  assert.deepEqual((await send(old)).data, legacy.data);
+  const replay = await send(rejected, fixture, fixture.threadId, "6", null);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data, accepted.data);
+  assert.equal(modelCalls, 2);
+});
+
+for (const scenario of ["scoped-found", "account-found", "scoped-empty", "scoped-unknown"]) integration(`album chat delivers ${scenario} in the original reply`, async t => {
+  const scoped = scenario.startsWith("scoped");
+  const outcome = scenario.split("-")[1];
   // Earlier HTTP scenarios intentionally leave tasks queued to prove the
   // dispatch boundary. Remove only those test owners' fixtures before using
   // the global worker claim for this end-to-end case.
@@ -432,7 +495,8 @@ for (const outcome of ["found", "empty", "unknown"]) integration(`unified album 
   await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
   await query("INSERT INTO station_albums(id,user_id,title) VALUES(?,?,'Scoped fixture'),(?,?,'Outside fixture')",
     [albumId, fixture.userId, otherAlbumId, fixture.userId]);
-  await query("INSERT INTO station_media_assets(id,user_id,album_id,kind,mime_type,original_filename,status) VALUES(?,?,?,'image','image/jpeg','scene.jpg','uploaded')", [photoId, fixture.userId, albumId]);
+  await query("INSERT INTO station_media_assets(id,user_id,album_id,kind,mime_type,original_filename,status) VALUES(?,?,?,'image','image/jpeg','scene.jpg','uploaded')",
+    [photoId, fixture.userId, scoped ? albumId : otherAlbumId]);
   const previousModel = config.newApi;
   config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
   t.after(() => { config.newApi = previousModel; });
@@ -468,15 +532,15 @@ for (const outcome of ["found", "empty", "unknown"]) integration(`unified album 
     searchMediaRetrieval: async args => {
       searches++;
       assert.equal(args.userId, fixture.userId);
-      for (const [key, value] of Object.entries(toolArgs)) assert.equal(args[key], value);
+      for (const [key, value] of Object.entries(toolArgs)) assert.equal(args[key], key === "albumId" && !scoped ? undefined : value);
       if (outcome === "unknown") {
         await args.beforeModelCall();
         throw new HttpError(504, "Retrieval model result unknown", { code: "WORKSPACE_MODEL_RESULT_UNKNOWN" });
       }
       const [profile] = await query("SELECT index_epoch FROM media_retrieval_profiles WHERE user_id=?", [fixture.userId]);
       await query("INSERT INTO agent_runs(id,user_id,agent_id,status,run_type,lifecycle_status) VALUES(?,?,'media-retrieval','success','media-search','succeeded')", [runId, fixture.userId]);
-      const searchResponse = { agentRunId: runId, method: "chinese-clip-image-v1",
-        results: outcome === "found" ? [{ mediaAssetId: photoId, kind: "image", matchedFrameTimestampMs: null }] : [] };
+      const searchResponse = projectMediaRetrievalSearchResponse({ agentRunId: runId, lifecycleStatus: "succeeded", method: "chinese-clip-image-v1",
+        results: outcome === "found" ? [{ mediaAssetId: photoId, kind: "image", matchedFrameTimestampMs: null }] : [] });
       await query(`INSERT INTO agent_run_events(id,agent_run_id,user_id,sequence,lifecycle_status,event_type,payload,delivery_key)
         VALUES(?,?,?,1,'succeeded','completed',?::jsonb,?)`, [crypto.randomUUID(), runId, fixture.userId,
         JSON.stringify({ searchResponse, indexEpoch: profile.index_epoch }), crypto.randomUUID()]);
@@ -485,32 +549,57 @@ for (const outcome of ["found", "empty", "unknown"]) integration(`unified album 
   } });
   const workspaceService = createAgentWorkspaceService({ executeCapability: executor,
     run: () => assert.fail("Scoped album requests must skip the coordinator") });
-  const input = { ...body("请在所选相册找蓝天下骑车的照片。"), contextRefs: [{ kind: "station-album", id: albumId }] };
+  const input = scoped
+    ? { ...body("请在所选相册找蓝天下骑车的照片。"), contextRefs: [{ kind: "station-album", id: albumId }] }
+    : body("帮我找蓝天下骑车的照片。");
   const submitted = await send(input);
   assert.equal(submitted.status, 201, JSON.stringify(submitted));
+  const pending = submitted.data.messages.at(-1);
+  assert.deepEqual(pending.metadata.albumAssistant, { outcome: "pending" });
+  assert.equal(pending.metadata.agentWorkspace, undefined);
   assert.equal(requests.length, 1);
   const [workspace] = await workspaces();
   assert.equal(workspace.execution_mode, "direct");
-  assert.equal(workspace.context_refs[0].id, albumId);
+  assert.deepEqual(workspace.context_refs.map(ref => ref.id), scoped ? [albumId] : []);
   const runner = createAgentWorkspaceRunner({ execute: workspaceService.executeWorkspaceNode, logger: { error() {} } });
   assert.equal(await runner.runOnce(), true);
   assert.equal(await runner.runOnce(), false);
   const [finished] = await workspaces();
+  const refreshed = await get(`/api/threads/${fixture.threadId}/messages`);
+  assert.equal(refreshed.status, 200, JSON.stringify(refreshed));
+  assert.equal(refreshed.cacheControl, "private, no-store");
+  assert.equal(refreshed.data.length, 2);
+  const reply = refreshed.data.at(-1);
+  assert.equal(reply.id, pending.id);
+  assert.equal(reply.createdAt, pending.createdAt);
+  assert.equal(reply.metadata.agentWorkspace, undefined);
+  assert.deepEqual(reply.metadata.albumAssistant, { outcome: outcome === "unknown" ? "error" : outcome });
+  assert.doesNotMatch(JSON.stringify(reply), new RegExp(`${workspace.id}|${runId}|妙页|协作`));
   assert.equal(finished.usage.coordinatorTurns, 0);
   if (outcome === "found") {
     assert.equal(finished.status, "succeeded");
     assert.deepEqual(finished.result.artifact.assets.map(asset => asset.id), [photoId]);
+    assert.match(reply.content, /找到了匹配/);
+    const media = await get(`/api/threads/${fixture.threadId}/messages/${reply.id}/media-results`);
+    assert.equal(media.status, 200, JSON.stringify(media));
+    assert.equal(media.cacheControl, "private, no-store");
+    assert.deepEqual(media.data.map(asset => asset.mediaAssetId), [photoId]);
   } else {
     assert.equal(finished.status, outcome === "empty" ? "failed" : "interrupted");
     assert.equal(finished.error.code, outcome === "empty" ? "WORKSPACE_MEDIA_NOT_FOUND" : "WORKSPACE_MODEL_RESULT_UNKNOWN");
     assert.equal(finished.result, null);
+    assert.match(reply.content, outcome === "empty" ? /没有找到匹配/ : /结果无法确认/);
   }
   assert.equal(searches, 1);
   assert.equal(Object.hasOwn(requests[0], "text"), false);
   assert.equal(Object.hasOwn(requests[0], "tools"), false);
   assert.match(requests[0].instructions, /严格JSON对象/);
-  assert.match(requests[0].input.at(-1).content, /Scoped fixture/);
-  assert.ok(requests[1].tools.some(tool => tool.name === "search_media"));
+  if (scoped) assert.match(requests[0].input.at(-1).content, /Scoped fixture/);
+  else assert.doesNotMatch(requests[0].input.at(-1).content, /Scoped fixture/);
+  assert.match(requests[0].instructions, /未选中相册时直接在账号范围检索/);
+  const search = requests[1].tools.find(tool => tool.name === "search_media");
+  assert.equal(Object.hasOwn(search.parameters.properties, "albumId"), scoped);
+  assert.equal(requests[1].tools.some(tool => tool.name === "list_albums"), scoped);
   const [node] = await query("SELECT model_calls, model_receipts FROM agent_workspace_nodes WHERE workspace_id=?", [workspace.id]);
   assert.equal(node.model_calls, outcome === "unknown" ? 2 : 1);
   assert.deepEqual(node.model_receipts.map(receipt => receipt.status), outcome === "unknown" ? ["received", "unknown"] : ["received"]);
@@ -518,8 +607,52 @@ for (const outcome of ["found", "empty", "unknown"]) integration(`unified album 
   assert.equal(toolReceipt.provider, "agent-responses-stream");
   assert.equal(toolReceipt.model, albumModel);
   assert.equal(toolReceipt.servedModel, albumModel);
-  assert.equal((await send(input)).status, 200);
+  const replay = await send(input);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(replay.data.messages.at(-1), reply);
   assert.equal(requests.length, 2);
+  if (outcome === "found") {
+    await query("UPDATE media_retrieval_profiles SET index_state='disabled' WHERE user_id=?", [fixture.userId]);
+    assert.equal((await get(`/api/threads/${fixture.threadId}/messages/${reply.id}/media-results`)).status, 403);
+  }
+});
+
+for (const deleted of [false, true]) integration(`worker recovery ${deleted ? "never recreates a deleted" : "settles the original"} album reply`, async () => {
+  await query("DELETE FROM agent_workspace_submissions WHERE user_id = ANY(?::text[])", [owners]);
+  await query("DELETE FROM agent_workspaces WHERE user_id = ANY(?::text[])", [owners]);
+  fixture = await makeOwner("album-manager");
+  runtime = async options => {
+    await options.beforeModelCall();
+    return modelResult({ type: "workspace", capability: "media.select" });
+  };
+  const input = body("找蓝天白云的图片");
+  const submitted = await send(input);
+  assert.equal(submitted.status, 201, JSON.stringify(submitted));
+  const pending = submitted.data.messages.at(-1);
+  const messagesPath = `/api/threads/${fixture.threadId}/messages`;
+  const claim = await claimWorkspaceNode();
+  assert.equal(claim.workspace.userId, fixture.userId);
+  await reserveWorkspaceModelCall({ nodeId: claim.node.id, claimToken: claim.node.claimToken });
+  if (deleted) {
+    const deletion = await fetch(`${origin}${messagesPath}/${pending.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${fixture.token}` } });
+    assert.equal(deletion.status, 200);
+  }
+  await query("UPDATE agent_workspace_nodes SET lease_until=clock_timestamp()-INTERVAL '1 second' WHERE id=?", [claim.node.id]);
+  assert.equal(await recoverInterruptedWorkspaceNodes(), 1);
+  assert.equal(await claimWorkspaceNode(), null);
+  const refreshed = await get(messagesPath);
+  const recovered = refreshed.data.find(message => message.id === pending.id);
+  if (deleted) {
+    assert.equal(recovered, undefined);
+    assert.equal((await get(`${messagesPath}/${pending.id}/media-results`)).status, 404);
+  } else {
+    assert.deepEqual(recovered.metadata.albumAssistant, { outcome: "error" });
+    assert.match(recovered.content, /中断/);
+  }
+  const [node] = await query("SELECT model_receipts FROM agent_workspace_nodes WHERE id=?", [claim.node.id]);
+  assert.deepEqual(node.model_receipts.map(receipt => receipt.status), ["unknown"]);
+  assert.equal((await send(input)).status, 200);
+  assert.equal(invocations, 1);
 });
 
 integration("a received but unusable album Responses dispatch persists usage without replay or delivery", async t => {
@@ -585,14 +718,67 @@ integration("album stream interruption captures phase and HTTP status without re
   const failed = await send(input);
   assert.equal(failed.status, 503);
   assert.equal(code(failed), "SPECIALIST_MESSAGE_FAILED");
+  assert.equal(failed.error.message, "Internal Server Error");
   assert.doesNotMatch(JSON.stringify(failed), /unexposed private socket detail|UND_ERR_SOCKET/);
-  assert.equal(code(await send(input)), "SPECIALIST_MESSAGE_FAILED");
+  const replay = await send(input);
+  assert.equal(replay.status, 503);
+  assert.equal(code(replay), "SPECIALIST_MESSAGE_FAILED");
+  assert.equal(replay.error.message, failed.error.message);
   assert.equal(providerCalls, 1);
   assert.equal((await workspaces()).length, 0);
   assert.equal(logs.mock.calls.length, 1);
   assert.deepEqual(JSON.parse(logs.mock.calls[0].arguments[0]), {
     type: "album_specialist_dispatch_failed", stage: "model", cause: "responses_transport_failed", upstreamStatus: 200,
     terminal: null, transport: { phase: "stream-read", code: "UND_ERR_SOCKET" },
+    servedModelMatched: false, tokenUsagePresent: false,
+  });
+});
+
+integration("album request timeout before response headers returns one safe failed receipt without redispatch", async t => {
+  fixture = await makeOwner("album-manager");
+  await query("INSERT INTO media_retrieval_profiles(user_id,index_state,consent_version,consent_granted_at) VALUES (?,'enabled','media-retrieval-consent-v1',clock_timestamp())", [fixture.userId]);
+  const previousModel = config.newApi;
+  config.newApi = { ...previousModel, baseUrl: "https://scoped-qa.invalid/v1", apiKey: "test-only", albumModel, timeoutMs: 1000 };
+  t.after(() => { config.newApi = previousModel; });
+  runtime = runAgent;
+  const localFetch = globalThis.fetch;
+  let providerCalls = 0;
+  const logs = t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (new URL(url).origin === origin) return localFetch(url, options);
+    assert.equal(url, "https://scoped-qa.invalid/v1/responses");
+    providerCalls++;
+    const cause = Object.assign(new Error("unexposed private gateway detail"), { code: "ETIMEDOUT" });
+    throw new TypeError("fetch failed", { cause });
+  });
+
+  const input = body("查找蓝天照片");
+  const failed = await send(input);
+  const replay = await send(input);
+  const expectedMessage = "相册助手等待 AI 服务响应超时，未创建检索任务。原消息已保留，可刷新会话查看。";
+  for (const result of [failed, replay]) {
+    assert.equal(result.status, 503);
+    assert.equal(result.error.message, expectedMessage);
+    assert.deepEqual(result.error.details, { code: "ALBUM_MODEL_REQUEST_TIMEOUT" });
+    assert.doesNotMatch(JSON.stringify(result), /unexposed private gateway detail|ETIMEDOUT/);
+  }
+  assert.equal(providerCalls, 1);
+  const inputs = await inputRows();
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].client_message_id, input.clientMessageId);
+  assert.equal(inputs[0].metadata.specialistMessage.state, "failed");
+  assert.deepEqual(inputs[0].metadata.specialistMessage.failure, {
+    status: 503, code: "ALBUM_MODEL_REQUEST_TIMEOUT", message: expectedMessage,
+  });
+  const runs = await query("SELECT input_message_id,status,error_message,token_total FROM agent_runs WHERE user_id=? AND agent_id='album-manager'", [fixture.userId]);
+  assert.deepEqual(runs, [{
+    input_message_id: inputs[0].id, status: "error", error_message: "ALBUM_MODEL_REQUEST_TIMEOUT", token_total: null,
+  }]);
+  assert.equal((await workspaces()).length, 0);
+  assert.equal(logs.mock.calls.length, 1);
+  assert.deepEqual(JSON.parse(logs.mock.calls[0].arguments[0]), {
+    type: "album_specialist_dispatch_failed", stage: "model", cause: "responses_transport_failed", upstreamStatus: null,
+    terminal: null, transport: { phase: "request", code: "ETIMEDOUT" },
     servedModelMatched: false, tokenUsagePresent: false,
   });
 });

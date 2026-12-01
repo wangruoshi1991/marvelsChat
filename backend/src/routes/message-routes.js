@@ -11,6 +11,7 @@ import {
   requireAIClientContract,
   requireAgentWorkspaceContract,
   requireUIPreferencesContract,
+  requestsAlbumChatDelivery,
 } from "../ai-client-contract.js";
 import { createRateLimitMiddleware } from "../rate-limit-service.js";
 import { query, withTransaction } from "../db.js";
@@ -23,7 +24,7 @@ import {
 } from "../ai-agent-access.js";
 import { readAIChatImage, resolveAIContextReferences } from "../ai-context.js";
 import { getAITask } from "../ai-task-repository.js";
-import { submitAgentWorkspace } from "../agent-workspace-service.js";
+import { getAlbumChatMediaArtifact, submitAgentWorkspace } from "../agent-workspace-service.js";
 import { createWorkspaceDiscussionService } from "../workspace-discussion-service.js";
 import { readContributionDiscussion } from "../contribution-discussion-reader.js";
 import { createSpecialistMessageService } from "../specialist-message-service.js";
@@ -162,9 +163,8 @@ function assertMatchingPeerMirror(message, fingerprint, senderUserId) {
   }
 }
 
-// Result references are re-authorized at read time. The message metadata only
-// contains run IDs, so an old message cannot be used to bypass owner, consent,
-// Agent-scope, recall, or current-index checks.
+// Recheck access to the current message, Agent, consent epoch and assets. New
+// chat deliveries also bind the result to the workspace's verified asset set.
 export async function getAuthorizedMediaResults({
   userId,
   threadId,
@@ -174,11 +174,14 @@ export async function getAuthorizedMediaResults({
   retrievalRepository = mediaRetrievalRepository,
   listAssets = listStationMediaAssetsByIdsForUser,
   loadAgent = getAgent,
+  getChatMediaArtifact = getAlbumChatMediaArtifact,
 }) {
   const message = await getMessage({ userId, threadId, messageId });
-  if (!message || message.senderType !== "agent" || message.recalledAt) {
+  if (!message || message.senderType !== "agent" || message.deletedAt || message.recalledAt) {
     throw new HttpError(404, "Message not found");
   }
+  const delivery = message.metadata?.albumAssistant;
+  if (delivery?.workspaceId && delivery.outcome !== "found") return [];
   const access = await queryFn(
     "SELECT enabled, granted_scopes FROM user_agents WHERE user_id = ? AND agent_id = 'album-manager'",
     [userId],
@@ -200,7 +203,10 @@ export async function getAuthorizedMediaResults({
     );
   }
   await assertAgentProductEntitlement({ userId, agent, queryFn });
-  const runIds = message.metadata?.albumAssistant?.retrievalRunIds || [];
+  const artifact = delivery?.workspaceId
+    ? await getChatMediaArtifact({ userId, threadId, workspaceId: delivery.workspaceId })
+    : null;
+  const runIds = artifact?.retrievalRunIds ?? delivery?.retrievalRunIds ?? [];
   const responses = await Promise.all(
     runIds.slice(0, 1).map((agentRunId) =>
       retrievalRepository.getMediaRetrievalSearchResponse({
@@ -209,7 +215,12 @@ export async function getAuthorizedMediaResults({
       }),
     ),
   );
-  const results = responses.flatMap((response) => response?.results || []);
+  const allowedAssets = artifact && new Map(artifact.assets.map(asset => [asset.id, asset]));
+  const results = responses.flatMap((response) => response?.results || []).filter(result => {
+    if (!allowedAssets) return true;
+    const match = allowedAssets.get(result.mediaAssetId);
+    return match?.kind === result.kind && match.matchedFrameTimestampMs === result.matchedFrameTimestampMs;
+  });
   const assets = await listAssets({
     userId,
     mediaAssetIds: results.map((result) => result.mediaAssetId),
@@ -268,7 +279,7 @@ export function registerMessageRoutes(
         messageId: req.params.messageId,
         retrievalRepository,
       });
-      res.json({ data });
+      res.set("Cache-Control", "private, no-store").json({ data });
     }),
   );
 
@@ -309,6 +320,7 @@ export function registerMessageRoutes(
         : (await listMessagesForThreads(req.user.id, [req.params.threadId]))[
             req.params.threadId
           ] || [];
+      if (thread.agentId === "album-manager") res.set("Cache-Control", "private, no-store");
       res.json({ data: messages.map(publicMessage) });
     }),
   );
@@ -707,6 +719,7 @@ export function registerMessageRoutes(
           userId: req.user.id,
           threadId: thread.id,
           body,
+          albumChatDelivery: thread.agentId === "album-manager" && requestsAlbumChatDelivery(req),
         });
         // An older server may have admitted this key before the cutover. Its
         // durable target wins; never create a second album or workspace task.

@@ -389,6 +389,15 @@ export function useMessageActions({
         if (isButler || isProfessional) assertAgentWorkspaceContract(token);
         else if (thread?.agentId || submittedReferences.length)
           assertAIContract(token);
+        const messageOptions: [
+          mentions?: GroupMentionInput[],
+          albumChat?: boolean,
+        ] =
+          thread?.agentId === 'album-manager' && !submittedWorkspace
+            ? [undefined, true]
+            : submittedMentions?.length
+            ? [submittedMentions]
+            : [];
         const response = await apiClient.sendMessage(
           threadId,
           submittedContent,
@@ -410,7 +419,7 @@ export function useMessageActions({
           submittedPreview,
           submittedAttachmentIds.length ? submittedAttachmentIds : undefined,
           submittedStickerId,
-          ...(submittedMentions?.length ? ([submittedMentions] as const) : []),
+          ...messageOptions,
         );
         const incoming = response.messages.map(mapMessage);
         setThreads(current =>
@@ -483,7 +492,7 @@ export function useMessageActions({
 
   const refreshThreadMessages = useCallback(
     (threadId: string) => {
-      if (!token) return Promise.resolve();
+      if (!token || !isCurrentSession()) return Promise.resolve();
       const key = `${token}:${threadId}`;
       const running = refreshes.current.get(key);
       if (running) return running;
@@ -497,6 +506,7 @@ export function useMessageActions({
         bounded
           ? loadConversationHistory(threadId).then(() => undefined)
           : apiClient.messages(threadId, token).then(messages => {
+              if (!isCurrentSession()) return;
               setThreads(current =>
                 sortThreadsByActivity(
                   current.map(item =>
@@ -514,7 +524,13 @@ export function useMessageActions({
       refreshes.current.set(key, refresh);
       return refresh;
     },
-    [chatHistoryPaginationEnabled, loadConversationHistory, setThreads, token],
+    [
+      chatHistoryPaginationEnabled,
+      isCurrentSession,
+      loadConversationHistory,
+      setThreads,
+      token,
+    ],
   );
 
   const recallMessage = useCallback(

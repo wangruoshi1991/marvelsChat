@@ -27,16 +27,19 @@ export {
   resolveAIAssistTargetAtPoint,
 } from './assistLayout';
 export type { AIAssistTargetLayout } from './assistLayout';
+export const aiAssistLongPressDelayMs = 420;
+export const aiAssistMenuActionName = 'show-menu';
+
 export type AIAssistGestureHandle = {
   measureInWindow: (callback: (frame: SurfaceFrame | null) => void) => void;
-  activateAt: (point?: AIAssistPoint, target?: GestureTarget) => void;
-  openAt: (point: AIAssistPoint, target?: GestureTarget) => void;
+  activateAt: (point?: AIAssistPoint, target?: AIAssistGestureTarget) => void;
+  openAt: (point: AIAssistPoint, target?: AIAssistGestureTarget) => void;
   moveTo: (point: AIAssistPoint) => void;
   releaseAt: (point: AIAssistPoint) => void;
   cancel: () => void;
 };
 type SurfaceFrame = AIAssistPoint & { width: number; height: number };
-type GestureTarget = {
+export type AIAssistGestureTarget = {
   actions?: AIAssistAction[];
   object?: AIAssistObjectReference;
   measureInWindow?: AIAssistGestureHandle['measureInWindow'];
@@ -121,7 +124,7 @@ export const AIAssistGestureSurface = forwardRef<
     [],
   );
   const openAt = useCallback(
-    (point: AIAssistPoint, target?: GestureTarget) =>
+    (point: AIAssistPoint, target?: AIAssistGestureTarget) =>
       open({
         object: target?.object ?? object,
         actions: target?.actions ?? actions,
@@ -133,7 +136,7 @@ export const AIAssistGestureSurface = forwardRef<
     [actions, keepOpenOnStationaryRelease, object, open, sourceId],
   );
   const activateAt = useCallback(
-    (point?: AIAssistPoint, target?: GestureTarget) => {
+    (point?: AIAssistPoint, target?: AIAssistGestureTarget) => {
       const revision = ++revisionRef.current;
       const generation = getGeneration();
       bridgeGestureRef.current = { revision };
@@ -273,15 +276,15 @@ export const AIAssistGestureSurface = forwardRef<
       }
       accessibilityHint={accessibilityHint || '长按查看内容操作'}
       accessibilityActions={[
-        { name: 'show-menu', label: contextMenuLabel || '内容操作' },
+        { name: aiAssistMenuActionName, label: contextMenuLabel || '内容操作' },
         ...(extraAccessibilityActions ?? []),
       ]}
       onAccessibilityAction={event => {
         const { actionName } = event.nativeEvent;
-        if (actionName === 'show-menu') activateAt();
+        if (actionName === aiAssistMenuActionName) activateAt();
         else onExtraAccessibilityAction?.(actionName);
       }}
-      delayLongPress={420}
+      delayLongPress={aiAssistLongPressDelayMs}
       onPress={onPress}
       onLongPress={event => {
         openAt({

@@ -18,7 +18,12 @@ export type APIErrorEnvelope = {
   };
 };
 
-export type ChatLocation = { latitude: number; longitude: number };
+export type ChatLocationDetails = { label?: string; address?: string };
+
+export type ChatLocation = ChatLocationDetails & {
+  latitude: number;
+  longitude: number;
+};
 
 type ChatAttachmentBase = {
   id: string;
@@ -255,6 +260,8 @@ export type GroupMentionInput = {
   end: number;
 };
 
+export type AlbumAssistantOutcome = 'pending' | 'found' | 'empty' | 'error';
+
 export type MessageDTO = {
   id: string;
   threadId: string;
@@ -276,6 +283,7 @@ export type MessageDTO = {
     contentPreviewContext?: import('./chatContentPreview').ContentPreviewContext;
     contextRefs?: AIContextReference[];
     agentWorkspace?: { id: string };
+    albumAssistant?: { outcome: AlbumAssistantOutcome };
     agentDispatch?: {
       version: 1;
       kind: 'reply' | 'clarify' | 'workspace' | 'content_preview';
@@ -860,10 +868,12 @@ export type BootstrapDTO = {
     uiPreferences?: number;
     comicRenders?: number;
     chatContent?: number;
+    albumChat?: number;
   };
   chatMessageText?: ChatMessageTextAvailabilityDTO;
   chatVideoEnabled?: boolean;
   chatLocationEnabled?: boolean;
+  chatOriginalImageEnabled?: boolean;
   chatImageAIEnabled?: boolean;
   chatBatchDeleteEnabled?: boolean;
   chatMergedForwardEnabled?: boolean;
@@ -879,6 +889,7 @@ export type BootstrapDTO = {
   chatGroupAnnouncementReadEnabled?: boolean;
   chatHistoryPaginationEnabled?: boolean;
   chatHistoryFiltersEnabled?: boolean;
+  chatImageHistoryEnabled?: boolean;
   chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
@@ -914,6 +925,7 @@ export type AppSyncDTO = {
   chatMessageText?: ChatMessageTextAvailabilityDTO;
   chatVideoEnabled?: boolean;
   chatLocationEnabled?: boolean;
+  chatOriginalImageEnabled?: boolean;
   chatImageAIEnabled?: boolean;
   chatBatchDeleteEnabled?: boolean;
   chatMergedForwardEnabled?: boolean;
@@ -929,6 +941,7 @@ export type AppSyncDTO = {
   chatGroupAnnouncementReadEnabled?: boolean;
   chatHistoryPaginationEnabled?: boolean;
   chatHistoryFiltersEnabled?: boolean;
+  chatImageHistoryEnabled?: boolean;
   chatTypingEnabled?: boolean;
   chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
   chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;

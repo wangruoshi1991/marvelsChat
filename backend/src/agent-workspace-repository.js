@@ -231,13 +231,63 @@ export async function readActiveWorkspaceClaim(connection, { nodeId, claimToken 
   return { workspace: workspaceRecord(row, await readNodes(connection, row.id)), node: nodeRecord(node) };
 }
 
-export async function readOwnedWorkspaceRecord(connection, { userId, workspaceId }) {
+export async function readOwnedWorkspaceRecord(connection, { userId, workspaceId, albumChatDelivery = false }) {
   id.parse(userId); id.parse(workspaceId);
-  const [row] = await connection.query(`SELECT ${rowFields} FROM agent_workspaces WHERE id = ? AND user_id = ? FOR SHARE`, [workspaceId, userId]);
+  const [row] = await connection.query(`SELECT ${rowFields} FROM agent_workspaces
+    WHERE id = ? AND user_id = ? AND ((input->'albumChatDelivery') IS NOT DISTINCT FROM 'true'::jsonb) = ? FOR SHARE`,
+  [workspaceId, userId, albumChatDelivery]);
   if (!row) throw missing();
   await refreshLockedRounds(connection, [row]);
   const nodes = await connection.query("SELECT * FROM agent_workspace_nodes WHERE workspace_id = ? ORDER BY created_at, id FOR SHARE", [workspaceId]);
   return workspaceRecord(row, nodes);
+}
+
+const albumChatReplies = {
+  WORKSPACE_MEDIA_LIBRARY_EMPTY: ["还没有可查找的已上传素材。", "There is no uploaded media to search yet."],
+  WORKSPACE_MEDIA_NOT_FOUND: ["这次没有找到匹配的素材。", "I didn’t find any matching media."],
+  WORKSPACE_MEDIA_CONSENT_REQUIRED: ["请先在相册中启用 AI 检索，再发消息查找素材。", "Enable AI search in Albums before asking me to look for media."],
+  WORKSPACE_MEDIA_INDEX_PENDING: ["素材还在建立索引，处理完成后可以再查找。", "The media is still being indexed. You can search again after indexing finishes."],
+  WORKSPACE_MEDIA_INDEX_UNAVAILABLE: ["目前没有可检索的素材，请在相册中查看索引状态。", "No media is searchable right now. Check the indexing status in Albums."],
+  WORKSPACE_MEDIA_QUERY_TOO_LONG: ["检索描述太长了，请缩短后再发一次。", "The search description is too long. Send a shorter one."],
+  WORKSPACE_ACCESS_REVOKED: ["相册授权已变化，请在相册中确认授权。", "Album access changed. Check your permissions in Albums."],
+  AI_CONTEXT_CHANGED: ["所选相册已变化，请重新选择后再查找。", "The selected albums changed. Select them again to search."],
+  AI_CONTEXT_NOT_FOUND: ["所选相册已不可访问，请重新选择后再查找。", "The selected albums are unavailable. Select them again to search."],
+  WORKSPACE_ORIGIN_CHANGED: ["原检索消息已撤回或删除，本次查找已结束。", "The original request was removed, so the search ended."],
+  WORKSPACE_MEDIA_CHANGED: ["相关素材已变化或无法访问，请检查相册。", "The media changed or became unavailable. Check your albums."],
+  WORKSPACE_INTERRUPTED: ["这次检索中断，结果无法确认。", "The search was interrupted and its result couldn’t be confirmed."],
+  WORKSPACE_MODEL_RESULT_UNKNOWN: ["这次检索结果无法确认。", "I couldn’t confirm the result of this search."],
+  AI_PROVIDER_RESULT_UNKNOWN: ["这次检索结果无法确认。", "I couldn’t confirm the result of this search."],
+  WORKSPACE_DEADLINE_EXCEEDED: ["这次检索超时，暂无结果。", "The search timed out before returning results."],
+};
+
+export async function publishAlbumChatReply(connection, row) {
+  if (row.input?.albumChatDelivery !== true || !["succeeded", "failed", "interrupted", "cancelled"].includes(row.status)) return;
+  const artifact = row.result?.artifact;
+  const found = row.status === "succeeded" && artifact?.kind === "media_selection";
+  const code = row.error?.code;
+  const outcome = found ? "found" : ["WORKSPACE_MEDIA_LIBRARY_EMPTY", "WORKSPACE_MEDIA_NOT_FOUND"].includes(code) ? "empty" : "error";
+  const [zh, en] = found ? ["找到了匹配的素材。", "I found matching media."]
+    : row.status === "cancelled" ? ["这次素材查找已取消。", "The media search was cancelled."]
+      : albumChatReplies[code] ?? ["这次没有完成素材检索，请稍后再试。", "I couldn’t complete the media search. Try again later."];
+  const metadata = { outcome, workspaceId: row.id };
+  // Publish only to the original pending reply. A clear or recall can remove
+  // the reply while the worker runs, and completing a search must never revive it.
+  await connection.query(`WITH delivered AS (
+    UPDATE chat_messages AS output
+    SET content = CASE WHEN output.metadata->'albumAssistant'->>'language' = 'en' THEN ? ELSE ? END,
+      metadata = jsonb_set(output.metadata, '{albumAssistant}', ?::jsonb)
+    FROM agent_runs AS run
+    WHERE run.input_message_id = ? AND run.user_id = ? AND run.thread_id = ?
+      AND run.run_type = 'chat' AND run.agent_id = 'album-manager'
+      AND output.id = run.output_message_id AND output.thread_id = run.thread_id AND output.user_id = run.user_id
+      AND output.sender_type = 'agent' AND output.deleted_at IS NULL AND output.recalled_at IS NULL
+      AND output.metadata->'albumAssistant'->>'outcome' = 'pending'
+      AND output.metadata->'albumAssistant'->>'workspaceId' = ?
+    RETURNING output.thread_id, output.user_id
+  )
+  UPDATE chat_threads AS thread SET updated_at = clock_timestamp()
+  FROM delivered WHERE thread.id = delivered.thread_id AND thread.user_id = delivered.user_id`,
+  [en, zh, json(metadata), row.origin.inputMessageId, row.user_id, row.origin.threadId, row.id]);
 }
 
 async function bumpWorkspace(connection, workspaceId) {
@@ -458,13 +508,15 @@ async function protectFileDeliveries(connection, userId, rows, nodes) {
 export function createAgentWorkspaceRepository({ query: runQuery = query, withTransaction: transaction = withTransaction } = {}) {
   const getAgentWorkspace = async ({ userId, workspaceId }) => transaction(async connection => {
     id.parse(userId); id.parse(workspaceId);
-    const rows = await connection.query(`SELECT ${rowFields} FROM agent_workspaces WHERE id = ? AND user_id = ? FOR SHARE`, [workspaceId, userId]);
+    const rows = await connection.query(`SELECT ${rowFields} FROM agent_workspaces WHERE id = ? AND user_id = ?
+      AND input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb FOR SHARE`, [workspaceId, userId]);
     await refreshLockedRounds(connection, rows);
     return rows[0] ? (await protectFileDeliveries(connection, userId, rows, await readNodes(connection, workspaceId)))[0] : null;
   });
   const listAgentWorkspaces = async ({ userId, limit = 30 }) => transaction(async connection => {
     id.parse(userId); z.number().int().min(1).max(100).parse(limit);
-    const rows = await connection.query(`SELECT ${rowFields} FROM agent_workspaces WHERE user_id = ? ORDER BY updated_at DESC,id DESC LIMIT ? FOR SHARE`, [userId, limit]);
+    const rows = await connection.query(`SELECT ${rowFields} FROM agent_workspaces WHERE user_id = ?
+      AND input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb ORDER BY updated_at DESC,id DESC LIMIT ? FOR SHARE`, [userId, limit]);
     if (!rows.length) return [];
     await refreshLockedRounds(connection, rows);
     const nodes = await connection.query("SELECT * FROM agent_workspace_nodes WHERE user_id = ? AND workspace_id = ANY(?::text[]) ORDER BY created_at,id", [userId, rows.map(row => row.id)]);
@@ -549,6 +601,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
         if (!remaining.length) row = (await connection.query(`UPDATE agent_workspaces SET status = 'cancelled',question = NULL,approval = NULL WHERE id = ? RETURNING ${rowFields}`, [row.id]))[0];
       }
       row = await bumpWorkspace(connection, row.id);
+      await publishAlbumChatReply(connection, row);
       return workspaceDTO(row, await readNodes(connection, row.id));
     }
     if (new Date(row.deadline_at) <= new Date(row.database_now)) throw conflict("WORKSPACE_DEADLINE_EXCEEDED", expiredError.message);
@@ -569,6 +622,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
     if (new Date(node.lease_until) <= new Date(clock.now)) throw conflict("WORKSPACE_LEASE_LOST", "Workspace step lease expired before completion.");
     if (new Date(row.deadline_at) <= new Date(clock.now)) throw conflict("WORKSPACE_DEADLINE_EXCEEDED", expiredError.message);
     row = await applyPatch(connection, row, patch, node.lease_until);
+    await publishAlbumChatReply(connection, row);
     return workspaceDTO(row, await readNodes(connection, row.id));
   });
   const failWorkspaceNode = async ({ nodeId, claimToken, error, interrupted = false }) => transaction(async connection => {
@@ -592,6 +646,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
         revision = revision + 1,updated_at = clock_timestamp() WHERE id = ? RETURNING ${rowFields}`,
       [interrupted ? "interrupted" : "failed", json(error), row.id]))[0];
     } else row = await bumpWorkspace(connection, row.id);
+    await publishAlbumChatReply(connection, row);
     return workspaceDTO(row, await readNodes(connection, row.id));
   });
   const recoverInterruptedWorkspaceNodes = async () => transaction(async connection => {
@@ -616,6 +671,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
       const workspaceError = activeStates.includes(row.status) || row.status === "cancelling" ? error : row.error || error;
       await connection.query(`UPDATE agent_workspaces SET status = ?,error = ?::jsonb,question = NULL,approval = NULL,
         revision = revision + 1,updated_at = clock_timestamp() WHERE id = ?`, [status, json(workspaceError), row.id]);
+      await publishAlbumChatReply(connection, { ...row, status, error: workspaceError });
     }
     return recovered;
   });
@@ -638,6 +694,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
     const decisionHash = crypto.createHash("sha256").update(json({ operation, approvalId: approvalId ?? null, text: text ?? null })).digest("hex");
     return transaction(async connection => {
       let row = await lockWorkspace(connection, workspaceId, userId);
+      if (row.input?.albumChatDelivery === true) throw missing();
       if (operation === "continue") {
         const requestHash = crypto.createHash("sha256").update(json({ revision, text })).digest("hex");
         const [previous] = await connection.query(`SELECT request_hash FROM agent_workspace_continuations

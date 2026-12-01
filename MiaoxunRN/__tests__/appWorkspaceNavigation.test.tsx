@@ -44,6 +44,7 @@ import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import * as chatVoiceAudio from '../src/services/chatVoiceAudio';
+import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 
@@ -277,6 +278,101 @@ test('comic chat exposes read-only history instead of a separate creation form',
   expect(renderer.root.findByType(MyComicsScreen)).toBeDefined();
   await act(async () => renderer.unmount());
 });
+
+test.each(['attach', 'cancel', 'fail', 'stale'] as const)(
+  'Agent chat camera respects the draft and temp file on %s',
+  async outcome => {
+    const previous = mockSession;
+    const thread: ChatThread = {
+      id: 'agent-camera-thread',
+      title: '妙讯管家',
+      avatarText: '管',
+      kind: 'agent',
+      agentId: 'miaoxun-butler',
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    };
+    const photo: stationMediaPicker.PickedStationMedia = {
+      chatCameraKey: 'native-capture',
+      kind: 'image',
+      uri: 'file:///tmp/capture.jpg',
+      originalFilename: 'capture.jpg',
+      mimeType: 'image/jpeg',
+      byteSize: 128,
+      width: 16,
+      height: 16,
+    };
+    let finishCapture!: (
+      result: stationMediaPicker.PickedStationMedia | null,
+    ) => void;
+    const camera = jest
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
+      .mockReturnValue(new Promise(resolve => (finishCapture = resolve)));
+    const release = jest
+      .spyOn(stationMediaPicker, 'releaseChatCameraPhoto')
+      .mockResolvedValue(undefined);
+    const createStationMediaAsset = jest.fn().mockImplementation(async () => {
+      if (outcome === 'fail') throw new Error('上传测试失败');
+      return {
+        id: 'camera-station-asset',
+        originalFilename: photo.originalFilename,
+      };
+    });
+    mockSession = {
+      ...previous,
+      threads: [thread],
+      sendMessage: jest.fn(async () => true),
+      createStationMediaAsset,
+    } as typeof mockSession;
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+      );
+      const chat = () => renderer.root.findByType(ChatScreen);
+      const composer = () => chat().findByType(ChatComposer);
+      await act(async () => composer().props.onChangeDraft('保留给管家的问题'));
+      await act(async () => composer().props.onComposerTool('拍摄'));
+      expect(camera).toHaveBeenCalledWith('zh', false);
+      expect(createStationMediaAsset).not.toHaveBeenCalled();
+      if (outcome === 'stale') await act(async () => chat().props.onBack());
+      await act(async () => finishCapture(outcome === 'cancel' ? null : photo));
+      const didUpload = outcome === 'attach' || outcome === 'fail';
+      expect(createStationMediaAsset).toHaveBeenCalledTimes(didUpload ? 1 : 0);
+      if (didUpload) {
+        expect(createStationMediaAsset).toHaveBeenCalledWith(
+          expect.objectContaining({ localMedia: photo }),
+        );
+      }
+      if (outcome === 'cancel') expect(release).not.toHaveBeenCalled();
+      else expect(release).toHaveBeenCalledWith(photo.chatCameraKey);
+      expect(mockSession.sendMessage).not.toHaveBeenCalled();
+      if (outcome !== 'stale') {
+        expect(composer().props.draft).toBe('保留给管家的问题');
+        expect(composer().props.contextRefs).toEqual(
+          outcome === 'attach'
+            ? [
+                {
+                  kind: 'station-photo',
+                  id: 'camera-station-asset',
+                  title: photo.originalFilename,
+                },
+              ]
+            : [],
+        );
+      }
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
 
 test('a standalone Agent draft stays with its account and outside the contribution view', async () => {
   const previous = mockSession;

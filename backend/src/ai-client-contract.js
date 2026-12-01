@@ -1,11 +1,28 @@
 import { HttpError } from "./http-error.js";
 
-export const aiClientContracts = Object.freeze({ aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1 });
+export const aiClientContracts = Object.freeze({ aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1 });
 export const aiContractHeader = "X-Miaoxun-AI-Contract";
 export const siteDocumentContractHeader = "X-Miaoxun-Site-Document";
 export const agentWorkspaceContractHeader = "X-Miaoxun-Agent-Workspace";
 export const uiPreferencesContractHeader = "X-Miaoxun-UI-Preferences";
 export const workspaceContributionsContractHeader = "X-Miaoxun-Workspace-Contributions";
+export const albumChatContractHeader = "X-Miaoxun-Album-Chat";
+export const albumModelRequestTimeout = Object.freeze({
+  status: 503,
+  code: "ALBUM_MODEL_REQUEST_TIMEOUT",
+  message: "相册助手等待 AI 服务响应超时，未创建检索任务。原消息已保留，可刷新会话查看。",
+});
+
+export function requestsAlbumChatDelivery(req) {
+  const value = req.get(albumChatContractHeader);
+  if (value === undefined) return false;
+  if (value !== String(aiClientContracts.albumChat)) {
+    throw new HttpError(426, "当前客户端不支持此相册对话版本，请更新应用。", {
+      code: "ALBUM_CHAT_CLIENT_UPDATE_REQUIRED", requiredContract: aiClientContracts.albumChat,
+    });
+  }
+  return true;
+}
 
 export function requireWorkspaceContributionsContract(req, _res, next) {
   if (!["2", "3", "4"].includes(req.get(workspaceContributionsContractHeader))) {

@@ -6,6 +6,8 @@ import {
   albumAssistantConsentRequirement,
   albumAssistantDisclosure,
 } from '../src/features/station/albumAssistantAuthorization';
+import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
+import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { AlbumAssistantResults } from '../src/features/messages/AlbumAssistantResults';
 import { AlbumAssistantStatus } from '../src/features/messages/AlbumAssistantStatus';
 import { RetrievalResultCard } from '../src/features/media-retrieval/RetrievalResultCard';
@@ -74,7 +76,7 @@ test('first use returns a requirement without prompting or writing', async () =>
 test('cloud analysis disclosure includes all uploaded media, independent phone permission, and revocation', () => {
   const disclosure = albumAssistantDisclosure('zh');
   expect(disclosure).toContain('云端 AI 分析');
-  expect(disclosure).toContain('不只限于本次选中的相册');
+  expect(disclosure).toContain('当前账号下的全部已上传素材');
   expect(disclosure).toContain('手机相册访问权限独立');
   expect(disclosure).toContain('撤回授权并清理索引，原素材保留');
 });
@@ -399,3 +401,55 @@ test.each(['resolve', 'reject'])(
     await act(async () => renderer.unmount());
   },
 );
+
+test('inline photo opens the tapped result in the authenticated swipeable gallery', async () => {
+  const photo = (id: string) => ({
+    ...hit,
+    mediaAssetId: id,
+    kind: 'image',
+    matchedFrameTimestampMs: null,
+    summary: id,
+  });
+  jest.mocked(request).mockResolvedValue([photo('first'), hit, photo('last')]);
+  jest.mocked(stationContentApi.stationMediaAsset).mockResolvedValue({
+    id: 'last',
+    kind: 'image',
+    status: 'uploaded',
+  } as never);
+  let renderer!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <AlbumAssistantResults
+        token="owner"
+        threadId="thread"
+        messageId="message"
+        palette={palettes.light}
+        language="zh"
+      />,
+    );
+  });
+  const last = renderer.root.findAllByType(RetrievalResultCard)[2];
+  expect(last.props.inline).toBe(true);
+  await act(async () => last.props.onPress());
+  expect(stationContentApi.stationMediaAsset).toHaveBeenCalledWith(
+    'owner',
+    'last',
+  );
+  expect(renderer.root.findByType(StationPhotoViewer).props.initialId).toBe(
+    'last',
+  );
+  const viewer = () => renderer.root.findByType(ChatAttachmentViewer);
+  expect(viewer().props.index).toBe(1);
+  expect(
+    viewer().props.images.map((image: { id: string }) => image.id),
+  ).toEqual(['first', 'last']);
+  expect(viewer().props.sourceFor(viewer().props.images[0])).toMatchObject({
+    uri: expect.stringContaining('/api/station/media-assets/first/file'),
+    headers: { Authorization: 'Bearer owner' },
+  });
+  await act(async () => viewer().props.onSelect(0));
+  expect(viewer().props.index).toBe(0);
+  await act(async () => viewer().props.onClose());
+  expect(renderer.root.findAllByType(StationPhotoViewer)).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});

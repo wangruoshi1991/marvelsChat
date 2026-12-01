@@ -79,7 +79,7 @@ test("incomplete model source coverage rejects without embedding or exact identi
     repository: {
       getMediaRetrievalProfile: async () => ({ indexState: "enabled", consentVersion: "media-retrieval-consent-v1", indexEpoch: 1 }),
       createOrGetMediaRetrievalRun: async () => ({ reused: false, run: { id: "33333333-3333-4333-8333-333333333333", traceId: "a".repeat(32) } }),
-      transitionMediaRetrievalRun: async () => null,
+      transitionMediaRetrievalRun: async ({ agentRunId }) => ({ id: agentRunId }),
       reserveProviderBudget: async () => ({ reserved: true, reservationId: "reservation" }),
       settleProviderBudget: async () => null,
     },

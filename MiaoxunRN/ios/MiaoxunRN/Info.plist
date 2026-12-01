@@ -47,6 +47,8 @@
 	<string>用于语音通话、录制聊天语音消息，以及将语音输入转为文字。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>用于选择照片或视频发送到聊天、添加照片到妙讯小站相册，或选择照片创建3D个人形象。</string>
+	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将你选择保存的聊天图片和漫画图片写入系统相册。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

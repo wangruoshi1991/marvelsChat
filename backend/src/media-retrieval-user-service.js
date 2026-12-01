@@ -458,12 +458,13 @@ export function createMediaRetrievalUserService({
     };
 
     try {
-      await repository.transitionMediaRetrievalRun({
+      const running = await repository.transitionMediaRetrievalRun({
         userId,
         agentRunId: run.id,
         lifecycleStatus: "running",
         eventType: "searching",
       });
+      if (!running) throw new MediaRetrievalServiceError("retrieval_repository_write_failed");
       const parsed = await reserveAndCall({
         repository,
         run,
@@ -565,7 +566,7 @@ export function createMediaRetrievalUserService({
         method,
         results: toPublicResults(rankedResults.slice(0, resultLimit)),
       });
-      await repository.transitionMediaRetrievalRun({
+      const completed = await repository.transitionMediaRetrievalRun({
         userId,
         agentRunId: run.id,
         lifecycleStatus: "succeeded",
@@ -575,6 +576,7 @@ export function createMediaRetrievalUserService({
         assertSearchCurrent: assertClipCandidatesCurrent,
         payload: { searchResponse: response },
       });
+      if (!completed) throw new MediaRetrievalServiceError("retrieval_repository_write_failed");
       terminalRecorded = true;
       return response;
     } catch (error) {

@@ -8,6 +8,8 @@ import {
   uploadChatImage,
   uploadChatVideo,
 } from '../../services/api/chatAttachmentApi';
+import { releaseChatCameraPhoto } from '../../services/stationMediaPicker';
+import { releaseChatAlbumPhoto } from '../../services/chatPhotoLibrary';
 import {
   PickedStationFile,
   releaseStationFile,
@@ -22,6 +24,9 @@ export type ChatAttachmentDraft = {
   byteSize: number;
   localUri?: string;
   photoSource?: '相册' | '拍摄';
+  chatCameraKey?: string;
+  chatAlbumKey?: string;
+  imageMode?: 'original';
   idempotencyKey: string;
   status: 'local' | 'uploading' | 'ready' | 'failed';
   error?: string;
@@ -64,9 +69,12 @@ export function useChatAttachments({
     if (mounted.current) setItems(next);
   }, []);
   const cleanup = React.useCallback(async (draft: ChatAttachmentDraft) => {
-    if (!draft.nativeFile) return true;
     try {
-      await releaseStationFile(draft.nativeFile);
+      if (draft.chatCameraKey)
+        await releaseChatCameraPhoto(draft.chatCameraKey);
+      else if (draft.chatAlbumKey)
+        await releaseChatAlbumPhoto(draft.chatAlbumKey);
+      else if (draft.nativeFile) await releaseStationFile(draft.nativeFile);
       return true;
     } catch (error) {
       const message =
@@ -132,6 +140,9 @@ export function useChatAttachments({
                 filename: draft.filename,
                 mimeType: draft.mimeType,
                 idempotencyKey: draft.idempotencyKey,
+                ...(draft.kind === 'image' && draft.imageMode === 'original'
+                  ? { originalByteSize: draft.byteSize }
+                  : {}),
               })
             : await uploadChatFile({
                 threadId,
@@ -170,6 +181,9 @@ export function useChatAttachments({
         originalFilename: string;
         mimeType: string;
         byteSize: number | null;
+        chatCameraKey?: string;
+        chatAlbumKey?: string;
+        imageMode?: 'original';
       }>,
       source?: ChatAttachmentDraft['photoSource'],
       replacingKey?: string,
@@ -209,6 +223,9 @@ export function useChatAttachments({
         byteSize: item.byteSize ?? 0,
         localUri: item.uri,
         photoSource: source,
+        chatCameraKey: item.chatCameraKey,
+        chatAlbumKey: item.chatAlbumKey,
+        imageMode: item.imageMode,
         idempotencyKey: createIdempotencyKey(),
         status: 'local' as const,
       }));
@@ -219,9 +236,10 @@ export function useChatAttachments({
             )
           : [...itemsRef.current, ...drafts],
       );
+      if (replacement) cleanup(replacement).catch(() => undefined);
       return drafts;
     },
-    [enabled, scope, update],
+    [cleanup, enabled, scope, update],
   );
 
   const uploadSelectedAttachments = React.useCallback(
@@ -330,6 +348,28 @@ export function useChatAttachments({
     },
     [enabled, scope, update],
   );
+  const updateLocation = React.useCallback(
+    (key: string, location: ChatLocation, expected?: ChatLocation) => {
+      if (!mounted.current || scopeRef.current !== scope) return;
+      const draft = itemsRef.current.find(item => item.clientKey === key);
+      if (!draft?.location || draft.status !== 'local') return;
+      if (
+        expected &&
+        (expected.latitude !== draft.location.latitude ||
+          expected.longitude !== draft.location.longitude ||
+          draft.location.label ||
+          draft.location.address)
+      )
+        return;
+      if (!isChatLocation(location)) return;
+      update(
+        itemsRef.current.map(item =>
+          item.clientKey === key ? { ...item, location } : item,
+        ),
+      );
+    },
+    [scope, update],
+  );
   const remove = React.useCallback(
     async (clientKey: string) => {
       if (scopeRef.current !== scope || itemsScopeRef.current !== scope) return;
@@ -368,6 +408,7 @@ export function useChatAttachments({
     uploadSelectedAttachments,
     stageVideo,
     stageLocation,
+    updateLocation,
     stageFile,
     remove,
     removeMany,

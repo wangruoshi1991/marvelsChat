@@ -32,9 +32,12 @@ import {
   voiceCallConflictCopy,
 } from '../../services/voiceCall/voiceCallResources';
 import { textFor } from '../../shared/i18n';
-import { chatLocationCoordinates } from '../../services/chatLocation';
+import type { ChatLocation } from '../../models/api';
+import { profileApi } from '../../services/api/profileApi';
+import { chatLocationDetails } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
 import { ChatPageModal } from './ChatPageModal';
+import { ChatLocationMapPicker } from './ChatLocationMapPicker';
 import { androidKeyboardOverlap } from './keyboardGeometry';
 import type { Language } from '../session/sessionTypes';
 import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
@@ -42,6 +45,8 @@ import type { ChatAttachmentDraft } from './useChatAttachments';
 
 export function ChatAttachmentReview({
   items,
+  locationToken,
+  onLocationChange,
   draft,
   replyName,
   palette,
@@ -61,8 +66,16 @@ export function ChatAttachmentReview({
   onClose,
   onRemove,
   onSend,
+  children,
+  onOverlayBack,
 }: {
   items: ChatAttachmentDraft[];
+  locationToken?: string;
+  onLocationChange?: (
+    key: string,
+    location: ChatLocation,
+    expected?: ChatLocation,
+  ) => void;
   draft: string;
   replyName?: string;
   palette: Palette;
@@ -82,16 +95,94 @@ export function ChatAttachmentReview({
   onClose: () => void;
   onRemove: (key: string) => void;
   onSend: () => void;
+  children?: React.ReactNode;
+  onOverlayBack?: () => void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const locked = busy || choosing;
-  const blocked = locked || !!sendBlockReason || !items.length;
-  const location = items[0]?.location;
+  const locationDraft = items[0]?.kind === 'location' ? items[0] : undefined;
+  const location = locationDraft?.location;
+  const { latitude, longitude } = location ?? {};
+  const originalLocation = useRef<{ key: string; point: ChatLocation }>(null);
+  const locationKey = locationDraft?.clientKey;
+  if (
+    location &&
+    locationKey &&
+    originalLocation.current?.key !== locationKey
+  ) {
+    originalLocation.current = { key: locationKey, point: location };
+  }
+  const isCurrentLocation =
+    latitude === originalLocation.current?.point.latitude &&
+    longitude === originalLocation.current?.point.longitude;
+  const hasPlaceDetails = Boolean(location?.label || location?.address);
+  const locationPointKey =
+    locationKey && `${locationKey}:${latitude}:${longitude}`;
+  const [locationMoving, setLocationMoving] = useState(false);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
+  const [lookup, setLookup] = useState<{
+    key: string;
+    status: 'unavailable';
+  }>();
+  const lookupStatus = hasPlaceDetails
+    ? 'resolved'
+    : lookup && lookup.key === locationPointKey
+    ? lookup.status
+    : 'pending';
+  const blocked =
+    locked ||
+    locationMoving ||
+    !!sendBlockReason ||
+    !items.length ||
+    (!!location && lookupStatus === 'pending');
+  useEffect(() => {
+    if (
+      !locationKey ||
+      !locationPointKey ||
+      latitude === undefined ||
+      longitude === undefined ||
+      hasPlaceDetails ||
+      locationDraft?.status !== 'local'
+    )
+      return;
+    if (!locationToken || !onLocationChange) {
+      setLookup({ key: locationPointKey, status: 'unavailable' });
+      return;
+    }
+    let active = true;
+    const point = { latitude, longitude };
+    profileApi
+      .resolveLocation(locationToken, point)
+      .then(result => {
+        if (!active) return;
+        onLocationChange(
+          locationKey,
+          { ...point, ...chatLocationDetails(point, result) },
+          point,
+        );
+      })
+      .catch(() => {
+        if (active) setLookup({ key: locationPointKey, status: 'unavailable' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    latitude,
+    longitude,
+    hasPlaceDetails,
+    locationDraft?.status,
+    locationKey,
+    locationPointKey,
+    locationToken,
+    lookupAttempt,
+    onLocationChange,
+  ]);
   const reviewFrame = useRef<View>(null);
   const androidKeyboardFrame = useRef<KeyboardMetrics | undefined>(undefined);
   const [androidInset, setAndroidInset] = useState(0);
   useEffect(() => {
-    if (Platform.OS !== 'android' || !photoSelection) return;
+    if (Platform.OS !== 'android' || (!photoSelection && !locationKey)) return;
     let measurement = 0;
     const measure = (metrics: KeyboardMetrics | undefined) => {
       androidKeyboardFrame.current = metrics;
@@ -119,7 +210,7 @@ export function ChatAttachmentReview({
       show.remove();
       hide.remove();
     };
-  }, [photoSelection]);
+  }, [locationKey, photoSelection]);
   const close = () => {
     if (locked) return;
     if (Platform.OS === 'android' && androidKeyboardFrame.current) {
@@ -131,13 +222,15 @@ export function ChatAttachmentReview({
   return (
     <ChatPageModal
       backgroundColor={palette.background}
-      onBack={close}
-      backGestureEnabled={!locked}
+      onBack={onOverlayBack ?? close}
+      backGestureEnabled={!!onOverlayBack || !locked}
       testID="chat-attachment-review"
     >
       <KeyboardAvoidingView
         style={s.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        accessibilityElementsHidden={!!children}
+        importantForAccessibility={children ? 'no-hide-descendants' : 'auto'}
       >
         <View
           ref={reviewFrame}
@@ -174,7 +267,34 @@ export function ChatAttachmentReview({
               {...{ items, palette, t, locked, onRemove, onRetakePhoto }}
             />
           ) : location ? (
-            <ScrollView contentContainerStyle={s.list}>
+            <ScrollView
+              contentContainerStyle={s.list}
+              keyboardShouldPersistTaps="handled"
+              scrollEnabled={!locationMoving}
+            >
+              {locationToken && locationKey && onLocationChange ? (
+                <ChatLocationMapPicker
+                  key={locationKey}
+                  token={locationToken}
+                  location={location}
+                  palette={palette}
+                  language={language}
+                  locked={locked || locationDraft?.status !== 'local'}
+                  onMoving={setLocationMoving}
+                  onSelect={point => {
+                    if (locked || locationDraft?.status !== 'local') return;
+                    if (
+                      point.latitude === location.latitude &&
+                      point.longitude === location.longitude &&
+                      point.label === location.label &&
+                      point.address === location.address
+                    )
+                      return;
+                    setLookup(undefined);
+                    onLocationChange(locationKey, point);
+                  }}
+                />
+              ) : null}
               <View
                 testID="chat-location-preview"
                 style={[
@@ -184,11 +304,57 @@ export function ChatAttachmentReview({
               >
                 <MapPin color={palette.mint} size={28} />
                 <Text style={[s.title, { color: palette.text }]}>
-                  {t('当前位置', 'Current location')}
+                  {location.label ||
+                    location.address ||
+                    (isCurrentLocation
+                      ? t('当前位置', 'Current location')
+                      : t('地图选点', 'Selected map point'))}
                 </Text>
-                <Text style={{ color: palette.secondaryText }}>
-                  {chatLocationCoordinates(location)}
-                </Text>
+                {location.label && location.address ? (
+                  <Text style={{ color: palette.secondaryText }}>
+                    {location.address}
+                  </Text>
+                ) : null}
+                {lookupStatus === 'pending' ? (
+                  <View style={s.locationStatus}>
+                    <ActivityIndicator color={palette.mint} />
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={{ color: palette.secondaryText }}
+                    >
+                      {t('正在查询地址…', 'Looking up the address…')}
+                    </Text>
+                  </View>
+                ) : null}
+                {lookupStatus === 'unavailable' ? (
+                  <>
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={{ color: palette.secondaryText }}
+                    >
+                      {t(
+                        '暂时查不到地址。收件人仍可在地图上查看此位置。',
+                        'The address is unavailable. Recipients can still view this location in Maps.',
+                      )}
+                    </Text>
+                    {locationDraft?.status === 'local' && locationToken ? (
+                      <Pressable
+                        testID="chat-location-retry-lookup"
+                        accessibilityRole="button"
+                        disabled={locked}
+                        style={s.locationRetry}
+                        onPress={() => {
+                          setLookup(undefined);
+                          setLookupAttempt(attempt => attempt + 1);
+                        }}
+                      >
+                        <Text style={{ color: palette.mint }}>
+                          {t('重查地址', 'Try address lookup again')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </>
+                ) : null}
                 <Text style={{ color: palette.secondaryText }}>
                   {t(
                     '发送后，会话成员可查看此位置。',
@@ -397,7 +563,9 @@ export function ChatAttachmentReview({
                         `Retry send (${items.length})`,
                       )
                     : location
-                    ? t('发送位置', 'Send location')
+                    ? lookupStatus === 'unavailable'
+                      ? t('仅发送地图位置', 'Send map location only')
+                      : t('发送位置', 'Send location')
                     : t(`发送（${items.length}）`, `Send (${items.length})`)}
                 </Text>
               </Pressable>
@@ -405,6 +573,7 @@ export function ChatAttachmentReview({
           </View>
         </View>
       </KeyboardAvoidingView>
+      {children}
     </ChatPageModal>
   );
 }
@@ -677,6 +846,12 @@ const s = StyleSheet.create({
   },
   list: { gap: 12, padding: 16 },
   locationPreview: { borderRadius: 14, gap: 10, padding: 16 },
+  locationStatus: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  locationRetry: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    justifyContent: 'center',
+  },
   photoSequence: { flex: 1, gap: 6, paddingHorizontal: 16, paddingTop: 12 },
   photoViewport: { flex: 1, borderRadius: 16, overflow: 'hidden' },
   photoPage: { height: '100%' },

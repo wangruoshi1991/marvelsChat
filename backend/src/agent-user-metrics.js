@@ -34,6 +34,8 @@ export async function listAgentUserMetrics(userId, agentIds, queryFn = query) {
        AND runs.status = 'success' AND runs.lifecycle_status = 'succeeded'
        AND runs.output_message_id IS NOT NULL
        AND jsonb_exists(message.metadata, 'agentWorkspace') IS NOT TRUE
+       AND (message.metadata->'albumAssistant'->>'workspaceId' IS NULL
+         OR message.metadata->'albumAssistant'->>'outcome' IN ('found', 'empty'))
      GROUP BY runs.agent_id
   ), workspace_rounds AS (
     SELECT completed.agent_id, COUNT(*)::integer AS completed_workspace_rounds
@@ -46,6 +48,7 @@ export async function listAgentUserMetrics(userId, agentIds, queryFn = query) {
             AND workspace.user_id = r.user_id
          WHERE n.user_id = ? AND n.agent_id = ANY(?::text[])
            AND n.status = 'succeeded'
+           AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb
            -- The active round lives on the workspace; its round row is frozen
            -- only when a continuation opens the following round.
            AND (CASE WHEN r.round_number = workspace.current_round

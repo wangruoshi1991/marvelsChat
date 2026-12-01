@@ -31,5 +31,19 @@ target 'MiaoxunRN' do
       # :ccache_enabled => true
     )
 
+    # React Native raises the library targets; CocoaPods resource bundles can
+    # still inherit older podspec versions that Xcode rejects.
+    minimum_ios = Gem::Version.new(min_ios_version_supported)
+    installer.pods_project.native_targets.each do |target|
+      next unless target.product_type == 'com.apple.product-type.bundle'
+
+      target.build_configurations.each do |build_config|
+        deployment_target = build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']
+        next unless Gem::Version.correct?(deployment_target)
+        next unless Gem::Version.new(deployment_target) < minimum_ios
+
+        build_config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = minimum_ios.to_s
+      end
+    end
   end
 end

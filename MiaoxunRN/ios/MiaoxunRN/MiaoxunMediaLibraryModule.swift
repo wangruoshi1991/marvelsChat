@@ -1,6 +1,8 @@
+import ImageIO
 import Photos
 import React
 import UIKit
+import UniformTypeIdentifiers
 
 @objc(MiaoxunMediaLibraryModule)
 final class MiaoxunMediaLibraryModule: NSObject {
@@ -13,7 +15,7 @@ final class MiaoxunMediaLibraryModule: NSObject {
     resolver resolve: @escaping RCTPromiseResolveBlock,
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
-    save(path: "/api/station/media-assets/\(mediaAssetId)/file", identifier: mediaAssetId, token: token, resolver: resolve, rejecter: reject, idPattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+    save(path: "/api/station/media-assets/\(mediaAssetId)/file", identifier: mediaAssetId, token: token, resolver: resolve, rejecter: reject, idPattern: "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", preserveJPEG: false)
   }
 
   @objc(saveChatImage:token:resolver:rejecter:)
@@ -23,7 +25,7 @@ final class MiaoxunMediaLibraryModule: NSObject {
     resolver resolve: @escaping RCTPromiseResolveBlock,
     rejecter reject: @escaping RCTPromiseRejectBlock
   ) {
-    save(path: "/api/chat-attachments/\(attachmentId)/content", identifier: attachmentId, token: token, resolver: resolve, rejecter: reject, idPattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+    save(path: "/api/chat-attachments/\(attachmentId)/content", identifier: attachmentId, token: token, resolver: resolve, rejecter: reject, idPattern: "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$", preserveJPEG: true)
   }
 
   private func save(
@@ -32,7 +34,8 @@ final class MiaoxunMediaLibraryModule: NSObject {
     token: String,
     resolver resolve: @escaping RCTPromiseResolveBlock,
     rejecter reject: @escaping RCTPromiseRejectBlock,
-    idPattern: String
+    idPattern: String,
+    preserveJPEG: Bool
   ) {
     guard identifier.range(of: idPattern, options: .regularExpression) != nil else {
       reject("comic_media_invalid_id", "图片引用无效，未保存。", nil)
@@ -73,18 +76,28 @@ final class MiaoxunMediaLibraryModule: NSObject {
         reject("comic_media_download_failed", "图片下载未确认，请重试。", nil)
         return
       }
-      guard let image = UIImage(data: data) else {
-        reject("comic_media_invalid_image", "返回内容不是可保存的图片。", nil)
-        return
-      }
-      // PhotoKit may reject the source representation when the private asset is
-      // WebP. Normalize it before creating the system-library asset.
-      guard
-        let jpegData = image.jpegData(compressionQuality: 0.92),
-        let normalizedImage = UIImage(data: jpegData)
-      else {
-        reject("comic_media_invalid_image", "图片无法转换为系统相册支持的格式。", nil)
-        return
+      let stationImage: UIImage?
+      if preserveJPEG {
+        // Chat attachments are already validated JPEGs. Passing the file data
+        // to PhotoKit preserves EXIF and avoids a second encoding step.
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard data.count <= 8 * 1024 * 1024,
+              let source = CGImageSourceCreateWithData(data as CFData, options),
+              CGImageSourceGetType(source) as String? == UTType.jpeg.identifier,
+              CGImageSourceGetStatus(source) == .statusComplete else {
+          reject("comic_media_invalid_image", "返回内容不是可保存的 JPEG 图片。", nil)
+          return
+        }
+        stationImage = nil
+      } else {
+        // Station assets may use a representation PhotoKit cannot import.
+        guard let image = UIImage(data: data),
+              let encoded = image.jpegData(compressionQuality: 0.92),
+              let normalizedImage = UIImage(data: encoded) else {
+          reject("comic_media_invalid_image", "图片无法转换为系统相册支持的格式。", nil)
+          return
+        }
+        stationImage = normalizedImage
       }
       PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
         DispatchQueue.main.async {
@@ -92,9 +105,31 @@ final class MiaoxunMediaLibraryModule: NSObject {
             reject("comic_media_photo_access_denied", "未获得保存到相册的权限。", nil)
             return
           }
+          let chatFile: URL?
+          if preserveJPEG {
+            let file = FileManager.default.temporaryDirectory
+              .appendingPathComponent(UUID().uuidString).appendingPathExtension("jpg")
+            do {
+              try data.write(to: file, options: [.atomic, .completeFileProtection])
+            } catch {
+              try? FileManager.default.removeItem(at: file)
+              reject("comic_media_save_failed", "无法准备图片文件，请重试。", error)
+              return
+            }
+            chatFile = file
+          } else {
+            chatFile = nil
+          }
           PHPhotoLibrary.shared().performChanges({
-            PHAssetChangeRequest.creationRequestForAsset(from: normalizedImage)
+            if let chatFile {
+              let options = PHAssetResourceCreationOptions()
+              options.uniformTypeIdentifier = UTType.jpeg.identifier
+              PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: chatFile, options: options)
+            } else if let stationImage {
+              PHAssetChangeRequest.creationRequestForAsset(from: stationImage)
+            }
           }) { saved, saveError in
+            if let chatFile { try? FileManager.default.removeItem(at: chatFile) }
             DispatchQueue.main.async {
               if let saveError {
                 reject("comic_media_save_failed", "保存到相册失败，请重试。", saveError)

@@ -899,6 +899,8 @@ describe('session synchronization', () => {
 
   test.each([
     'chatHistoryFiltersEnabled',
+    'chatImageHistoryEnabled',
+    'chatOriginalImageEnabled',
     'chatGroupUnreadMentionNavigationEnabled',
   ] as const)(
     '%s follows the active server capability and resets on sign-out',

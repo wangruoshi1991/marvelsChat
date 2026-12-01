@@ -20,6 +20,8 @@ import {
 import { request } from './http';
 import {
   agentWorkspaceHeaders,
+  albumChatHeaders,
+  assertAlbumChatContract,
   assertAgentWorkspaceContract,
   assertAIContract,
   supportsUIPreferences,
@@ -54,6 +56,56 @@ export type ChatHistorySearchSender = {
   userId: string;
   displayName: string;
 };
+
+export type ChatImageHistoryGroup = {
+  messageId: string;
+  images: ChatAttachmentDTO[];
+};
+
+export type ChatImageHistoryDirection = 'older' | 'newer';
+
+export type ChatImageHistoryPage = {
+  items: ChatImageHistoryGroup[];
+  historyRevision: number;
+};
+
+export type ChatImageHistoryWindow = ChatImageHistoryPage & {
+  olderCursor: string | null;
+  newerCursor: string | null;
+};
+
+export type ChatImageHistorySlice = ChatImageHistoryPage & {
+  nextCursor: string | null;
+};
+
+function isChatImageHistoryPage(page: unknown): page is ChatImageHistoryPage {
+  if (!page || typeof page !== 'object') return false;
+  const value = page as ChatImageHistoryPage;
+  return (
+    isNonnegativeInteger(value.historyRevision) &&
+    Array.isArray(value.items) &&
+    value.items.length <= 49 &&
+    new Set(value.items.map(item => item?.messageId)).size ===
+      value.items.length &&
+    value.items.every(
+      item =>
+        isMessageUuid(item?.messageId) &&
+        Array.isArray(item.images) &&
+        item.images.length >= 1 &&
+        item.images.length <= 6 &&
+        item.images.every(
+          photo =>
+            photo?.kind === 'image' &&
+            isMessageUuid(photo.id) &&
+            typeof photo.filename === 'string' &&
+            photo.downloadPath === `/api/chat-attachments/${photo.id}/content`,
+        ),
+    )
+  );
+}
+
+const isImageCursor = (cursor: unknown) =>
+  cursor === null || isSearchCursor(cursor);
 
 export const chatHistoryPageSize = 40;
 export const maxChatHistoryPageSize = 80;
@@ -126,6 +178,49 @@ function confirmedForward(
 }
 
 export const messageApi = {
+  async imageHistoryAround(threadId: string, token: string, messageId: string) {
+    if (!isMessageUuid(messageId)) throw new Error('Invalid image message ID.');
+    const query = new URLSearchParams({ around: messageId });
+    const page = await request<ChatImageHistoryWindow>(
+      `/api/threads/${encodeURIComponent(
+        threadId,
+      )}/messages/images?${query.toString()}`,
+      { token },
+    );
+    if (
+      !isChatImageHistoryPage(page) ||
+      !isImageCursor(page.olderCursor) ||
+      !isImageCursor(page.newerCursor) ||
+      !page.items.some(item => item.messageId === messageId.toLowerCase())
+    )
+      throw new Error('Invalid conversation image history.');
+    return page;
+  },
+
+  async imageHistoryPage(
+    threadId: string,
+    token: string,
+    direction: ChatImageHistoryDirection,
+    cursor: string,
+  ) {
+    if (!isSearchCursor(cursor))
+      throw new Error('Invalid image history cursor.');
+    const query = new URLSearchParams({ direction, cursor });
+    const page = await request<ChatImageHistorySlice>(
+      `/api/threads/${encodeURIComponent(
+        threadId,
+      )}/messages/images?${query.toString()}`,
+      { token },
+    );
+    if (
+      !isChatImageHistoryPage(page) ||
+      !isImageCursor(page.nextCursor) ||
+      page.nextCursor === cursor
+    )
+      throw new Error('Invalid conversation image history.');
+    return page;
+  },
+
   async searchHistory(
     threadId: string,
     token: string,
@@ -487,7 +582,9 @@ export const messageApi = {
     attachmentIds?: string[],
     stickerId?: string,
     mentions?: GroupMentionInput[],
+    albumChat = false,
   ) {
+    if (albumChat) assertAlbumChatContract(token);
     if (stickerId) {
       if (
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -595,6 +692,7 @@ export const messageApi = {
         ...agentWorkspaceHeaders,
         ...(supportsUIPreferences(token) ? uiPreferencesHeaders : {}),
         ...(supportsChatContent(token) ? chatContentHeaders : {}),
+        ...(albumChat ? albumChatHeaders : {}),
       },
     });
   },

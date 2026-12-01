@@ -44,6 +44,7 @@ import { ContextReference } from '../ai/AIInteraction';
 import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
+import { StationPhotoViewer } from '../station/StationPhotoViewer';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { agentScopeListLabel } from '../agents/agentPresentation';
 import { workspaceStatusLabel } from './workspacePresentation';
@@ -522,6 +523,16 @@ function WorkspaceScreen({
           issue instanceof Error ? issue.message : '素材读取失败。',
         );
     }
+  };
+  const closeUnavailableMedia = () => {
+    setMedia(null);
+    setDecisionError(
+      textFor(
+        language,
+        '素材已不可用，请刷新结果。',
+        'Media is unavailable. Refresh the result.',
+      ),
+    );
   };
   const resultView = (artifact: WorkspaceArtifact, key: string) => (
     <View key={key} style={s.result}>
@@ -1532,7 +1543,26 @@ function WorkspaceScreen({
           onClose={() => setPreview(null)}
         />
       ) : null}
-      {media ? (
+      {media?.asset.kind === 'image' && foreground ? (
+        <StationPhotoViewer
+          key={media.asset.id}
+          photos={[
+            {
+              id: media.asset.id,
+              filename:
+                media.asset.caption ||
+                media.asset.originalFilename ||
+                textFor(language, '检索到的图片', 'Retrieved image'),
+            },
+          ]}
+          initialId={media.asset.id}
+          token={token}
+          language={language}
+          onClose={() => setMedia(null)}
+          onUnavailable={closeUnavailableMedia}
+        />
+      ) : null}
+      {media?.asset.kind === 'video' ? (
         <Modal
           visible={foreground}
           animationType="slide"
@@ -1548,16 +1578,7 @@ function WorkspaceScreen({
               palette={colors}
               language={language}
               onBack={() => setMedia(null)}
-              onUnavailable={() => {
-                setMedia(null);
-                setDecisionError(
-                  textFor(
-                    language,
-                    '素材已不可用，请刷新结果。',
-                    'Media is unavailable. Refresh the result.',
-                  ),
-                );
-              }}
+              onUnavailable={closeUnavailableMedia}
             />
           </SafeAreaView>
         </Modal>

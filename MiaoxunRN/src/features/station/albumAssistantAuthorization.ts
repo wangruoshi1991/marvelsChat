@@ -8,8 +8,8 @@ export type AlbumAIConsentVersion = typeof albumAIConsentVersion;
 export function albumAssistantDisclosure(language: Language) {
   return textFor(
     language,
-    '相册 AI 会将你已上传的图片、视频代表帧和检索描述发送给云端 AI 分析，建立私有检索索引。此授权适用于已上传素材，不只限于本次选中的相册。手机相册访问权限独立，不会自动上传其他照片。你可以随时移除相册管理 Agent，撤回授权并清理索引，原素材保留。',
-    'Album AI sends uploaded images, representative video frames, and search descriptions to cloud AI for analysis and a private search index. This applies to uploaded media, not only the album selected for a task. Phone photo-library permission is separate and does not upload other photos automatically. You can remove Album Manager at any time to revoke consent and delete the index while keeping your original media.',
+    '相册 AI 会将你已上传的图片、视频代表帧和检索描述发送给云端 AI 分析，建立私有检索索引。授权后可检索当前账号下的全部已上传素材。手机相册访问权限独立，不会自动上传其他照片。你可以随时移除相册管理 Agent，撤回授权并清理索引，原素材保留。',
+    'Album AI sends uploaded images, representative video frames, and search descriptions to cloud AI for analysis and a private search index. This lets you search all uploaded media in your account. Phone photo-library permission is separate and does not upload other photos automatically. You can remove Album Manager at any time to revoke consent and delete the index while keeping your original media.',
   );
 }
 

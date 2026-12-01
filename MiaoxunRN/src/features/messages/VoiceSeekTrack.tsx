@@ -4,7 +4,9 @@ import { singleTouch } from '../../shared/gestures/singleTouch';
 import { useStablePanResponder } from '../../shared/gestures/useStablePanResponder';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
+import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
 import type { Language } from '../session/sessionTypes';
+import { chatMessageToolsPressProps } from './chatMessageTools';
 
 const emptyTrack = Array<number>(32).fill(0);
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -46,7 +48,7 @@ export function VoiceSeekTrack({
   showElapsed: boolean;
   largeText?: boolean;
   onSeek: (fraction: number) => Promise<void>;
-  onLongPress?: (event: GestureResponderEvent) => void;
+  onLongPress?: (event?: GestureResponderEvent) => void;
 }) {
   const [preview, setPreview] = useState<number | null>(null);
   const width = useRef(0);
@@ -71,9 +73,7 @@ export function VoiceSeekTrack({
   const responder = useStablePanResponder({
     onStartShouldSetPanResponder: event =>
       Boolean(
-        (latest.current.canSeek || onLongPress) &&
-          singleTouch(event) &&
-          width.current > 0,
+        latest.current.canSeek && singleTouch(event) && width.current > 0,
       ),
     onPanResponderGrant: event => {
       clearHold();
@@ -99,7 +99,7 @@ export function VoiceSeekTrack({
           gesture.cancelled = true;
           setPreview(null);
           onLongPress(event);
-        }, 500);
+        }, aiAssistLongPressDelayMs);
       }
     },
     onPanResponderMove: event => {
@@ -150,6 +150,8 @@ export function VoiceSeekTrack({
   const shownPosition = preview === null ? positionMs : preview * durationMs;
   const hasWaveform = waveform.length === 32;
   const t = (zh: string, en: string) => textFor(language, zh, en);
+  const toolsPressProps =
+    onLongPress && chatMessageToolsPressProps(language, onLongPress);
   return (
     <View
       {...responder.panHandlers}
@@ -177,12 +179,21 @@ export function VoiceSeekTrack({
         text: elapsedLabel(positionMs) + ' / ' + durationLabel,
       }}
       accessibilityActions={
-        canSeek ? [{ name: 'increment' }, { name: 'decrement' }] : []
+        canSeek
+          ? [
+              { name: 'increment' },
+              { name: 'decrement' },
+              ...(toolsPressProps?.accessibilityActions ?? []),
+            ]
+          : []
       }
       onAccessibilityAction={event => {
         if (!latest.current.canSeek || durationMs <= 0) return;
         const action = event.nativeEvent.actionName;
-        if (action !== 'increment' && action !== 'decrement') return;
+        if (action !== 'increment' && action !== 'decrement') {
+          toolsPressProps?.onAccessibilityAction?.(event);
+          return;
+        }
         latest.current.onSeek(
           clamp(
             (positionMs + (action === 'increment' ? 5000 : -5000)) / durationMs,

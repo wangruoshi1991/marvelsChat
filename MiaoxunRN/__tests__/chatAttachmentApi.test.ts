@@ -112,6 +112,42 @@ test('posts raw bytes with fixed API origin, auth, idempotency and attachment he
   );
 });
 
+test('original uploads require a matching server acknowledgement and byte count', async () => {
+  const picker = NativeModules.MiaoxunDocumentPickerModule as {
+    requestBinary: jest.Mock;
+  };
+  for (const payload of [
+    { data: dto },
+    { data: { ...dto, byteSize: dto.byteSize - 1 }, imageMode: 'original' },
+    { data: dto, imageMode: 'original' },
+  ]) {
+    picker.requestBinary.mockResolvedValueOnce({
+      status: 201,
+      body: JSON.stringify(payload),
+    });
+  }
+  const args = {
+    threadId,
+    token: 'test-token',
+    uri: 'file:///private/photo',
+    filename: 'hello.jpg',
+    mimeType: 'image/jpeg',
+    idempotencyKey,
+    originalByteSize: dto.byteSize,
+  };
+  await expect(uploadChatImage(args)).rejects.toThrow('服务端未确认原图上传');
+  await expect(uploadChatImage(args)).rejects.toThrow('服务端未确认原图上传');
+  await expect(uploadChatImage(args)).resolves.toEqual(dto);
+  expect(picker.requestBinary.mock.calls.map(call => call[4])).toEqual(
+    Array.from({ length: 3 }, () =>
+      expect.objectContaining({
+        'X-Miaoxun-Attachment-Image-Mode': 'original',
+        'Idempotency-Key': idempotencyKey,
+      }),
+    ),
+  );
+});
+
 test('retries preserve the caller supplied idempotency key', async () => {
   const picker = NativeModules.MiaoxunDocumentPickerModule as {
     requestBinary: jest.Mock;

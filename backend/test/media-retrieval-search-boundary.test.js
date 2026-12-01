@@ -36,7 +36,7 @@ const enabledProfile = () => ({
   indexEpoch: 1,
 });
 
-function repositoryForSearch({ transitions = [] } = {}) {
+function repositoryForSearch({ transitions = [], missingLifecycle } = {}) {
   return {
     getMediaRetrievalProfile: async () => enabledProfile(),
     createOrGetMediaRetrievalRun: async () => ({
@@ -45,7 +45,7 @@ function repositoryForSearch({ transitions = [] } = {}) {
     }),
     transitionMediaRetrievalRun: async (input) => {
       transitions.push(input);
-      return null;
+      return input.lifecycleStatus === missingLifecycle ? null : { id: input.agentRunId };
     },
     reserveProviderBudget: async () => ({ reserved: true, reservationId: "reservation", amountFen: 1 }),
     settleProviderBudget: async () => null,
@@ -89,6 +89,30 @@ test("actual object search binds bilingual queries and recalls the owner candida
   for (const input of searched) {
     assert.deepEqual(input.vector, VECTOR);
     assert.equal(input.userId, USER_ID);
+  }
+});
+
+test("visual search requires a durable run before provider calls and before returning results", async () => {
+  for (const missingLifecycle of ["running", "succeeded"]) {
+    const transitions = [];
+    let parseCalls = 0;
+    const service = createMediaRetrievalUserService({
+      repository: repositoryForSearch({ transitions, missingLifecycle }),
+      clipProvider: {
+        parseRetrievalQuery: async ({ query }) => {
+          parseCalls++;
+          return { spans: [{ text: query, role: "visual" }], parseConfidence: "high" };
+        },
+        embedText: async () => VECTOR,
+      },
+    });
+    await assert.rejects(
+      service.searchMediaRetrieval({ userId: USER_ID, query: "a bicycle", kind: "image" }),
+      { code: "retrieval_repository_write_failed" },
+    );
+    assert.equal(parseCalls, missingLifecycle === "running" ? 0 : 1);
+    assert.deepEqual(transitions.map(({ lifecycleStatus }) => lifecycleStatus),
+      missingLifecycle === "running" ? ["running", "failed"] : ["running", "succeeded", "failed"]);
   }
 });
 

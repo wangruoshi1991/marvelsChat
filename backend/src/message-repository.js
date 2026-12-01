@@ -61,6 +61,7 @@ const workspaceThreadActivityJoin = `LEFT JOIN LATERAL (
     JOIN agent_workspaces workspace ON workspace.id = node.workspace_id AND workspace.user_id = node.user_id
     WHERE t.kind = 'agent' AND t.peer_user_id IS NULL
       AND node.user_id = t.user_id AND node.agent_id = t.agent_id
+      AND workspace.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb
     ORDER BY updated_at DESC, node.updated_at DESC, node.id DESC LIMIT 1
   ) latest
   LEFT JOIN LATERAL (

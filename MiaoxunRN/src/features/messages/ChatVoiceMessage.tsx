@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   GestureResponderEvent,
   Pressable,
@@ -13,6 +13,9 @@ import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
+import { chatLayoutStyles } from './chatLayoutStyles';
+import { chatMessageToolsPressProps } from './chatMessageTools';
+import type { MeasureMessageMenuSource } from './messageMenuGeometry';
 import { useVoicePlayback } from './useVoicePlayback';
 import { VoiceSeekTrack } from './VoiceSeekTrack';
 
@@ -34,6 +37,7 @@ export function ChatVoiceMessage({
   onActionMessage,
   standalone = true,
   focused = false,
+  bubbleBackground = palette.soft,
   onOpenMessageActions,
 }: {
   attachment: ChatAttachmentDTO;
@@ -43,11 +47,14 @@ export function ChatVoiceMessage({
   onActionMessage: (message: string) => void;
   standalone?: boolean;
   focused?: boolean;
+  bubbleBackground?: string;
   onOpenMessageActions?: (
     event?: GestureResponderEvent,
     attachmentId?: string,
+    measureSource?: MeasureMessageMenuSource,
   ) => void;
 }) {
+  const bubble = useRef<View>(null);
   const playback = useVoicePlayback(attachment, token, onActionMessage);
   const largeText = useWindowDimensions().fontScale >= 1.6;
   const t = (zh: string, en: string) => textFor(language, zh, en);
@@ -92,19 +99,50 @@ export function ChatVoiceMessage({
     : playing
     ? t('播放中', 'Playing')
     : null;
-  const openActions = onOpenMessageActions
-    ? (event: GestureResponderEvent) =>
-        onOpenMessageActions(event, attachment.id)
+  const measureBubble: MeasureMessageMenuSource = report => {
+    const view = bubble.current;
+    if (!view) {
+      report(null);
+      return;
+    }
+    view.measureInWindow((x, y, width, height) => {
+      report(
+        bubble.current === view && width > 0 && height > 0
+          ? { x, y, width, height }
+          : null,
+      );
+    });
+  };
+  const openTools = onOpenMessageActions
+    ? (event?: GestureResponderEvent) =>
+        onOpenMessageActions(event, attachment.id, measureBubble)
     : undefined;
+  const toolsPressProps =
+    openTools && chatMessageToolsPressProps(language, openTools);
+  const playVoice = () => {
+    if (changing) return;
+    if (isVoiceCallActive())
+      onActionMessage(t(...voiceCallConflictCopy.playback));
+    else toggle();
+  };
   return (
-    <View
+    <Pressable
+      ref={bubble}
+      accessible={false}
+      focusable={false}
+      collapsable={false}
+      testID="chat-voice-bubble"
+      delayLongPress={toolsPressProps?.delayLongPress}
+      onLongPress={toolsPressProps?.onLongPress}
+      onPress={toolsPressProps ? playVoice : undefined}
       style={[
         s.bubble,
         largeText && s.bubbleLargeText,
         standalone && [
+          chatLayoutStyles.messageBubble,
           s.standalone,
           {
-            backgroundColor: palette.soft,
+            backgroundColor: bubbleBackground,
             borderColor: focused ? palette.mint : palette.border,
           },
         ],
@@ -112,11 +150,12 @@ export function ChatVoiceMessage({
     >
       <View style={s.controls}>
         <Pressable
+          {...toolsPressProps}
           accessibilityRole="button"
           accessibilityLabel={label}
           accessibilityHint={
             onOpenMessageActions
-              ? t('长按显示消息操作', 'Touch and hold for message actions')
+              ? t('长按打开妙讯工具', 'Touch and hold for Miaoxun tools')
               : undefined
           }
           accessibilityState={{
@@ -136,26 +175,7 @@ export function ChatVoiceMessage({
           }
           testID="chat-attachment-audio"
           disabled={changing}
-          accessibilityActions={
-            onOpenMessageActions
-              ? [
-                  {
-                    name: 'message-actions',
-                    label: t('消息操作', 'Message actions'),
-                  },
-                ]
-              : undefined
-          }
-          onAccessibilityAction={event => {
-            if (event.nativeEvent.actionName === 'message-actions')
-              onOpenMessageActions?.(undefined, attachment.id);
-          }}
-          onLongPress={openActions}
-          onPress={() => {
-            if (isVoiceCallActive())
-              onActionMessage(t(...voiceCallConflictCopy.playback));
-            else toggle();
-          }}
+          onPress={playVoice}
           style={({ pressed }) => [s.playTarget, pressed && s.pressed]}
         >
           <View
@@ -186,9 +206,10 @@ export function ChatVoiceMessage({
           showElapsed={playing || paused}
           largeText={largeText}
           onSeek={seekToFraction}
-          onLongPress={openActions}
+          onLongPress={openTools}
         />
         <Pressable
+          {...toolsPressProps}
           testID="chat-voice-rate"
           accessibilityRole="button"
           accessibilityLabel={t('语音播放速度', 'Voice playback speed')}
@@ -206,7 +227,6 @@ export function ChatVoiceMessage({
           onPress={() => {
             cycleRate();
           }}
-          onLongPress={openActions}
           style={[s.rateTarget, largeText && s.rateTargetLargeText]}
         >
           <Text
@@ -220,11 +240,7 @@ export function ChatVoiceMessage({
           </Text>
         </Pressable>
       </View>
-      <Pressable
-        accessible={false}
-        onLongPress={status ? openActions : undefined}
-        style={[s.statusTarget, largeText && s.statusTargetLargeText]}
-      >
+      <View style={[s.statusTarget, largeText && s.statusTargetLargeText]}>
         <Text
           numberOfLines={1}
           style={[
@@ -234,8 +250,8 @@ export function ChatVoiceMessage({
         >
           {status ?? ' '}
         </Text>
-      </Pressable>
-    </View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -249,7 +265,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   bubbleLargeText: { width: 310 },
-  standalone: { borderRadius: 18, borderWidth: 1, paddingHorizontal: 10 },
+  standalone: { paddingHorizontal: 10 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   playTarget: {
     width: 44,

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiClientContracts, requireAIClientContract, requireSiteDocumentContract, requireAgentWorkspaceContract, requireUIPreferencesContract, requireWorkspaceContributionsContract, rejectRetiredSiteApply } from "../src/ai-client-contract.js";
+import { aiClientContracts, requireAIClientContract, requireSiteDocumentContract, requireAgentWorkspaceContract, requireUIPreferencesContract, requireWorkspaceContributionsContract, rejectRetiredSiteApply, requestsAlbumChatDelivery } from "../src/ai-client-contract.js";
 import { createSafeErrorResponse } from "../src/request-observability.js";
 import { registerStationSiteRoutes } from "../src/routes/station-site-routes.js";
 
@@ -17,7 +17,16 @@ test("an AI client must explicitly declare the supported contract, regardless of
   let called = false;
   requireAIClientContract({ get: () => "1" }, null, () => { called = true; });
   assert.equal(called, true);
-  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1 });
+  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1 });
+});
+
+test("only album chat version 1 opts in to inline delivery", () => {
+  assert.equal(requestsAlbumChatDelivery({ get: () => undefined }), false);
+  assert.equal(requestsAlbumChatDelivery({ get: () => "1" }), true);
+  for (const value of ["", "0", "2", "1, 1"]) {
+    assert.throws(() => requestsAlbumChatDelivery({ get: () => value }), error =>
+      error.status === 426 && error.details.code === "ALBUM_CHAT_CLIENT_UPDATE_REQUIRED");
+  }
 });
 
 test("strict contribution timeline DTO requires its own version before reading protected records", () => {

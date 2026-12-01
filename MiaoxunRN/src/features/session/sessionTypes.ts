@@ -1,6 +1,7 @@
 import type { AIContextReference } from '../../models/aiTask';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
 import {
+  AlbumAssistantOutcome,
   ChatAttachmentDTO,
   GroupMentionInput,
   MessageStickerDTO,
@@ -32,6 +33,7 @@ export type ChatMessage = {
     contextRefs?: AIContextReference[];
     assistSource?: AssistMessageSource;
     agentWorkspace?: { id: string };
+    albumAssistant?: { outcome: AlbumAssistantOutcome };
     agentDispatch?: {
       version: 1;
       kind: 'reply' | 'clarify' | 'workspace' | 'content_preview';

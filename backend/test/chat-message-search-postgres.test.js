@@ -146,9 +146,9 @@ test("conversation search uses account-local message history in PostgreSQL", {
       signal: AbortSignal.timeout(8000),
     });
     assert.equal(response.status, status);
-    if (body !== undefined || path.includes("/search/senders"))
+    if (body !== undefined || path.includes("/search/senders") || path.includes("/messages/images"))
       assert.equal(response.headers.get("Cache-Control"), "private, no-store");
-    if (body === undefined && status === 404 && !path.includes("/search/senders")) return null;
+    if (body === undefined && status === 404 && !path.includes("/search/senders") && !path.includes("/messages/images")) return null;
     const payload = await response.json();
     return payload.data ?? payload.error;
   }
@@ -159,6 +159,69 @@ test("conversation search uses account-local message history in PostgreSQL", {
 
   const senders = (thread, user, input = {}, status = 200) =>
     call(threadPath(thread) + "/search/senders?" + new URLSearchParams(input), user, status);
+
+  const images = (thread, user, input = {}, status = 200) =>
+    call(threadPath(thread) + "/images?" + new URLSearchParams(input), user, status);
+
+  await t.test("pages only real conversation images around an older visible message in both directions", async () => {
+    const other = await createUser();
+    const thread = await createThread(owner, { peer: other });
+    const [first, second, file] = await Promise.all([
+      createAttachment(thread, "image"), createAttachment(thread, "image"), createAttachment(thread, "file"),
+    ]);
+    const date = (microseconds) => `2026-03-01T00:00:00.${String(microseconds).padStart(6, "0")}Z`;
+    const insert = (time, extra = {}) => createMessage(thread, "private image caption", {
+      date: date(time),
+      metadata: { attachments: [first] },
+      ...extra,
+    });
+    const oldest = await insert(1);
+    const previous = await insert(2);
+    const anchor = await insert(3, {
+      id: "00000000-0000-4000-8000-000000000001",
+      metadata: { attachments: [second, file, first] },
+    });
+    const sameTimestampNext = await insert(3, { id: "ffffffff-ffff-4fff-8fff-ffffffffffff" });
+    const latest = await insert(200);
+    const removed = await insert(4, { deleted: date(4) });
+    const recalled = await insert(4, { recalled: date(4) });
+    await insert(4, { metadata: { attachments: [{ ...file, kind: "image" }] } });
+    await insert(4, { metadata: { attachments: [first], mergedForward: { items: [] } } });
+    await Promise.all(Array.from({ length: 45 }, (_, n) =>
+      createMessage(thread, "unrelated", { date: date(n + 5) }),
+    ));
+
+    await images(thread, null, { around: anchor }, 401);
+    await images(thread, peer, { around: anchor }, 404);
+    await images(agent, owner, { around: anchor }, 404);
+    await images(thread, owner, { around: removed }, 404);
+    await images(thread, owner, { around: recalled }, 404);
+    await images(thread, owner, { around: anchor, direction: "older" }, 400);
+    await images(thread, owner, { around: anchor, limit: 25 }, 400);
+    const window = await images(thread, owner, { around: anchor, limit: 1 });
+    assert.equal(window.historyRevision, 0);
+    assert.deepEqual(window.items.map(item => item.messageId), [previous, anchor, sameTimestampNext]);
+    assert.deepEqual(window.items[1].images.map(item => item.id), [second.id, first.id]);
+    assert.equal(window.items[1].images[0].downloadPath, `/api/chat-attachments/${second.id}/content`);
+    assert.ok(!JSON.stringify(window).includes("private image caption"));
+    await images(thread, owner, { direction: "newer", cursor: window.olderCursor }, 400);
+    await images(direct, owner, { direction: "older", cursor: window.olderCursor }, 400);
+    await query("UPDATE chat_messages SET recalled_at = CURRENT_TIMESTAMP WHERE id = ?", [previous]);
+    await query("DELETE FROM chat_messages WHERE id = ?", [sameTimestampNext]);
+    assert.deepEqual(
+      await images(thread, owner, { direction: "older", cursor: window.olderCursor }),
+      { historyRevision: 0, nextCursor: null, items: [ { messageId: oldest, images: window.items[0].images } ] },
+    );
+    assert.deepEqual(
+      (await images(thread, owner, { direction: "newer", cursor: window.newerCursor })).items
+        .map(item => item.messageId),
+      [latest],
+    );
+    await query("UPDATE chat_threads SET history_revision = 1 WHERE id = ?", [thread.id]);
+    const stale = await images(thread, owner, { direction: "newer", cursor: window.newerCursor }, 409);
+    assert.equal(stale.details.code, "CHAT_HISTORY_CHANGED");
+    await images(thread, owner, { around: anchor }, 404);
+  });
 
   await t.test("requires authentication and read access to an ordinary conversation", async () => {
     const body = { q: "test-alpha" };

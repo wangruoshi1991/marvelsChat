@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import express from 'express';
+import sharp from 'sharp';
 import { readFile } from 'node:fs/promises';
 import { query, closeDatabase } from '../src/db.js';
 import { authenticate, hashToken } from '../src/auth.js';
@@ -25,11 +26,11 @@ test('chat attachment HTTP upload, message/sync projection, peer/group access an
   return{id,token,threadId};
  };
  let origin;
- const call=async(path,{owner,method='GET',body,headers={},status=200,binary=false}={})=>{
+ const call=async(path,{owner,method='GET',body,headers={},status=200,binary=false,envelope=false}={})=>{
   const response=await fetch(`${origin}${path}`,{method,headers:{...(owner?{Authorization:`Bearer ${owner.token}`} : {}),...(body&&!(body instanceof Buffer)?{'Content-Type':'application/json'}:{}),...headers},...(body?{body:body instanceof Buffer?body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});
   const payload=binary?Buffer.from(await response.arrayBuffer()):await response.json();
   assert.equal(response.status,status,`${method} ${path}: ${JSON.stringify(binary?response.status:payload)}`);
-  return binary?payload:payload.data||payload;
+  return binary||envelope?payload:payload.data||payload;
  };
  const upload=(owner,threadId,bytes,key=crypto.randomUUID(),status=201)=>call(`/api/threads/${threadId}/attachments/upload`,{owner,method:'POST',status,body:bytes,headers:{'Content-Type':'application/octet-stream','Idempotency-Key':key,'X-Miaoxun-Filename':'note.txt','X-Miaoxun-Attachment-Kind':'file','X-Miaoxun-Attachment-Mime':'text/plain'}});
  const send=(owner,threadId,attachmentIds,status=201,content='Here is the selected file')=>call(`/api/threads/${threadId}/messages`,{owner,method:'POST',status,body:{content,attachmentIds,clientMessageId:crypto.randomUUID()}});
@@ -72,6 +73,71 @@ test('chat attachment HTTP upload, message/sync projection, peer/group access an
    assert.equal(ownMessages.at(-1).metadata.attachments,undefined);
    await call(file.downloadPath,{owner,status:404});await call(file.downloadPath,{owner:peer,status:404});
   });
+  await t.test('original JPEG uploads acknowledge mode, preserve exact bytes and keep the existing receiver contract',async()=>{
+   const source = await sharp({create:{width:80,height:60,channels:3,background:'#88aaaa'}})
+    .withMetadata({orientation:6,exif:{IFD0:{Artist:'public fixture'}}})
+    .jpeg({progressive:true}).toBuffer();
+   const path = `/api/threads/${owner.threadId}/attachments/upload`;
+   const key = crypto.randomUUID();
+   const put = ({bytes=source,imageMode='original',kind='image',mimeType='image/jpeg',requestKey=key,status=201,actor=owner}={}) => call(path,{
+    owner:actor,method:'POST',body:bytes,status,envelope:true,
+    headers:{
+     'Content-Type':'application/octet-stream','Idempotency-Key':requestKey,'X-Miaoxun-Filename':'photo.jpg',
+     'X-Miaoxun-Attachment-Kind':kind,'X-Miaoxun-Attachment-Mime':mimeType,
+     ...(imageMode===null?{}:{'X-Miaoxun-Attachment-Image-Mode':imageMode}),
+    },
+   });
+   const original = await put();
+   assert.equal(original.imageMode,'original');
+   assert.deepEqual(await put(),original);
+   assert.equal(original.data.byteSize,source.length);
+   assert.deepEqual(original.data.data,{});
+   const [row]=await query('SELECT content,data,checksum_sha256 FROM chat_attachments WHERE id=?',[original.data.id]);
+   assert.deepEqual(row.content,source);
+   assert.deepEqual(row.data,{width:60,height:80});
+   assert.equal(row.checksum_sha256,crypto.createHash('sha256').update(source).digest('hex'));
+   await put({imageMode:null,status:409});
+   await put({bytes:await sharp(source).rotate().jpeg().toBuffer(),status:409});
+   await put({imageMode:'standard',status:400});
+   await put({kind:'audio',mimeType:'audio/mp4',status:400});
+   await put({mimeType:'image/png',status:415});
+   await put({bytes:await sharp(source).png().toBuffer(),status:415});
+   await put({actor:stranger,status:404});
+   await call(`/api/threads/${owner.threadId}/attachments`,{
+    owner,method:'POST',status:400,
+    headers:{'Idempotency-Key':crypto.randomUUID(),'X-Miaoxun-Attachment-Image-Mode':'original'},
+    body:{kind:'location',latitude:1,longitude:2},
+   });
+   const standard = await put({imageMode:null,requestKey:crypto.randomUUID()});
+   assert.equal(standard.imageMode,undefined);
+   assert.deepEqual(standard.data.data,{});
+   const [standardRow]=await query('SELECT content FROM chat_attachments WHERE id=?',[standard.data.id]);
+   assert.notDeepEqual(standardRow.content,source);
+   assert.equal((await sharp(standardRow.content).metadata()).exif,undefined);
+   const {id, downloadPath}=original.data;
+   await call(downloadPath,{owner,status:404});
+   const sent=(await send(owner,owner.threadId,[id],201,'')).messages[0];
+   const received=(await call(`/api/threads/${peer.threadId}/messages`,{owner:peer})).at(-1);
+   assert.deepEqual(received.metadata.attachments[0],original.data);
+   assert.deepEqual(await call(downloadPath,{owner:peer,binary:true}),source);
+   await call(downloadPath,{status:401});
+   await call(downloadPath,{owner:stranger,status:404});
+
+   const group=await call('/api/chat-groups',{
+    owner,method:'POST',status:201,body:{title:'Original photo forward',memberUserIds:[peer.id,third.id],idempotencyKey:crypto.randomUUID()},
+   });
+   const forwarded=await call(`/api/threads/${owner.threadId}/messages/${sent.id}/forward`,{
+    owner,method:'POST',status:201,body:{targetThreadId:group.thread.id,clientMessageId:crypto.randomUUID()},
+   });
+   const copy=forwarded.messages[0].metadata.attachments[0];
+   assert.notEqual(copy.id,id);
+   assert.deepEqual(await call(copy.downloadPath,{owner:third,binary:true}),source);
+   await call(copy.downloadPath,{owner:stranger,status:404});
+
+   await call(`/api/threads/${owner.threadId}/messages/${sent.id}/recall`,{owner,method:'POST'});
+   await call(downloadPath,{owner:peer,status:404});
+   assert.deepEqual(await call(copy.downloadPath,{owner:third,binary:true}),source);
+  });
   await t.test('structured contact uses canonical current friend record and rejects forged/unrelated data',async()=>{
    const path=`/api/threads/${owner.threadId}/attachments`;
    const created=await call(path,{owner,method:'POST',status:201,headers:{'Idempotency-Key':crypto.randomUUID()},body:{kind:'contact',userId:peer.id}});
@@ -80,23 +146,36 @@ test('chat attachment HTTP upload, message/sync projection, peer/group access an
    await call(path,{owner,method:'POST',status:404,headers:{'Idempotency-Key':crypto.randomUUID()},body:{kind:'contact',userId:stranger.id}});
    await call(path,{owner,method:'POST',status:400,headers:{'Idempotency-Key':crypto.randomUUID()},body:{kind:'location',latitude:91,longitude:1}});
   });
-  await t.test('location snapshots use the current conversation, replay exact coordinates and forward a separate copy',async()=>{
+  await t.test('location snapshots preserve coordinates and address across retries, recipients and forwarding',async()=>{
    const path = `/api/threads/${owner.threadId}/attachments`;
    const key = crypto.randomUUID();
    const coordinates = {kind:'location',latitude:31.2304,longitude:121.4737};
-   const create = (user, body = coordinates, status = 201) => call(path, {
+   const locationInput = {...coordinates,label:'示例地点',address:'示例城市示例路 100 号'};
+   const create = (user, body = locationInput, status = 201) => call(path, {
     owner:user, method:'POST', status, headers:{'Idempotency-Key':key}, body,
    });
-   await create(stranger, coordinates, 404);
+   await create(stranger, locationInput, 404);
+   await create(owner, {...locationInput, address:' '.repeat(10)}, 400);
+   await create(owner, {...locationInput, address:'x'.repeat(513)}, 400);
    const location = await create(owner);
    assert.equal((await create(owner)).id, location.id);
    assert.equal(location.downloadPath, null);
-   await create(owner, {...coordinates, longitude: 1}, 409);
+   await create(owner, {...locationInput, longitude: 1}, 409);
+   await create(owner, {...locationInput, address:'另一个地址'}, 409);
+   const legacyKey = crypto.randomUUID();
+   const legacy = () => call(path, {
+    owner, method:'POST', status:201, headers:{'Idempotency-Key':legacyKey}, body:coordinates,
+   });
+   const legacyLocation = await legacy();
+   assert.deepEqual(legacyLocation.data, {latitude:31.2304,longitude:121.4737,label:'位置'});
+   assert.equal((await legacy()).id, legacyLocation.id);
    const sent = (await send(owner, owner.threadId, [location.id], 201, '[位置]')).messages[0];
    const peerMessages = await call(`/api/threads/${peer.threadId}/messages`, {owner:peer});
    const original = peerMessages.at(-1);
    assert.deepEqual(original.metadata.attachments[0], sent.metadata.attachments[0]);
-   assert.deepEqual(original.metadata.attachments[0].data, {latitude:31.2304,longitude:121.4737,label:'位置'});
+   assert.deepEqual(original.metadata.attachments[0].data, {
+    latitude:31.2304,longitude:121.4737,label:locationInput.label,address:locationInput.address,
+   });
    await send(stranger, stranger.threadId, [location.id], 404);
    const group = await call('/api/chat-groups', {
     owner,method:'POST',status:201,body:{title:'Location forward',memberUserIds:[peer.id,third.id],idempotencyKey:crypto.randomUUID()},

@@ -40,6 +40,45 @@ beforeEach(() => {
   mockedRequest.mockReset();
 });
 
+test('album chat opts in only after the active account accepts the bootstrap contract', () => {
+  const sendAlbum = (token: string) =>
+    messageApi.sendMessage(
+      'thread',
+      '找猫的照片',
+      token,
+      null,
+      null,
+      undefined,
+      45000,
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    );
+  setAIContractSession('owner', { aiTasks: 1, agentWorkspaces: 6 });
+  expect(() => sendAlbum('owner')).toThrow('当前服务器尚未支持相册对话');
+  setAIContractSession('owner', {
+    aiTasks: 1,
+    agentWorkspaces: 6,
+    albumChat: 1,
+  });
+  expect(() => sendAlbum('other')).toThrow();
+  expect(mockedRequest).not.toHaveBeenCalled();
+  sendAlbum('owner');
+  expect(mockedRequest.mock.calls[0][1]?.headers).toMatchObject({
+    'X-Miaoxun-Album-Chat': '1',
+  });
+  messageApi.sendMessage('ordinary-thread', '你好', 'owner');
+  expect(mockedRequest.mock.calls[1][1]?.headers).not.toHaveProperty(
+    'X-Miaoxun-Album-Chat',
+  );
+});
+
 test.each([
   undefined,
   null,

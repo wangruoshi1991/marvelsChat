@@ -9,12 +9,14 @@ import { registerStationMediaRetrievalRoutes } from "./station-media-retrieval-r
 import { registerStationOutfitRoutes } from "./station-outfit-routes.js";
 import { registerStationPostRoutes } from "./station-post-routes.js";
 import { registerStationProfileRoutes } from "./station-profile-routes.js";
+import { registerChatLocationRoutes } from "./chat-location-routes.js";
 import { registerStationSiteRoutes } from "./station-site-routes.js";
 import { registerStationVideoRoutes } from "./station-video-routes.js";
 
 export function registerStationRoutes(app, { authenticate, asyncHandler }) {
   registerStationContentRoutes(app, { authenticate, asyncHandler });
   registerStationProfileRoutes(app, { authenticate, asyncHandler });
+  registerChatLocationRoutes(app, { authenticate, asyncHandler });
   registerStationPostRoutes(app, { authenticate, asyncHandler });
   registerStationSiteRoutes(app, { authenticate, asyncHandler });
   registerStationFileRoutes(app, { authenticate, asyncHandler });

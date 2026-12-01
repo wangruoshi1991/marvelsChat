@@ -1,14 +1,16 @@
 # 相册对话检索
 
-更新：2026-11-27。以下产品/API说明对应本地工作区；正式部署、模型配置及设备验收见[当前交接](../handoffs/CURRENT.md)。带日期的证据仅说明当时结果。
+更新：2026-12-01。以下产品/API说明对应本地工作区；正式部署、模型配置及设备验收见[当前交接](../handoffs/CURRENT.md)。带日期的证据仅说明当时结果。
 
 ## 产品行为
 
-正式入口是相册管理 Agent 的会话。专业分派先区分普通咨询、需要澄清的需求和可执行选材；咨询与澄清只保存回复，不创建任务。需求明确后，服务端以当前用户的原消息及已补充要求建立固定由相册 Agent 执行的 direct workspace。用户可从会话中的“查看任务”进入详情，也可在妙页查看进展和真实素材结果。执行阶段由模型决定如何列相册及调用检索工具，不能用分派回复表示已经找到素材。RN 已移除个人相册的独立“找素材”页面及规则整理工作台，旧检索线程保留在数据库但不再出现在主聊天列表。
+从「小站 → 相册管理 Agent」打开会话，直接输入要找的图片或视频。新请求默认查找本人账号中已上传且已授权检索的素材，包括相册内和未归入相册的图片、视频。专业分派区分普通问答、需要澄清的需求和可执行的素材检索。发起检索后，在原聊天回复中显示等待状态，完成后就地更新成匹配结果、无匹配说明或失败原因。点击图片可查看大图，点击视频可打开相应时间点。
 
-相册 Agent 的对话输入区域可直接点“选择检索相册”，通过 `GET /api/station/albums?after=<cursor>` 读取本人已有的相册元数据，按创建时间和 ID 倒序进行稳定分页，默认每页 30（允许 1–50），不按公开可见性扩张到其他账号。确认一册后，输入区展示可移除的相册引用；选择或取消本身不启动查询。发送需求时经通用 `contextRefs` 提交 `station-album` 真实 ID，由专业分派、direct workspace 接入现有 `album:read`、owner/version 及工具和产物范围校验。取消保持此前的范围，移除引用则明确回到未限定相册的输入状态；在待澄清需求中更换或移除原相册范围会开始新需求，避免旧条件隐式沿用。从手机选择上传素材仍是独立入口，不与所选相册范围混用。
+用户可以在澄清时补充「只要视频」等条件，也可以另发一条新需求。随旧会话或原相册入口保留的明确相册引用仍按该范围执行，移除引用后可重新发起账号范围查询。历史「查看任务」卡仍能进入原工作区，新检索由内部队列执行并在会话交付。从手机选择或拍摄上传素材继续使用原入口。
 
-澄清期间可补充“只要视频”等条件；若已显式限定相册，查询全部已上传素材需先移除该引用并开始新需求。完成后的相册选材目前不支持基于已有成果续作。需要修改选材时，返回原会话准备一条新需求并明确提交；不会静默接入其他能力或重复执行旧任务。没有找到匹配素材时，workspace 明确失败并返回 `WORKSPACE_MEDIA_NOT_FOUND`，不会生成成功的空素材成果。
+新版 App 在登录后读取 `contracts.albumChat: 1`，并为相册会话的普通消息发送 `X-Miaoxun-Album-Chat: 1`。已分发客户端继续收到可打开的工作区任务卡。`ALBUM_CHAT_ADMISSION_ENABLED=false` 时新版请求显示暂不可用，同键重放、已受理检索交付和历史结果仍可读取。API 和 AI Worker 需同步上线。需要暂停时保留新版结果读取，关闭新请求受理。
+
+相册消息调用 AI 服务时，连接在收到响应前超时会返回 HTTP 503 和 `ALBUM_MODEL_REQUEST_TIMEOUT`。会话保留原消息与失败说明，未创建检索任务。刷新可查看原消息。相同消息标识重放沿用已保存的失败结果，避免重复调用 AI 服务。
 
 首次添加相册管理 Agent 时，统一说明已上传图片、视频代表帧和查询描述的云端 AI 处理，再由用户同意。已有 `media-retrieval-consent-v1` 同意直接复用，搜索不重复确认。手机系统相册访问与云端 AI 处理是不同数据流；系统相册权限不会自动上传本机照片。移除 Agent 会撤回并清理派生索引，原素材保留。
 
@@ -21,17 +23,17 @@
 
 ## 调用与数据边界
 
-- 使用统一图片和视频检索后端时，相册 Agent 的分派和工具规划与视觉检索共用服务端连接及 `NEW_API_ALBUM_MODEL` 配置的流式 Responses 模型。现有相册选择、归属、授权和幂等校验仍由服务端执行。 [模型配置](../agent-model-configuration.md)
-- 统一检索模式下，工作区在检索结束后直接处理工具结果。命中时由服务端校验权限、素材和检索来源后交付卡片。空结果显示未找到，已派发但回执未知的任务中断。
+- 使用统一图片和视频检索后端时，相册 Agent 的分派和工具规划与视觉检索共用服务端连接及 `NEW_API_ALBUM_MODEL` 配置的流式 Responses 模型。范围、归属、授权和幂等校验由服务端执行。 [模型配置](../agent-model-configuration.md)
+- 检索结束后由服务端处理工具结果。服务端校验权限、素材和检索来源后更新原会话回复。空结果和调用状态未确认各有独立的回复。
 - `list_albums` 只查询服务端会话 owner，最多 50 项；指定相册搜索必须使用本轮列表返回的 ID。
 - `search_media` 调用现有检索服务：解析视觉描述、owner 范围 pgvector 召回、验证候选重排、按素材合并视频帧。不按前端固定关键词查询。
 - `search_media_metadata` 查当前账号已上传且未删除的图片和视频，支持所选相册与素材类型。文件名和说明匹配连续字面文字，标签匹配完整值，均做 Unicode NFKC 归一化并忽略大小写。该工具复用相册 Agent 的授权和一次查找限制，数据库查询无需视觉索引、模型解析、复核或检索费用预留。对话模型仍负责选择工具。
 - 按素材信息返回的整个视频没有命中帧时间。按画面搜索仍提供经复核的时间。多个不同字段、画面加素材信息的联合条件和画面内文字 OCR 不属于本次新增查找能力。
 - 图片、视频与混合画面查询共用 Chinese-CLIP 本地 512 维索引、共享连接和明确配置的相册模型。视频结果附复核通过的帧时间。一次任务沿用稳定的检索幂等键，执行时限、权限、租约和未知调用结果控制是否继续。 [运行手册](media-retrieval/runbook.md#图片和视频统一检索)
 - 工具每次执行重新校验 Agent 权限；模型不能传 owner、SQL 或任意业务字段。专业分派按权限使用同一会话最近10条有权读取且未撤回的真实消息，当前输入及澄清链另行传入，不自动附加整站资料。选材执行使用任务中固定的真实需求和所选相册范围；工具文本视为数据而非指令。
-- 对话工具仅返回本次执行的 `matchedQuery`、匹配状态、素材引用、类型和视频时间，不把不完整的展示摘要交给对话模型重新判定画面。新任务的素材从 workspace 鉴权接口读取；历史助手回复不是当前素材事实，以本次检索结论为准。
-- 素材主体只有 `station_media_assets` 与 OSS 原文件。相册移动只更新关系，检索段是可删除的派生索引。聊天 metadata 只存运行引用和结果状态，不复制原文件或检索结果描述。
-- 新 workspace 成果读取重新检查 owner、原会话及需求消息、固定 Agent 版本与完整 scope、云端同意、当前索引 epoch、检索来源和素材版本；来源变化时明确拒绝，不发布过期成果。旧消息结果接口仍按原合同移除原文件版本晚于搜索完成时间的素材并保留排名。图片与视频预览使用鉴权文件接口，视频加载后 seek 到匹配时间。换账号、换消息或卸载组件会使旧读取和预览失效。
+- 对话工具仅返回本次执行的 `matchedQuery`、匹配状态、素材引用、类型和视频时间，不把不完整的展示摘要交给对话模型重新判定画面。新结果以当前鉴权的消息结果接口为准。
+- 素材主体只有 `station_media_assets` 与 OSS 原文件。相册移动只更新关系，检索段是可删除的派生索引。新检索消息的公开 metadata 只暴露结果状态，执行关联保留在服务端。
+- 消息命中结果读取重新验证 owner、会话消息、Agent 版本与完整权限、云端同意、当前索引、检索来源和素材版本。结果只包含当前仍获授权且可用的素材并保留排名。图片与视频预览使用鉴权文件接口，视频加载后 seek 到匹配时间。换账号、换消息或卸载组件会使旧读取和预览失效。
 - 同一素材版本、重复上传完成通知、并发通知复用已有任务/ready 索引；文件内容改变失效旧索引。不同资产 ID 的相同字节文件尚未实现哈希合并，不能称为全库重复文件去重。
 
 现行检索查询 schema v3 只分类原文片段，拼接必须完整还原输入，不接受旧 schema、改写、空解析或低置信度；身份只作 owner 数据中的完整值精确约束。视觉路径不使用固定词表、关键词 SQL 或本地词汇排序。单路径召回后对最多 20 个候选逐张读取当前原图片或精确视频帧，每次只让模型看一张图，且全部视觉条件都须明确支持才返回。每张画面单独预留费用和核验权限；后续判定失败会阻断整个查询，不能返回部分成功。仅在请求内存中规范化原画面，不持久化第二份素材。达到请求的确认数量即停止。混合搜索分别核验两类素材后再合并。
@@ -44,13 +46,11 @@
 
 同意记录、索引任务、Agent access 与聊天线程在同一数据库事务中保存；任一步失败全部回滚。按用户行加锁串行化并发添加/移除，避免创建重复线程。移除的索引清理请求与停用 Agent 也在同一事务中保存；实际异步清理保持原有状态机。已有云端同意直接复用。工具还必须取得已启用Agent的完整当前声明权限，不能只凭profile或单个 `album:read` 执行会话检索。
 
-本地新专业消息使用 `POST /api/threads/:threadId/messages`，必须携带 `X-Miaoxun-AI-Contract: 1`、`X-Miaoxun-Agent-Workspace: 5` 和稳定 `clientMessageId`。首次完成分派返回201及已保存的消息；公开回复 metadata 的 `agentDispatch` 为 `{version: 1, kind: "reply" | "clarify" | "workspace"}`。`reply` 与 `clarify` 不创建任务；只有 `workspace` 同时返回 `agentWorkspace: {id}`。201表示分派已完成，不代表素材检索已成功。
+发送消息使用 `POST /api/threads/:threadId/messages`。客户端携带 `X-Miaoxun-AI-Contract: 1`、`X-Miaoxun-Agent-Workspace: 6` 和稳定的 `clientMessageId`。首次分派成功返回 201 及已保存的用户消息和 Agent 回复。专业分派继续使用 `agentDispatch.version: 1`，`reply` 和 `clarify` 分别表示普通回答和澄清。检索回复带 `albumAssistant: {outcome: "pending"}`，内部工作区 ID 不进入公开消息。201 表示已受理，完成状态以该回复后续更新为准。
 
-新选材任务通过 `GET /api/agent-workspaces/:workspaceId` 轮询，`executionMode` 为 `direct`，`origin` 固定原会话、输入消息、相册 Agent、版本与 `media.select` 能力。成功成果为带素材版本、匹配视频时间和真实检索来源的 `media_selection`；逐项使用 `GET /api/agent-workspaces/:workspaceId/media/:assetId` 鉴权读取。两个接口同样要求 AI 1 和 workspace 5。空检索只接受 `status: "failed"`、`error.code: "WORKSPACE_MEDIA_NOT_FOUND"` 且 `result: null`；其他失败或不确定调用不能当成空结果。
+客户端在当前会话前台可见且有检索等待时，从 `GET /api/threads/:threadId/messages` 刷新原回复。回复保留同一个消息 ID。`found` 表示命中，`empty` 表示没有可交付的匹配，`error` 表示未能完成或确认结果。空素材库、已索引素材无匹配、索引仍在处理及异常有各自的回复文案。收到 `found` 后通过 `GET /api/threads/:threadId/messages/:messageId/media-results` 读取 `{data: MediaRetrievalSearchResult[]}`。服务端从持久化的回复定位结果，继续验证账号、授权、检索来源和当前素材。其他账号无法读取。原始媒体文件通过已有鉴权素材接口预览。视觉视频匹配可携带帧时间，按元数据查询只返回整段视频。
 
-相同 `clientMessageId` 与相同内容重放返回200及原分派消息和同一 workspace 引用，不再次分派。检索操作使用服务端生成的稳定 workspace/节点标识；轮询和重放不得另发一条新需求。请求超时不能证明任务失败，也不能自动新建付费操作。
-
-切换前已接受并绑定旧 `ai_tasks` 的相册消息仍走原路径：相同 key 重放返回200、原 `task` 和已有回复，进展仍从 `GET /api/tasks/:taskId` 读取，不改建 workspace。旧回复的 `GET /api/threads/:threadId/messages/:messageId/media-results` 继续返回 `{data: MediaRetrievalSearchResult[]}`；不接受客户端提交的运行引用，结果来自持久化的 Agent 消息 metadata。该兼容路径不再接收新选材任务。
+相同 `clientMessageId` 与相同内容重放返回 200 和原回复的最新状态，不再次分派。轮询只读取服务器状态。已接受的历史工作区回复仍保有 `agentWorkspace: {id}`，按 `GET /api/agent-workspaces/:workspaceId` 和既有工作区素材接口读取。更早已经绑定旧 `ai_tasks` 的任务仍从 `GET /api/tasks/:taskId` 读取；旧助手回复的 `media-results` 同样保留鉴权读取。
 
 状态接口仍使用现有 `backfill` 字段：`indexedAssets` 统计当前内容的可用索引，`skippedAssets` 统计当前无可用索引、
 也无当前 epoch/内容版本活动任务的素材；`totalAssets - indexedAssets - skippedAssets` 为真正排队或处理中的素材。
@@ -58,17 +58,14 @@
 会话工具将这些计数投影为 `accountIndexCoverage`（`indexedAssets`、`pendingAssets`、`unavailableAssets`、`totalAssets`），
 始终表示整个账号；`searchScope` 独立说明本次是指定相册（`kind: "album"`、`albumId`）还是全部账号素材（`kind: "account"`）。
 回复只用 `results.length` 说明本次返回的匹配数量，不能把账号覆盖计数或返回条数当作所选相册总数，不能把账号其他相册的排队/失败状态归到所选相册。
-这些内部工具计数不授予检索权限。旧公开消息只保留命中提示，旧空结果从其鉴权结果接口验证；新公开消息保留分派类型及 workspace 引用，实际结果和明确失败状态从 workspace 读取，不能依赖内部消息 metadata 推断执行成功。
+这些统计用于说明账号的索引覆盖，检索权限仍由服务端校验。
 
 ## 当前验证入口
 
-- 无付费合同检查：`MIAOXUN_DOTENV_ENABLED=false NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node --test backend/test/album-assistant-e2e.test.js backend/test/ai-client-contract.test.js backend/test/album-assistant-eval.test.js`。共享验收客户端覆盖 AI 1/workspace 5、201分派、原 workspace 轮询、真实成果后同键重放、明确空检索失败、其他失败/中断/超时停止、错误来源与成果拒绝；不会调用模型或启动CLI。原工具、授权与旧结果读取边界仍分别由 `album-assistant-tools.test.js`、`album-assistant-access-service.test.js` 和 `album-assistant-result-access.test.js` 覆盖。
-- 在迁移至042的隔离 loopback `*_migration_test` PostgreSQL 测试库，分别设置 `RUN_SPECIALIST_MESSAGE_INTEGRATION=1` 执行 `backend/test/specialist-message-integration.test.js`，以及 `RUN_AGENT_WORKSPACE_DIRECT_INTEGRATION=1` 执行 `backend/test/agent-workspace-direct-integration.test.js`，串行验证新专业分派、任务持久化、执行、来源与授权复验、重放及账号隔离。旧已接受相册任务由 `RUN_AI_TASK_INTEGRATION=1` 下的 `backend/test/ai-task-integration.test.js` 继续覆盖。这里的模型由夹具替代，不证明供应商或真实视觉质量。
-- `backend/scripts/album-assistant-eval.js --allow-paid`：真实对话模型、合成工具响应的路由评测；JSONL含中英文、指定相册、多轮、模糊、未上传本机素材、越权与SQL注入。不能当作真实召回质量评测。
-- `backend/scripts/album-assistant-e2e.js --base http://127.0.0.1:<QA端口> --bicycle <公开图片> --car <公开图片> --allow-paid`：对已启动的隔离API执行真实OSS上传、独立媒体Worker索引和AI Worker中的 workspace 执行。权限读取服务端Agent目录并完整提交；先核对201专业分派及 direct 来源，再轮询任务并从 workspace 素材接口读取图片和视频。覆盖新选材、视频匹配时间、同键重放、跨账号、鉴权预览及明确空检索失败。成功后保留QA素材供设备验收，凭据仅存0600临时session；`--cleanup <session.json>`撤回并注销账号、清理对象。这是唯一覆盖真实上传及两个独立Worker的此类入口，不能用纯模型评测替代。
-- Chinese-CLIP 鉴权检索和隔离数据库回归见 `backend/test/media-retrieval-clip-http.integration.test.js` 与 `backend/test/media-retrieval-migration.test.js`，覆盖相册范围、索引退役、持久化结果重放和撤权。
-
-真实模型评测与完整链路脚本均不自动重放未知调用；除负例明确期待的 `WORKSPACE_MEDIA_NOT_FOUND` 外，任务失败、取消、中断或等待超时即停止验收。2026-10-20 本轮仅修正脚本合同并完成离线检查：共享 helper、API 合同和工具评测夹具共29项通过，另有原相册工具10项回归及脚本语法检查通过，没有调用付费模型、生产服务或重新执行OSS/Worker真实全链。下方旧成功记录不构成本轮新专业任务流程的付费或云端验收证据。
+- 无付费合同检查：`MIAOXUN_DOTENV_ENABLED=false NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node --test backend/test/album-assistant-e2e.test.js backend/test/ai-client-contract.test.js backend/test/album-assistant-eval.test.js`。覆盖一次提交、原回复刷新、命中结果读取、空结果、同键重放和异常停止。客户端界面回归：`npm --prefix MiaoxunRN test -- --runInBand albumAssistantChat.test.tsx albumAssistant.test.tsx`。
+- 在完整迁移的隔离 loopback PostgreSQL `*_migration_test` 测试库运行 `RUN_SPECIALIST_MESSAGE_INTEGRATION=1`、`RUN_AGENT_WORKSPACE_DIRECT_INTEGRATION=1` 对应的专业消息与直达工作区用例。相册工具、授权、结果访问、Chinese-CLIP 鉴权和索引生命周期分别由 `album-assistant-tools.test.js`、`album-assistant-access-service.test.js`、`album-assistant-result-access.test.js`、`media-retrieval-clip-http.integration.test.js` 与 `media-retrieval-migration.test.js` 覆盖。
+- `backend/scripts/album-assistant-eval.js --allow-paid` 使用真实对话模型和合成工具响应执行路由评测。输入题集覆盖中英文、指定相册、多轮、模糊描述、未上传本机素材、越权及 SQL 注入。
+- `backend/scripts/album-assistant-e2e.js --base http://127.0.0.1:<QA端口> --bicycle <公开图片> --car <公开图片> --allow-paid` 针对已启动的隔离 API、真实对象存储、媒体 Worker 和 AI Worker。使用公开图片与合成视频，覆盖账号范围检索、原消息结果、视频匹配时间、同键重放、跨账号权限、鉴权预览和明确空结果。成功后保留 QA 素材供设备验收，凭据存于权限为 0600 的临时会话文件。使用 `--cleanup <session.json>` 撤权并注销临时账号。
 
 ## 迁移035及当时发布约束（历史）
 

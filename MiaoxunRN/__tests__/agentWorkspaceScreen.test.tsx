@@ -3,6 +3,9 @@ import { assertAgentWorkspace } from '../src/models/agentWorkspace';
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: require('react-native').View,
 }));
+jest.mock('../src/features/station/StationPhotoViewer', () => ({
+  StationPhotoViewer: () => null,
+}));
 jest.mock('../src/services/api/agentWorkspaceApi', () => ({
   agentWorkspaceApi: {
     get: jest.fn(),
@@ -34,7 +37,7 @@ import {
 } from 'react-native';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
 import { SiteDocumentPreview } from '../src/features/site-document/SiteDocumentPreview';
-import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
+import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
 import { ChatMessageText } from '../src/features/messages/ChatMessageText';
 import { MiaoTaskAgent } from '../src/features/miao/MiaoTaskAgent';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
@@ -635,9 +638,11 @@ test('media result loads an authorized real image preview then rechecks before o
   ).toContain('湖边');
   await act(async () => image.props.onPress());
   expect(api.media).toHaveBeenCalledTimes(2);
-  expect(
-    tree.root.findByType(StationMediaPreviewScreen).props.timestampMs,
-  ).toBeNull();
+  expect(tree.root.findByType(StationPhotoViewer).props).toMatchObject({
+    initialId: 'asset',
+    photos: [{ id: 'asset', filename: '湖边' }],
+    token: 'token',
+  });
 });
 
 test('media permission failure remains visible and can be retried', async () => {

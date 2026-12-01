@@ -56,8 +56,20 @@ function quoteSnapshot(message: ChatMessage) {
 }
 
 function mergeMessageSnapshots(previous: ChatMessage, incoming: ChatMessage) {
+  const previousAlbumOutcome = previous.metadata?.albumAssistant?.outcome;
+  const albumResultAlreadyDelivered =
+    previous.senderType === 'agent' &&
+    incoming.senderType === 'agent' &&
+    !incoming.recalledAt &&
+    !incoming.deletedAt &&
+    incoming.metadata?.albumAssistant?.outcome === 'pending' &&
+    (previousAlbumOutcome === 'found' ||
+      previousAlbumOutcome === 'empty' ||
+      previousAlbumOutcome === 'error');
   const winner =
-    previous.recalledAt && !incoming.recalledAt ? previous : incoming;
+    (previous.recalledAt && !incoming.recalledAt) || albumResultAlreadyDelivered
+      ? previous
+      : incoming;
   const previousQuote = quoteSnapshot(previous);
   const incomingQuote = quoteSnapshot(incoming);
   // A recipient without the original message may have a quote snapshot with

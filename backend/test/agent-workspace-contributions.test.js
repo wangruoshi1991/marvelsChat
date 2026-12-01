@@ -19,7 +19,8 @@ test('contribution reads batch nodes by owned workspace and bound query by owner
   let transactions = 0;
   const service = createAgentWorkspaceService({
     query: async (sql, args) => {
-      assert.match(sql, /WHERE user_id = \? AND agent_id = \?/);
+      assert.match(sql, /WHERE node\.user_id = \? AND node\.agent_id = \?/);
+      assert.match(sql, /workspace\.input->'albumChatDelivery' IS DISTINCT FROM 'true'::jsonb/);
       assert.match(sql, /LIMIT 51/);
       assert.deepEqual(args, [userId, 'album-manager']);
       return rows;
@@ -103,7 +104,7 @@ test('contract 4 classifies guarded failures without disclosing results or chang
         capabilities: scenario === 'capability' ? [] : [declaration] },
       nodes: [node], steps: [node] };
     const connection = { async query(sql) {
-      if (sql.includes('SELECT workspace_id FROM agent_workspace_nodes')) return [{ workspace_id: workspaceId }];
+      if (sql.includes('SELECT node.workspace_id FROM agent_workspace_nodes')) return [{ workspace_id: workspaceId }];
       if (sql.includes('FROM users')) return [{ id: userId, status: scenario === 'account' ? 'disabled' : 'active' }];
       if (sql.includes('FROM user_agents')) return [{ agent_id: agent.key, enabled: scenario !== 'authorization', granted_scopes: agent.permissions }];
       if (sql.includes('FROM chat_messages')) return [];
@@ -156,7 +157,7 @@ test('comic historical nodes distinguish grants, product unavailability and chan
         input: { requestMessageIds: [inputMessageId], requestMessagesHash: 'a'.repeat(64) },
         authority: { coordinator: { scopes: butler.permissions }, capabilities: [declaration] }, nodes: [node], steps: [node] };
       const connection = { async query(sql) {
-        if (sql.includes('SELECT workspace_id FROM agent_workspace_nodes')) return [{ workspace_id: workspaceId }];
+        if (sql.includes('SELECT node.workspace_id FROM agent_workspace_nodes')) return [{ workspace_id: workspaceId }];
         if (sql.includes('FROM users')) return [{ id: userId, status: 'active' }];
         if (sql.includes('FROM user_agents')) return [
           { agent_id: butler.key, enabled: true, granted_scopes: butler.permissions },

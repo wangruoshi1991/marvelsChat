@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { listChatSearchSenders, searchChatMessages } from "../chat-message-search.js";
+import { listChatImages, listChatSearchSenders, searchChatMessages } from "../chat-message-search.js";
 
 const paramsSchema = z.object({ threadId: z.uuid().transform((value) => value.toLowerCase()) });
 const searchText = z.string().trim().min(1).max(200).refine((value) => !value.includes("\u0000"));
@@ -34,6 +34,15 @@ const senderQuerySchema = z.object({
   cursor,
   limit: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(limit).optional().default(30),
 }).strict();
+const imageQuerySchema = z.object({
+  around: z.uuid().transform(value => value.toLowerCase()).optional(),
+  direction: z.enum(["older", "newer"]).optional(),
+  cursor,
+  limit: z.string().regex(/^\d{1,2}$/).transform(Number).pipe(z.int().min(1).max(24))
+    .optional().transform(value => value ?? 8),
+}).strict().refine(({ around, direction, cursor }) =>
+  around ? !direction && !cursor : Boolean(direction && cursor),
+  "Choose an image message or a direction and cursor");
 
 const privateSearchResponse = (_req, res, next) => {
   res.set("Cache-Control", "private, no-store");
@@ -42,6 +51,17 @@ const privateSearchResponse = (_req, res, next) => {
 
 export function registerChatMessageSearchRoutes(app, { authenticate, asyncHandler }) {
   const path = "/api/threads/:threadId/messages/search";
+  app.get(
+    "/api/threads/:threadId/messages/images",
+    privateSearchResponse,
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { threadId } = paramsSchema.parse(req.params);
+      const input = imageQuerySchema.parse(req.query);
+      const data = await listChatImages({ userId: req.user.id, threadId, ...input });
+      res.json({ data });
+    }),
+  );
   app.post(
     path,
     privateSearchResponse,

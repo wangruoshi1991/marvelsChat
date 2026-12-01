@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 
 import {
@@ -6,6 +6,8 @@ import {
   pickStationImagesFromLibrary,
   pickStationPhotoFromLibrary,
   pickStationVideoFromLibrary,
+  releaseChatCameraPhoto,
+  takeChatPhoto,
   takeStationPhoto,
 } from '../src/services/stationMediaPicker';
 
@@ -59,11 +61,83 @@ describe('station media picker', () => {
       },
     );
 
+    it('delegates chat capture to the device camera intent', async () => {
+      jest
+        .spyOn(PermissionsAndroid, 'request')
+        .mockResolvedValueOnce('granted');
+      mockedLaunchCamera.mockResolvedValueOnce({ didCancel: true });
+
+      await expect(takeChatPhoto('en', true)).resolves.toBeNull();
+      expect(mockedLaunchCamera).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...chatImagePickerLimits,
+          mediaType: 'photo',
+          saveToPhotos: false,
+        }),
+      );
+    });
+
     it('opens the system library without requesting camera permission', async () => {
       const permission = jest.spyOn(PermissionsAndroid, 'request');
       mockedLaunchImageLibrary.mockResolvedValueOnce({ didCancel: true });
       await expect(pickStationPhotoFromLibrary()).resolves.toBeNull();
       expect(permission).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('iOS chat camera bridge', () => {
+    const camera = { takePhoto: jest.fn(), releasePhoto: jest.fn() };
+
+    beforeEach(() => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      NativeModules.MiaoxunChatCameraModule = camera;
+    });
+
+    afterEach(() => {
+      delete NativeModules.MiaoxunChatCameraModule;
+      jest.restoreAllMocks();
+    });
+
+    it('returns a private temp photo and preserves its native cleanup key', async () => {
+      camera.takePhoto.mockResolvedValueOnce({
+        uri: 'file:///capture.jpg',
+        fileName: 'capture.jpg',
+        type: 'image/jpeg',
+        width: 2560,
+        height: 1920,
+        fileSize: 2048,
+        chatCameraKey: 'native-photo',
+      });
+
+      await expect(takeChatPhoto('zh', true)).resolves.toEqual({
+        kind: 'image',
+        uri: 'file:///capture.jpg',
+        originalFilename: 'capture.jpg',
+        mimeType: 'image/jpeg',
+        width: 2560,
+        height: 1920,
+        byteSize: 2048,
+        chatCameraKey: 'native-photo',
+      });
+      expect(camera.takePhoto).toHaveBeenCalledWith('zh', true);
+      expect(mockedLaunchCamera).not.toHaveBeenCalled();
+      await releaseChatCameraPhoto('native-photo');
+      expect(camera.releasePhoto).toHaveBeenCalledWith('native-photo');
+    });
+
+    it('preserves cancellation and reports native permission errors', async () => {
+      camera.takePhoto.mockResolvedValueOnce(null);
+      camera.takePhoto.mockRejectedValueOnce(
+        new Error('Camera permission denied'),
+      );
+
+      await expect(takeChatPhoto('en', false)).resolves.toBeNull();
+      await expect(takeChatPhoto('en', true)).rejects.toThrow(
+        'Camera permission denied',
+      );
+      expect(camera.takePhoto).toHaveBeenNthCalledWith(1, 'en', false);
+      expect(camera.releasePhoto).not.toHaveBeenCalled();
+      expect(mockedLaunchCamera).not.toHaveBeenCalled();
     });
   });
 

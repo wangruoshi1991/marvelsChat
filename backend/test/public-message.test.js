@@ -78,12 +78,25 @@ test("public message DTO keeps client workflow state and removes repository and 
     ],
     source: { currentPage: "second-floor.albums" },
   });
-  assert.deepEqual(actual.metadata.albumAssistant, { outcome: "found" });
+  assert.equal(actual.metadata.albumAssistant, undefined);
   assert.equal(actual.clientMessageId, "client-message-id");
   assert.doesNotMatch(
     JSON.stringify(actual),
     /private-user-id|private-fingerprint|private-provider|tokenUsage|private-task-id|PRIVATE_ERROR|private-search-id|private-input-id|private-module|internalRun/,
   );
+});
+
+test("only visible Agent replies expose album outcomes without private search or task data", () => {
+  for (const outcome of ["pending", "found", "empty", "error"]) {
+    const message = { senderType: "agent", metadata: { albumAssistant: {
+      outcome, workspaceId: "private-task", language: "zh", retrievalRunIds: ["private-run"],
+    } } };
+    assert.deepEqual(publicMessage(message).metadata.albumAssistant, { outcome });
+    assert.equal(publicMessage({ ...message, recalledAt: "2026-11-30T00:00:00Z" }).metadata.albumAssistant, undefined);
+    assert.equal(publicMessage({ ...message, deletedAt: "2026-11-30T00:00:00Z" }).metadata.albumAssistant, undefined);
+  }
+  const legacy = { senderType: "agent", metadata: { albumAssistant: { outcome: "found", retrievalRunIds: ["private-run"] } } };
+  assert.deepEqual(publicMessage(legacy).metadata.albumAssistant, { outcome: "found" });
 });
 
 test("bootstrap and sync message maps use the same public message projection", () => {

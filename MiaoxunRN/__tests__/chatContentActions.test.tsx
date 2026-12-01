@@ -1092,15 +1092,9 @@ describe('Chat content actions', () => {
   });
 
   it.each([
-    ['image', 'image/jpeg', '', 'chat-attachment-image', 'image-actions'],
+    ['image', 'image/jpeg', '', 'chat-attachment-image', 'show-menu'],
     ['file', 'text/plain', '', 'chat-attachment-file', 'message-actions'],
-    [
-      'audio',
-      'audio/mp4',
-      '[语音]',
-      'chat-attachment-audio',
-      'message-actions',
-    ],
+    ['audio', 'audio/mp4', '[语音]', 'chat-attachment-audio', 'show-menu'],
   ] as const)(
     'renders standalone %s as one message surface and exposes its context menu',
     async (kind, mimeType, content, testID, actionName) => {
@@ -1143,7 +1137,7 @@ describe('Chat content actions', () => {
         paddingVertical: 0,
       });
       expect(surface.props.accessible).toBe(false);
-      expect(surface.props.passive).toBe(kind === 'image');
+      expect(surface.props.passive).toBe(kind === 'image' || kind === 'audio');
       expect(
         (surface.props.actions as AIAssistAction[]).map(action => action.label),
       ).toEqual(kind === 'image' ? ['更多'] : ['妙管家', '更多']);
@@ -1165,6 +1159,13 @@ describe('Chat content actions', () => {
         .findAllByProps({ testID })
         .find(node => typeof node.props.onLongPress === 'function');
       expect(control?.props.accessibilityRole).toBe('button');
+      if (kind !== 'file') {
+        expect(control?.props.delayLongPress).toBe(420);
+        expect(control?.props.accessibilityActions).toContainEqual({
+          name: 'show-menu',
+          label: '妙讯工具',
+        });
+      }
       await ReactTestRenderer.act(() => control!.props.onLongPress(touchEvent));
       await ReactTestRenderer.act(() =>
         control!.props.onAccessibilityAction({ nativeEvent: { actionName } }),
@@ -1262,7 +1263,7 @@ describe('Chat content actions', () => {
     expect(tile).toBeDefined();
     await ReactTestRenderer.act(() =>
       tile!.props.onAccessibilityAction({
-        nativeEvent: { actionName: 'image-actions' },
+        nativeEvent: { actionName: 'show-menu' },
       }),
     );
     await ReactTestRenderer.act(() => tile!.props.onLongPress(touchEvent));
@@ -1666,7 +1667,7 @@ describe('Chat content actions', () => {
     },
   );
 
-  it('keeps long text, reply context and failed-send retry inside the full-width card', async () => {
+  it('keeps long text, reply context and failed-send retry in the compact chat layout', async () => {
     const content = `${'很长的消息内容'.repeat(
       80,
     )}\n${'https://example.com/'.repeat(15)}`;
@@ -1701,7 +1702,11 @@ describe('Chat content actions', () => {
     // Asserted against the token rather than a literal, so a palette pass
     // cannot leave this test asserting a colour the app no longer uses.
     expect(StyleSheet.flatten(surface.props.style)).toMatchObject({
-      width: '100%',
+      width: 'auto',
+      maxWidth: '86%',
+      borderRadius: 10,
+      borderTopLeftRadius: 10,
+      borderTopRightRadius: 10,
       backgroundColor: productColors.border,
     });
     const texts = renderer.root

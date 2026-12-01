@@ -2,8 +2,12 @@ import React from 'react';
 import {
   AccessibilityInfo,
   Alert,
+  GestureResponderEvent,
+  Image,
   Linking,
   Modal,
+  PanResponder,
+  PanResponderGestureState,
   Platform,
   StyleSheet,
 } from 'react-native';
@@ -65,57 +69,72 @@ describe('chat message attachments', () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     jest
+      .spyOn(require('react-native'), 'useWindowDimensions')
+      .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
+    jest
       .spyOn(chatAttachmentApi, 'readChatAttachmentText')
       .mockResolvedValue('hello attachment');
   });
 
-  it('renders a standalone location without a binary URL and opens the supplied coordinates only on tap', async () => {
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-    const onOpenMessageActions = jest.fn();
-    const location: ChatAttachmentDTO = {
-      id: '80d29a76-c57b-4026-ba3c-3d43cb28b39b',
-      kind: 'location',
-      title: '位置',
-      filename: '位置',
-      mimeType: null,
-      byteSize: 0,
-      durationMs: null,
-      downloadPath: null,
-      data: { latitude: 31.2304, longitude: 121.4737, label: '位置' },
-    };
-    let tree!: TestRenderer.ReactTestRenderer;
-    await act(async () => {
-      tree = TestRenderer.create(
-        <ChatMessageAttachments
-          attachments={[location]}
-          token="token"
-          palette={palette}
-          language="en"
-          standalone
-          onActionMessage={jest.fn()}
-          onOpenMessageActions={onOpenMessageActions}
-        />,
+  it.each([
+    ['位置', undefined, 'Location'],
+    ['示例地点', '示例城市示例路 100 号', '示例地点，示例城市示例路 100 号'],
+  ])(
+    'renders location %s without a binary URL and opens Maps only on tap',
+    async (label, address, accessibilityLabel) => {
+      const openURL = jest
+        .spyOn(Linking, 'openURL')
+        .mockResolvedValue(undefined)
+        .mockClear();
+      const onOpenMessageActions = jest.fn();
+      const location: ChatAttachmentDTO = {
+        id: '80d29a76-c57b-4026-ba3c-3d43cb28b39b',
+        kind: 'location',
+        title: '位置',
+        filename: '位置',
+        mimeType: null,
+        byteSize: 0,
+        durationMs: null,
+        downloadPath: null,
+        data: { latitude: 31.2304, longitude: 121.4737, label, address },
+      };
+      let tree!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        tree = TestRenderer.create(
+          <ChatMessageAttachments
+            attachments={[location]}
+            token="token"
+            palette={palette}
+            language="en"
+            standalone
+            onActionMessage={jest.fn()}
+            onOpenMessageActions={onOpenMessageActions}
+          />,
+        );
+      });
+      const button = tree.root
+        .findAllByProps({ testID: 'chat-attachment-location' })
+        .find(node => typeof node.props.onPress === 'function')!;
+      expect(button.props.accessibilityLabel).toBe(accessibilityLabel);
+      expect(button.props.accessibilityHint).toBe('Open location in Maps');
+      expect(openURL).not.toHaveBeenCalled();
+      await act(async () =>
+        button.props.onAccessibilityAction({
+          nativeEvent: {
+            actionName: button.props.accessibilityActions[0].name,
+          },
+        }),
       );
-    });
-    const button = tree.root
-      .findAllByProps({ testID: 'chat-attachment-location' })
-      .find(node => typeof node.props.onPress === 'function')!;
-    expect(button.props.accessibilityHint).toBe('31.23040, 121.47370');
-    expect(openURL).not.toHaveBeenCalled();
-    await act(async () =>
-      button.props.onAccessibilityAction({
-        nativeEvent: { actionName: 'message-actions' },
-      }),
-    );
-    expect(onOpenMessageActions).toHaveBeenCalledWith(undefined, location.id);
-    await act(async () => button.props.onPress());
-    expect(openURL).toHaveBeenCalledWith(
-      Platform.OS === 'ios'
-        ? 'maps://?ll=31.2304%2C121.4737&q=31.2304%2C121.4737'
-        : 'geo:31.2304,121.4737?q=31.2304%2C121.4737',
-    );
-    await act(async () => tree.unmount());
-  });
+      expect(onOpenMessageActions).toHaveBeenCalledWith(undefined, location.id);
+      await act(async () => button.props.onPress());
+      expect(openURL).toHaveBeenCalledWith(
+        Platform.OS === 'ios'
+          ? 'maps://?ll=31.2304%2C121.4737&q=31.2304%2C121.4737'
+          : 'geo:31.2304,121.4737?q=31.2304%2C121.4737',
+      );
+      await act(async () => tree.unmount());
+    },
+  );
 
   it.each([
     [1, 1, 1],
@@ -247,11 +266,192 @@ describe('chat message attachments', () => {
       tree.root.findByProps({ testID: 'chat-attachment-viewer-page' }).props
         .accessibilityLabel,
     ).toBe('2/2');
-    const imageNode = tree.root.findAllByProps({
-      testID: 'chat-attachment-image-content',
-    })[0];
-    act(() => imageNode.props.onError());
-    expect(onActionMessage).toHaveBeenCalled();
+    const viewerImage = () =>
+      tree.root
+        .findAllByType(Image)
+        .find(node => node.props.testID === 'chat-attachment-viewer-image');
+    expect(viewerImage()?.props.source).toEqual({
+      uri: 'http://127.0.0.1:4390/api/chat-attachments/123e4567-e89b-12d3-a456-426614174002/content',
+      headers: { Authorization: 'Bearer token' },
+      cache: 'reload',
+    });
+
+    const staleFailure = viewerImage()?.props.onError;
+    act(() => staleFailure());
+    expect(viewerImage()).toBeUndefined();
+    const retry = tree.root.findByProps({
+      testID: 'chat-attachment-viewer-retry',
+    });
+    expect(retry.props.accessibilityLabel).toBe(
+      'Image unavailable. Try again.',
+    );
+    act(() => retry.props.onPress());
+    expect(viewerImage()?.props.source.uri).toContain('426614174002');
+    act(() => staleFailure());
+    expect(viewerImage()?.props.source.uri).toContain('426614174002');
+    expect(onActionMessage).not.toHaveBeenCalled();
+
+    const pager = tree.root.findByProps({
+      testID: 'chat-attachment-viewer-pager',
+    });
+    expect(pager.props).toMatchObject({
+      horizontal: true,
+      pagingEnabled: true,
+    });
+    act(() =>
+      pager.props.onMomentumScrollEnd({
+        nativeEvent: { contentOffset: { x: 0, y: 0 } },
+      }),
+    );
+    expect(viewerImage()?.props.source.uri).toContain('426614174001');
+    expect(
+      tree.root.findByProps({ testID: 'chat-attachment-viewer-page' }).props
+        .accessibilityLabel,
+    ).toBe('1/2');
+    act(() => tree.unmount());
+  });
+
+  it('keeps a pinched photo open, reserves drag for zoom, and closes on a deliberate down swipe', async () => {
+    const createResponder = jest.spyOn(PanResponder, 'create');
+    const ref = React.createRef<ChatMessageAttachmentsHandle>();
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <ChatMessageAttachments
+          ref={ref}
+          attachments={[
+            image('123e4567-e89b-12d3-a456-426614174001'),
+            image('123e4567-e89b-12d3-a456-426614174002'),
+          ]}
+          token="token"
+          palette={palette}
+          language="en"
+          onActionMessage={jest.fn()}
+        />,
+      );
+    });
+    await act(async () => ref.current?.openImageViewer());
+    act(() =>
+      tree.root
+        .findByProps({ testID: 'chat-attachment-viewer-image' })
+        .props.onLoad({
+          nativeEvent: { source: { width: 1200, height: 900 } },
+        }),
+    );
+    const handlers = createResponder.mock.calls.find(
+      ([callbacks]) =>
+        callbacks.onStartShouldSetPanResponderCapture &&
+        callbacks.onMoveShouldSetPanResponderCapture,
+    )![0];
+    const touch = (...positions: number[]): GestureResponderEvent =>
+      ({
+        nativeEvent: {
+          touches: positions.map(pageX => ({ pageX, pageY: 200 })),
+        },
+      } as GestureResponderEvent);
+    const gesture = (dx: number, dy: number, vy = 0) =>
+      ({ dx, dy, vy } as PanResponderGestureState);
+    const photo = () =>
+      tree.root.findByProps({ testID: 'chat-attachment-viewer-photo' });
+    const scrollEnabled = () =>
+      tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
+        .scrollEnabled;
+
+    expect(scrollEnabled()).toBe(true);
+    expect(
+      handlers.onStartShouldSetPanResponderCapture?.(
+        touch(100, 180),
+        gesture(0, 0),
+      ),
+    ).toBe(true);
+    act(() => {
+      handlers.onPanResponderGrant?.(touch(100, 180), gesture(0, 0));
+      handlers.onPanResponderMove?.(touch(40, 240), gesture(50, 150));
+      handlers.onPanResponderRelease?.(touch(), gesture(0, 130));
+    });
+    expect(scrollEnabled()).toBe(false);
+    expect(photo()).toBeTruthy();
+
+    act(() =>
+      photo().props.onAccessibilityAction({
+        nativeEvent: { actionName: 'zoom' },
+      }),
+    );
+    expect(scrollEnabled()).toBe(true);
+    expect(
+      handlers.onMoveShouldSetPanResponderCapture?.(touch(100), gesture(25, 8)),
+    ).toBe(false);
+    expect(
+      handlers.onMoveShouldSetPanResponderCapture?.(touch(100), gesture(3, 28)),
+    ).toBe(true);
+    act(() => {
+      handlers.onPanResponderGrant?.(touch(100), gesture(0, 0));
+      handlers.onPanResponderRelease?.(touch(), gesture(3, 28));
+    });
+    expect(photo()).toBeTruthy();
+    act(() => {
+      handlers.onPanResponderGrant?.(touch(100), gesture(0, 0));
+      handlers.onPanResponderRelease?.(touch(), gesture(3, 125));
+    });
+    expect(
+      tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+    ).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('distinguishes a double tap to zoom from a single tap to close', async () => {
+    const ref = React.createRef<ChatMessageAttachmentsHandle>();
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(
+        <ChatMessageAttachments
+          ref={ref}
+          attachments={[
+            image('123e4567-e89b-12d3-a456-426614174001'),
+            image('123e4567-e89b-12d3-a456-426614174002'),
+          ]}
+          token="token"
+          palette={palette}
+          language="en"
+          onActionMessage={jest.fn()}
+        />,
+      );
+    });
+    await act(async () => ref.current?.openImageViewer());
+    act(() =>
+      tree.root
+        .findByProps({ testID: 'chat-attachment-viewer-image' })
+        .props.onLoad({
+          nativeEvent: { source: { width: 1200, height: 900 } },
+        }),
+    );
+    const tap = () =>
+      tree.root
+        .findByProps({ testID: 'chat-attachment-viewer-photo' })
+        .props.onPress();
+    jest.useFakeTimers();
+    try {
+      act(() => {
+        tap();
+        jest.advanceTimersByTime(140);
+        tap();
+        jest.advanceTimersByTime(240);
+      });
+      expect(
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
+          .scrollEnabled,
+      ).toBe(false);
+      act(() => {
+        tap();
+        jest.advanceTimersByTime(240);
+      });
+      expect(
+        tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+      ).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+      act(() => tree.unmount());
+    }
   });
 
   it('shows the photo library result inside the open viewer', async () => {
@@ -362,10 +562,16 @@ describe('chat message attachments', () => {
       });
       expect(actions().props.disabled).toBe(true);
       expect(save).toHaveBeenCalledTimes(1);
+      const viewerPhoto = () =>
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-photo' });
+      expect(viewerPhoto().props.accessibilityActions).toContainEqual({
+        name: 'next',
+        label: 'Next image',
+      });
       act(() =>
-        tree.root
-          .findByProps({ accessibilityLabel: 'Next image' })
-          .props.onPress(),
+        viewerPhoto().props.onAccessibilityAction({
+          nativeEvent: { actionName: 'next' },
+        }),
       );
       expect(actions().props.disabled).toBe(false);
       act(() => {
@@ -383,10 +589,14 @@ describe('chat message attachments', () => {
       expect(notice()[0].props.children).toBe(
         'Image saved to your photo library.',
       );
+      expect(viewerPhoto().props.accessibilityActions).toContainEqual({
+        name: 'previous',
+        label: 'Previous image',
+      });
       act(() =>
-        tree.root
-          .findByProps({ accessibilityLabel: 'Previous image' })
-          .props.onPress(),
+        viewerPhoto().props.onAccessibilityAction({
+          nativeEvent: { actionName: 'previous' },
+        }),
       );
       expect(notice()).toHaveLength(0);
       act(() => tree.unmount());
@@ -630,7 +840,7 @@ describe('chat message attachments', () => {
     act(() => tree.unmount());
   });
 
-  it('consumes a save menu action once even when the viewer or parent rerenders', async () => {
+  it('saves the selected image from the message menu once while staying in chat', async () => {
     const id = '123e4567-e89b-12d3-a456-426614174001';
     const save = jest
       .spyOn(chatMedia, 'saveChatImageToLibrary')
@@ -640,6 +850,7 @@ describe('chat message attachments', () => {
       image(id),
     ];
     const action = { type: 'image' as const, save: true, attachmentId: id };
+    const onActionMessage = jest.fn();
     const render = () => (
       <ChatMessageAttachments
         attachments={attachments}
@@ -647,7 +858,7 @@ describe('chat message attachments', () => {
         token="token"
         palette={palette}
         language="en"
-        onActionMessage={jest.fn()}
+        onActionMessage={onActionMessage}
       />
     );
     let tree!: TestRenderer.ReactTestRenderer;
@@ -655,11 +866,13 @@ describe('chat message attachments', () => {
       tree = TestRenderer.create(render());
     });
     expect(
-      tree.root.findByProps({ testID: 'chat-attachment-viewer-page' }).props
-        .accessibilityLabel,
-    ).toBe('2/2');
+      tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+    ).toHaveLength(0);
     expect(save).toHaveBeenCalledTimes(1);
     expect(save).toHaveBeenCalledWith({ attachmentId: id, token: 'token' });
+    expect(onActionMessage).toHaveBeenCalledWith(
+      'Image saved to your photo library.',
+    );
     await act(async () => tree.update(render()));
     expect(save).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());

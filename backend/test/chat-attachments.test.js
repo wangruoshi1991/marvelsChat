@@ -13,6 +13,51 @@ test('chat image upload decodes and strips source metadata into bounded JPEG',as
  const metadata=await sharp(result.content).metadata();assert.equal(metadata.width,80);assert.equal(metadata.exif,undefined);
  await assert.rejects(normalizeChatUpload({kind:'image',filename:'bad.png',mimeType:'image/png',bytes:Buffer.from('not-an-image')}),error=>error.status===415);
 });
+test('original chat JPEG preserves Exif and progressive scan bytes with oriented dimensions', async () => {
+ const source = await sharp({create:{width:80,height:60,channels:3,background:'#88aaaa'}})
+  .withMetadata({orientation:6,exif:{IFD0:{Artist:'test-public-source'}}})
+  .jpeg({progressive:true}).toBuffer();
+ const input = {kind:'image',filename:'photo.jpeg',mimeType:'image/jpeg',bytes:source};
+ const original = await normalizeChatUpload({...input,imageMode:'original'});
+ assert.equal(original.mimeType,'image/jpeg');
+ assert.equal(original.filename,'photo.jpg');
+ assert.deepEqual(original.data,{width:60,height:80});
+ assert.equal(original.content,source);
+ const compressed = await normalizeChatUpload(input);
+ assert.notDeepEqual(compressed.content,source);
+ const compressedMetadata = await sharp(compressed.content).metadata();
+ assert.equal(compressedMetadata.exif,undefined);
+ assert.equal(compressedMetadata.width,60);
+ assert.equal(compressedMetadata.height,80);
+});
+test('original chat upload rejects incompatible modes, formats, damaged scans and excessive sizes', async () => {
+ const image = sharp({create:{width:80,height:60,channels:3,background:'#88aaaa'}});
+ const jpeg = await image.clone().jpeg().toBuffer();
+ const png = await image.clone().png().toBuffer();
+ const input = {kind:'image',filename:'photo.jpg',mimeType:'image/jpeg',bytes:jpeg,imageMode:'original'};
+ await assert.rejects(normalizeChatUpload({...input,imageMode:'standard'}),{status:400});
+ await assert.rejects(normalizeChatUpload({...input,imageMode:''}),{status:400});
+ await assert.rejects(normalizeChatUpload({...input,kind:'file'}),{status:400});
+ await assert.rejects(normalizeChatUpload({...input,kind:'audio'}),{status:400});
+ await assert.rejects(normalizeChatUpload({...input,filename:'x'.repeat(180)}),
+  {status:400,details:{code:'CHAT_ATTACHMENT_NAME'}});
+ await assert.rejects(normalizeChatUpload({...input,mimeType:'image/png',bytes:png}),{status:415});
+ await assert.rejects(normalizeChatUpload({...input,bytes:png}),{status:415});
+ await assert.rejects(normalizeChatUpload({...input,bytes:jpeg.subarray(0,-3)}),{status:415});
+ const invalidScan = Buffer.concat([jpeg.subarray(0,-5),jpeg.subarray(-2)]);
+ const metadata = await sharp(invalidScan).metadata();
+ assert.equal(metadata.width,80);
+ await assert.rejects(normalizeChatUpload({...input,bytes:invalidScan}),{status:415});
+ await assert.rejects(normalizeChatUpload({...input,bytes:Buffer.concat([jpeg,jpeg])}),{status:415});
+ await assert.rejects(normalizeChatUpload({...input,bytes:Buffer.concat([jpeg,Buffer.from('appended data')])}),{status:415});
+ const tooManyPixels = Buffer.from(jpeg);
+ const sof = tooManyPixels.indexOf(Buffer.from([0xff,0xc0]));
+ assert.ok(sof > 0);
+ tooManyPixels.writeUInt16BE(5000,sof+5);
+ tooManyPixels.writeUInt16BE(5001,sof+7);
+ await assert.rejects(normalizeChatUpload({...input,bytes:tooManyPixels}),{status:415});
+ await assert.rejects(normalizeChatUpload({...input,bytes:Buffer.alloc(8*1024*1024+1)}),{status:413});
+});
 test('chat uploads reject path names, binary masquerading as text and oversized bytes',async()=>{
  await assert.rejects(normalizeChatUpload({kind:'file',filename:'../secret.txt',mimeType:'text/plain',bytes:Buffer.from('text')}),error=>error.status===400);
  await assert.rejects(normalizeChatUpload({kind:'file',filename:'file.txt',mimeType:'text/plain',bytes:Buffer.from([255,0])}),error=>error.status===400);

@@ -37,6 +37,14 @@
 
 迁移 `077_chat_history_sender_search.sql` 为当前历史版本的可见群消息增加发送者索引。迁移不改消息数据，发布时先应用迁移再更新 API。功能不调用 Worker 或外部供应商。
 
+## 会话图片浏览
+
+认证 bootstrap 和 sync 声明 `chatImageHistoryEnabled: true` 后，普通私聊和群聊点开照片，可在黑底查看器内沿时间顺序翻阅本会话图片。同条消息里的照片按发送时的附件顺序展示，打开时定位到点中的那一张。接近边缘时会加载该方向的下一批，失败可在当前图片上重试。退出返回原聊天和原阅读位置。合并转发记录内的照片沿用该记录独立预览。客户端接到未声明该能力的服务端时，保留同条消息内的独立预览入口。
+
+`GET /api/threads/:threadId/messages/images` 要求 Bearer 会话鉴权，响应禁止共享缓存。首次传 `around=<当前图片消息 ID>`，返回 `{items, olderCursor, newerCursor, historyRevision}`。每侧默认最多 8 条图片消息，可通过 `limit` 指定 1 至 24。翻页传 `direction=older|newer` 和对应的 `cursor`，返回 `{items, nextCursor, historyRevision}`。两种请求不能混用。每批 `items` 由旧到新，每条含 `{messageId, images}`。图片只返回真实的附件公开字段，文件内容继续通过认证下载接口获取。游标为空表示该方向已到边界，游标使用微秒和消息 ID 排序，无总条数截断。
+
+查询只读当前账号在普通会话中可见的图片消息，排除撤回、删除、失效附件和合并转发记录。退出群聊后仍可访问本人留存历史。游标绑定账号、会话、方向与历史版本。无效游标返回 400，非本人会话或已隐藏的起始消息返回 404，历史版本变化返回 409 `CHAT_HISTORY_CHANGED`。本地收到撤回、删除和清空事件后，使相应图片或查看器失效。保存照片沿用系统相册权限。新迁移 `086_chat_image_pagination.sql` 仅增加部分索引，先迁移再更新 API。无 Worker 或外部供应商调用。
+
 ## 隔离回归
 
 使用已经迁移的 loopback `*_migration_test` 数据库设置 `DATABASE_URL`。

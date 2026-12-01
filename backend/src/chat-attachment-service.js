@@ -8,12 +8,13 @@ import { parseUploadedText } from './file-content.js';
 export { collectExpiredChatAttachments, readChatAttachmentCapacity } from './chat-attachment-lifecycle.js';
 
 export const maxChatAttachmentBytes = 8 * 1024 * 1024;
+const maxOriginalPhotoPixels = 25_000_000;
 const fail = (status, code, message) => { throw new HttpError(status, message, { code }); };
 const validName = name => typeof name === 'string' && name.trim() && name.length <= 180 && !Array.from(name).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 92 || character === '/');
 const projection = row => ({ id: row.id, kind: row.kind, filename: row.filename, title: row.title,
   mimeType: row.mime_type, byteSize: row.byte_size, durationMs: row.duration_ms,
   downloadPath: row.content || row.checksum_sha256 ? `/api/chat-attachments/${row.id}/content` : null,
-  data: row.data || {} });
+  data: row.kind === 'image' ? {} : row.data || {} });
 
 function lockChatAttachmentCapacity(connection) {
   return connection.query('SELECT pg_advisory_xact_lock(?,?)', [531941, 1]);
@@ -166,13 +167,76 @@ export function chatVideoDuration(bytes) {
   return longest;
 }
 
-export async function normalizeChatUpload({ kind, filename, mimeType, bytes }) {
+function isSingleJpegCodestream(bytes) {
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return false;
+  let offset = 2;
+  let inScan = false;
+  let hasScan = false;
+  while (offset < bytes.length) {
+    if (inScan) {
+      while (offset < bytes.length && bytes[offset] !== 0xff) offset++;
+    }
+    if (bytes[offset++] !== 0xff) return false;
+    while (bytes[offset] === 0xff) offset++;
+    const marker = bytes[offset++];
+    const restart = marker >= 0xd0 && marker <= 0xd7;
+    if (inScan && (marker === 0x00 || restart)) continue;
+    // Skip metadata by its declared length. Thumbnails and profiles may contain
+    // JPEG marker bytes, while anything after the primary EOI is extra content.
+    if (marker === 0xd9) return hasScan && offset === bytes.length;
+    if (!marker || marker === 0xd8 || restart) return false;
+    if (marker === 0x01) continue;
+    if (offset + 2 > bytes.length) return false;
+    const length = bytes.readUInt16BE(offset);
+    if (length < 2 || length > bytes.length - offset) return false;
+    offset += length;
+    inScan = marker === 0xda || (inScan && marker === 0xdc);
+    if (marker === 0xda) hasScan = true;
+  }
+  return false;
+}
+
+async function readOriginalPhotoDimensions(bytes) {
+  if (!isSingleJpegCodestream(bytes)) fail(415, 'CHAT_IMAGE_INVALID', '请选择可解码的单张JPEG原图。');
+  try {
+    const decoder = sharp(bytes, { limitInputPixels: maxOriginalPhotoPixels, failOn: 'warning' });
+    const { format, pages, width, height, autoOrient } = await decoder.metadata();
+    if (format !== 'jpeg' || (pages || 1) !== 1 || !width || !height) {
+      fail(415, 'CHAT_IMAGE_FORMAT', '仅支持静态JPEG原图。');
+    }
+    if (width * height > maxOriginalPhotoPixels) {
+      fail(415, 'CHAT_IMAGE_INVALID', 'JPEG原图不能超过2500万像素。');
+    }
+    // Metadata alone can succeed on a corrupt scan. Decode at full resolution
+    // with the strict decoder, retaining only one channel for validation.
+    await decoder.extractChannel(0).raw().timeout({ seconds: 10 }).toBuffer();
+    return { width: autoOrient.width, height: autoOrient.height };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    fail(415, 'CHAT_IMAGE_INVALID', 'JPEG原图无法解码。');
+  }
+}
+
+export function assertChatUploadImageMode(kind, imageMode) {
+  if (imageMode !== undefined && (imageMode !== 'original' || kind !== 'image')) {
+    fail(400, 'CHAT_ATTACHMENT_IMAGE_MODE_INVALID', '仅原图JPEG上传支持此图片模式。');
+  }
+}
+
+export async function normalizeChatUpload({ kind, filename, mimeType, bytes, imageMode }) {
+  assertChatUploadImageMode(kind, imageMode);
   if (!validName(filename)) fail(400, 'CHAT_ATTACHMENT_NAME', '附件名称无效。');
   if (!Buffer.isBuffer(bytes) || !bytes.length) fail(400, 'CHAT_ATTACHMENT_EMPTY', '请选择非空附件。');
   if (bytes.length > maxChatAttachmentBytes) fail(413, 'CHAT_ATTACHMENT_TOO_LARGE', '附件不能超过8MiB。');
   let durationMs = null;
   let content = bytes;
-  if (kind === 'image') {
+  let data = {};
+  if (imageMode === 'original') {
+    if (mimeType !== 'image/jpeg') fail(415, 'CHAT_IMAGE_FORMAT', '原图仅支持JPEG图片。');
+    filename = filename.replace(/\.[^.]*$/, '') + '.jpg';
+    if (!validName(filename)) fail(400, 'CHAT_ATTACHMENT_NAME', '附件名称无效。');
+    data = await readOriginalPhotoDimensions(bytes);
+  } else if (kind === 'image') {
     if (!['image/jpeg','image/png','image/webp'].includes(mimeType)) fail(415, 'CHAT_IMAGE_FORMAT', '请选择JPEG、PNG或WebP图片。');
     try {
       const image = sharp(bytes, { limitInputPixels: 40_000_000 });
@@ -192,7 +256,7 @@ export async function normalizeChatUpload({ kind, filename, mimeType, bytes }) {
   } else if (kind === 'file') {
     parseUploadedText({ originalFilename: filename, mimeType, bytes });
   } else fail(400, 'CHAT_ATTACHMENT_KIND', '附件类型无效。');
-  return { kind, filename, title: filename, mimeType, durationMs, content, data: {} };
+  return { kind, filename, title: filename, mimeType, durationMs, content, data };
 }
 
 async function assertThread(userId, threadId, q) {
@@ -213,6 +277,12 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
       if (!Number.isFinite(structured.latitude) || Math.abs(structured.latitude) > 90 || !Number.isFinite(structured.longitude) || Math.abs(structured.longitude) > 180) fail(400, 'CHAT_LOCATION_INVALID', '位置坐标无效。');
       title = String(structured.label || '').trim().slice(0, 160) || '位置';
       data = { latitude: structured.latitude, longitude: structured.longitude, label: title };
+      if (structured.address !== undefined) {
+        if (typeof structured.address !== 'string' || !structured.address.trim() || structured.address.trim().length > 512) {
+          fail(400, 'CHAT_LOCATION_INVALID', '位置地址无效。');
+        }
+        data.address = structured.address.trim();
+      }
     } else if (structured.kind === 'contact') {
       const [profile] = await queryFn(`SELECT u.id, COALESCE(NULLIF(p.nickname,''),u.display_name) AS name, u.ai_id
         FROM users u JOIN user_profiles p ON p.user_id=u.id
@@ -233,7 +303,10 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
   if (!normalized) fail(400, 'CHAT_ATTACHMENT_EMPTY', '附件内容缺失。');
   const { kind, filename, title, mimeType, durationMs, content, data } = normalized;
   const checksum = content ? crypto.createHash('sha256').update(content).digest('hex') : null;
-  const requestHash = crypto.createHash('sha256').update(JSON.stringify({ threadId, kind, filename, mimeType, durationMs, checksum, data })).digest('hex');
+  const requestHash = crypto.createHash('sha256').update(JSON.stringify({
+    threadId, kind, filename, mimeType, durationMs, checksum, data,
+    ...(upload?.imageMode === 'original' ? { imageMode: 'original' } : {}),
+  })).digest('hex');
   const row = await transact(async connection => {
     let member;
     if (thread.group_id) {

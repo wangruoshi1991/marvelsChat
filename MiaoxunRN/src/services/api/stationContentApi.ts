@@ -55,59 +55,7 @@ function parsePostSubmission(value: unknown): StationPostSubmission {
   );
 }
 
-export type OwnedAlbumListItem = Pick<
-  StationAlbumDTO,
-  'id' | 'userId' | 'title' | 'visibility'
-> & { createdAt: string };
-
-type OwnedAlbumPage = {
-  albums: OwnedAlbumListItem[];
-  nextCursor: string | null;
-};
-
-function parseOwnedAlbumPage(value: unknown, userId: string): OwnedAlbumPage {
-  const page = value as OwnedAlbumPage | null;
-  if (
-    page &&
-    Array.isArray(page.albums) &&
-    page.albums.length <= 30 &&
-    page.albums.every(
-      item =>
-        item &&
-        typeof item.id === 'string' &&
-        stationIdPattern.test(item.id) &&
-        item.userId === userId &&
-        typeof item.title === 'string' &&
-        item.title.trim().length > 0 &&
-        ['private', 'friends', 'public'].includes(item.visibility) &&
-        typeof item.createdAt === 'string' &&
-        Number.isFinite(Date.parse(item.createdAt)),
-    ) &&
-    new Set(page.albums.map(item => item.id)).size === page.albums.length &&
-    (page.nextCursor === null ||
-      (page.albums.length === 30 && page.nextCursor === page.albums.at(-1)?.id))
-  )
-    return page;
-  throw new MiaoxunApiError(
-    '服务端相册列表数据与当前 App 不匹配，请重新加载。',
-    {
-      code: 'STATION_ALBUM_PAGE_CONTRACT_MISMATCH',
-    },
-  );
-}
-
 export const stationContentApi = {
-  async listOwnedAlbums(token: string, userId: string, after: string | null) {
-    return parseOwnedAlbumPage(
-      await request<unknown>(
-        `/api/station/albums${
-          after ? `?after=${encodeURIComponent(after)}` : ''
-        }`,
-        { token },
-      ),
-      userId,
-    );
-  },
   stationMediaAsset(token: string, mediaAssetId: string) {
     return request<Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>>(
       `/api/station/media-assets/${encodeURIComponent(mediaAssetId)}`,

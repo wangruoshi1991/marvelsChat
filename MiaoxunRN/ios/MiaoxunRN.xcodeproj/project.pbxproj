@@ -24,6 +24,10 @@
 		B701A0112CA45674006654EE /* MiaoxunChatVoiceModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B701A0102CA45674006654EE /* MiaoxunChatVoiceModule.swift */; };
 		B701A0132CA45674006654EE /* MiaoxunChatVoiceModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B701A0122CA45674006654EE /* MiaoxunChatVoiceModuleBridge.m */; };
 		B701A0212CA45674006654EE /* MiaoxunCallAudioRoute.m in Sources */ = {isa = PBXBuildFile; fileRef = B701A0202CA45674006654EE /* MiaoxunCallAudioRoute.m */; };
+		C703A0012CA45674006654EE /* MiaoxunChatCameraModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = C703A0002CA45674006654EE /* MiaoxunChatCameraModule.swift */; };
+		C703A0032CA45674006654EE /* MiaoxunChatCameraModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C703A0022CA45674006654EE /* MiaoxunChatCameraModuleBridge.m */; };
+		C704A0012CA45674006654EE /* MiaoxunChatPhotoLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C704A0002CA45674006654EE /* MiaoxunChatPhotoLibrary.swift */; };
+		C704A0032CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C704A0022CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,8 +51,12 @@
 		B701A0022CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunMediaLibraryModuleBridge.m; path = MiaoxunRN/MiaoxunMediaLibraryModuleBridge.m; sourceTree = "<group>"; };
 		B701A0102CA45674006654EE /* MiaoxunChatVoiceModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunChatVoiceModule.swift; path = MiaoxunRN/MiaoxunChatVoiceModule.swift; sourceTree = "<group>"; };
 		B701A0122CA45674006654EE /* MiaoxunChatVoiceModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunChatVoiceModuleBridge.m; path = MiaoxunRN/MiaoxunChatVoiceModuleBridge.m; sourceTree = "<group>"; };
-		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		B701A0202CA45674006654EE /* MiaoxunCallAudioRoute.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunCallAudioRoute.m; path = MiaoxunRN/MiaoxunCallAudioRoute.m; sourceTree = "<group>"; };
+		C703A0002CA45674006654EE /* MiaoxunChatCameraModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunChatCameraModule.swift; path = MiaoxunRN/MiaoxunChatCameraModule.swift; sourceTree = "<group>"; };
+		C703A0022CA45674006654EE /* MiaoxunChatCameraModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunChatCameraModuleBridge.m; path = MiaoxunRN/MiaoxunChatCameraModuleBridge.m; sourceTree = "<group>"; };
+		C704A0002CA45674006654EE /* MiaoxunChatPhotoLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunChatPhotoLibrary.swift; path = MiaoxunRN/MiaoxunChatPhotoLibrary.swift; sourceTree = "<group>"; };
+		C704A0022CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunChatPhotoLibraryBridge.m; path = MiaoxunRN/MiaoxunChatPhotoLibraryBridge.m; sourceTree = "<group>"; };
+		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -72,6 +80,10 @@
 				AA1780F62CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m */,
 				B701A0022CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m */,
 				B701A0122CA45674006654EE /* MiaoxunChatVoiceModuleBridge.m */,
+				C703A0002CA45674006654EE /* MiaoxunChatCameraModule.swift */,
+				C704A0002CA45674006654EE /* MiaoxunChatPhotoLibrary.swift */,
+				C703A0022CA45674006654EE /* MiaoxunChatCameraModuleBridge.m */,
+				C704A0022CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m */,
 				761780F42CA45674006654EE /* MiaoxunHapticsModule.swift */,
 				AA1780F42CA45674006654EE /* MiaoxunDocumentPickerModule.swift */,
 				B701A0002CA45674006654EE /* MiaoxunMediaLibraryModule.swift */,
@@ -309,6 +321,10 @@
 				AA1780F72CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m in Sources */,
 				B701A0032CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m in Sources */,
 				B701A0132CA45674006654EE /* MiaoxunChatVoiceModuleBridge.m in Sources */,
+				C703A0012CA45674006654EE /* MiaoxunChatCameraModule.swift in Sources */,
+				C704A0012CA45674006654EE /* MiaoxunChatPhotoLibrary.swift in Sources */,
+				C703A0032CA45674006654EE /* MiaoxunChatCameraModuleBridge.m in Sources */,
+				C704A0032CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m in Sources */,
 				761780F52CA45674006654EE /* MiaoxunHapticsModule.swift in Sources */,
 				AA1780F52CA45674006654EE /* MiaoxunDocumentPickerModule.swift in Sources */,
 				B701A0012CA45674006654EE /* MiaoxunMediaLibraryModule.swift in Sources */,

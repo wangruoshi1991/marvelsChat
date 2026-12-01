@@ -1,4 +1,4 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import { assertVoiceCallResourceAvailable } from './voiceCall/voiceCallResources';
 import {
   Asset,
@@ -16,6 +16,7 @@ export type PickedStationMedia = {
   byteSize: number | null;
   width: number | null;
   height: number | null;
+  chatCameraKey?: string;
 };
 
 const photoPickerOptions: ImageLibraryOptions = {
@@ -28,6 +29,7 @@ const photoPickerOptions: ImageLibraryOptions = {
 };
 
 type ImageSizeLimits = Pick<ImageLibraryOptions, 'maxWidth' | 'maxHeight'>;
+
 export const chatImagePickerLimits: ImageSizeLimits = {
   maxWidth: 2560,
   maxHeight: 2560,
@@ -160,4 +162,46 @@ export async function takeStationPhoto(limits?: ImageSizeLimits) {
   }
   throwPickerError(response, 'camera');
   return normalizeAssets(response.assets, 'image')[0] || null;
+}
+
+type ChatCameraModule = {
+  takePhoto: (
+    language: 'zh' | 'en',
+    sendImmediately: boolean,
+  ) => Promise<(Asset & { chatCameraKey: string }) | null>;
+  releasePhoto: (key: string) => Promise<void>;
+};
+
+const chatCameraModule = () =>
+  NativeModules.MiaoxunChatCameraModule as ChatCameraModule | undefined;
+
+export async function takeChatPhoto(
+  language: 'zh' | 'en',
+  sendImmediately: boolean,
+) {
+  if (Platform.OS === 'android') return takeStationPhoto(chatImagePickerLimits);
+  assertVoiceCallResourceAvailable('camera');
+  const camera = chatCameraModule();
+  if (!camera?.takePhoto || !camera.releasePhoto)
+    throw new Error(
+      language === 'zh'
+        ? '当前版本无法打开聊天相机。'
+        : 'This version cannot open the chat camera.',
+    );
+
+  const asset = await camera.takePhoto(language, sendImmediately);
+  if (!asset) return null;
+  const photo = normalizeAsset(asset, 'image');
+  if (photo && asset.chatCameraKey)
+    return { ...photo, chatCameraKey: asset.chatCameraKey };
+  if (asset.chatCameraKey) await camera.releasePhoto(asset.chatCameraKey);
+  throw new Error(
+    language === 'zh' ? '拍摄的照片无效。' : 'The captured photo is invalid.',
+  );
+}
+
+export async function releaseChatCameraPhoto(key: string) {
+  const camera = chatCameraModule();
+  if (!camera?.releasePhoto) throw new Error('无法清理临时拍摄文件。');
+  await camera.releasePhoto(key);
 }

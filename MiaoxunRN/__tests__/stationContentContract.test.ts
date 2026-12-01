@@ -43,42 +43,6 @@ describe('station content API contract', () => {
     infoSpy.mockRestore();
   });
 
-  test('owned album picker pages use only the authenticated album list and reject foreign or malformed pages', async () => {
-    const owner = '11111111-1111-4111-8111-111111111111';
-    const after = '22222222-2222-4222-8222-222222222222';
-    const album = {
-      id: '33333333-3333-4333-8333-333333333333',
-      userId: owner,
-      title: '我的相册',
-      visibility: 'private',
-      createdAt: '2026-11-27T00:00:00Z',
-    };
-    const page = { albums: [album], nextCursor: null };
-    const fetchMock = jest.fn(async () => response(page));
-    globalThis.fetch = fetchMock as jest.Mock;
-    await expect(
-      stationContentApi.listOwnedAlbums('token', owner, after),
-    ).resolves.toEqual(page);
-    expect(fetchMock).toHaveBeenCalledWith(
-      `http://127.0.0.1:4390/api/station/albums?after=${after}`,
-      expect.objectContaining({
-        method: 'GET',
-        headers: expect.objectContaining({ Authorization: 'Bearer token' }),
-      }),
-    );
-    for (const invalid of [
-      { ...page, albums: [{ ...album, userId: after }] },
-      { ...page, albums: [album, album] },
-      { ...page, nextCursor: after },
-      { ...page, albums: [{ ...album, createdAt: 'bad date' }] },
-    ]) {
-      globalThis.fetch = jest.fn(async () => response(invalid)) as jest.Mock;
-      await expect(
-        stationContentApi.listOwnedAlbums('token', owner, null),
-      ).rejects.toMatchObject({ code: 'STATION_ALBUM_PAGE_CONTRACT_MISMATCH' });
-    }
-  });
-
   test('album retry sends the caller key as a header and album fields as JSON', async () => {
     const album = {
       id: 'fixture-album',

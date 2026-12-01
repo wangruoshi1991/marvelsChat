@@ -16,6 +16,7 @@ export function RetrievalResultCard({
   palette,
   language,
   disabled,
+  inline = false,
   onPress,
 }: {
   result: MediaRetrievalSearchResult;
@@ -23,9 +24,11 @@ export function RetrievalResultCard({
   palette: Palette;
   language: Language;
   disabled: boolean;
+  inline?: boolean;
   onPress: () => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
+  const [photoRatio, setPhotoRatio] = useState(4 / 3);
   const c = resolveStationColors(palette);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const seconds =
@@ -36,6 +39,56 @@ export function RetrievalResultCard({
     seconds === null
       ? null
       : `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const inlinePhoto = inline && result.kind === 'image';
+  const source = {
+    uri: buildStationMediaFileUrl(result.mediaAssetId),
+    headers: { Authorization: `Bearer ${token}` },
+  };
+  const openLabel = t(
+    `打开${result.kind === 'video' ? '视频' : '图片'}${
+      result.summary ? `：${result.summary}` : ''
+    }`,
+    `Open ${result.kind}${result.summary ? `: ${result.summary}` : ''}`,
+  );
+  if (inlinePhoto) {
+    return (
+      <Pressable
+        testID="album-chat-photo"
+        accessibilityRole="button"
+        accessibilityLabel={openLabel}
+        disabled={disabled}
+        onPress={onPress}
+        style={[
+          styles.inlinePhoto,
+          { backgroundColor: c.soft, aspectRatio: photoRatio },
+        ]}
+      >
+        {imageFailed ? (
+          <>
+            <ImageOff size={24} color={c.secondaryText} />
+            <Text style={[styles.caption, { color: c.secondaryText }]}>
+              {t('预览未加载', 'Preview unavailable')}
+            </Text>
+          </>
+        ) : (
+          <Image
+            accessibilityIgnoresInvertColors
+            source={source}
+            resizeMode="cover"
+            style={styles.inlinePhotoImage}
+            onError={() => setImageFailed(true)}
+            onLoad={({ nativeEvent }) => {
+              const size = nativeEvent.source;
+              if (size?.width > 0 && size.height > 0)
+                setPhotoRatio(
+                  Math.min(2, Math.max(2 / 3, size.width / size.height)),
+                );
+            }}
+          />
+        )}
+      </Pressable>
+    );
+  }
   const labels = [
     ...new Set(
       result.matchReasons
@@ -46,12 +99,7 @@ export function RetrievalResultCard({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={t(
-        `打开${result.kind === 'video' ? '视频' : '图片'}${
-          result.summary ? `：${result.summary}` : ''
-        }`,
-        `Open ${result.kind}${result.summary ? `: ${result.summary}` : ''}`,
-      )}
+      accessibilityLabel={openLabel}
       disabled={disabled}
       onPress={onPress}
       style={[
@@ -63,10 +111,7 @@ export function RetrievalResultCard({
       {result.kind === 'image' && !imageFailed ? (
         <Image
           accessibilityIgnoresInvertColors
-          source={{
-            uri: buildStationMediaFileUrl(result.mediaAssetId),
-            headers: { Authorization: `Bearer ${token}` },
-          }}
+          source={source}
           onError={() => setImageFailed(true)}
           style={[styles.thumbnail, { backgroundColor: c.soft }]}
         />

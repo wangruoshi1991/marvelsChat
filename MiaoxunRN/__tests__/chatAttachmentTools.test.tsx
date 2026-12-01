@@ -12,6 +12,8 @@ import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
+import { ChatPhotoAlbum } from '../src/features/messages/ChatPhotoAlbum';
+import { releaseChatAlbumPhoto } from '../src/services/chatPhotoLibrary';
 import { palettes } from '../src/shared/theme';
 import { useChatAttachments } from '../src/features/messages/useChatAttachments';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
@@ -19,8 +21,17 @@ import type { ChatThread } from '../src/features/session/sessionTypes';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { getCurrentLocation } from '../src/services/location';
+import { chatLocationApi } from '../src/services/api/chatLocationApi';
+import { profileApi } from '../src/services/api/profileApi';
 import { useReduceMotion } from '../src/shared/useReduceMotion';
 import type { ChatAttachmentDraft } from '../src/features/messages/useChatAttachments';
+
+jest.mock('../src/features/messages/ChatPhotoAlbum', () => ({
+  ChatPhotoAlbum: jest.fn(() => null),
+}));
+jest.mock('../src/services/chatPhotoLibrary', () => ({
+  releaseChatAlbumPhoto: jest.fn(async () => undefined),
+}));
 
 jest.mock('../src/services/api/chatAttachmentApi', () => ({
   createChatLocationAttachment: jest.fn(),
@@ -170,6 +181,8 @@ describe('ordinary chat picker ownership', () => {
         byteSize: 10,
         width: 1,
         height: 1,
+        chatCameraKey: tool === '拍摄' ? 'expired-capture' : undefined,
+        chatAlbumKey: 'expired-album-photo',
       };
       const file = {
         uri: 'file://old-scope.txt',
@@ -178,22 +191,17 @@ describe('ordinary chat picker ownership', () => {
         byteSize: 10,
         idempotencyKey: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       };
+      const releaseCapture = jest
+        .spyOn(stationMediaPicker, 'releaseChatCameraPhoto')
+        .mockResolvedValue(undefined);
       let finishPicker!: () => void;
-      if (tool === '相册') {
-        jest
-          .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
-          .mockReturnValue(
-            new Promise(resolve => {
-              finishPicker = () => resolve([image]);
-            }),
-          );
-      } else if (tool === '拍摄') {
-        jest.spyOn(stationMediaPicker, 'takeStationPhoto').mockReturnValue(
+      if (tool === '拍摄') {
+        jest.spyOn(stationMediaPicker, 'takeChatPhoto').mockReturnValue(
           new Promise(resolve => {
             finishPicker = () => resolve(image);
           }),
         );
-      } else {
+      } else if (tool !== '相册') {
         const pick = tool === '视频' ? pickChatVideo : pickStationFile;
         jest.mocked(pick).mockReturnValueOnce(
           new Promise(resolve => {
@@ -234,6 +242,10 @@ describe('ordinary chat picker ownership', () => {
         act(() =>
           renderer.root.findByType(ChatComposer).props.onComposerTool(tool),
         );
+        if (tool === '相册') {
+          const send = renderer.root.findByType(ChatPhotoAlbum).props.onSend;
+          finishPicker = () => expect(send([image])).toBe(false);
+        }
         await act(async () => {
           renderer.update(
             <ChatScreen
@@ -248,6 +260,9 @@ describe('ordinary chat picker ownership', () => {
         });
         await act(async () => finishPicker());
         expect(uploadChatImage).not.toHaveBeenCalled();
+        expect(releaseCapture.mock.calls).toEqual(
+          tool === '拍摄' ? [['expired-capture']] : [],
+        );
         expect(uploadChatFile).not.toHaveBeenCalled();
         expect(uploadChatVideo).not.toHaveBeenCalled();
         expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(
@@ -363,6 +378,11 @@ describe('ordinary chat camera send', () => {
   const review = () => renderer.root.findByType(ChatAttachmentReview);
   beforeEach(async () => {
     jest.clearAllMocks();
+    jest.spyOn(chatLocationApi, 'availability').mockResolvedValue({
+      map: false,
+      search: false,
+      attribution: '',
+    });
     await act(async () => {
       renderer = create(<ChatScreen {...props} />);
     });
@@ -418,6 +438,22 @@ describe('ordinary chat camera send', () => {
       horizontalAccuracy: 15,
     };
     jest.mocked(getCurrentLocation).mockResolvedValue(location);
+    const resolvedLocation = {
+      latitude: location.latitude,
+      longitude: location.longitude,
+      community: '示例地点',
+      activityArea: '',
+      communityCandidates: [],
+      activityAreaCandidates: [],
+      displayName: '示例城市示例路 100 号',
+      country: '',
+      provider: 'test',
+    };
+    const lookup = jest.spyOn(profileApi, 'resolveLocation');
+    let finishLookup!: (result: typeof resolvedLocation) => void;
+    lookup
+      .mockReturnValueOnce(new Promise(resolve => (finishLookup = resolve)))
+      .mockResolvedValueOnce(resolvedLocation);
     jest
       .mocked(createChatLocationAttachment)
       .mockRejectedValueOnce(new Error('Upload response lost'))
@@ -433,7 +469,8 @@ describe('ordinary chat camera send', () => {
         data: {
           latitude: location.latitude,
           longitude: location.longitude,
-          label: '位置',
+          label: resolvedLocation.community,
+          address: resolvedLocation.displayName,
         },
       });
     props.onSend.mockResolvedValue(true);
@@ -445,14 +482,27 @@ describe('ordinary chat camera send', () => {
     expect(
       renderer.root.findByProps({ testID: 'chat-location-preview' }),
     ).toBeDefined();
+    const locationSendButton = () =>
+      renderer.root
+        .findAllByProps({ testID: 'chat-attachment-review-send' })
+        .find(node => typeof node.props.onPress === 'function')!;
+    expect(locationSendButton().props.disabled).toBe(true);
     await act(async () => review().props.onClose());
+    await act(async () => finishLookup(resolvedLocation));
     expect(createChatLocationAttachment).not.toHaveBeenCalled();
     expect(props.onSend).not.toHaveBeenCalled();
     await act(async () => composer().props.onComposerTool('位置'));
-    await act(async () => review().props.onSend());
+    expect(locationSendButton().props.disabled).toBe(false);
+    expect(review().props.items[0].location).toEqual({
+      latitude: location.latitude,
+      longitude: location.longitude,
+      label: resolvedLocation.community,
+      address: resolvedLocation.displayName,
+    });
+    await act(async () => locationSendButton().props.onPress());
     expect(props.onSend).not.toHaveBeenCalled();
     expect(review().props.sendError).toMatch(/未能上传/);
-    await act(async () => review().props.onSend());
+    await act(async () => locationSendButton().props.onPress());
     expect(jest.mocked(createChatLocationAttachment).mock.calls[1]).toEqual(
       jest.mocked(createChatLocationAttachment).mock.calls[0],
     );
@@ -465,12 +515,130 @@ describe('ordinary chat camera send', () => {
     expect(composer().props.draft).toBe('保留这段草稿');
   });
 
-  it('opens a review after native capture and sends only on confirmed app action, keeping draft text', async () => {
-    let acceptPhoto!: (result: typeof photo) => void;
+  it('keeps a coordinate-only location explicit when address lookup fails', async () => {
+    jest.mocked(getCurrentLocation).mockResolvedValue({
+      latitude: 30,
+      longitude: 120,
+      horizontalAccuracy: 15,
+    });
+    jest
+      .spyOn(profileApi, 'resolveLocation')
+      .mockRejectedValueOnce(new Error('Geocoding unavailable'));
+    await act(async () =>
+      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+    );
+    await act(async () => composer().props.onComposerTool('位置'));
+    expect(
+      renderer.root.findAllByProps({ children: '仅发送地图位置' }),
+    ).not.toHaveLength(0);
+    expect(review().props.items[0].location).toEqual({
+      latitude: 30,
+      longitude: 120,
+    });
+    expect(createChatLocationAttachment).not.toHaveBeenCalled();
+    await act(async () => review().props.onClose());
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('attaches the exact nearby place chosen while ignoring an older address response', async () => {
+    const coordinates = { latitude: 31.23, longitude: 121.47 };
+    const place = {
+      id: 'nearby-place',
+      latitude: 31.232,
+      longitude: 121.489,
+      label: '示例公园',
+      address: '示例路 17 号',
+    };
+    const earlierAddress = {
+      ...coordinates,
+      community: '旧定位',
+      activityArea: '',
+      communityCandidates: [],
+      activityAreaCandidates: [],
+      displayName: '旧地址',
+      country: '',
+      provider: 'fixture',
+    };
+    jest.mocked(getCurrentLocation).mockResolvedValue({
+      ...coordinates,
+      horizontalAccuracy: 20,
+    });
+    jest.mocked(chatLocationApi.availability).mockResolvedValueOnce({
+      map: false,
+      search: true,
+      attribution: '',
+    });
+    const search = jest
+      .spyOn(chatLocationApi, 'search')
+      .mockResolvedValueOnce([place]);
+    let finishAddress!: (value: typeof earlierAddress) => void;
+    jest
+      .spyOn(profileApi, 'resolveLocation')
+      .mockReturnValueOnce(new Promise(resolve => (finishAddress = resolve)));
+    const location = {
+      latitude: place.latitude,
+      longitude: place.longitude,
+      label: place.label,
+      address: place.address,
+    };
+    jest.mocked(createChatLocationAttachment).mockResolvedValueOnce({
+      kind: 'location',
+      id: 'location-id',
+      filename: place.label,
+      title: place.label,
+      mimeType: null,
+      durationMs: null,
+      downloadPath: null,
+      byteSize: 0,
+      data: location,
+    });
+    props.onSend.mockResolvedValueOnce(true);
+    await act(async () =>
+      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+    );
+    await act(async () => composer().props.onComposerTool('位置'));
+    const control = (testID: string, handler: string) =>
+      renderer.root
+        .findAllByProps({ testID })
+        .find(node => typeof node.props[handler] === 'function')!;
+    await act(async () =>
+      control('chat-location-search-input', 'onChangeText').props.onChangeText(
+        '公园',
+      ),
+    );
+    await act(async () =>
+      control('chat-location-search-submit', 'onPress').props.onPress(),
+    );
+    expect(search).toHaveBeenCalledWith(props.token, coordinates, '公园');
+    await act(async () =>
+      control('chat-location-search-result', 'onPress').props.onPress(),
+    );
+    await act(async () => finishAddress(earlierAddress));
+    expect(review().props.items[0].location).toEqual(location);
+    expect(createChatLocationAttachment).not.toHaveBeenCalled();
+    await act(async () =>
+      control('chat-attachment-review-send', 'onPress').props.onPress(),
+    );
+    expect(createChatLocationAttachment).toHaveBeenCalledWith(
+      expect.objectContaining({ location }),
+    );
+    expect(props.onSend.mock.calls[0][9]).toEqual(['location-id']);
+  });
+
+  it('sends once after native camera acceptance without a second confirmation and keeps draft text', async () => {
+    let acceptPhoto!: (
+      result: typeof photo & { chatCameraKey: string },
+    ) => void;
     const camera = jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
       .mockReturnValue(new Promise(resolve => (acceptPhoto = resolve)));
-    jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('captured'));
+    const releaseCapture = jest
+      .spyOn(stationMediaPicker, 'releaseChatCameraPhoto')
+      .mockResolvedValue(undefined);
+    let finishUpload!: (result: ChatAttachmentDTO) => void;
+    jest
+      .mocked(uploadChatImage)
+      .mockReturnValueOnce(new Promise(resolve => (finishUpload = resolve)));
     props.onSend.mockResolvedValueOnce(true);
     act(() => {
       composer().props.onChangeDraft('另一条草稿');
@@ -478,22 +646,24 @@ describe('ordinary chat camera send', () => {
       composer().props.onComposerTool('拍摄');
     });
     expect(camera).toHaveBeenCalledTimes(1);
-    expect(camera).toHaveBeenCalledWith(
-      stationMediaPicker.chatImagePickerLimits,
+    expect(camera).toHaveBeenCalledWith('zh', true);
+    expect(uploadChatImage).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    await act(async () =>
+      acceptPhoto({ ...photo, chatCameraKey: 'new-capture' }),
     );
-    expect(uploadChatImage).not.toHaveBeenCalled();
-    expect(props.onSend).not.toHaveBeenCalled();
 
-    await act(async () => acceptPhoto(photo));
-
-    expect(review().props.items).toEqual([
-      expect.objectContaining({ localUri: photo.uri, status: 'local' }),
-    ]);
-    expect(uploadChatImage).not.toHaveBeenCalled();
-    expect(props.onSend).not.toHaveBeenCalled();
-    await act(async () => review().props.onSend());
-
+    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    expect(
+      renderer.root.findByProps({ testID: 'chat-photo-send-progress' }),
+    ).toBeDefined();
     expect(uploadChatImage).toHaveBeenCalledTimes(1);
+    expect(props.onSend).not.toHaveBeenCalled();
+
+    expect(releaseCapture).not.toHaveBeenCalled();
+    await act(async () => finishUpload(dto('captured')));
+    expect(releaseCapture).toHaveBeenCalledWith('new-capture');
     expect(props.onSend.mock.calls).toEqual([
       [
         '',
@@ -515,7 +685,7 @@ describe('ordinary chat camera send', () => {
   it.each([false, true])(
     'does not upload or send on camera interruption (permission denied: %s)',
     async denied => {
-      const camera = jest.spyOn(stationMediaPicker, 'takeStationPhoto');
+      const camera = jest.spyOn(stationMediaPicker, 'takeChatPhoto');
       if (denied) camera.mockRejectedValueOnce(new Error('未获得相机权限'));
       else camera.mockResolvedValueOnce(null);
 
@@ -531,7 +701,7 @@ describe('ordinary chat camera send', () => {
 
   it('keeps only a camera failure for upload retry and reuses the same upload key', async () => {
     jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
       .mockResolvedValueOnce(photo);
     jest
       .mocked(uploadChatImage)
@@ -540,9 +710,9 @@ describe('ordinary chat camera send', () => {
     props.onSend.mockResolvedValueOnce(true);
     await act(async () => composer().props.onComposerTool('拍摄'));
 
-    expect(props.onSend).not.toHaveBeenCalled();
-    await act(async () => review().props.onSend());
     expect(review().props.items[0].status).toBe('failed');
+    expect(review().props.sendError).toContain('未能上传');
+    expect(uploadChatImage).toHaveBeenCalledTimes(1);
     expect(props.onSend).not.toHaveBeenCalled();
     await act(async () => review().props.onSend());
 
@@ -560,10 +730,14 @@ describe('ordinary chat camera send', () => {
       ...photo,
       uri: 'file:///replacement.jpg',
       originalFilename: 'replacement.jpg',
+      chatCameraKey: 'replacement-capture',
     };
-    jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
-      .mockResolvedValueOnce(photo)
+    const releaseCapture = jest
+      .spyOn(stationMediaPicker, 'releaseChatCameraPhoto')
+      .mockResolvedValue(undefined);
+    const camera = jest
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
+      .mockResolvedValueOnce({ ...photo, chatCameraKey: 'initial-capture' })
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(replacement);
     jest
@@ -573,16 +747,22 @@ describe('ordinary chat camera send', () => {
     props.onSend.mockResolvedValueOnce(true);
     await act(async () => composer().props.onComposerTool('拍摄'));
     act(() => review().props.onChangePhotoCaption('保留照片说明'));
-    await act(async () => review().props.onSend());
     const pendingPhoto = review().props.items[0] as ChatAttachmentDraft;
     const uploadError = review().props.sendError;
     await act(async () => review().props.onRetakePhoto(pendingPhoto.clientKey));
     expect(review().props.items).toEqual([pendingPhoto]);
     expect(review().props.sendError).toBe(uploadError);
+    expect(releaseCapture).not.toHaveBeenCalled();
     await act(async () => review().props.onRetakePhoto(pendingPhoto.clientKey));
     expect(review().props.items).toEqual([
       expect.objectContaining({ localUri: replacement.uri, status: 'local' }),
     ]);
+    expect(camera.mock.calls).toEqual([
+      ['zh', true],
+      ['zh', false],
+      ['zh', false],
+    ]);
+    expect(releaseCapture.mock.calls).toEqual([['initial-capture']]);
     expect(review().props.photoCaption).toBe('保留照片说明');
     expect(props.onSend).not.toHaveBeenCalled();
     await act(async () => review().props.onSend());
@@ -592,21 +772,21 @@ describe('ordinary chat camera send', () => {
     );
     expect(props.onSend.mock.calls[0][0]).toBe('保留照片说明');
     expect(props.onSend.mock.calls[0][9]).toEqual(['replacement']);
+    expect(releaseCapture.mock.calls).toEqual([
+      ['initial-capture'],
+      ['replacement-capture'],
+    ]);
   });
 
   it('does not send a photo whose upload resolves after changing account or chat', async () => {
     let uploaded!: (value: ChatAttachmentDTO) => void;
     jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
       .mockResolvedValueOnce(photo);
     jest
       .mocked(uploadChatImage)
       .mockReturnValueOnce(new Promise(resolve => (uploaded = resolve)));
     await act(async () => composer().props.onComposerTool('拍摄'));
-    let sending!: Promise<void>;
-    await act(async () => {
-      sending = review().props.onSend();
-    });
     expect(uploadChatImage).toHaveBeenCalledTimes(1);
 
     await act(async () =>
@@ -619,10 +799,7 @@ describe('ordinary chat camera send', () => {
         />,
       ),
     );
-    await act(async () => {
-      uploaded(dto('old-chat'));
-      await sending;
-    });
+    await act(async () => uploaded(dto('old-chat')));
 
     expect(props.onSend).not.toHaveBeenCalled();
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
@@ -630,12 +807,11 @@ describe('ordinary chat camera send', () => {
 
   it('leaves a failed submitted photo to the original optimistic message retry', async () => {
     jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
       .mockResolvedValueOnce(photo);
     jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('in-message'));
     props.onSend.mockResolvedValueOnce(false);
     await act(async () => composer().props.onComposerTool('拍摄'));
-    await act(async () => review().props.onSend());
     expect(review().props.sendError).toContain('未确认发送');
 
     await act(async () =>
@@ -821,6 +997,7 @@ describe('ordinary chat photo selection', () => {
     kind: 'image' as const,
     mimeType: 'image/jpeg',
     byteSize: 10,
+    chatAlbumKey: `album-${index}`,
     width: 100,
     height: 200,
   }));
@@ -857,9 +1034,6 @@ describe('ordinary chat photo selection', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     jest
-      .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
-      .mockResolvedValue(photos);
-    jest
       .mocked(uploadChatImage)
       .mockImplementation(async args => dto(args.idempotencyKey));
     await act(async () => {
@@ -872,44 +1046,49 @@ describe('ordinary chat photo selection', () => {
     jest.restoreAllMocks();
   });
 
-  it('does not write or clear the draft on native gallery cancellation', async () => {
-    jest
-      .mocked(stationMediaPicker.pickStationImagesFromLibrary)
-      .mockResolvedValueOnce([]);
+  const album = () => renderer.root.findByType(ChatPhotoAlbum);
+  const sendPhotos = (
+    selection: Parameters<
+      React.ComponentProps<typeof ChatPhotoAlbum>['onSend']
+    >[0] = photos,
+  ) =>
+    act(async () => {
+      expect(album().props.onSend(selection)).toBe(true);
+    });
+
+  it('does not write or clear the draft on album cancellation', async () => {
     act(() => composer().props.onChangeDraft('保留文字'));
     await act(async () => composer().props.onComposerTool('相册'));
+    await act(async () => album().props.onClose());
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
     expect(composer().props.draft).toBe('保留文字');
     expect(uploadChatImage).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it('uploads only the native selection and sends once without opening a preview', async () => {
+  it('uploads only the confirmed selection and sends once without opening another preview', async () => {
     let firstUploaded!: (value: ChatAttachmentDTO) => void;
     jest
       .mocked(uploadChatImage)
       .mockReturnValueOnce(new Promise(resolve => (firstUploaded = resolve)))
       .mockResolvedValueOnce(dto('second'));
-    const gallery = jest.mocked(
-      stationMediaPicker.pickStationImagesFromLibrary,
-    );
     act(() => composer().props.onChangeDraft('保留聊天草稿'));
     await act(async () => {
       composer().props.onComposerTool('相册');
       composer().props.onComposerTool('相册');
     });
-    expect(gallery).toHaveBeenCalledTimes(1);
-    expect(gallery).toHaveBeenCalledWith(
-      6,
-      stationMediaPicker.chatImagePickerLimits,
-    );
+    expect(renderer.root.findAllByType(ChatPhotoAlbum)).toHaveLength(1);
+    expect(album().props.limit).toBe(6);
+    expect(uploadChatImage).not.toHaveBeenCalled();
+    await sendPhotos();
     expect(uploadChatImage).toHaveBeenCalledTimes(2);
     expect(onSend).not.toHaveBeenCalled();
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
     expect(
-      renderer.root.findAllByProps({ testID: 'chat-gallery-send-progress' }),
+      renderer.root.findAllByProps({ testID: 'chat-photo-send-progress' }),
     ).not.toHaveLength(0);
     await act(async () => firstUploaded(dto('first')));
+    expect(releaseChatAlbumPhoto).toHaveBeenCalledTimes(2);
     expect(onSend).toHaveBeenCalledTimes(1);
     expect(onSend.mock.calls[0].slice(0, 3)).toEqual(['', undefined, null]);
     expect(onSend.mock.calls[0][9]).toEqual(['first', 'second']);
@@ -922,6 +1101,7 @@ describe('ordinary chat photo selection', () => {
     upload.mockRejectedValueOnce(new Error('图片上传失败'));
     act(() => composer().props.onChangeDraft('保留聊天草稿'));
     await act(async () => composer().props.onComposerTool('相册'));
+    await sendPhotos();
     expect(upload).toHaveBeenCalledTimes(2);
     expect(
       review().props.items.map((item: { status: string }) => item.status),
@@ -941,19 +1121,33 @@ describe('ordinary chat photo selection', () => {
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
   });
 
+  it('preserves original mode, bytes and the upload key when a photo is retried', async () => {
+    await act(async () => {
+      renderer.update(<ChatScreen {...chatProps} chatOriginalImageEnabled />);
+    });
+    const upload = jest.mocked(uploadChatImage);
+    upload.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => composer().props.onComposerTool('相册'));
+    expect(album().props.originalEnabled).toBe(true);
+    await sendPhotos([{ ...photos[0], imageMode: 'original' }]);
+    expect(onSend).not.toHaveBeenCalled();
+    await act(async () => review().props.onSend());
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(upload.mock.calls[0][0]).toMatchObject({
+      originalByteSize: photos[0].byteSize,
+    });
+    expect(upload.mock.calls[1][0]).toEqual(upload.mock.calls[0][0]);
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a later gallery selection in an existing failure review', async () => {
-    const picker = jest.mocked(stationMediaPicker.pickStationImagesFromLibrary);
-    picker
-      .mockResolvedValueOnce([photos[0]])
-      .mockResolvedValueOnce([photos[1]]);
     jest.mocked(uploadChatImage).mockRejectedValueOnce(new Error('offline'));
     await act(async () => composer().props.onComposerTool('相册'));
+    await sendPhotos([photos[0]]);
     expect(review().props.items).toHaveLength(1);
     await act(async () => review().props.onChooseMore());
-    expect(picker).toHaveBeenLastCalledWith(
-      5,
-      stationMediaPicker.chatImagePickerLimits,
-    );
+    expect(album().props.limit).toBe(5);
+    await sendPhotos([photos[1]]);
     expect(
       review().props.items.map((item: { localUri: string }) => item.localUri),
     ).toEqual(photos.map(item => item.uri));
@@ -976,6 +1170,7 @@ describe('ordinary chat photo selection', () => {
       renderer.update(<ChatScreen {...chatProps} thread={groupThread} />),
     );
     await act(async () => composer().props.onComposerTool('相册'));
+    await sendPhotos();
     expect(uploadChatImage).toHaveBeenCalledTimes(2);
     await act(async () =>
       renderer.update(
@@ -989,13 +1184,14 @@ describe('ordinary chat photo selection', () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
     expect(
-      renderer.root.findAllByProps({ testID: 'chat-gallery-send-progress' }),
+      renderer.root.findAllByProps({ testID: 'chat-photo-send-progress' }),
     ).toHaveLength(0);
   });
 
   it('hands a failed submitted gallery message to its existing optimistic retry', async () => {
     onSend.mockResolvedValueOnce(false);
     await act(async () => composer().props.onComposerTool('相册'));
+    await sendPhotos();
     const ids = onSend.mock.calls[0][9] as string[];
     await act(async () =>
       renderer.update(
@@ -1164,12 +1360,13 @@ describe('ordinary chat video and file preview', () => {
       height: 100,
     }));
     jest
-      .spyOn(stationMediaPicker, 'takeStationPhoto')
+      .spyOn(stationMediaPicker, 'takeChatPhoto')
       .mockResolvedValueOnce(photos[0])
       .mockResolvedValueOnce(photos[1])
       .mockResolvedValueOnce(photos[2]);
     const upload = jest.mocked(uploadChatImage);
     upload
+      .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(dto('first'))
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(dto('third'))
@@ -1190,8 +1387,9 @@ describe('ordinary chat video and file preview', () => {
     expect(review().props.photoReplySelected).toBe(true);
     expect(props.onSend).not.toHaveBeenCalled();
     await act(async () => review().props.onSend());
-    expect(upload).toHaveBeenCalledTimes(4);
-    expect(upload.mock.calls[3]).toEqual(upload.mock.calls[1]);
+    expect(upload).toHaveBeenCalledTimes(5);
+    expect(upload.mock.calls[1]).toEqual(upload.mock.calls[0]);
+    expect(upload.mock.calls[4]).toEqual(upload.mock.calls[2]);
     expect(props.onSend).toHaveBeenCalledTimes(1);
     expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
       '照片说明',
@@ -1203,33 +1401,48 @@ describe('ordinary chat video and file preview', () => {
     expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
   });
 
-  it('keeps an existing text reply draft separate from direct gallery sending', async () => {
-    jest
-      .spyOn(stationMediaPicker, 'pickStationImagesFromLibrary')
-      .mockResolvedValueOnce([
-        {
-          kind: 'image',
-          uri: 'file:///from-album.jpg',
-          originalFilename: 'from-album.jpg',
-          mimeType: 'image/jpeg',
-          byteSize: 60,
-          width: 100,
-          height: 100,
-        },
+  it.each(['相册', '拍摄'] as const)(
+    'keeps an existing text reply draft separate when sending from %s',
+    async tool => {
+      const photo = {
+        kind: 'image' as const,
+        uri: 'file:///selected-photo.jpg',
+        originalFilename: 'selected-photo.jpg',
+        mimeType: 'image/jpeg',
+        byteSize: 60,
+        width: 100,
+        height: 100,
+      };
+      if (tool === '拍摄') {
+        jest
+          .spyOn(stationMediaPicker, 'takeChatPhoto')
+          .mockResolvedValueOnce(photo);
+      }
+      jest
+        .mocked(uploadChatImage)
+        .mockResolvedValueOnce(dto('photo-attachment'));
+      props.onSend.mockResolvedValueOnce(true);
+      await act(async () => composer().props.onComposerTool(tool));
+      if (tool === '相册') {
+        await act(async () => {
+          expect(
+            renderer.root
+              .findByType(ChatPhotoAlbum)
+              .props.onSend([{ ...photo, chatAlbumKey: 'album-photo' }]),
+          ).toBe(true);
+        });
+      }
+      expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
+        '',
+        undefined,
+        null,
       ]);
-    jest.mocked(uploadChatImage).mockResolvedValueOnce(dto('photo-attachment'));
-    props.onSend.mockResolvedValueOnce(true);
-    await act(async () => composer().props.onComposerTool('相册'));
-    expect(props.onSend.mock.calls[0].slice(0, 3)).toEqual([
-      '',
-      undefined,
-      null,
-    ]);
-    expect(props.onSend.mock.calls[0][9]).toEqual(['photo-attachment']);
-    expect(composer().props.draft).toBe('file caption');
-    expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
-    expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
-  });
+      expect(props.onSend.mock.calls[0][9]).toEqual(['photo-attachment']);
+      expect(composer().props.draft).toBe('file caption');
+      expect(composer().props.replyTarget?.id).toBe(peerMessage.id);
+      expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
+    },
+  );
 });
 
 describe('chat attachment drafts', () => {

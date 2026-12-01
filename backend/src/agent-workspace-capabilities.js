@@ -375,16 +375,19 @@ export function createWorkspaceCapabilityExecutor({ transaction = withTransactio
       }
       const selected = await transaction(connection => resolveReferences(connection, user.id, refs, contract.requiredScopes));
       const allowedAlbumIds = refs.length ? refs.map(ref => ref.id) : null;
+      const searchWholeAccount = workspace.input?.albumChatDelivery === true && allowedAlbumIds === null;
       const tools = createAlbumAssistantTools({
         userId: user.id, operationKey: `workspace:${workspace.id}:${node.id}`, service: retrievalService,
-        allowedAlbumIds, assertAccess,
+        allowedAlbumIds, searchWholeAccount, assertAccess,
         beforeRetrievalCall: guardedBeforeModelCall, afterRetrievalCall: afterModelCall,
         listAlbums: (userId, name = "") => transaction(connection => connection.query(`SELECT id, title FROM station_albums
           WHERE user_id = ? AND deleted_at IS NULL AND title ILIKE ?${allowedAlbumIds ? " AND id = ANY(?::text[])" : ""}
           ORDER BY title, id LIMIT 51`, [userId, `%${name.replace(/[\\%_]/g, "\\$&")}%`, ...(allowedAlbumIds ? [allowedAlbumIds] : [])])),
       });
       const result = await runAgentRuntime({ agentId: node.agentId, input: node.goal, user,
-        appContext: { workspaceTask: { selectedAlbums: selected.context, scope: allowedAlbumIds ? "selected-albums" : "owned-library" } },
+        appContext: { workspaceTask: {
+          selectedAlbums: selected.context, scope: allowedAlbumIds ? "selected-albums" : "owned-library", searchWholeAccount,
+        } },
         tools, beforeModelCall: guardedBeforeModelCall, afterModelCall });
       await assertAccess();
       const metadata = tools.metadata();

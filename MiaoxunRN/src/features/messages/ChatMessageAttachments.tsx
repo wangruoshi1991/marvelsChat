@@ -13,29 +13,20 @@ import {
   Alert,
   GestureResponderEvent,
   Image,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
-import {
-  ArrowLeft,
-  ChevronLeft,
-  ChevronRight,
-  Ellipsis,
-  FileText,
-  MapPin,
-  RotateCcw,
-} from 'lucide-react-native';
+import { FileText, MapPin, RotateCcw } from 'lucide-react-native';
 
 import { ChatVideoMessage } from './ChatVideoMessage';
 import { ChatVoiceMessage } from './ChatVoiceMessage';
 import { ChatPageModal } from './ChatPageModal';
+import { ChatAttachmentViewer } from './ChatAttachmentViewer';
 import { ChatHeader } from '../../shared/ui';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { readChatAttachmentText } from '../../services/api/chatAttachmentApi';
@@ -44,13 +35,14 @@ import { saveChatImageToLibrary } from '../../services/chatMediaLibrary';
 import { textFor } from '../../shared/i18n';
 import { isVoiceCallActive } from '../../services/voiceCall/voiceCallResources';
 import {
-  chatLocationCoordinates,
   isChatLocationAttachment,
   openChatLocationInMaps,
 } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
+import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
+import { chatMessageToolsPressProps } from './chatMessageTools';
 
 export type ChatMessageAttachmentAction =
   | { type: 'image'; attachmentId?: string; index?: number; save?: boolean }
@@ -72,6 +64,11 @@ export type ChatMessageAttachmentsProps = {
   onActionMessage: (message: string) => void;
   standalone?: boolean;
   focused?: boolean;
+  voiceBubbleBackground?: string;
+  onOpenConversationImage?: (
+    image: ChatAttachmentDTO,
+    images: ChatAttachmentDTO[],
+  ) => void;
   onOpenMessageActions?: (
     event?: GestureResponderEvent,
     attachmentId?: string,
@@ -129,6 +126,8 @@ export const ChatMessageAttachments = forwardRef<
     onActionMessage,
     standalone = false,
     focused = false,
+    voiceBubbleBackground,
+    onOpenConversationImage,
     onOpenMessageActions,
     action,
     onActionConsumed,
@@ -236,6 +235,10 @@ export const ChatMessageAttachments = forwardRef<
         images[Math.max(0, Math.min(index, images.length - 1))];
       if (!attachment || previewScopeRef.current !== previewScope) return;
       clearImageFailure(attachment.id);
+      if (onOpenConversationImage) {
+        onOpenConversationImage(attachment, images);
+        return;
+      }
       if (
         selectedImage.current?.scope === previewScope &&
         selectedImage.current.attachmentId === attachment.id
@@ -247,7 +250,7 @@ export const ChatMessageAttachments = forwardRef<
       setViewerSaveNotice(null);
       setViewerSelection(selection);
     },
-    [clearImageFailure, images, previewScope],
+    [clearImageFailure, images, onOpenConversationImage, previewScope],
   );
   const closeImageViewer = useCallback(() => {
     selectedImage.current = null;
@@ -359,9 +362,11 @@ export const ChatMessageAttachments = forwardRef<
       ? images.findIndex(image => image.id === action.attachmentId)
       : action.index;
     if (index === -1) return;
-    openImageViewer(index);
     if (action.save) {
-      saveImage(action.attachmentId).catch(() => undefined);
+      const attachmentId = action.attachmentId ?? images[index ?? 0]?.id;
+      if (attachmentId) saveImage(attachmentId).catch(() => undefined);
+    } else {
+      openImageViewer(index);
     }
   }, [
     action,
@@ -397,36 +402,15 @@ export const ChatMessageAttachments = forwardRef<
       { cancelable: true },
     );
   };
-  const stepImage = useCallback(
-    (direction: number) => {
-      const selection = selectedImage.current;
-      if (selection?.scope !== previewScope) return;
-      const index = images.findIndex(
-        image => image.id === selection.attachmentId,
-      );
-      if (index >= 0) openImageViewer(index + direction);
-    },
-    [images, openImageViewer, previewScope],
-  );
-  const viewerSwipe = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponderCapture: (_event, gesture) =>
-          images.length > 1 &&
-          Math.abs(gesture.dx) > 12 &&
-          Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.4,
-        onPanResponderRelease: (_event, gesture) => {
-          if (Math.abs(gesture.dx) < 45) return;
-          stepImage(gesture.dx < 0 ? 1 : -1);
-        },
-      }),
-    [images.length, stepImage],
+  const sourceFor = useCallback(
+    (attachment: ChatAttachmentDTO) => ({
+      uri: buildApiUrl(attachment.downloadPath!),
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'reload' as const,
+    }),
+    [token],
   );
   if (!validAttachments.length) return null;
-  const sourceFor = (attachment: ChatAttachmentDTO) => ({
-    uri: buildApiUrl(attachment.downloadPath!),
-    headers: { Authorization: `Bearer ${token}` },
-  });
   const fileAttachment =
     filePreviewOwner.current === previewScope
       ? files.find(item => item.id === fileId)
@@ -494,8 +478,27 @@ export const ChatMessageAttachments = forwardRef<
                   };
                   onOpenMessageActions(event, attachment.id, measureSource);
                 };
+                const imageActions = onOpenMessageActions
+                  ? chatMessageToolsPressProps(language, openImageActions)
+                  : {
+                      accessibilityActions: [
+                        {
+                          name: 'image-actions',
+                          label: t('图片操作', 'Image actions'),
+                        },
+                      ],
+                      onAccessibilityAction: (event: {
+                        nativeEvent: { actionName: string };
+                      }) => {
+                        if (event.nativeEvent.actionName === 'image-actions')
+                          openImageActions();
+                      },
+                      delayLongPress: aiAssistLongPressDelayMs,
+                      onLongPress: openImageActions,
+                    };
                 return (
                   <Pressable
+                    {...imageActions}
                     key={attachment.id}
                     ref={tile => {
                       if (tile) imageTiles.current.set(attachment.id, tile);
@@ -515,26 +518,21 @@ export const ChatMessageAttachments = forwardRef<
                             `View image ${attachment.filename}`,
                           )
                     }
-                    accessibilityHint={t(
-                      '长按显示图片操作',
-                      'Touch and hold for image actions',
-                    )}
-                    accessibilityActions={[
-                      {
-                        name: 'image-actions',
-                        label: t('图片操作', 'Image actions'),
-                      },
-                    ]}
-                    onAccessibilityAction={event => {
-                      if (event.nativeEvent.actionName === 'image-actions')
-                        openImageActions();
-                    }}
+                    accessibilityHint={
+                      onOpenMessageActions
+                        ? t(
+                            '长按打开妙讯工具',
+                            'Touch and hold for Miaoxun tools',
+                          )
+                        : t(
+                            '长按显示图片操作',
+                            'Touch and hold for image actions',
+                          )
+                    }
                     onPress={() => {
                       if (failed) clearImageFailure(attachment.id);
                       else openImageViewer(index);
                     }}
-                    delayLongPress={420}
-                    onLongPress={openImageActions}
                     style={[
                       s.imageTile,
                       single
@@ -556,6 +554,7 @@ export const ChatMessageAttachments = forwardRef<
                       </View>
                     ) : (
                       <Image
+                        key={previewScope}
                         testID="chat-attachment-image-content"
                         accessibilityLabel={attachment.filename}
                         accessibilityIgnoresInvertColors
@@ -618,67 +617,65 @@ export const ChatMessageAttachments = forwardRef<
           ))}
         </View>
       ) : null}
-      {validAttachments.filter(isChatLocationAttachment).map(attachment => (
-        <Pressable
-          key={attachment.id}
-          testID="chat-attachment-location"
-          accessibilityRole="button"
-          accessibilityLabel={t('在地图打开此位置', 'Open location in Maps')}
-          accessibilityHint={chatLocationCoordinates(attachment.data)}
-          accessibilityActions={
-            onOpenMessageActions
-              ? [
-                  {
-                    name: 'message-actions',
-                    label: t('消息操作', 'Message actions'),
-                  },
-                ]
-              : undefined
-          }
-          onAccessibilityAction={event => {
-            if (event.nativeEvent.actionName === 'message-actions')
-              onOpenMessageActions?.(undefined, attachment.id);
-          }}
-          onLongPress={
-            onOpenMessageActions
-              ? event => onOpenMessageActions(event, attachment.id)
-              : undefined
-          }
-          onPress={() => {
-            if (isVoiceCallActive()) {
-              onActionMessage(
-                t(
-                  '请先结束语音通话，再打开地图。',
-                  'End the voice call before opening Maps.',
-                ),
-              );
-              return;
+      {validAttachments.filter(isChatLocationAttachment).map(attachment => {
+        const { address, label } = attachment.data;
+        const title =
+          (label !== '位置' && label) || address || t('位置', 'Location');
+        return (
+          <Pressable
+            key={attachment.id}
+            testID="chat-attachment-location"
+            accessibilityRole="button"
+            accessibilityLabel={
+              address && address !== title ? `${title}，${address}` : title
             }
-            return openChatLocationInMaps(attachment.data).catch(() =>
-              onActionMessage(t('无法打开地图。', 'Could not open Maps.')),
-            );
-          }}
-          style={[
-            s.locationCard,
-            {
-              backgroundColor: palette.surface,
-              borderColor: focused ? palette.mint : palette.border,
-            },
-          ]}
-        >
-          <MapPin color={palette.mint} size={23} />
-          <View style={s.locationCopy}>
-            <Text style={[s.locationLabel, { color: palette.text }]}>
-              {attachment.data.label === '位置'
-                ? t('位置', 'Location')
-                : attachment.data.label}
-            </Text>
-            <Text style={{ color: palette.secondaryText }}>
-              {chatLocationCoordinates(attachment.data)}
-            </Text>
-          </View>
-        </Pressable>
-      ))}
+            accessibilityHint={t('在地图打开此位置', 'Open location in Maps')}
+            {...(onOpenMessageActions
+              ? chatMessageToolsPressProps(language, event =>
+                  onOpenMessageActions(event, attachment.id),
+                )
+              : undefined)}
+            onPress={() => {
+              if (isVoiceCallActive()) {
+                onActionMessage(
+                  t(
+                    '请先结束语音通话，再打开地图。',
+                    'End the voice call before opening Maps.',
+                  ),
+                );
+                return;
+              }
+              return openChatLocationInMaps(attachment.data).catch(() =>
+                onActionMessage(t('无法打开地图。', 'Could not open Maps.')),
+              );
+            }}
+            style={[
+              s.locationCard,
+              {
+                backgroundColor: palette.surface,
+                borderColor: focused ? palette.mint : palette.border,
+              },
+            ]}
+          >
+            <View style={[s.locationPin, { backgroundColor: palette.soft }]}>
+              <MapPin color={palette.mint} size={22} />
+            </View>
+            <View style={s.locationCopy}>
+              <Text
+                numberOfLines={2}
+                style={[s.locationLabel, { color: palette.text }]}
+              >
+                {title}
+              </Text>
+              <Text numberOfLines={2} style={{ color: palette.secondaryText }}>
+                {address && address !== title
+                  ? address
+                  : t('在地图查看', 'View in Maps')}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
       {validAttachments
         .filter(
           attachment =>
@@ -707,6 +704,7 @@ export const ChatMessageAttachments = forwardRef<
           onActionMessage={onActionMessage}
           standalone={standalone}
           focused={focused}
+          bubbleBackground={voiceBubbleBackground}
           onOpenMessageActions={onOpenMessageActions}
         />
       ))}
@@ -759,131 +757,21 @@ export const ChatMessageAttachments = forwardRef<
           </View>
         </Pressable>
       ))}
-      <ChatPageModal
-        visible={Boolean(viewerAttachment)}
-        backgroundColor={viewerBackgroundColor}
-        reduceMotion={reduceMotion}
-        onBack={closeImageViewer}
-        testID="chat-attachment-viewer"
-        backGestureEnabled={images.length === 1}
-      >
-        {viewerAttachment ? <StatusBar barStyle="light-content" /> : null}
-        <View style={s.viewerHeader}>
-          <Pressable
-            testID="chat-attachment-viewer-close"
-            style={s.viewerButton}
-            accessibilityRole="button"
-            accessibilityLabel={t('返回', 'Back')}
-            onPress={closeImageViewer}
-          >
-            <ArrowLeft color={viewerTextColor} size={24} />
-          </Pressable>
-          <Text
-            testID="chat-attachment-viewer-page"
-            accessibilityLabel={`${viewerIndex + 1}/${images.length}`}
-            style={colorStyle(viewerTextColor)}
-          >{`${viewerIndex + 1}/${images.length}`}</Text>
-          <Pressable
-            testID="chat-attachment-viewer-actions"
-            style={s.viewerButton}
-            accessibilityRole="button"
-            accessibilityLabel={t('图片操作', 'Image actions')}
-            accessibilityState={{
-              busy: viewerSaving,
-              disabled: viewerSaving,
-            }}
-            disabled={viewerSaving}
-            onPress={() => showImageActions(viewerIndex, true)}
-          >
-            {viewerSaving ? (
-              <ActivityIndicator color={viewerTextColor} />
-            ) : (
-              <Ellipsis color={viewerTextColor} size={22} />
-            )}
-          </Pressable>
-        </View>
-        {viewerAttachment ? (
-          <View {...viewerSwipe.panHandlers} style={s.visual}>
-            <Pressable
-              accessibilityRole="imagebutton"
-              accessibilityLabel={viewerAttachment.filename}
-              accessibilityHint={t(
-                '长按显示图片操作',
-                'Touch and hold for image actions',
-              )}
-              accessibilityActions={[
-                {
-                  name: 'image-actions',
-                  label: t('图片操作', 'Image actions'),
-                },
-              ]}
-              onAccessibilityAction={() => showImageActions(viewerIndex, true)}
-              onLongPress={() => showImageActions(viewerIndex, true)}
-              style={s.visual}
-            >
-              <Image
-                testID="chat-attachment-viewer-image"
-                source={sourceFor(viewerAttachment)}
-                resizeMode="contain"
-                style={s.viewerImage}
-                onError={() => {
-                  if (selectedImage.current !== viewerSelection) return;
-                  setViewerSaveNotice(
-                    t(
-                      '图片读取失败，请关闭后重试。',
-                      'Image unavailable. Close and try again.',
-                    ),
-                  );
-                }}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-        {images.length > 1 ? (
-          <View style={s.viewerControls}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('上一张', 'Previous image')}
-              accessibilityState={{ disabled: viewerIndex === 0 }}
-              disabled={viewerIndex === 0}
-              style={s.viewerButton}
-              onPress={() => stepImage(-1)}
-            >
-              <ChevronLeft
-                color={viewerIndex === 0 ? viewerMutedColor : viewerTextColor}
-                size={26}
-              />
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t('下一张', 'Next image')}
-              accessibilityState={{
-                disabled: viewerIndex === images.length - 1,
-              }}
-              disabled={viewerIndex === images.length - 1}
-              style={s.viewerButton}
-              onPress={() => stepImage(1)}
-            >
-              <ChevronRight
-                color={
-                  viewerIndex === images.length - 1
-                    ? viewerMutedColor
-                    : viewerTextColor
-                }
-                size={26}
-              />
-            </Pressable>
-          </View>
-        ) : null}
-        {viewerSaveNotice ? (
-          <Text
-            accessibilityLiveRegion="polite"
-            style={[s.viewerNotice, colorStyle(viewerTextColor)]}
-          >
-            {viewerSaveNotice}
-          </Text>
-        ) : null}
-      </ChatPageModal>
+      {viewerAttachment ? (
+        <ChatAttachmentViewer
+          key={previewScope}
+          images={images}
+          index={viewerIndex}
+          language={language}
+          reduceMotion={reduceMotion}
+          saving={viewerSaving}
+          notice={viewerSaveNotice}
+          sourceFor={sourceFor}
+          onSelect={openImageViewer}
+          onActions={() => showImageActions(viewerIndex, true)}
+          onClose={closeImageViewer}
+        />
+      ) : null}
       <ChatPageModal
         visible={Boolean(fileAttachment)}
         backgroundColor={palette.background}
@@ -950,10 +838,6 @@ const surfaceBorderStyle = (backgroundColor: string, borderColor: string) => ({
   borderColor,
 });
 
-const viewerBackgroundColor = '#15171B';
-const viewerTextColor = '#FAFAFC';
-const viewerMutedColor = '#777B82';
-
 const s = StyleSheet.create({
   locationCard: {
     minHeight: 64,
@@ -965,6 +849,13 @@ const s = StyleSheet.create({
     padding: 10,
   },
   locationCopy: { flexShrink: 1, gap: 3 },
+  locationPin: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   locationLabel: { fontSize: 15, fontWeight: '700' },
   container: { gap: 8, marginTop: 8, maxWidth: 300 },
   standalone: { marginTop: 0 },
@@ -1005,32 +896,6 @@ const s = StyleSheet.create({
     maxWidth: '100%',
   },
   fileCopy: { flex: 1, minWidth: 0, gap: 2 },
-  visual: { flex: 1 },
-  viewerHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    minHeight: 56,
-    paddingHorizontal: 16,
-  },
-  viewerButton: {
-    alignItems: 'center',
-    height: 44,
-    justifyContent: 'center',
-    width: 44,
-  },
-  viewerImage: { flex: 1, width: '100%' },
-  viewerNotice: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    textAlign: 'center',
-  },
-  viewerControls: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: 20,
-  },
   filePreview: { padding: 16 },
   fileBody: {
     fontFamily: 'monospace',

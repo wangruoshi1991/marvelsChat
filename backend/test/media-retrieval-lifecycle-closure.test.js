@@ -151,6 +151,7 @@ test("search repository failures become terminal and replay never reruns the pro
     transitionMediaRetrievalRun: async (input) => {
       transitions.push(input);
       savedRun = { ...savedRun, ...input };
+      return savedRun;
     },
     getMediaRetrievalSearchResponse: async () => null,
     reserveProviderBudget: async () => ({ reserved: true, reservationId: "fixture-reservation", amountFen: 1 }),

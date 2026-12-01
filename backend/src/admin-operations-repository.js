@@ -3,6 +3,7 @@ import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { createUsageEvent } from "./repositories.js";
 import { defaultComicRenderRepository } from "./comic-render-repository.js";
+import { publishAlbumChatReply } from "./agent-workspace-repository.js";
 
 const daysSchema = z.coerce.number().int().refine(value => [7, 30, 90].includes(value), "Window must be 7, 30 or 90 days").default(30);
 const idSchema = z.string().uuid();
@@ -233,6 +234,7 @@ export function createAdminOperationsRepository({ runQuery = query, transaction 
         await connection.query("UPDATE agent_workspace_nodes SET status = 'cancelled', claim_token = NULL, lease_until = NULL, updated_at = clock_timestamp() WHERE workspace_id = ? AND status = 'queued'", [taskId]);
         const status = runningNodes.length ? 'cancelling' : 'cancelled';
         const updated = (await connection.query(`UPDATE agent_workspaces SET status = ?, summary = ?, question = NULL, approval = NULL, revision = revision + 1, last_operation = 'cancel', last_operation_revision = revision + 1, updated_at = clock_timestamp() WHERE id = ? RETURNING id,status,revision,updated_at`, [status, status === 'cancelling' ? '后台请求停止，正在等待运行步骤结束' : '后台已取消任务', taskId]))[0];
+        await publishAlbumChatReply(connection, { ...workspace, status: updated.status });
         const result = { id: updated.id, type: 'agent_workspace', status: updated.status, revision: Number(updated.revision), operation, replayed: false };
         await createUsageEvent({ userId: actor, eventType: `admin.task.${operation}`, targetType: "task", targetId: taskId,
           payload: { idempotencyKey, requestId, result }, ipHash, userAgent }, connection.query);

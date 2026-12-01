@@ -45,13 +45,17 @@ export async function createChatLocationAttachment({
         kind: 'location',
         latitude: location.latitude,
         longitude: location.longitude,
+        ...(location.label ? { label: location.label } : {}),
+        ...(location.address ? { address: location.address } : {}),
       },
     },
   );
   if (
     !isChatLocationAttachment(attachment) ||
     attachment.data.latitude !== location.latitude ||
-    attachment.data.longitude !== location.longitude
+    attachment.data.longitude !== location.longitude ||
+    attachment.data.label !== (location.label || '位置') ||
+    attachment.data.address !== location.address
   )
     throw new Error('位置上传未获确认，请重试。');
   return attachment;
@@ -167,9 +171,20 @@ type ChatBinaryUpload = {
   idempotencyKey: string;
 };
 
-export async function uploadChatImage(args: ChatBinaryUpload) {
+export async function uploadChatImage(
+  args: ChatBinaryUpload & { originalByteSize?: number },
+) {
   if (!imageMimeTypes.has(args.mimeType)) throw new Error('图片格式不受支持。');
-  return uploadChatBinary(args, 'image');
+  if (args.originalByteSize !== undefined) {
+    if (args.mimeType !== 'image/jpeg') throw new Error('原图仅支持 JPEG。');
+    if (
+      !Number.isSafeInteger(args.originalByteSize) ||
+      args.originalByteSize < 1 ||
+      args.originalByteSize > maxImageBytes
+    )
+      throw new Error('JPEG 原图必须非空且不超过 8 MiB。');
+  }
+  return uploadChatBinary(args, 'image', args.originalByteSize);
 }
 
 export async function uploadChatAudio(
@@ -209,6 +224,7 @@ export const releaseChatVideo = (key: string) =>
 async function uploadChatBinary(
   args: ChatBinaryUpload,
   kind: 'image' | 'audio' | 'video',
+  originalByteSize?: number,
 ) {
   if (!uuidPattern.test(args.idempotencyKey))
     throw new Error('附件幂等键无效。');
@@ -224,6 +240,9 @@ async function uploadChatBinary(
         'Idempotency-Key': args.idempotencyKey,
         'X-Miaoxun-Attachment-Kind': kind,
         'X-Miaoxun-Attachment-Mime': args.mimeType,
+        ...(originalByteSize !== undefined
+          ? { 'X-Miaoxun-Attachment-Image-Mode': 'original' }
+          : {}),
         'X-Miaoxun-Filename': encodeURIComponent(args.filename),
       },
     },
@@ -244,7 +263,15 @@ async function uploadChatBinary(
     }
     if (!envelope || typeof envelope !== 'object' || !('data' in envelope))
       throw new Error('附件上传结果格式无效。');
-    return parseAttachment((envelope as { data: unknown }).data, kind);
+    const attachment = parseAttachment(envelope.data, kind);
+    if (
+      originalByteSize !== undefined &&
+      (!('imageMode' in envelope) ||
+        envelope.imageMode !== 'original' ||
+        attachment.byteSize !== originalByteSize)
+    )
+      throw new Error('服务端未确认原图上传，请重试或重新选择普通发送。');
+    return attachment;
   }
 }
 

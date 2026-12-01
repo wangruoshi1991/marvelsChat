@@ -73,6 +73,8 @@ test("cold-start bootstrap projects conversation history through the public mess
   assert.equal(payload.data.chatMergedForwardEnabled, true);
   assert.equal(payload.data.chatThreadManagementEnabled, true);
   assert.equal(payload.data.chatHistoryFiltersEnabled, true);
+  assert.equal(payload.data.chatImageHistoryEnabled, true);
+  assert.equal(payload.data.chatOriginalImageEnabled, true);
   assert.equal(payload.data.chatGroupManagementEnabled, true);
   assert.equal(message.id, stored.id);
   assert.equal(message.metadata.provider, undefined);
@@ -182,6 +184,8 @@ test("incremental app sync includes both updated threads and account-local delet
   assert.equal(payload.data.chatMergedForwardEnabled, true);
   assert.equal(payload.data.chatThreadManagementEnabled, true);
   assert.equal(payload.data.chatHistoryFiltersEnabled, true);
+  assert.equal(payload.data.chatImageHistoryEnabled, true);
+  assert.equal(payload.data.chatOriginalImageEnabled, true);
   assert.equal(payload.data.chatGroupManagementEnabled, true);
   assert.deepEqual(payload.data.deletedMessageIdsByThread, { "old-thread": ["deleted-message"] });
   assert.deepEqual(payload.data.chatMessageText, { translate: false, transcribe: true });

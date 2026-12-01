@@ -8,6 +8,7 @@ export const uiPreferencesHeaders = {
 };
 export const comicRenderHeaders = { 'X-Miaoxun-Comic-Renders': '1' };
 export const chatContentHeaders = { 'X-Miaoxun-Chat-Content': '1' };
+export const albumChatHeaders = { 'X-Miaoxun-Album-Chat': '1' };
 
 let session: {
   token: string;
@@ -17,6 +18,7 @@ let session: {
   uiPreferences: boolean;
   comicRenders: boolean;
   chatContent: boolean;
+  albumChat: boolean;
 } | null = null;
 
 // Only the active session's accepted bootstrap may establish this contract.
@@ -55,6 +57,11 @@ export function setAIContractSession(token: string, contracts?: unknown) {
           typeof contracts === 'object' &&
           'chatContent' in contracts &&
           contracts.chatContent === 1,
+        albumChat:
+          contracts !== null &&
+          typeof contracts === 'object' &&
+          'albumChat' in contracts &&
+          contracts.albumChat === 1,
       }
     : null;
 }
@@ -73,6 +80,12 @@ export function supportsChatContent(token: string) {
 export function assertChatContentContract(token: string) {
   if (!supportsChatContent(token))
     throw new Error('当前服务器尚未支持对话创作，请在服务升级后刷新。');
+}
+
+export function assertAlbumChatContract(token: string) {
+  assertAgentWorkspaceContract(token);
+  if (!session?.albumChat)
+    throw new Error('当前服务器尚未支持相册对话，请在服务升级后刷新。');
 }
 
 export function assertComicRenderContract(token: string) {

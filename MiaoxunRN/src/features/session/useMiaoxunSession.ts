@@ -129,6 +129,8 @@ export function useMiaoxunSession() {
     useState<ChatMessageTextAvailabilityDTO>();
   const [chatVideoEnabled, setChatVideoEnabled] = useState(false);
   const [chatLocationEnabled, setChatLocationEnabled] = useState(false);
+  const [chatOriginalImageEnabled, setChatOriginalImageEnabled] =
+    useState(false);
   const [chatImageAIEnabled, setChatImageAIEnabled] = useState(false);
   const [chatBatchDeleteEnabled, setChatBatchDeleteEnabled] = useState(false);
   const [chatMergedForwardEnabled, setChatMergedForwardEnabled] =
@@ -166,6 +168,7 @@ export function useMiaoxunSession() {
     useState(false);
   const [chatHistoryFiltersEnabled, setChatHistoryFiltersEnabled] =
     useState(false);
+  const [chatImageHistoryEnabled, setChatImageHistoryEnabled] = useState(false);
   const [chatSyncFailed, setChatSyncFailed] = useState(false);
   const [chatVoiceCalls, setChatVoiceCalls] =
     useState<BootstrapDTO['chatVoiceCalls']>();
@@ -514,6 +517,7 @@ export function useMiaoxunSession() {
     setChatMessageText(undefined);
     setChatVideoEnabled(false);
     setChatLocationEnabled(false);
+    setChatOriginalImageEnabled(false);
     setChatImageAIEnabled(false);
     setChatBatchDeleteEnabled(false);
     setChatMergedForwardEnabled(false);
@@ -530,6 +534,7 @@ export function useMiaoxunSession() {
     setChatTypingEnabled(false);
     setChatHistoryPaginationEnabled(false);
     setChatHistoryFiltersEnabled(false);
+    setChatImageHistoryEnabled(false);
     setChatVoiceCalls(undefined);
     setChatMessageReceipts(undefined);
     setChatGroupMessageReceipts(undefined);
@@ -627,6 +632,7 @@ export function useMiaoxunSession() {
       setChatMessageText(bootstrap.chatMessageText);
       setChatVideoEnabled(bootstrap.chatVideoEnabled === true);
       setChatLocationEnabled(bootstrap.chatLocationEnabled === true);
+      setChatOriginalImageEnabled(bootstrap.chatOriginalImageEnabled === true);
       setChatImageAIEnabled(bootstrap.chatImageAIEnabled === true);
       setChatBatchDeleteEnabled(bootstrap.chatBatchDeleteEnabled === true);
       setChatMergedForwardEnabled(bootstrap.chatMergedForwardEnabled === true);
@@ -659,6 +665,7 @@ export function useMiaoxunSession() {
       setChatHistoryFiltersEnabled(
         bootstrap.chatHistoryFiltersEnabled === true,
       );
+      setChatImageHistoryEnabled(bootstrap.chatImageHistoryEnabled === true);
       setChatVoiceCalls(bootstrap.chatVoiceCalls);
       setChatMessageReceipts(bootstrap.chatMessageReceipts);
       setChatGroupMessageReceipts(bootstrap.chatGroupMessageReceipts);
@@ -1161,6 +1168,7 @@ export function useMiaoxunSession() {
           setChatMessageText(sync.chatMessageText);
           setChatVideoEnabled(sync.chatVideoEnabled === true);
           setChatLocationEnabled(sync.chatLocationEnabled === true);
+          setChatOriginalImageEnabled(sync.chatOriginalImageEnabled === true);
           setChatImageAIEnabled(sync.chatImageAIEnabled === true);
           setChatBatchDeleteEnabled(sync.chatBatchDeleteEnabled === true);
           setChatMergedForwardEnabled(sync.chatMergedForwardEnabled === true);
@@ -1191,6 +1199,7 @@ export function useMiaoxunSession() {
             sync.chatHistoryPaginationEnabled === true,
           );
           setChatHistoryFiltersEnabled(sync.chatHistoryFiltersEnabled === true);
+          setChatImageHistoryEnabled(sync.chatImageHistoryEnabled === true);
           setChatVoiceCalls(sync.chatVoiceCalls);
           setChatMessageReceipts(sync.chatMessageReceipts);
           setChatGroupMessageReceipts(sync.chatGroupMessageReceipts);
@@ -1826,6 +1835,7 @@ export function useMiaoxunSession() {
     chatMessageText,
     chatVideoEnabled,
     chatLocationEnabled,
+    chatOriginalImageEnabled,
     chatImageAIEnabled,
     chatBatchDeleteEnabled,
     chatMergedForwardEnabled,
@@ -1844,6 +1854,7 @@ export function useMiaoxunSession() {
     groupMessagePinSyncVersion: groupMessagePinSync.version,
     chatHistoryPaginationEnabled,
     chatHistoryFiltersEnabled,
+    chatImageHistoryEnabled,
     chatSyncFailed,
     chatTypingEnabled,
     canPublishTyping,
