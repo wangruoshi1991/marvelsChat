@@ -30,16 +30,13 @@ const asHeaders = (token, headers = {}) => ({
 const isMediaRetrievalPath = (routePath) =>
   routePath.startsWith("/api/station/media-retrieval/") || routePath.startsWith("/api/agent-runs/");
 
+const searchPath = "/api/station/media-retrieval/search";
+
 const safePublicErrorFromResponse = ({ status, payload }) => {
   try {
     return assertMediaRetrievalPublicError(payload?.error, { status });
   } catch {
-    const fallback = getMediaRetrievalPublicError("retrieval_service_unavailable");
-    return {
-      code: "retrieval_service_unavailable",
-      message: fallback.message,
-      retryable: fallback.retryable,
-    };
+    return null;
   }
 };
 
@@ -59,17 +56,21 @@ const request = async ({ path, token, method = "GET", body, headers = {} }) => {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   } catch {
+    if (path === searchPath) throw new MediaRetrievalApiError(0, "search_receipt_unavailable");
     throw new MediaRetrievalApiError(0, "network_unavailable", "Network unavailable");
   }
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
     if (isMediaRetrievalPath(path)) {
       const publicError = safePublicErrorFromResponse({ status: response.status, payload });
+      if (path === searchPath && response.status >= 500 && !publicError) {
+        throw new MediaRetrievalApiError(response.status, "search_receipt_unavailable");
+      }
       throw new MediaRetrievalApiError(
         response.status,
-        publicError.code,
-        publicError.message,
-        publicError.retryable,
+        publicError?.code || "retrieval_service_unavailable",
+        publicError?.message,
+        publicError?.retryable,
       );
     }
     throw new MediaRetrievalApiError(
@@ -105,7 +106,7 @@ export const mediaRetrievalApi = {
       throw new MediaRetrievalApiError(400, "retrieval_request_invalid");
     }
     const data = await request({
-      path: "/api/station/media-retrieval/search",
+      path: searchPath,
       token,
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
@@ -114,7 +115,7 @@ export const mediaRetrievalApi = {
     try {
       return assertMediaRetrievalSearchResponse(data);
     } catch {
-      throw new MediaRetrievalApiError(503, "retrieval_service_unavailable");
+      throw new MediaRetrievalApiError(502, "search_receipt_unavailable");
     }
   },
   reindex: (token, input, idempotencyKey) => request({

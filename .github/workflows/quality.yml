@@ -165,6 +165,9 @@ jobs:
           - suite: chat-message-search
             test: test/chat-message-search-postgres.test.js
             feature_env: RUN_CHAT_MESSAGE_SEARCH_POSTGRES
+          - suite: chat-attachments
+            test: test/chat-attachments-postgres.test.js
+            feature_env: RUN_CHAT_ATTACHMENTS_POSTGRES
           - suite: chat-message-batch-delete
             test: test/chat-message-batch-delete-postgres.test.js
             feature_env: RUN_CHAT_MESSAGE_BATCH_DELETE_POSTGRES
@@ -180,6 +183,9 @@ jobs:
           - suite: avatar-3d
             test: test/avatar-3d-submission-postgres.test.js
             feature_env: RUN_AVATAR_3D_SUBMISSION_INTEGRATION
+          - suite: admin-account
+            test: test/admin-account-mutations-postgres.test.js
+            feature_env: RUN_ADMIN_ACCOUNT_POSTGRES
     services:
       postgres:
         image: pgvector/pgvector:pg16

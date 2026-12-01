@@ -125,6 +125,20 @@ test("late private requests follow their session and task, including blob cleanu
   assert.match(control("#results-grid").innerHTML, /latest-result/);
   assert.doesNotMatch(control("#results-grid").innerHTML, /stale-result/);
 
+  const beforeReplay = search.mock.callCount();
+  search.mock.mockImplementationOnce(async () => { throw new MediaRetrievalApiError(0, "search_receipt_unavailable"); });
+  await submit("#search-form");
+  assert.match(control("#workbench-status").textContent, /原描述和素材类型/);
+  search.mock.mockImplementationOnce(async () => { throw new MediaRetrievalApiError(409, "retrieval_request_in_progress"); });
+  await submit("#search-form");
+  await submit("#search-form");
+  await submit("#search-form");
+  const [missingKey, runningKey, replayKey, newKey] = search.mock.calls.slice(beforeReplay)
+    .map(({ arguments: args }) => args[2]);
+  assert.equal(replayKey, missingKey);
+  assert.equal(runningKey, missingKey);
+  assert.notEqual(newKey, missingKey);
+
   search.mock.mockImplementationOnce(async () => { throw new MediaRetrievalApiError(401); });
   await submit("#search-form");
   assert.match(app.innerHTML, /登录状态已失效/);

@@ -119,21 +119,32 @@ test("the explicit worker entry refuses startup before database migrations are c
   assert.equal(closed, true);
 });
 
-test('heartbeat persists only live registered executor capability, never a stalled poll', async () => {
-  const writes=[];
-  let lastSuccessfulPollAt=new Date().toISOString();
-  const heartbeat=createAITaskWorkerHeartbeat({
-    runner:{getState:()=>({state:'idle',lastSuccessfulPollAt})},checkConnection:async()=>{},logger:{log(){},error(){}},
-    recordStatus:async value=>writes.push(value),instanceId:'test-worker',capabilities:['comic_render'],
+test("heartbeat requires both queue polls for API readiness and container health", async () => {
+  const writes = [];
+  const health = [];
+  const fresh = "2026-10-12T01:00:00.000Z";
+  const stale = "2026-10-12T00:55:00.000Z";
+  let lastSuccessfulPollAt = fresh;
+  let workspaceLastSuccessfulPollAt = stale;
+  const heartbeat = createAITaskWorkerHeartbeat({
+    runner: { getState: () => ({ state: "idle", lastSuccessfulPollAt, workspaceState: "idle", workspaceLastSuccessfulPollAt }) },
+    checkConnection: async () => {},
+    logger: { log() {}, error() {} },
+    now: () => Date.parse("2026-10-12T01:00:30.000Z"),
+    recordStatus: async value => writes.push(value),
+    reportHealth: value => health.push(value),
+    instanceId: "test-worker",
+    capabilities: ["comic_render"],
   });
   await heartbeat.runOnce();
-  assert.equal(writes[0]?.state,'ready');
-  assert.deepEqual(writes[0]?.capabilities,['comic_render']);
-  lastSuccessfulPollAt='2000-01-01T00:00:00.000Z';
+  workspaceLastSuccessfulPollAt = fresh;
   await heartbeat.runOnce();
-  assert.equal(writes[1]?.state,'starting');
+  lastSuccessfulPollAt = stale;
+  await heartbeat.runOnce();
   await heartbeat.stop();
-  assert.equal(writes.at(-1)?.state,'stopped');
+  assert.deepEqual(writes.map(({ state }) => state), ["starting", "ready", "starting", "stopped"]);
+  assert.deepEqual(writes[1].capabilities, ["comic_render"]);
+  assert.deepEqual(health, [false, true, false, false]);
 });
 
 test('comic executor is advertised only with a configured verified provider and private storage',async()=>{

@@ -2,7 +2,7 @@ import { MediaRetrievalApiError, mediaRetrievalApi } from "./api.js";
 import { MEDIA_RETRIEVAL_LIFECYCLE_STATUSES } from "../../shared/media-retrieval-public-contract.js";
 
 const previewUrls = new Map();
-const pendingQueries = new Set();
+const searchOperations = new Map();
 let loginAttempt = 0;
 let statusRequest = 0;
 let searchRequest = 0;
@@ -29,7 +29,7 @@ function endSession(message) {
   state.hasSearched = false;
   state.activeRunId = "";
   state.events = [];
-  pendingQueries.clear();
+  searchOperations.clear();
   clearPreviewUrls();
   renderLogin(message);
 }
@@ -58,9 +58,11 @@ function idempotencyKey(prefix) {
 
 function safeErrorMessage(error, fallback = "暂时无法完成此操作。") {
   if (!(error instanceof MediaRetrievalApiError)) return fallback;
+  if (error.code === "search_receipt_unavailable") return "暂未收到检索结果，请使用原描述和素材类型重新查询。";
   if (error.status === 401) return "登录状态已失效，请重新登录。";
   if (error.code === "retrieval_consent_required") return "需要先确认私有素材索引同意。";
-  if (error.code === "retrieval_request_in_progress") return "请求仍在处理中，请稍后刷新任务状态。";
+  if (error.code === "retrieval_request_in_progress") return "检索仍在进行，请稍后使用原描述和素材类型重新查询。";
+  if (error.code === "retrieval_query_too_long") return "检索描述过长，请缩短后重试。";
   if (error.code === "asset_not_indexable") return "所选素材当前无法建立索引。";
   if (error.status === 503 || error.code === "retrieval_temporarily_unavailable") return "检索服务暂不可用，请稍后再试。";
   if (error.status === 400) return "输入内容不符合要求。";
@@ -387,6 +389,7 @@ async function deleteIndex() {
     if (session !== state.auth) return;
     trackRun(result.agentRunId);
     searchRequest++;
+    searchOperations.clear();
     state.results = [];
     state.hasSearched = false;
     clearPreviewUrls();
@@ -405,16 +408,19 @@ async function search(event) {
   if (!session || queryComposing || byId("submit-search").disabled || !query) return;
   const kind = byId("search-kind").value || null;
   const signature = JSON.stringify([query, kind]);
-  if (pendingQueries.has(signature)) return;
-  pendingQueries.add(signature);
+  const operation = searchOperations.get(signature) ?? { key: idempotencyKey("media-search"), pending: false };
+  if (operation.pending) return;
+  operation.pending = true;
+  searchOperations.set(signature, operation);
   const request = ++searchRequest;
+  let receiptPending = false;
   setWorkbenchStatus("正在检索你的私有素材...");
   try {
     const result = await mediaRetrievalApi.search(session.token, {
       query,
       kind,
       limit: 10,
-    }, idempotencyKey("media-search"));
+    }, operation.key);
     if (session !== state.auth || request !== searchRequest) return;
     retainPreviewUrls(result.results || []);
     state.results = result.results || [];
@@ -423,10 +429,15 @@ async function search(event) {
     updateResults();
     setWorkbenchStatus(state.results.length ? "检索完成。" : "没有找到符合描述的私有素材。");
   } catch (error) {
+    receiptPending = error instanceof MediaRetrievalApiError &&
+      ["search_receipt_unavailable", "retrieval_request_in_progress"].includes(error.code);
     if (ignoreSessionError(session, error) || request !== searchRequest) return;
     setWorkbenchStatus(safeErrorMessage(error));
   } finally {
-    if (session === state.auth) pendingQueries.delete(signature);
+    if (searchOperations.get(signature) === operation) {
+      if (receiptPending) operation.pending = false;
+      else searchOperations.delete(signature);
+    }
   }
 }
 

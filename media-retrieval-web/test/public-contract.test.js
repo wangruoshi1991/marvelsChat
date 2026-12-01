@@ -39,7 +39,7 @@ test("Web search consumes the same canonical search fixture and rejects malforme
     });
     await assert.rejects(
       () => mediaRetrievalApi.search("test-token", { query: "Alice wearing a yellow dress", limit: 10 }, "search-operation-0002"),
-      (error) => error instanceof MediaRetrievalApiError && error.code === "retrieval_service_unavailable",
+      (error) => error instanceof MediaRetrievalApiError && error.code === "search_receipt_unavailable",
     );
 
     globalThis.fetch = async () => response({ ok: false, status: fixture.publicError.status, payload: { error: fixture.publicError.body } });
@@ -53,6 +53,18 @@ test("Web search consumes the same canonical search fixture and rejects malforme
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("search distinguishes a missing receipt from an explicit service error", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => { throw new TypeError("Connection lost"); });
+  const search = () => mediaRetrievalApi.search("test-token", { query: "yellow dress" }, "search-key-0001");
+  await assert.rejects(search, { code: "search_receipt_unavailable" });
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 504 }));
+  await assert.rejects(search, { code: "search_receipt_unavailable" });
+  fetch.mock.mockImplementation(async () => Response.json({
+    error: { code: "retrieval_service_unavailable", message: "Media retrieval is temporarily unavailable.", retryable: true },
+  }, { status: 503 }));
+  await assert.rejects(search, { code: "retrieval_service_unavailable" });
 });
 
 test("Web sends the current retrieval contract on every media retrieval endpoint", async () => {

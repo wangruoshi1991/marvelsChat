@@ -51,6 +51,7 @@ cmp \
 run_in media-retrieval-web npm run check
 run_in media-retrieval-web npm test
 run_in media-retrieval-web npm run build
+run_in tools/chinese-clip-evaluation node --test compare-core.test.mjs shared-responses.test.mjs
 
 run_in MiaoxunRN npm run format:check
 run_in MiaoxunRN npm run lint -- --max-warnings=0

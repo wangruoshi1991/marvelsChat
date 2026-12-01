@@ -337,7 +337,8 @@ integration("a queued Album task stops when a declared non-search permission is 
   assert.equal((await query("SELECT id FROM chat_messages WHERE thread_id = ? AND sender_type = 'agent'", [threadId])).length, 0);
 });
 const assertPublicMessages = (messages) => {
-  const publicFields = ["id", "threadId", "senderType", "senderName", "content", "metadata", "clientMessageId", "deletedAt", "recalledAt", "createdAt"];
+  const publicFields = ["id", "threadId", "senderType", "senderName", "content", "metadata", "clientMessageId",
+    "deletedAt", "recalledAt", "createdAt", "historyRevision", "threadPreferencesRevision"];
   const publicMetadata = ["senderUserId", "butlerContextReset", "assistSource", "replyTo", "contextRefs", "butlerClarification", "agentWorkspace", "albumAssistant"];
   for (const message of messages) {
     assert.deepEqual(Object.keys(message).sort(), [...publicFields].sort());

@@ -39,7 +39,7 @@ Git 工作区执行。脚本从 `HEAD` 重建临时源码树，在该树内按�
 构建，再按明确白名单生成 runtime；工作区的 `admin/dist` 与 `avatar-web/dist` 不会被读取或删除。
 `deploy/` 也只收录代码中逐项列出的 systemd、Nginx、数据库和环境
 模板。脚本不会将 `.env*`、凭据、数据库、`node_modules`、本地 storage 或整个工作目录打包。
-runtime 只包含服务源码、迁移、顶层 Agent 定义与运行时 helpers（含专业分派`specialist-dispatch.js`）、明确枚举的共享数据合同、数据库/Agent 运维入口及生产加固脚本；不包含测试、评测夹具、Agent CLI、本地开发启动器或备份/恢复客户端工具。制品中的后端 `package.json` 仅保留 API、两个 Worker 和已随包运维命令，Agent 包描述仅保留 ESM 与注册器导出。
+runtime 包含服务源码、迁移、顶层 Agent 定义与运行时 helpers（含专业分派`specialist-dispatch.js`）、明确枚举的共享合同、运维入口及生产加固脚本。Chinese-CLIP 部分包含编码器 HTTP 服务、依赖锁及 systemd 模板。模型权重与评测程序各自保存在制品之外。制品中的后端 `package.json` 保留 API、两个 Worker 和已随包运维命令，Agent 包描述保留 ESM 与注册器导出。
 `release-manifest.json` 记录 `sourceHead`、`sourceTree`、固定构建命令及每个运行文件的
 SHA-256，并明确 `includesWorkingTreeChanges=false`。
 
@@ -264,7 +264,9 @@ sudo systemctl start marvels-chat-backend marvels-chat-ai-task-worker marvels-ch
 sudo systemctl status marvels-chat-database-backup.timer --no-pager
 ```
 
-Docker API 容器使用 `/api/ready`。两个 Worker 分别使用本容器的进程号和健康回执，新进程启动时清除旧回执。AI Worker 在数据库检查成功，且 AI 任务与工作区两条队列均在执行或近期轮询成功时更新回执，75 秒过期。媒体 Worker 在成功轮询时更新回执，处理已领取任务期间由成功的数据库心跳续期，30 秒过期。
+Docker API 在容器内绑定 `0.0.0.0`，宿主映射仍只在 `127.0.0.1:4390` 接收 Nginx 流量。Compose 启动时显式提供容器可达的 PostgreSQL 地址。启用相册检索的 systemd 部署使用同一宿主机的回环编码器。Compose 模板采用独立容器网络命名空间，直接使用模板时应保持检索关闭。
+
+Docker API 容器使用 `/api/ready`。两个 Worker 分别使用本容器的进程号和健康回执，新进程启动时清除旧回执。AI Worker 在数据库检查成功，且 AI 任务与工作区两条队列均在执行或近期轮询成功时，向数据库登记就绪并更新容器回执。容器回执 75 秒过期，API 只采信最近 90 秒的数据库就绪记录。媒体 Worker 在成功轮询时更新回执，处理已领取任务期间由成功的数据库心跳续期，30 秒过期。
 
 AI 任务每 30 秒尝试续租，同一领取最多一条续租查询。续租的客户端截止、连接池等待和 PostgreSQL 语句上限均为 5 秒。停机期间正在执行的任务可继续续租，执行结束会取消在途续租，超时会停止该领取的后续续租并记录 `AI_TASK_LEASE_RENEWAL_TIMEOUT`。续租拿到行锁后重新检查租约截止，过期任务转为 `interrupted` 并退出可领取队列。
 

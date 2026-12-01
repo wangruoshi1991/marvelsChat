@@ -35,12 +35,13 @@ export function createAITaskWorkerHeartbeat({
     const lastPoll = Date.parse(lastSuccessfulPollAt);
     return state === "running" || (state === "idle" && Number.isFinite(lastPoll) && now() - lastPoll < 90000);
   };
+  const queuesReady = state => ready(state.state, state.lastSuccessfulPollAt)
+    && ready(state.workspaceState, state.workspaceLastSuccessfulPollAt);
   const runOnce = async () => {
     if (stopped || pending) return false;
     const check = Promise.resolve().then(checkConnection).then(async () => {
       if (stopped) return;
-      const state = runner.getState();
-      const live = ready(state.state, state.lastSuccessfulPollAt);
+      const live = queuesReady(runner.getState());
       await recordStatus?.({ instanceId, state: live ? "ready" : "starting", capabilities });
     });
     pending = check;
@@ -54,8 +55,7 @@ export function createAITaskWorkerHeartbeat({
       if (stopped) return false;
       lastDatabaseSuccessAt = new Date(now()).toISOString();
       const state = runner.getState();
-      reportHealth?.(ready(state.state, state.lastSuccessfulPollAt)
-        && ready(state.workspaceState, state.workspaceLastSuccessfulPollAt));
+      reportHealth?.(queuesReady(state));
       logger.log(JSON.stringify({ type: "ai_task_worker_heartbeat", checkedAt: lastDatabaseSuccessAt,
         databaseConnected: true, lastDatabaseSuccessAt, ...state }));
       return true;
