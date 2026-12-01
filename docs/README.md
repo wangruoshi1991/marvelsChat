@@ -4,13 +4,14 @@
 
 ## 产品与实现
 
+- [12 月 1 日正式主分支接手审查](reviews/2026-12-01-main-takeover.md)记录五个本地提交、跨层修复、旧路径清理依据及隔离回归。
 - [Chinese-CLIP 相册检索评测](../tools/chinese-clip-evaluation/README.md)覆盖固定模型、公开图库与现有相册 Agent 合同，供检索候选方案对照。
 - [11 月 25 日 Build 70 反馈与全项目复核](reviews/2026-11-25-build70-project-review.md)记录交互修复、开源参考、冗余清理、跨层问题及后续实现顺序。
 - [11 月 25 日微信聊天对标范围与妙讯现状](reviews/2026-11-25-wechat-chat-benchmark.md)覆盖会话、消息、媒体、群管理、通知、通话和迁移，附微信公开资料与开源客户端源码。
 - [11 月 23 日聊天体验、语音消息与通话方案](reviews/2026-11-23-chat-voice-and-calls.md)记录 Signal、Telegram Web K 的源码参考、已有能力和缺口，以及一对一语音通话的实施方案。
 - [11 月 23 日接手审查](reviews/2026-11-23-takeover-audit.md)记录源码地图、离线复现和验证边界。
 
-- [会话内查找聊天记录](api/chat-message-search.md)与[普通聊天消息转发](api/chat-message-forward.md)记录权限、分页、发送回执及回归命令。
+- [会话内查找聊天记录](api/chat-message-search.md)与[普通聊天消息转发](api/chat-message-forward.md)记录权限、分页、原图附件、发送回执及回归命令。
 - [一对一语音通话前台版](../backend/VOICE_CALLS.md)记录隔离配置、信令、会话归属与验证。
 - [普通私聊送达回执](api/chat-message-receipts.md)记录真实 ACK、发送状态与隐私边界。
 - [群聊消息送达与已读](api/chat-group-message-receipts.md)记录按账号确认、仅发送者可见的人数、已读共享和退出后的行为。
