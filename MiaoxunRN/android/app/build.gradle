@@ -102,8 +102,9 @@ def isInvalidApiBaseUrl = { value ->
 }
 
 def validateReleaseApiOrigin = { value ->
+    def nodeExecutableAndArgs = project.extensions.getByName("react").getNodeExecutableAndArgs().get()
     def validation = project.providers.exec {
-        commandLine(react.nodeExecutableAndArgs.get() + [
+        commandLine(nodeExecutableAndArgs + [
             rootProject.file("../../scripts/validate-release-api-origin.mjs").absolutePath,
             "--env", "MIAOXUN_API_BASE_URL"
         ])
