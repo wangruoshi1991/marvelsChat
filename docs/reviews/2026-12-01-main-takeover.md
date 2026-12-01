@@ -32,11 +32,12 @@
 
 ## 验收范围
 
-- `MIAOXUN_DOTENV_ENABLED=false ./scripts/check-repository.sh` 通过。React Native 162 套 2,016 项，后端 1,173 项且另有 508 项按默认环境门控跳过，Agents 59 项，后台 27 项，3D Web 44 项，检索 Web 14 项，Chinese-CLIP 评测工具 10 项。独立容器中的编码器 HTTP 测试另通过 3 项。RN 在正式树以 npm 10 清洁安装，通过 postinstall 和项目检查。各工程的 `npm audit --omit=dev` 结果为 0。
+- `MIAOXUN_DOTENV_ENABLED=false ./scripts/check-repository.sh` 通过。React Native 162 套 2,016 项，后端 1,173 项且另有 509 项按默认环境门控跳过，Agents 59 项，后台 27 项，3D Web 44 项，检索 Web 14 项，Chinese-CLIP 评测工具 10 项。独立容器中的编码器 HTTP 测试另通过 3 项。RN 在正式树以 npm 10 清洁安装，通过 postinstall 和项目检查。各工程的 `npm audit --omit=dev` 结果为 0。
 - PostgreSQL 16/18 隔离回归首轮 65 套、679 项通过，零失败和零跳过。相册编辑修复后站点相册专项由 6 项增至 7 项。真实本地编码器使用固定权重跑图像与视频用例，查询解析、视觉核验走回环测试替身。
 - Linux 后端镜像构建与缺数据库拒绝就绪回归通过。联接隔离 PG18 后，Compose 三个服务和数据库均 healthy，宿主回环 health 和 ready 均为 200。真实 API 与双 Worker 的集成及管理发布 HTTP 套件通过。
 - 管理台生产构建通过，现有五组浏览器脚本和连接真实隔离后端的 9 项走查通过。覆盖桌面及 390 px。3D Web Chromium 30 项通过，覆盖 320、430 与 1440 px。媒体检索 Web 在 320 和 1440 px 实测同键回执恢复。
 - 本地 iOS 74 Release 模拟器和通用设备构建均使用 Xcode 27.2，构建号通过命令行覆盖。与历史 Build 73 比对，74 产物包含聊天安全区修复。iPhone 17 模拟器确认顶栏返回、慢侧滑、跨册查询及双向翻图，抽取的 72 帧均未见底栏偏移。Android API 36 Debug 模拟器验证跨册搜索、双向翻图和系统返回两层。Android Release 以本地 QA 签名编译并通过验签，包含四种 ABI、Hermes 与目标功能入口，非法 HTTP origin 在构建时被明确拒绝。
 - 首次推送的 GitHub 整仓门禁发现 Android Release 测试仍匹配修复前的 Gradle 调用。更新断言后，macOS 和 Linux Node 22 各通过 11 项 Release 网络配置回归。[GitHub CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/46598010489) 对 `dccfe44` 跑完 15 项，全部通过。追加的相册审计在 Node 22 / PG16 和 PG18 各通过 7 项。
-- iPhone 14 Pro（iOS 17.6.1）实读正式 Build 73，另安装并启动独立签名 QA 74，其 Hermes bundle 与本地设备候选字节一致。物理 XCTest 在首个操作前因 DTX 通道拒绝退出。跨册、翻图、底栏和妙页麦克风仍需在实体设备完成交互验收。现有 iOS 模拟器不具备可用的系统语音识别输入。
+- iPhone 14 Pro（iOS 17.6.1）实读正式 Build 73，另安装并启动独立签名 QA 74，其 Hermes bundle 与本地设备候选字节一致。隔离账号成功登录并读取已有相册结果和照片。物理 XCTest 在首个操作前因 DTX 通道拒绝退出。按用户后续要求，完整交互验收改用模拟器。真机隔离入口已关闭，临时凭据已撤销，手机断开前未能确认独立 QA App 已卸载。
+- 妙页语音 XCUITest 通过 1 项。以独立模拟器临时副本替换 iOS 语音桥的输入，同一 Release Hermes 长按、滑向妙管家、松手后直接进入会话并发送。隔离 API 返回一次 POST 201，数据库各有一条发送和回复。实际麦克风、系统权限及 Apple 语音服务不属于该回执。
 - 付费供应商结果必须在获得对应授权后用配套发布环境复验。实际分发包仍需校验源码与内嵌 bundle。
