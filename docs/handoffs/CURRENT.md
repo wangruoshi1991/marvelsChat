@@ -11,7 +11,8 @@
 - 整仓检查通过，RN 164 套 2,035 项。隔离 PostgreSQL 18 通过 89 项，应用全部 92 份迁移，重跑新增 0。Node 22 / PostgreSQL 16 通过相册 17 项、聊天附件生命周期 10 项，均零跳过。锁定 npm/CocoaPods 安装、iOS Debug 模拟器构建和 Android arm64 Debug 构建通过。 [整仓](/private/tmp/miaoxun-album-integrate.T6knw0/check-repository-final.log) · [PG18](/private/tmp/miaoxun-album-main-merge-pg.GVXs5i/pg18-regression.log) · [Android 构建](/private/tmp/miaoxun-album-integrate.T6knw0/android-build.log)
 - 隔离 iPhone 17（iOS 26.5）实测改名预览、取消、确认及审计回执。最终构建复核已保存的状态、相册授权跳转小站、顶栏点击和慢速侧滑返回。两种返回均恢复原有三个底栏标签的位置。模型使用本地替身。 [iOS 验收](/private/tmp/miaoxun-album-main-regression.C4WGOq/integrated-ios-receipt.json)
 - 经用户确认推送集成分支，开 PR #18 合入 `main`（基线 `d18972d`，合并提交 `0ee55e8`）。随后提交 `885485a`，修正 `MiaoxunRN/src/App.tsx` 导航栈上方的过时注释：聊天与妙管家已关闭原生侧滑（`gestureEnabled: false`），由聊天自己受保护的 iOS 边缘手势返回。只改注释，提交前整仓检查通过，RN 164 套 2,035 项。PR #18 对 `885485a` 的 CI 36 项全部通过，GitHub 显示无冲突、可合并。
-- 未合并、未部署、未上传 TestFlight、未调用付费服务。`main` 仍无分支保护，GitHub 不会拦截未经 CI 的合并。下一步：所有者审阅 PR #18 并确认后再合并，合并后核对本地 `main`、`origin/main` 与 GitHub `main` 一致。`ALBUM_CHANGES_ENABLED` 保持默认关闭，开启与生产迁移 092–093 需单独授权。Android 本分支只构建未运行，真机与 TestFlight 未验。
+- 经用户确认，PR #18 以普通 merge commit 合入 `main`：合并前 PR head 为 `fe6703e`，状态 CLEAN，检查无失败或进行中，合并时锁定该 head；合并提交 `9d0474f`，时间 2026-12-02 10:19 UTC。`main` 上 `9d0474f` 的 push CI（Repository Quality，run `46860009709`）首次运行通过，含 Android debug compile。本工作树已切到 `main` 并 fast-forward 到 `9d0474f`，本地 `main`、`origin/main` 与 GitHub `main` 一致，工作区干净。本地与远端集成分支 `codex/album-management-integration-20261202` 暂留。
+- 未部署、未上传 TestFlight、未调用付费服务。`main` 仍无分支保护，GitHub 不会拦截未经 CI 的合并。`ALBUM_CHANGES_ENABLED` 保持默认关闭，开启与生产迁移 092–093 需单独授权。Android 集成版本只构建未运行，真机与 TestFlight 未验。下一步：经确认后删除已合并的集成分支；仓库所有者为 `main` 开启分支保护并要求 CI 通过；相册对话管理发版前补 Android 运行与真机验收。
 
 #### 2026-12-02 P4 合入与工作树整理
 
