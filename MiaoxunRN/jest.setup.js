@@ -14,6 +14,54 @@ ReactNative.NativeModules.MiaoxunHapticsModule = {
   trigger: jest.fn(),
 };
 
+jest.mock('react-native-gesture-handler', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    GestureHandlerRootView: props =>
+      React.createElement(View, { ...props, testID: 'gesture-handler-root' }),
+  };
+});
+
+jest.mock('react-native-screens', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  return {
+    enableScreens: jest.fn(),
+    Screen: props => React.createElement(View, props),
+    ScreenContainer: props => React.createElement(View, props),
+    ScreenStack: props => React.createElement(View, props),
+  };
+});
+
+jest.mock('@react-navigation/native', () => {
+  const React = require('react');
+  return {
+    NavigationContainer: ({ children }) =>
+      React.createElement(React.Fragment, null, children),
+    useNavigation: () => ({
+      navigate: jest.fn(),
+      goBack: jest.fn(),
+      reset: jest.fn(),
+      setOptions: jest.fn(),
+    }),
+  };
+});
+
+jest.mock('@react-navigation/native-stack', () => {
+  const React = require('react');
+  const { View } = require('react-native');
+  const createNativeStackNavigator = () => ({
+    Navigator: ({ children }) =>
+      React.createElement(View, { testID: 'stack-navigator' }, children),
+    Screen: ({ children, component: Component }) =>
+      children !== undefined
+        ? React.createElement(View, null, children)
+        : React.createElement(Component ?? View, null),
+  });
+  return { createNativeStackNavigator };
+});
+
 jest.mock('react-native-keychain', () => ({
   ACCESSIBLE: {
     WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'AccessibleWhenUnlockedThisDeviceOnly',
