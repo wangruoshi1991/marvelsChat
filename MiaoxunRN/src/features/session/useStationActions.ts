@@ -48,7 +48,11 @@ export function useStationActions({
         return emptyStationContent;
       }
       const content = await apiClient.stationContent(token);
-      if (!signal?.aborted && request === contentRefresh.current)
+      if (
+        !signal?.aborted &&
+        activeToken.current === token &&
+        request === contentRefresh.current
+      )
         setStationContent(content);
       return content;
     },

@@ -5,7 +5,8 @@
 ## 产品与实现
 
 - [12 月 1 日公开上线准备差距审计](plans/2026-12-01-launch-readiness.md)列出中国大陆合规、内容安全、运维和发布流程的现状、差距、建议与工作量，并区分上线前阻断与上线后事项。
-- [12 月 1 日移动端基础架构迁移计划](plans/2026-12-01-mobile-foundation-migration.md)：导航、手势动画、键盘、列表、主题和数据层的分阶段迁移，不改页面设计；含 iOS 27 UIScene 启动风险。计划未实施。
+- [12 月 1 日移动端基础架构迁移计划](plans/2026-12-01-mobile-foundation-migration.md)：导航、手势动画、键盘、列表、主题和数据层的分阶段迁移，不改页面设计；含 iOS 27 UIScene 启动风险。实施进度见[当前交接](handoffs/CURRENT.md)。
+- [Build 74 发布预检](reviews/2026-12-01-build74-preflight.md)与[相册对话管理方案](agents/album-change-preview-plan.md)记录 iOS 制品、配套后端差异、模型复验范围和用户确认流程。
 - [12 月 1 日正式主分支接手审查](reviews/2026-12-01-main-takeover.md)记录五个本地提交、跨层修复、旧路径清理依据及隔离回归。
 - [Chinese-CLIP 相册检索评测](../tools/chinese-clip-evaluation/README.md)覆盖固定模型、公开图库与现有相册 Agent 合同，供检索候选方案对照。
 - [11 月 25 日 Build 70 反馈与全项目复核](reviews/2026-11-25-build70-project-review.md)记录交互修复、开源参考、冗余清理、跨层问题及后续实现顺序。

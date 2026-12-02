@@ -167,51 +167,53 @@ export async function submitStationAlbum({ userId, submissionKey, title, descrip
   });
 }
 
-export async function updateStationAlbum({
+export const updateStationAlbum = input =>
+  withTransaction(connection => updateStationAlbumInTransaction(connection, input));
+
+export async function updateStationAlbumInTransaction(connection, {
   userId,
   albumId,
   title,
   description,
   visibility,
   audit,
+  changePreviewId,
 }) {
-  return withTransaction(async connection => {
-    const [updated] = await connection.query(
-      `WITH updated AS (
-        UPDATE station_albums
-        SET
-          title = COALESCE(?::text, title),
-          description = COALESCE(?::text, description),
-          visibility = COALESCE(?::text, visibility)
-        WHERE id = ? AND user_id = ? AND deleted_at IS NULL
-        RETURNING *
-      )
-      SELECT
-        updated.*,
-        (
-          SELECT COUNT(m.id)
-          FROM station_media_assets m
-          WHERE
-            m.album_id = updated.id
-            AND m.deleted_at IS NULL
-            AND m.status <> 'deleted'
-        ) AS media_count
-      FROM updated`,
-      [title ?? null, description ?? null, visibility ?? null, albumId, userId],
-    );
-    if (!updated) return null;
+  const [updated] = await connection.query(
+    `WITH updated AS (
+      UPDATE station_albums
+      SET
+        title = COALESCE(?::text, title),
+        description = COALESCE(?::text, description),
+        visibility = COALESCE(?::text, visibility)
+      WHERE id = ? AND user_id = ? AND deleted_at IS NULL
+      RETURNING *
+    )
+    SELECT
+      updated.*,
+      (
+        SELECT COUNT(m.id)
+        FROM station_media_assets m
+        WHERE
+          m.album_id = updated.id
+          AND m.deleted_at IS NULL
+          AND m.status <> 'deleted'
+      ) AS media_count
+    FROM updated`,
+    [title ?? null, description ?? null, visibility ?? null, albumId, userId],
+  );
+  if (!updated) return null;
 
-    const album = mapStationAlbum(updated);
-    await createUsageEvent({
-      ...audit,
-      userId,
-      eventType: "station.album.update",
-      targetType: "station_album",
-      targetId: album.id,
-      payload: { visibility: album.visibility },
-    }, connection.query);
-    return album;
-  });
+  const album = mapStationAlbum(updated);
+  await createUsageEvent({
+    ...audit,
+    userId,
+    eventType: "station.album.update",
+    targetType: "station_album",
+    targetId: album.id,
+    payload: { visibility: album.visibility, ...(changePreviewId ? { changePreviewId } : {}) },
+  }, connection.query);
+  return album;
 }
 
 async function queueStationStorage(connection, { scope, userId, targetId, assets }) {
@@ -308,24 +310,34 @@ async function lockStationAlbum(connection, { albumId, userId }) {
   if (!album) throw new HttpError(404, "Album not found");
 }
 
-export async function updateStationMediaAsset({
+export const updateStationMediaAsset = input =>
+  withTransaction(connection => updateStationMediaAssetInTransaction(connection, input));
+
+export async function updateStationMediaAssetInTransaction(connection, {
   userId,
   mediaAssetId,
   albumId,
   caption,
   hasAlbumId,
+  audit,
+  changePreviewId,
 }) {
-  return withTransaction(async (connection) => {
-    if (hasAlbumId && albumId) await lockStationAlbum(connection, { albumId, userId });
-    const rows = await connection.query(
-      `UPDATE station_media_assets
-      SET album_id = CASE WHEN ?::boolean THEN ?::text ELSE album_id END,
-        caption = COALESCE(?::text, caption)
-      WHERE id = ? AND user_id = ? AND deleted_at IS NULL RETURNING *`,
-      [Boolean(hasAlbumId), albumId ?? null, caption ?? null, mediaAssetId, userId],
-    );
-    return rows[0] ? mapStationMediaAsset(rows[0]) : null;
-  });
+  if (hasAlbumId && albumId) await lockStationAlbum(connection, { albumId, userId });
+  const [updated] = await connection.query(
+    `UPDATE station_media_assets
+    SET album_id = CASE WHEN ?::boolean THEN ?::text ELSE album_id END,
+      caption = COALESCE(?::text, caption)
+    WHERE id = ? AND user_id = ? AND deleted_at IS NULL RETURNING *`,
+    [Boolean(hasAlbumId), albumId ?? null, caption ?? null, mediaAssetId, userId],
+  );
+  if (!updated) return null;
+  const asset = mapStationMediaAsset(updated);
+  if (audit || changePreviewId) await createUsageEvent({
+    ...audit, userId, eventType: "station.media.update", targetType: "station_media_asset",
+    targetId: asset.id,
+    payload: { albumId: asset.albumId, ...(changePreviewId ? { changePreviewId } : {}) },
+  }, connection.query);
+  return asset;
 }
 
 export async function deleteStationMediaAsset({ userId, mediaAssetId, audit }) {
@@ -507,31 +519,36 @@ export async function markStationMediaAssetUploaded({
   return rows[0] ? mapStationMediaAsset(rows[0]) : null;
 }
 
-export async function updateStationMediaAssetTags({
+export const updateStationMediaAssetTags = ({ metadata = {}, ...input }) =>
+  withTransaction(connection => updateStationMediaAssetTagsInTransaction(connection, { ...input, metadata }));
+
+export async function updateStationMediaAssetTagsInTransaction(connection, {
   userId,
   mediaAssetId,
-  caption = undefined,
+  caption,
   tags = [],
-  metadata = {},
+  metadata,
+  audit,
+  changePreviewId,
 }) {
-  const rows = await query(
+  const [updated] = await connection.query(
     `UPDATE station_media_assets
     SET
       caption = COALESCE(?::text, caption),
       tags = ?::jsonb,
-      metadata = COALESCE(metadata, '{}'::jsonb) || ?::jsonb
+      metadata = COALESCE(COALESCE(metadata, '{}'::jsonb) || ?::jsonb, metadata)
     WHERE id = ? AND user_id = ? AND deleted_at IS NULL
     RETURNING *`,
-    [
-      caption === undefined ? null : caption,
-      JSON.stringify(tags),
-      JSON.stringify(metadata),
-      mediaAssetId,
-      userId,
-    ],
+    [caption ?? null, JSON.stringify(tags), metadata === undefined ? null : JSON.stringify(metadata), mediaAssetId, userId],
   );
-  if (!rows.length) throw new HttpError(404, "Media asset not found");
-  return mapStationMediaAsset(rows[0]);
+  if (!updated) throw new HttpError(404, "Media asset not found");
+  const asset = mapStationMediaAsset(updated);
+  if (audit || changePreviewId) await createUsageEvent({
+    ...audit, userId, eventType: "station.media.tags.update", targetType: "station_media_asset",
+    targetId: asset.id,
+    payload: { tagCount: asset.tags.length, ...(changePreviewId ? { changePreviewId } : {}) },
+  }, connection.query);
+  return asset;
 }
 
 export async function listStationMediaAssetsForUser(userId, limit = 40) {

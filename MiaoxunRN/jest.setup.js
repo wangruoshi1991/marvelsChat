@@ -53,6 +53,13 @@ jest.mock('@react-navigation/native', () => {
       notify();
     }),
     reset: jest.fn(),
+    dispatch: jest.fn(action => {
+      if (action.type === 'POP_TO_TOP') {
+        _currentScreen = 'Root';
+        notify();
+      }
+    }),
+    getCurrentRoute: () => ({ name: _currentScreen }),
     setOptions: jest.fn(),
     isReady: jest.fn(() => true),
     canGoBack: jest.fn(() => _currentScreen !== 'Root'),
@@ -92,6 +99,7 @@ jest.mock('@react-navigation/native', () => {
 
   return {
     NavigationContainer,
+    StackActions: { popToTop: () => ({ type: 'POP_TO_TOP' }) },
     createNavigationContainerRef: () => navRef,
     useNavigation: () => navRef,
   };

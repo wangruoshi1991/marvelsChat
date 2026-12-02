@@ -12,6 +12,8 @@ import { MediaRetrievalSearchResult } from '../media-retrieval/mediaRetrievalTyp
 import { assertRetrievalResults } from '../media-retrieval/mediaRetrievalContract';
 import { StationPhotoViewer } from '../station/StationPhotoViewer';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
+import type { AIContextReference } from '../../models/aiTask';
+import { Action } from './ContentPreviewMessageCard';
 
 export function AlbumAssistantResults({
   token,
@@ -19,12 +21,14 @@ export function AlbumAssistantResults({
   messageId,
   palette,
   language,
+  onSelectPhoto,
 }: {
   token: string;
   threadId: string;
   messageId: string;
   palette: Palette;
   language: Language;
+  onSelectPhoto?: (reference: AIContextReference) => void;
 }) {
   const [results, setResults] = useState<MediaRetrievalSearchResult[]>([]);
   const [error, setError] = useState('');
@@ -36,6 +40,11 @@ export function AlbumAssistantResults({
   );
   const isCurrentScope = useCurrentScope(scope);
   const generation = useRef(0);
+  const selectingRef = useRef(false);
+  const [selecting, setSelecting] = useState(false);
+  const [selectionError, setSelectionError] = useState('');
+  const selectPhoto = useRef(onSelectPhoto);
+  selectPhoto.current = onSelectPhoto;
   const [preview, setPreview] = useState<{
     result: MediaRetrievalSearchResult;
     generation: number;
@@ -48,6 +57,9 @@ export function AlbumAssistantResults({
   useLayoutEffect(() => {
     let active = true;
     generation.current += 1;
+    selectingRef.current = false;
+    setSelecting(false);
+    setSelectionError('');
     setPreview(null);
     setLoading(true);
     setError('');
@@ -72,6 +84,55 @@ export function AlbumAssistantResults({
       generation.current += 1;
     };
   }, [attempt, messageId, threadId, token]);
+  const choosePhoto = async (result: MediaRetrievalSearchResult) => {
+    if (
+      !selectPhoto.current ||
+      !isCurrentScope() ||
+      selectingRef.current ||
+      result.kind !== 'image'
+    )
+      return;
+    const selectionGeneration = generation.current;
+    selectingRef.current = true;
+    setSelecting(true);
+    setSelectionError('');
+    const isCurrent = () =>
+      isCurrentScope() && generation.current === selectionGeneration;
+    try {
+      const asset = await stationContentApi.stationMediaAsset(
+        token,
+        result.mediaAssetId,
+      );
+      if (!isCurrent()) return;
+      if (
+        asset.id !== result.mediaAssetId ||
+        asset.kind !== 'image' ||
+        asset.status !== 'uploaded'
+      )
+        throw new Error('Selection no longer available');
+      selectPhoto.current?.({
+        kind: 'station-photo',
+        id: result.mediaAssetId,
+        title:
+          result.summary.trim() ||
+          textFor(language, '所选照片', 'Selected photo'),
+      });
+    } catch {
+      if (isCurrent())
+        setSelectionError(
+          textFor(
+            language,
+            '照片已不可用，请重新查找。',
+            'The photo is unavailable. Search for it again.',
+          ),
+        );
+    } finally {
+      if (isCurrent()) {
+        selectingRef.current = false;
+        setSelecting(false);
+      }
+    }
+  };
   return (
     <View style={local.results}>
       {loading ? (
@@ -97,36 +158,53 @@ export function AlbumAssistantResults({
           )}
         </Text>
       ) : null}
+      {selectionError && onSelectPhoto ? (
+        <Text accessibilityRole="alert" style={{ color: palette.rose }}>
+          {selectionError}
+        </Text>
+      ) : null}
       {results.map(result => (
-        <RetrievalResultCard
-          key={result.mediaAssetId}
-          result={result}
-          token={token}
-          palette={palette}
-          language={language}
-          disabled={false}
-          inline
-          onPress={() => {
-            if (!isCurrentScope()) return;
-            const currentGeneration = ++generation.current;
-            setPreview(null);
-            setError('');
-            stationContentApi
-              .stationMediaAsset(token, result.mediaAssetId)
-              .then(asset => {
-                if (generation.current !== currentGeneration) return;
-                if (asset.kind !== result.kind || asset.status !== 'uploaded')
-                  throw new Error('素材已更新，请重新查找');
-                setPreview({ result, generation: currentGeneration });
-              })
-              .catch(issue => {
-                if (generation.current !== currentGeneration) return;
-                setError(
-                  issue instanceof Error ? issue.message : '素材加载失败',
-                );
-              });
-          }}
-        />
+        <View key={result.mediaAssetId} style={local.result}>
+          <RetrievalResultCard
+            result={result}
+            token={token}
+            palette={palette}
+            language={language}
+            disabled={false}
+            inline
+            onPress={() => {
+              if (!isCurrentScope() || selectingRef.current) return;
+              const currentGeneration = ++generation.current;
+              setPreview(null);
+              setError('');
+              stationContentApi
+                .stationMediaAsset(token, result.mediaAssetId)
+                .then(asset => {
+                  if (generation.current !== currentGeneration) return;
+                  if (asset.kind !== result.kind || asset.status !== 'uploaded')
+                    throw new Error('素材已更新，请重新查找');
+                  setPreview({ result, generation: currentGeneration });
+                })
+                .catch(issue => {
+                  if (generation.current !== currentGeneration) return;
+                  setError(
+                    issue instanceof Error ? issue.message : '素材加载失败',
+                  );
+                });
+            }}
+          />
+          {onSelectPhoto && result.kind === 'image' ? (
+            <Action
+              testID={`album-use-result-${result.mediaAssetId}`}
+              label={textFor(language, '使用这张照片', 'Use this photo')}
+              palette={palette}
+              disabled={selecting}
+              onPress={() => {
+                choosePhoto(result);
+              }}
+            />
+          ) : null}
+        </View>
       ))}
       {preview?.result.kind === 'image' ? (
         <StationPhotoViewer
@@ -189,5 +267,6 @@ export function AlbumAssistantResults({
 
 const local = StyleSheet.create({
   results: { gap: 8, marginTop: 8 },
+  result: { alignSelf: 'stretch', gap: 5 },
   preview: { flex: 1 },
 });

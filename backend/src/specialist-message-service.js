@@ -17,7 +17,8 @@ import { mapMessage } from "./repository-mappers.js";
 import { messageSchema } from "./schemas.js";
 import { assertMatchingMessageRetry, messageRequestFingerprint } from "./message-request.js";
 import { chatContentPreviewService,canonicalSourceSnapshots } from "./chat-content-preview-service.js";
-import { specialistRequestSource, validateSpecialistDispatch } from "./specialist-dispatch.js";
+import { albumChangePreviewService } from "./album-change-preview-service.js";
+import { isAlbumChangeDecision, specialistRequestSource, validateSpecialistDispatch } from "./specialist-dispatch.js";
 
 const fail = (status, code, message) => new HttpError(status, message, { code });
 const mode = "dispatch";
@@ -29,6 +30,23 @@ const matchesContentAuthority = (expected, entitlement) => !expected.contentAuth
   hashSiteDocumentValue(expected.contentAuthority) === hashSiteDocumentValue(entitlement);
 const pendingFailure = () => fail(409, "SPECIALIST_MESSAGE_PENDING", "当前会话有消息仍在处理中，请稍后核对原消息再发送。");
 const interruptedFailure = () => fail(409, "SPECIALIST_MESSAGE_INTERRUPTED", "原消息的模型调用状态未知，未创建任务；原请求已保留，不会自动再次调用模型。请核对会话后另发一条消息。");
+const albumChangeMessages = {
+  album_rename_preview: {
+    ready: ["请核对下方的相册改名。", "Review the album name change below."],
+    clarify: ["请选择一个相册或输入它当前的完整名称，再给出一个不同的新名称。",
+      "Select one album or enter its exact current name, and specify a different new name."],
+  },
+  album_move_photo_preview: {
+    ready: ["请核对下方的照片移动。", "Review the photo move below."],
+    clarify: ["请选择一张未归册或位于本人私密相册的照片，再点选一个不同的本人私密相册或输入它的完整名称。",
+      "Select one photo from a private album or with no album, then select or enter the exact name of a different private album."],
+  },
+  album_append_tags_preview: {
+    ready: ["请核对下方要追加的标签。", "Review the tags to add below."],
+    clarify: ["请只选择一张已上传照片，写出要追加的新标签。每张照片最多保留 12 个标签。",
+      "Select only one uploaded photo and specify the new tags to add. Each photo can have up to 12 tags."],
+  },
+};
 const knownFailures = new Set(["AGENT_PRODUCT_ENTITLEMENT_REQUIRED", "AI_ACCESS_REVOKED", "AI_AGENT_VERSION_CHANGED", "AI_CONTEXT_CHANGED", "AI_CONTEXT_NOT_FOUND",
   "AI_CONTEXT_SCOPE_REQUIRED", "SPECIALIST_INPUT_CHANGED", "SPECIALIST_CONTEXT_CHANGED", "SPECIALIST_CONTEXT_LIMIT",
   "SPECIALIST_DISPATCH_INVALID", "SPECIALIST_MESSAGE_PENDING", "SPECIALIST_MESSAGE_INTERRUPTED", "ALBUM_MODEL_NOT_CONFIGURED",
@@ -51,10 +69,39 @@ function deliver(outcome) {
     ...(outcome.output && !outcome.output.deletedAt && !outcome.output.recalledAt ? [outcome.output] : [])] };
 }
 
+function resolveAlbumChangeInput(decision, selected, requestRows) {
+  const inRequest = value => requestRows.some(message => message.content.includes(value));
+  const albums = selected.filter(ref => ref.kind === "station-album");
+  const photos = selected.filter(ref => ref.kind === "station-photo" && ref.mediaKind === "image");
+  const [album] = albums;
+  const [photo] = photos;
+  if (albums.length > 1 || photos.length > 1 || albums.length + photos.length !== selected.length) return null;
+
+  if (decision.type === "album_rename_preview") {
+    if (photo || !inRequest(decision.newTitle) ||
+        !matchesAlbumSelection(album, decision.albumTitle, inRequest)) return null;
+    return { albumId: album?.id, albumTitle: decision.albumTitle, newTitle: decision.newTitle };
+  }
+  if (!photo) return null;
+  if (decision.type === "album_move_photo_preview") {
+    if (!matchesAlbumSelection(album, decision.targetAlbumTitle, inRequest)) return null;
+    return { kind: "move_photo", mediaId: photo.id, targetAlbumId: album?.id, targetAlbumTitle: decision.targetAlbumTitle };
+  }
+  if (album || !decision.tags.every(inRequest)) return null;
+  return { kind: "append_tags", mediaId: photo.id, tags: decision.tags };
+}
+
+function matchesAlbumSelection(album, statedTitle, inRequest) {
+  if (statedTitle === undefined) return Boolean(album);
+  return inRequest(statedTitle) && (!album || album.title === statedTitle);
+}
+
 export function createSpecialistMessageService({ transaction = withTransaction, loadAgent = getAgent,
   runAgentRuntime = runAgent, completeMessage = completeAgentMessageOnce,
   submitDirectAgentWorkspace = args => workspaceService.submitDirectAgentWorkspace(args),
   contentPreviews = chatContentPreviewService,
+  albumChanges = albumChangePreviewService,
+  albumChangesEnabled = () => config.albumChangesEnabled,
   now = () => Date.now(), processingTimeoutMs = Math.max(120000, config.newApi.timeoutMs + 30000),
 } = {}) {
   // Serialize admission and receipts, never a provider call. Advisory locks do
@@ -186,7 +233,9 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
       requestSnapshots: saved.requestSnapshots } } : null;
   }
 
-  return async function submitSpecialistMessage({ userId, threadId, body: inputBody, albumChatDelivery = false }) {
+  return async function submitSpecialistMessage({
+    userId, threadId, body: inputBody, albumChatDelivery = false, albumChangesRequested = false,
+  }) {
     const body = messageSchema.parse(inputBody);
     if (!body.clientMessageId) throw fail(400, "SPECIALIST_MESSAGE_ID_REQUIRED", "发送专业 Agent 消息需要稳定的消息标识，请更新客户端。");
     if (body.workspaceContext || body.butlerContextReset !== undefined) throw fail(400, "SPECIALIST_CONTEXT_INVALID", "专业会话不能混用任务讨论或管家上下文。");
@@ -205,6 +254,9 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
           return { replay: await replay(connection, existing, current) };
         }
         const deliverAlbumInChat = current.agent.key === "album-manager" && albumChatDelivery;
+        const albumChangesActive = current.agent.key === "album-manager" && albumChangesEnabled();
+        const mayProposeAlbumChange = albumChangesActive && albumChangesRequested &&
+          current.grantedScopes.includes("album:write") && current.grantedScopes.includes("album:read");
         if (deliverAlbumInChat && !config.albumChatAdmissionEnabled) {
           throw fail(503, "ALBUM_CHAT_TEMPORARILY_UNAVAILABLE", "相册助手暂时无法接收新消息，请稍后再试。");
         }
@@ -218,6 +270,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
         const continuation = body.contentPreviewContext ? await contentPreviews.continuationInTransaction({connection,userId,threadId,
           context:body.contentPreviewContext,contextRefs:body.contextRefs,agent:current.agent}) : null;
         if(current.agent.key==='comic-diary')await contentPreviews.supersedePendingInTransaction({connection,userId,threadId});
+        if (albumChangesActive) await albumChanges.supersedePendingInTransaction({ connection, userId, threadId });
         const effectiveRefs = continuation ? continuation.contextRefs : body.contextRefs;
         const selected = await resolveAIContextReferences({ userId, refs: effectiveRefs, grantedScopes: current.grantedScopes,
           queryFn: connection.query.bind(connection), lock: true });
@@ -265,6 +318,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
         const saved = { version: receiptVersion, mode, state: "admitted", agentId: current.agent.key,
           agentVersion: current.agent.version, authorityCeiling: current.capabilities,
           ...(deliverAlbumInChat ? { albumChatDelivery: true } : {}),
+          ...(mayProposeAlbumChange ? { albumChangeAuthority: current.entitlement } : {}),
           ...(current.agent.key==="comic-diary"?{contentAuthority:current.entitlement}:{}),
           requestMessageIds: requestRows.map(row => row.id), requestSnapshots: requestRows.map(snapshot),
           history: history.map(snapshot), pendingContextRefs, pendingContextMissing, source: previous?.source || source,
@@ -294,6 +348,7 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
           ...(admission.continuation ? {contentPreviewContext:{kind:admission.continuation.kind,snapshot:admission.continuation.snapshot}}:{}),
           specialistDispatch: { agent: { id: saved.agentId, name: admission.current.agent.name }, capabilities: saved.authorityCeiling,
             ...(saved.albumChatDelivery ? { albumChatDelivery: true } : {}),
+            ...(saved.albumChangeAuthority ? { albumChangesEnabled: true } : {}),
             requestMessages: admission.requestRows.map(({ content }) => ({ content })), pendingContextMissing: saved.pendingContextMissing,
             contextReset: body.agentContextReset === true || saved.contextResetReason === "agent_updated" } },
         beforeModelCall: async () => transaction(async connection => {
@@ -314,8 +369,11 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
       });
       modelCompleted = true;
       if (!dispatched) throw fail(502, "SPECIALIST_DISPATCH_INVALID", "Agent 执行没有经过权限复验，未创建任务。");
-      let decision = validateSpecialistDispatch(result.reply, { agentId: saved.agentId, capabilities: saved.authorityCeiling });
-      if (["workspace","content_preview"].includes(decision.type) && saved.pendingContextMissing) decision = { type: "clarify",
+      let decision = validateSpecialistDispatch(result.reply, {
+        agentId: saved.agentId, capabilities: saved.authorityCeiling, albumChangesEnabled: Boolean(saved.albumChangeAuthority),
+      });
+      if ((decision.type === "workspace" || decision.type === "content_preview" || isAlbumChangeDecision(decision.type)) &&
+          saved.pendingContextMissing) decision = { type: "clarify",
         question: body.clientContext?.language === "en" ? "Keep or select the original material again before sending, or clear the pending request to start a new one."
           : "请保留或重新选择原来的素材后再发送；如果要另提需求，请先清除待续需求。" };
       const outcome = await transaction(async connection => {
@@ -323,21 +381,43 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
         const current = await access(connection, userId, threadId, saved);
         const row = await findInput(connection, userId, body.clientMessageId);
         checkInput(row, { threadId, fingerprint });
-        await validateInputContext(connection, row, current);
+        const selected = await validateInputContext(connection, row, current);
         const prior = await readReceipt(connection, row);
         if (prior.output || prior.failure) return prior;
         if (row.metadata.specialistMessage.state !== "dispatched") throw interruptedFailure();
+        let albumPreview = null;
+        let albumPreviewMessage = null;
+        if (isAlbumChangeDecision(decision.type)) {
+          const copy = albumChangeMessages[decision.type];
+          const language = body.clientContext?.language === "en" ? 1 : 0;
+          const change = resolveAlbumChangeInput(decision, selected.context, admission.requestRows);
+          if (change && albumChangesEnabled() &&
+              hashSiteDocumentValue(current.entitlement) === hashSiteDocumentValue(saved.albumChangeAuthority)) {
+            albumPreview = await albumChanges.prepareInTransaction({
+              connection, userId, threadId, inputMessageId: row.id,
+              ...change,
+              authority: { agentId: saved.agentId, agentVersion: saved.agentVersion, entitlement: saved.albumChangeAuthority },
+              sources: canonicalSourceSnapshots([...saved.requestSnapshots, ...saved.history]),
+            });
+          }
+          if (albumPreview) albumPreviewMessage = copy.ready[language];
+          else decision = { type: "clarify", question: copy.clarify[language] };
+        }
         const agentDispatch = { version: receiptVersion, kind: decision.type,
           ...(saved.contextResetReason === "agent_updated" ? { contextResetReason: saved.contextResetReason } : {}) };
         const clarification = decision.type === "clarify" ? { requestMessageIds: saved.requestMessageIds,
           contextRefs: saved.pendingContextMissing ? saved.pendingContextRefs : row.metadata.contextRefs, source: saved.source } : null;
         const completed = await completeMessage({ connection, userId, threadId, inputMessageId: row.id, agentId: saved.agentId,
-          senderName: current.thread.title, content: ["reply","content_preview"].includes(decision.type) ? decision.reply : decision.type === "clarify" ? decision.question : "",
+          senderName: current.thread.title, content: albumPreviewMessage ??
+            (["reply","content_preview"].includes(decision.type) ? decision.reply : decision.type === "clarify" ? decision.question : ""),
           status: "success", provider: result.provider, latencyMs: result.latencyMs, tokenUsage: result.tokenUsage,
           metadata: { agentDispatch, ...(clarification ? { agentClarification: clarification } : {}),
             specialistMessage: { version: receiptVersion, mode, agentId: saved.agentId, agentVersion: saved.agentVersion },
             provider: result.provider, tokenUsage: result.tokenUsage },
           prepareCompletion: async lockedConnection => {
+            if (albumPreview) {
+              return { metadata: { albumChangePreview: { version: 1, id: albumPreview.id } } };
+            }
             if (decision.type === "content_preview") {
               const preview = await contentPreviews.persistPreparedInTransaction({connection:lockedConnection,userId,threadId,inputMessageId:row.id,
                 decision,sourceSnapshots:canonicalSourceSnapshots([...saved.requestSnapshots,...saved.history]),
@@ -363,6 +443,9 @@ export function createSpecialistMessageService({ transaction = withTransaction, 
           } });
         if (decision.type === "content_preview") await contentPreviews.bindOutputInTransaction(connection,{
           previewId:completed.outputMessage.metadata.contentPreview.id,outputMessageId:completed.outputMessage.id});
+        if (albumPreview) await albumChanges.bindOutputInTransaction(connection, {
+          previewId: albumPreview.id, outputMessageId: completed.outputMessage.id,
+        });
         const updatedMetadata = { ...row.metadata, agentDispatch,
           specialistMessage: { ...row.metadata.specialistMessage, state: "completed" } };
         const [updated] = await connection.query("UPDATE chat_messages SET metadata = ?::jsonb WHERE id = ? RETURNING *", [JSON.stringify(updatedMetadata), row.id]);

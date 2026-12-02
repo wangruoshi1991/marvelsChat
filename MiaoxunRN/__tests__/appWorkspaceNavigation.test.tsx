@@ -1,4 +1,5 @@
 import React from 'react';
+import { createNavigationContainerRef } from '@react-navigation/native';
 import {
   AccessibilityInfo,
   Alert,
@@ -10,6 +11,7 @@ import {
   Modal,
   NativeModules,
   PanResponder,
+  Platform,
   StatusBar,
   StyleSheet,
   Text,
@@ -374,6 +376,137 @@ test.each(['attach', 'cancel', 'fail', 'stale'] as const)(
   },
 );
 
+test.each([
+  ['album-manager', 'ios'],
+  ['miaoxun-butler', 'ios'],
+  ['album-manager', 'android'],
+] as const)(
+  '%s %s back restores the Xun tabs and preserves the draft',
+  async (agentId, platform) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+    const previous = mockSession;
+    const activeThread = jest.fn();
+    const thread: ChatThread = {
+      id: 'agent-back-thread',
+      title: '相册对话测试',
+      avatarText: '相',
+      kind: 'agent',
+      agentId,
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    };
+    mockSession = {
+      ...previous,
+      threads: [thread],
+      setActiveThreadId: activeThread,
+    };
+    const navigation = createNavigationContainerRef<{
+      Root: undefined;
+      Chat: undefined;
+      Butler: undefined;
+    }>();
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      const open = () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread);
+      await act(async () => open());
+      const composer = () => renderer.root.findByType(ChatComposer);
+      const draft = '保留在同一个对话里的草稿';
+      await act(async () => composer().props.onChangeDraft(draft));
+      expect(navigation.getCurrentRoute()?.name).toBe(
+        agentId === 'album-manager' ? 'Chat' : 'Butler',
+      );
+      const safeArea = renderer.root.findByProps({
+        testID: 'chat-route-safe-area',
+      });
+      expect(safeArea.props.edges).toContain('top');
+      expect(safeArea.findByType(ChatScreen)).toBe(
+        renderer.root.findByType(ChatScreen),
+      );
+      expect(
+        renderer.root.findByProps({ testID: 'app-shell' }).props.pointerEvents,
+      ).toBe('none');
+
+      await act(async () => {
+        if (platform === 'android') {
+          expect(
+            backHandler.mock.lastCall?.[1]({
+              type: 'hardwareBackPress',
+              timeStamp: 0,
+            }),
+          ).toBe(true);
+        } else {
+          const edge = renderer.root.findByProps({ testID: 'chat-back-edge' });
+          const touch = (x: number, timestamp: number, active: boolean) => {
+            const point = { identifier: 0, pageX: x, pageY: 100 };
+            return {
+              nativeEvent: {
+                touches: active ? [point] : [],
+                changedTouches: active ? [] : [point],
+              },
+              touchHistory: {
+                numberActiveTouches: active ? 1 : 0,
+                indexOfSingleActiveTouch: 0,
+                mostRecentTimeStamp: timestamp,
+                touchBank: [
+                  {
+                    touchActive: active,
+                    startTimeStamp: 1000,
+                    startPageX: 8,
+                    startPageY: 100,
+                    previousTimeStamp: 1000,
+                    previousPageX: 8,
+                    previousPageY: 100,
+                    currentTimeStamp: timestamp,
+                    currentPageX: x,
+                    currentPageY: 100,
+                  },
+                ],
+              },
+            };
+          };
+          const start = touch(8, 1000, true);
+          edge.props.onStartShouldSetResponderCapture(start);
+          expect(edge.props.onStartShouldSetResponder(start)).toBe(true);
+          edge.props.onResponderGrant(start);
+          edge.props.onResponderRelease(touch(300, 1040, false));
+        }
+      });
+
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+      expect(renderer.root.findAllByType(ChatScreen)).toHaveLength(0);
+      expect(activeThread).toHaveBeenLastCalledWith(null);
+      expect(
+        renderer.root.findByProps({ testID: 'app-shell' }).props,
+      ).toMatchObject({
+        pointerEvents: 'auto',
+        accessibilityElementsHidden: false,
+      });
+      expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe(
+        'messages',
+      );
+      await act(async () => open());
+      expect(composer().props.draft).toBe(draft);
+      await act(async () =>
+        renderer.root.findByType(ChatScreen).props.onBack(),
+      );
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
+
 test('a standalone Agent draft stays with its account and outside the contribution view', async () => {
   const previous = mockSession;
   const workspace = agentWorkspace();
@@ -710,7 +843,9 @@ test('chat safe area moves with the sliding screen and leaves the retained botto
     await act(async () =>
       renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
     );
-    const chat = renderer.root.findByType(ChatScreen);
+    const area = renderer.root.findByProps({ testID: 'chat-route-safe-area' });
+    expect(area.props.edges).toEqual(['top']);
+    const chat = area.findByType(ChatScreen);
     const slidingSurface = chat
       .findAllByType(Animated.View)
       .find(node => StyleSheet.flatten(node.props.style)?.transform);
@@ -1098,6 +1233,9 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
 
 test('retained conversation surface clears an interrupted pull when leaving and returning', async () => {
   jest.useFakeTimers();
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
   const open = jest.fn();
   const screen = (active: boolean) => (
     <AIAssistProvider routeKey="unit-test" onAskButler={jest.fn()}>

@@ -214,6 +214,7 @@ export function ChatComposer({
   chatLocationEnabled,
   replyTarget,
   contextRefs = [],
+  contextHint,
   attachments = [],
   attachmentBlockReason = '',
   onReviewAttachments,
@@ -234,6 +235,8 @@ export function ChatComposer({
   onOpenAssistant,
   onComposerTool,
   onSelectStationSources,
+  onSelectStationAlbum,
+  onSelectStationPhoto,
   onVoiceInputUnavailable,
   onStartLongSpeech,
   onFinishLongSpeech,
@@ -264,6 +267,7 @@ export function ChatComposer({
   replyTarget: ChatMessage | null;
   assistSource?: AssistMessageSource;
   contextRefs?: AIContextReference[];
+  contextHint?: string;
   attachments?: ChatAttachmentDraft[];
   attachmentBlockReason?: string;
   onReviewAttachments?: (submittedText?: string) => void;
@@ -289,6 +293,8 @@ export function ChatComposer({
   onOpenAssistant?: () => void;
   onComposerTool?: (tool: ComposerTool) => void;
   onSelectStationSources?: () => void;
+  onSelectStationAlbum?: () => void;
+  onSelectStationPhoto?: () => void;
   onVoiceInputUnavailable?: () => void;
   onStartLongSpeech?: () => void;
   onFinishLongSpeech?: () => void;
@@ -427,15 +433,18 @@ export function ChatComposer({
     : isLight
     ? productColors.chipBorder
     : palette.border;
-  const toolCommands: Array<ComposerTool | '小站素材'> = [
-    ...(onOpenAssistant ? ['妙猜猜' as const] : []),
-    ...(onComposerTool ? (['相册', '拍摄', '文件'] as const) : []),
-    ...(onComposerTool && chatVideoEnabled ? ['视频' as const] : []),
-    ...(onComposerTool && (agentLocationEnabled || chatLocationEnabled)
-      ? ['位置' as const]
-      : []),
-    ...(onSelectStationSources ? ['小站素材' as const] : []),
-  ];
+  const toolCommands: React.ComponentProps<typeof ChatComposerPanels>['tools'] =
+    [
+      ...(onOpenAssistant ? ['妙猜猜' as const] : []),
+      ...(onComposerTool ? (['相册', '拍摄', '文件'] as const) : []),
+      ...(onComposerTool && chatVideoEnabled ? ['视频' as const] : []),
+      ...(onComposerTool && (agentLocationEnabled || chatLocationEnabled)
+        ? ['位置' as const]
+        : []),
+      ...(onSelectStationSources ? ['小站素材' as const] : []),
+      ...(onSelectStationAlbum ? ['选择小站相册' as const] : []),
+      ...(onSelectStationPhoto ? ['选择小站照片' as const] : []),
+    ];
   const updateDraft = (value: string, mentions?: GroupMentionInput[]) => {
     const next =
       mentions ??
@@ -749,6 +758,13 @@ export function ChatComposer({
             </Text>
           </Pressable>
         </View>
+      ) : null}
+      {contextHint ? (
+        <Text
+          style={[accessStyles.contextHint, { color: palette.secondaryText }]}
+        >
+          {contextHint}
+        </Text>
       ) : null}
       {quickCommands?.length ? (
         <ChatQuickCommandRow
@@ -1072,6 +1088,8 @@ export function ChatComposer({
             setComposerPanel(null);
             if (command === '妙猜猜') onOpenAssistant?.();
             else if (command === '小站素材') onSelectStationSources?.();
+            else if (command === '选择小站相册') onSelectStationAlbum?.();
+            else if (command === '选择小站照片') onSelectStationPhoto?.();
             else onComposerTool?.(command);
           }}
           onSendSticker={id => onSend(id)}
@@ -1085,6 +1103,7 @@ export function ChatComposer({
 }
 
 const accessStyles = StyleSheet.create({
+  contextHint: { marginHorizontal: 14, marginBottom: 4 },
   editor: {
     alignItems: 'flex-end',
     flex: 1,

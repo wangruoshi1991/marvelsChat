@@ -3,6 +3,7 @@ import {
   assertUIPreferencesContract,
   clearAIContractSession,
   setAIContractSession,
+  supportsAlbumChanges,
 } from '../src/services/aiContract';
 import { uiPreferencesApi } from '../src/services/api/uiPreferencesApi';
 import { aiTaskApi } from '../src/services/api/aiTaskApi';
@@ -73,9 +74,33 @@ test('album chat opts in only after the active account accepts the bootstrap con
   expect(mockedRequest.mock.calls[0][1]?.headers).toMatchObject({
     'X-Miaoxun-Album-Chat': '1',
   });
-  messageApi.sendMessage('ordinary-thread', '你好', 'owner');
+  expect(mockedRequest.mock.calls[0][1]?.headers).not.toHaveProperty(
+    'X-Miaoxun-Album-Changes',
+  );
+  const albumContracts = {
+    aiTasks: 1,
+    agentWorkspaces: 6,
+    albumChat: 1,
+    albumChanges: 1,
+  };
+  setAIContractSession('owner', albumContracts, false);
+  expect(supportsAlbumChanges('owner')).toBe(true);
+  sendAlbum('owner');
   expect(mockedRequest.mock.calls[1][1]?.headers).not.toHaveProperty(
+    'X-Miaoxun-Album-Changes',
+  );
+  setAIContractSession('owner', albumContracts, true);
+  sendAlbum('owner');
+  expect(mockedRequest.mock.calls[2][1]?.headers).toMatchObject({
+    'X-Miaoxun-Album-Chat': '1',
+    'X-Miaoxun-Album-Changes': '1',
+  });
+  messageApi.sendMessage('ordinary-thread', '你好', 'owner');
+  expect(mockedRequest.mock.calls[3][1]?.headers).not.toHaveProperty(
     'X-Miaoxun-Album-Chat',
+  );
+  expect(mockedRequest.mock.calls[3][1]?.headers).not.toHaveProperty(
+    'X-Miaoxun-Album-Changes',
   );
 });
 
