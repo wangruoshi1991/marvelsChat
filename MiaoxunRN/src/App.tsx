@@ -28,6 +28,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AppModals } from './app/AppModals';
+import { SessionProvider } from './app/SessionContext';
 import { ModalRoute } from './app/appTypes';
 import { LaunchAnimation } from './app/LaunchAnimation';
 import { RestoreErrorScreen } from './app/RestoreErrorScreen';
@@ -1617,7 +1618,8 @@ function RootScreen(): React.JSX.Element {
     ) : null;
 
   return (
-    <SafeAreaProvider>
+    <SessionProvider session={session}>
+      <SafeAreaProvider>
       <View
         testID="app-background-root"
         style={[styles.safeArea, { backgroundColor: rootBackgroundColor }]}
@@ -2817,6 +2819,7 @@ function RootScreen(): React.JSX.Element {
         ) : null}
       </View>
     </SafeAreaProvider>
+    </SessionProvider>
   );
 }
 
