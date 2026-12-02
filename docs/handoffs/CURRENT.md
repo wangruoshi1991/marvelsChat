@@ -1,20 +1,27 @@
 # 妙讯当前交接入口
 
-更新：2026-12-01。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-02。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-02 P4 合入与工作树整理
+
+- `main` 为 `49828d8`，含 P1a、P3a–P3d、P4a–P4b；本地 `main`、`origin/main`、GitHub `main` 一致。主文件夹为该提交的分离检出。P4 工作树 `.claude/worktrees/p3a-navigation` 与 `feat/keyboard-controller` 分支在本文档 PR 合入后删除；本地 `feat/navigation-shell`、`feat/navigation-chat` 已删除（内容均在 `main`）。
+- 本机 Xcode 27.2 没有独立 Simulator.app，`open -a Simulator` 会失败。模拟器界面改用 Device Hub：`open -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app`。不要删除或抹掉现有模拟器，包括相册 QA 设备。
+- Codex 工作树 `admin-lifecycle-release` 的 53 处未提交改动已提交到本地分支 `codex/album-management-20261202`（`c411774`，相册改名、照片移入私密相册、追加标签、迁移 092–093），未推送。它基于旧 `main` `942f16a`，与新 `main` 预览合并在 `MiaoxunRN/src/App.tsx`、`docs/README.md`、`docs/handoffs/CURRENT.md` 冲突。下一步：在单独分支合并新 `main`，保留原生导航与键盘逻辑，把相册变更回调接入新导航下的 `ChatScreen`，保留双方 CI 用例与交接条目。
+- 用户 iPhone 仍需从 TestFlight 重装 Build 73。
+
 #### 2026-12-02 移动端迁移 P4b 聊天键盘
 
-- 同一工作树，基于 P4a 提交 `555b75e`，改动未提交，等待审查。
+- 经 PR #16 以 rebase 合入 `main`，提交为 `49828d8`（P4a 为 `9c47ac3`）。
 - 新增 `MiaoxunRN/src/features/messages/useChatKeyboard.ts`：用 keyboard-controller 的 `useKeyboardHandler` 在 UI 线程逐帧更新聊天面 `marginBottom`（键盘高度减底部安全区），包括时间线下拉收起时的交互帧；键盘目标变化时在 JS 线程调用 `prepareLayoutChange`，保留原来的跟随末条与浏览历史位置逻辑；减少动态效果时直接落到目标值。`MessagesScreen.tsx` 删除手写的 `Keyboard.addListener`、`Animated.timing`、Android `Keyboard.metrics()` 测量和 `keyboardBottomInset`，聊天面改为 `Reanimated.View`。`Keyboard.dismiss()` 调用、面板 196–280pt 固定高度和输入框 44–132pt 逻辑未改。
 - 未按计划使用 `KeyboardStickyView`：输入栏和面板已在同一个随键盘抬升的聊天面内，改成 sticky 会让面板与键盘互换时的高度处理分成两套。时间线原有 `keyboardDismissMode="interactive"` 现在由交互帧驱动输入栏同步。
 - Jest 改用 Reanimated 自带的 `react-native-reanimated/jest/resolver` 和 `setUpTests()`；聊天键盘测试改为驱动 keyboard-controller 的处理函数，另加 `useChatKeyboard` 单测。
-- 证据：`./scripts/check-repository.sh` 全部通过（MiaoxunRN Jest 2014 项）；Metro 打包确认 worklet 插件编译了该 hook，App 在 iOS 26.5 模拟器冷启动无报错。真机 iPhone 14 Pro（iOS 17.6.1）安装本地 Debug 构建（替换了 Build 73，连正式 API，JS 由开发 Mac 上的 Metro 提供），用户人工验收通过：键盘抬升、时间线下拉收起时输入栏同步、表情/收藏/更多面板与键盘互换不跳且分类切换不改高度、输入框增高末行不裁切、系统 Send 键发送、末条跟随与浏览历史位置保留、中文候选栏、VoiceOver。本机 Xcode 缺 Simulator 图形程序，模拟器只做了冷启动。未测外接键盘；Android 未构建；不是 TestFlight 构建。
+- 证据：`./scripts/check-repository.sh` 全部通过（MiaoxunRN Jest 2014 项）；Metro 打包确认 worklet 插件编译了该 hook，App 在 iOS 26.5 模拟器冷启动无报错。真机 iPhone 14 Pro（iOS 17.6.1）安装本地 Debug 构建（替换了 Build 73，连正式 API，JS 由开发 Mac 上的 Metro 提供），用户人工验收通过：键盘抬升、时间线下拉收起时输入栏同步、表情/收藏/更多面板与键盘互换不跳且分类切换不改高度、输入框增高末行不裁切、系统 Send 键发送、末条跟随与浏览历史位置保留、中文候选栏、VoiceOver。模拟器只做了冷启动；PR #16 的 CI Android debug 编译两次均通过。未测外接键盘；Android 未实机运行；不是 TestFlight 构建。
 
 #### 2026-12-02 移动端迁移 P4a 键盘控制器（表单页）
 
-- 工作树 `.claude/worktrees/p3a-navigation`，基于 P3d 提交 `75ac5e5`（P3a–P3d 已在该分离检出上本地提交，未推送、未合入 `main`）。本阶段已本地提交为 `555b75e`，未推送。
+- 基于 P3d 提交 `75ac5e5`，与 P4b 一起经 PR #16 合入 `main`，提交为 `9c47ac3`。
 - 10 个表单和面板文件的 `KeyboardAvoidingView` 改为从 `react-native-keyboard-controller` 导入，属性不变；`App.tsx` 在 `GestureHandlerRootView` 内包上 `KeyboardProvider`。键盘控制器依赖 Reanimated，补装 `react-native-reanimated` ~4.8.0 与 `react-native-worklets` ~0.14.1（对应 RN 0.87），`babel.config.js` 末尾加 `react-native-worklets/plugin`，`pod install` 后 `Podfile.lock` 含三个原生库。Jest 使用库自带 mock。
 - 顺带清理 P3 遗留的 `AppModals.tsx` 未用导入和一处内联样式，否则 `check-repository.sh` 的 lint 失败；`onNavigateModal` 属性保留，测试依赖它切换弹层。
 - 证据：`./scripts/check-repository.sh` 全部通过（MiaoxunRN Jest 162 套件 2016 项）。iOS 26.5 模拟器（iPhone 17）Debug 构建成功，App 冷启动进入消息列表无崩溃。尚未做中文输入法候选栏、外接键盘、VoiceOver 和 11 月 13、17 日键盘遮挡 XCUITest 复跑；未做真机。
