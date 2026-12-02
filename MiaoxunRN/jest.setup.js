@@ -166,3 +166,7 @@ jest.mock('react-native-qrcode-svg', () => {
     return React.createElement(View, { testID: 'qr-code' });
   };
 });
+
+jest.mock('react-native-keyboard-controller', () =>
+  require('react-native-keyboard-controller/jest'),
+);

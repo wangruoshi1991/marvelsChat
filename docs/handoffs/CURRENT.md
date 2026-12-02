@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-02 移动端迁移 P4a 键盘控制器（表单页）
+
+- 工作树 `.claude/worktrees/p3a-navigation`，基于 P3d 提交 `75ac5e5`（P3a–P3d 已在该分离检出上本地提交，未推送、未合入 `main`）。本阶段改动未提交，等待审查。
+- 10 个表单和面板文件的 `KeyboardAvoidingView` 改为从 `react-native-keyboard-controller` 导入，属性不变；`App.tsx` 在 `GestureHandlerRootView` 内包上 `KeyboardProvider`。键盘控制器依赖 Reanimated，补装 `react-native-reanimated` ~4.8.0 与 `react-native-worklets` ~0.14.1（对应 RN 0.87），`babel.config.js` 末尾加 `react-native-worklets/plugin`，`pod install` 后 `Podfile.lock` 含三个原生库。Jest 使用库自带 mock。
+- 顺带清理 P3 遗留的 `AppModals.tsx` 未用导入和一处内联样式，否则 `check-repository.sh` 的 lint 失败；`onNavigateModal` 属性保留，测试依赖它切换弹层。
+- 证据：`./scripts/check-repository.sh` 全部通过（MiaoxunRN Jest 162 套件 2016 项）。iOS 26.5 模拟器（iPhone 17）Debug 构建成功，App 冷启动进入消息列表无崩溃。尚未做中文输入法候选栏、外接键盘、VoiceOver 和 11 月 13、17 日键盘遮挡 XCUITest 复跑；未做真机。
+- 下一步：P4b，把 `MessagesScreen.tsx` 手写的键盘监听与 `Animated.timing` 底部位移收拢为 `useChatKeyboard`，保持表情、收藏、更多面板固定高度和面板与系统键盘切换不跳动，单独成组提交。
+
 #### 2026-12-01 公开上线差距审计
 
 - 基于 `main` 942f16a 完成[公开上线准备差距审计](../plans/2026-12-01-launch-readiness.md)，覆盖中国大陆合规、内容安全、运维和发布流程，附官方来源与需律师确认的问题。只读源码与 GitHub API，未访问生产、未调用付费服务。

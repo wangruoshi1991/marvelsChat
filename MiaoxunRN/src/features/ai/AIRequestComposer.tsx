@@ -9,7 +9,6 @@ import {
   BackHandler,
   Keyboard,
   KeyboardMetrics,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,6 +17,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ArrowUpRight, X } from 'lucide-react-native';
 import { Palette } from '../../shared/theme';

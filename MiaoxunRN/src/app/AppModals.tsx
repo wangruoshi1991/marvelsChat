@@ -14,13 +14,7 @@ import {
 import { PublicProfilePage } from '../features/profile/PublicProfilePage';
 import { useReduceMotion } from '../shared/useReduceMotion';
 import { useProfileFlows } from '../features/profile/useProfileFlows';
-import { QRCodeSheet } from '../features/qr/QRCodeSheet';
 import { SearchScreen } from '../features/search/SearchScreen';
-import { DeleteAccountSheet } from '../features/settings/DeleteAccountSheet';
-import { GroupChatCreateScreen } from '../features/messages/GroupChatCreateScreen';
-import { SettingsScreen } from '../features/settings/SettingsScreen';
-import { StationLocationScreen } from '../features/station/StationLocationScreen';
-import { StationProfileEditScreen } from '../features/station/StationProfileEditScreen';
 import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
 import { textFor } from '../shared/i18n';
 import { styles } from '../shared/styles';
@@ -81,7 +75,7 @@ export function AppModals({
   searchQuery,
   renderUserAvatar,
   onCloseModal,
-  onNavigateModal,
+  onNavigateModal: _onNavigateModal,
   onOpenThread,
   onSelectTab,
   onComposeWithButler,
@@ -117,13 +111,6 @@ export function AppModals({
   }
 
   const profile = profileFlows.publicProfile;
-  const deletionBusy =
-    session.isBusy ||
-    session.accountDeletionStatus === 'submitting' ||
-    session.accountDeletionStatus === 'checking';
-  const closeDeleteAccount = () => {
-    if (!deletionBusy) onNavigateModal('settings');
-  };
   const finishRelationChange = async (
     relation: Partial<PublicProfileDTO['relation']>,
     notice: string,

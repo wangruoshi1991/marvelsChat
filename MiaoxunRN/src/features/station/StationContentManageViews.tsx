@@ -1,7 +1,6 @@
 import React from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -9,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { ChevronRight, Globe2, LockKeyhole, Users } from 'lucide-react-native';
 
 import {
