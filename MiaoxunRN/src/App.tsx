@@ -25,8 +25,15 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import {
+  RouteElementsProvider,
+  useRouteElements,
+} from './app/ChatRouteContext';
 import { AppModals } from './app/AppModals';
 import { SessionProvider } from './app/SessionContext';
 import { ModalRoute } from './app/appTypes';
@@ -126,25 +133,32 @@ import {
 } from './features/voiceCalls/VoiceCallBar';
 import { canMinimizeVoiceCall } from './features/voiceCalls/voiceCallPresentation';
 
-// Navigation stack — P3a outer shell. Currently holds one screen (Root) so
-// the app behaves identically to before. Subsequent P3 steps add screens here.
+// Navigation stack — P3b. Root renders the tab shell; Chat and Butler are
+// native-stack screens with swipe-back, replacing the isChatRoute overlay.
 type RootStackParamList = {
   Root: undefined;
+  Chat: undefined;
+  Butler: undefined;
 };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+// Module-level ref so RootScreen can call navigate/goBack without useNavigation.
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+/** Renders the tab-shell element built by RootScreen. */
+function RootNavScreen() {
+  const { shell } = useRouteElements();
+  return <>{shell}</>;
+}
+
+/** Renders the ChatScreen element built by RootScreen. */
+function ChatNavScreen() {
+  const { chat } = useRouteElements();
+  return <>{chat}</>;
+}
+
 function App(): React.JSX.Element {
-  return (
-    <GestureHandlerRootView style={styles.safeArea}>
-      <NavigationContainer>
-        <Stack.Navigator
-          screenOptions={{ headerShown: false, animation: 'none' }}
-        >
-          <Stack.Screen name="Root" component={RootScreen} />
-        </Stack.Navigator>
-      </NavigationContainer>
-    </GestureHandlerRootView>
-  );
+  return <RootScreen />;
 }
 
 function RootScreen(): React.JSX.Element {
@@ -616,7 +630,9 @@ function RootScreen(): React.JSX.Element {
       setActiveThread(thread);
       setActiveThreadOwner(session.user?.id || null);
       session.setActiveThreadId(thread.id);
-      setModalRoute(thread.agentId === 'miaoxun-butler' ? 'butler' : 'chat');
+      const chatRoute = thread.agentId === 'miaoxun-butler' ? 'Butler' : 'Chat';
+      setModalRoute(chatRoute.toLowerCase() as 'chat' | 'butler');
+      if (navigationRef.isReady()) navigationRef.navigate(chatRoute);
     },
     [session, workspaceOwner],
   );
@@ -632,6 +648,8 @@ function RootScreen(): React.JSX.Element {
     setActiveThread(null);
     setWorkspaceContribution(null);
     session.setActiveThreadId(null);
+    if (navigationRef.isReady() && navigationRef.canGoBack())
+      navigationRef.goBack();
   };
 
   const showToast = useCallback((message: string) => {
@@ -1617,39 +1635,29 @@ function RootScreen(): React.JSX.Element {
       />
     ) : null;
 
-  return (
+  const shellElement = (
     <SessionProvider session={session}>
       <SafeAreaProvider>
-      <View
-        testID="app-background-root"
-        style={[styles.safeArea, { backgroundColor: rootBackgroundColor }]}
-      >
-        <SafeAreaView
-          edges={['top']}
-          testID="app-top-safe-area"
-          accessibilityElementsHidden={launchOverlayVisible}
-          importantForAccessibility={
-            launchOverlayVisible ? 'no-hide-descendants' : 'auto'
-          }
-          style={[styles.safeArea, { backgroundColor: topSafeAreaColor }]}
+        <View
+          testID="app-background-root"
+          style={[styles.safeArea, { backgroundColor: rootBackgroundColor }]}
         >
           <SafeAreaView
-            edges={session.token ? [] : ['bottom']}
-            testID="app-bottom-safe-area"
-            style={[styles.safeArea, { backgroundColor: bottomSafeAreaColor }]}
+            edges={['top']}
+            testID="app-top-safe-area"
+            accessibilityElementsHidden={launchOverlayVisible}
+            importantForAccessibility={
+              launchOverlayVisible ? 'no-hide-descendants' : 'auto'
+            }
+            style={[styles.safeArea, { backgroundColor: topSafeAreaColor }]}
           >
-            <AIAssistProvider
-              onAskButler={askButler}
-              scene={currentScene}
-              routeKey={`${
-                session.user?.id || ''
-              }:${selectedTab}:${selectedStationTab}:${
-                modalRoute || ''
-              }:${isPostComposerOpen}:${secondFloorOpen}:${requestComposerOpen}:${
-                miaoTask?.id || agentWorkspace?.id || ''
-              }:${secondFloorTool || ''}:${
-                openedThread?.id || ''
-              }:${selectedMessageTab}:${session.token}`}
+            <SafeAreaView
+              edges={session.token ? [] : ['bottom']}
+              testID="app-bottom-safe-area"
+              style={[
+                styles.safeArea,
+                { backgroundColor: bottomSafeAreaColor },
+              ]}
             >
               <StatusBar
                 barStyle={
@@ -1697,359 +1705,9 @@ function RootScreen(): React.JSX.Element {
                 />
               ) : session.token ? (
                 <>
-                  {openedThread && isChatRoute ? (
-                    <View style={appStyles.chatLayer}>
-                      <ChatScreen
-                        token={session.token}
-                        chatMessageText={session.chatMessageText}
-                        chatVideoEnabled={session.chatVideoEnabled}
-                        chatLocationEnabled={session.chatLocationEnabled}
-                        chatOriginalImageEnabled={
-                          session.chatOriginalImageEnabled
-                        }
-                        chatImageAIEnabled={session.chatImageAIEnabled}
-                        onStartVoiceCall={
-                          callController &&
-                          !voiceCallOpen &&
-                          modalRoute === 'chat' &&
-                          openedThread.kind === 'direct' &&
-                          openedThread.peerUserId &&
-                          !openedThread.agentId &&
-                          !openedThread.groupId
-                            ? () =>
-                                callController.start(
-                                  openedThread.id,
-                                  openedThread.title,
-                                )
-                            : undefined
-                        }
-                        voiceCallOpen={voiceCallOpen}
-                        chatMessageReceipts={session.chatMessageReceipts}
-                        chatGroupMessageReceipts={
-                          session.chatGroupMessageReceipts
-                        }
-                        chatHistoryFiltersEnabled={
-                          session.chatHistoryFiltersEnabled
-                        }
-                        chatImageHistoryEnabled={
-                          session.chatImageHistoryEnabled
-                        }
-                        chatGroupManagementEnabled={
-                          session.chatGroupManagementEnabled
-                        }
-                        groupJoinApprovalEnabled={
-                          session.chatGroupJoinApprovalEnabled
-                        }
-                        groupMentionsEnabled={session.chatGroupMentionsEnabled}
-                        groupMentionAllEnabled={
-                          session.chatGroupMentionAllEnabled
-                        }
-                        groupModeratedRecallEnabled={
-                          session.chatGroupModeratedRecallEnabled
-                        }
-                        groupMemberMuteEnabled={
-                          session.chatGroupMemberMuteEnabled
-                        }
-                        onGroupMuteRejection={session.applyGroupMuteRejection}
-                        groupMessagePinEnabled={
-                          session.chatGroupMessagePinEnabled
-                        }
-                        groupMessagePinSyncVersion={
-                          session.groupMessagePinSyncVersion
-                        }
-                        groupAnnouncementReadEnabled={
-                          session.chatGroupAnnouncementReadEnabled
-                        }
-                        groupAnnouncementSyncVersion={
-                          session.groupAnnouncementSyncVersion
-                        }
-                        onGroupAnnouncementChanged={state => {
-                          if (openedGroupId)
-                            session.applyGroupAnnouncementState(
-                              openedGroupId,
-                              state.version,
-                              state.needsConfirmation,
-                            );
-                        }}
-                        openUnreadMention={Boolean(openedUnreadMention)}
-                        onUnreadMentionRead={acknowledgeUnreadMention}
-                        onUnreadMentionReturnToLatest={returnFromUnreadMention}
-                        receiptActive={chatVisible}
-                        onReadVisibleMessages={
-                          useViewportRead ? readVisibleMessages : undefined
-                        }
-                        typingActive={Boolean(typingThreadId)}
-                        typingParticipants={
-                          typingSnapshot?.threadId === typingThreadId
-                            ? typingSnapshot.participants
-                            : undefined
-                        }
-                        onTypingChange={
-                          typingThreadId && session.canPublishTyping
-                            ? active => {
-                                if (isCurrentTypingThread())
-                                  reportTyping(typingThreadId, active);
-                              }
-                            : undefined
-                        }
-                        onConfirmUIPreferences={session.confirmUIPreferences}
-                        workspaceContribution={openedContribution}
-                        onOpenWorkspace={(workspace, continuationDraft) => {
-                          if (
-                            workspaceChatScopeRef.current !== workspaceChatScope
-                          )
-                            return;
-                          setSelectedWorkspace({
-                            owner: workspaceOwner,
-                            workspace,
-                            ...(continuationDraft ? { continuationDraft } : {}),
-                          });
-                        }}
-                        onAuthorizeAlbumAI={async () => openAgentManagement()}
-                        onOpenAgentAccess={openAgentManagement}
-                        onPublishComic={draft => {
-                          if (
-                            workspaceOwnerRef.current !== workspaceOwner ||
-                            workspaceChatScopeRef.current !== workspaceChatScope
-                          )
-                            return;
-                          setComicPostDraft({ owner: workspaceOwner, draft });
-                          setIsPostComposerOpen(true);
-                        }}
-                        albums={session.stationContent.albums}
-                        mediaAssets={session.stationContent.mediaAssets}
-                        onPrepareComposerTool={prepareComposerTool}
-                        agentGrantedScopes={
-                          session.ownedAgents.find(
-                            agent =>
-                              agent.id === openedThread.agentId &&
-                              agent.enabled,
-                          )?.grantedScopes || []
-                        }
-                        key={`${workspaceOwner}:${openedThread.id}${contributionScope}`}
-                        onPreserveDraftForAccess={draft => {
-                          if (
-                            openedContribution ||
-                            workspaceOwnerRef.current !== workspaceOwner ||
-                            workspaceChatScopeRef.current !== workspaceChatScope
-                          )
-                            return;
-                          setAccessDrafts(current => ({
-                            owner: workspaceOwner,
-                            threads: {
-                              ...(current.owner === workspaceOwner
-                                ? current.threads
-                                : {}),
-                              [openedThread.id]: {
-                                ...draft,
-                                references: draft.references.map(reference => ({
-                                  ...reference,
-                                })),
-                                ...(draft.groupMentions?.length
-                                  ? {
-                                      groupMentions: draft.groupMentions.map(
-                                        mention => ({ ...mention }),
-                                      ),
-                                    }
-                                  : {}),
-                                ...(draft.source
-                                  ? { source: { ...draft.source } }
-                                  : {}),
-                                ...(draft.workspaceContext
-                                  ? {
-                                      workspaceContext: {
-                                        ...draft.workspaceContext,
-                                      },
-                                    }
-                                  : {}),
-                              },
-                            },
-                          }));
-                        }}
-                        initialDraft={
-                          hasButlerDraft ? butlerDraft : accessDraft?.text
-                        }
-                        initialGroupMentions={accessDraft?.groupMentions}
-                        initialContextRefs={
-                          hasButlerDraft
-                            ? butlerReferences
-                            : accessDraft?.references
-                        }
-                        initialAssistSource={
-                          hasButlerDraft ? butlerSource : accessDraft?.source
-                        }
-                        initialWorkspaceContext={
-                          hasButlerDraft
-                            ? butlerWorkspaceContext
-                            : accessDraft?.workspaceContext
-                        }
-                        initialReplyTarget={
-                          hasButlerDraft ? undefined : accessDraft?.replyTarget
-                        }
-                        initialAgentContextReset={
-                          accessDraft?.agentContextReset
-                        }
-                        initialContentPreviewContext={
-                          accessDraft?.contentPreviewContext
-                        }
-                        initialButlerContextReset={
-                          hasButlerDraft
-                            ? !butlerWorkspaceContext &&
-                              Boolean(
-                                butlerReferences.length &&
-                                  pendingButlerClarification(openedThread),
-                              )
-                            : accessDraft?.butlerContextReset
-                        }
-                        onInitialDraftConsumed={() => {
-                          if (
-                            openedContribution ||
-                            workspaceOwnerRef.current !== workspaceOwner ||
-                            workspaceChatScopeRef.current !== workspaceChatScope
-                          )
-                            return;
-                          setAccessDrafts(current => {
-                            if (
-                              current.owner !== workspaceOwner ||
-                              !current.threads[openedThread.id]
-                            )
-                              return current;
-                            const threads = { ...current.threads };
-                            delete threads[openedThread.id];
-                            return { owner: workspaceOwner, threads };
-                          });
-                          setButlerDraft('');
-                          setButlerReferences([]);
-                          setButlerSource(undefined);
-                          setButlerWorkspaceContext(undefined);
-                          setButlerDraftOwner('');
-                        }}
-                        onRefreshThread={() =>
-                          session.refreshThreadMessages(openedThread.id)
-                        }
-                        onLoadHistory={
-                          session.chatHistoryPaginationEnabled &&
-                          !openedThread.agentId &&
-                          (openedThread.kind === 'direct' ||
-                            openedThread.kind === 'group')
-                            ? request =>
-                                session.loadConversationHistory(
-                                  openedThread.id,
-                                  request,
-                                )
-                            : undefined
-                        }
-                        forwardTargets={session.threads.filter(
-                          candidate =>
-                            candidate.id !== openedThread.id &&
-                            !candidate.hidden &&
-                            !candidate.agentId &&
-                            ((candidate.kind === 'direct' &&
-                              Boolean(candidate.peerUserId)) ||
-                              (Boolean(candidate.groupId) &&
-                                groupMembershipForThread(candidate) ===
-                                  'active')),
-                        )}
-                        chatMergedForwardEnabled={
-                          session.chatMergedForwardEnabled
-                        }
-                        onForwardComplete={(destination, messages) => {
-                          if (workspaceOwnerRef.current !== workspaceOwner)
-                            return;
-                          session.applyForwardReceipt(destination.id, messages);
-                        }}
-                        onForwardSuccess={() =>
-                          showToast(
-                            textFor(session.language, '已转发', 'Forwarded'),
-                          )
-                        }
-                        palette={chatPalette}
-                        language={session.language}
-                        currentUserId={session.user?.id || ''}
-                        currentUserName={session.user?.displayName || ''}
-                        currentUserAvatarConfig={session.profile.avatarConfig}
-                        thread={openedThread}
-                        agents={session.agents}
-                        renderUserAvatar={renderUserAvatar}
-                        onBack={closeThread}
-                        onSend={(...args) =>
-                          session.sendMessage(openedThread.id, ...args)
-                        }
-                        onDeleteMessage={messageId =>
-                          session.deleteMessage(openedThread.id, messageId)
-                        }
-                        getDeletedMessageIds={session.getDeletedMessageIds}
-                        onBatchDeleteMessages={
-                          session.chatBatchDeleteEnabled &&
-                          !openedThread.agentId &&
-                          (openedThread.kind === 'direct' ||
-                            openedThread.kind === 'group')
-                            ? messageIds =>
-                                session.batchDeleteMessages(
-                                  openedThread.id,
-                                  messageIds,
-                                )
-                            : undefined
-                        }
-                        onRecallMessage={(messageId, mode) =>
-                          mode
-                            ? session.recallMessage(
-                                openedThread.id,
-                                messageId,
-                                mode,
-                              )
-                            : session.recallMessage(openedThread.id, messageId)
-                        }
-                        onSetMuted={muted =>
-                          session.setThreadMuted(openedThread.id, muted)
-                        }
-                        onClearHistory={
-                          session.chatConversationManagementEnabled &&
-                          !openedThread.agentId &&
-                          (openedThread.kind === 'direct' ||
-                            openedThread.kind === 'group')
-                            ? () =>
-                                session.clearConversationHistory(
-                                  openedThread.id,
-                                )
-                            : undefined
-                        }
-                        onGroupLeft={applyOpenedGroupLeave}
-                        onGroupChanged={refreshOpenedGroup}
-                        onActionError={message =>
-                          showToast(
-                            appErrorText(
-                              session.language,
-                              message,
-                              '操作失败',
-                              'Action failed',
-                            ),
-                          )
-                        }
-                        onOpenPeerProfile={
-                          openedThread.peerAiId
-                            ? () => {
-                                if (
-                                  modalRoute !== 'chat' &&
-                                  modalRoute !== 'butler'
-                                )
-                                  return;
-                                profileReturn.current = {
-                                  owner: workspaceOwner,
-                                  threadId: openedThread.id,
-                                  route: modalRoute,
-                                };
-                                profileFlows
-                                  .openPublicProfileByAiId(
-                                    openedThread.peerAiId || '',
-                                  )
-                                  .catch(() => undefined);
-                              }
-                            : undefined
-                        }
-                      />
-                    </View>
-                  ) : null}
+                  {
+                    null /* chat renders in ChatNavScreen via RouteElementsProvider */
+                  }
                   <View
                     testID="app-shell"
                     onLayout={event => {
@@ -2804,22 +2462,329 @@ function RootScreen(): React.JSX.Element {
                   }
                 />
               ) : null}
-            </AIAssistProvider>
+            </SafeAreaView>
           </SafeAreaView>
-        </SafeAreaView>
-        {callHost === 'root' ? callOverlay : null}
-        {launchOverlayVisible ? (
-          <LaunchAnimation
-            showIntro={showLaunchAnimation}
-            isRestoring={session.isRestoring}
-            onDismiss={dismissLaunch}
-            palette={palette}
-            language={session.language}
-          />
-        ) : null}
-      </View>
-    </SafeAreaProvider>
+          {callHost === 'root' ? callOverlay : null}
+          {launchOverlayVisible ? (
+            <LaunchAnimation
+              showIntro={showLaunchAnimation}
+              isRestoring={session.isRestoring}
+              onDismiss={dismissLaunch}
+              palette={palette}
+              language={session.language}
+            />
+          ) : null}
+        </View>
+      </SafeAreaProvider>
     </SessionProvider>
+  );
+  const chatElement =
+    session.token && openedThread ? (
+      <ChatScreen
+        token={session.token}
+        chatMessageText={session.chatMessageText}
+        chatVideoEnabled={session.chatVideoEnabled}
+        chatLocationEnabled={session.chatLocationEnabled}
+        chatOriginalImageEnabled={session.chatOriginalImageEnabled}
+        chatImageAIEnabled={session.chatImageAIEnabled}
+        onStartVoiceCall={
+          callController &&
+          !voiceCallOpen &&
+          modalRoute === 'chat' &&
+          openedThread.kind === 'direct' &&
+          openedThread.peerUserId &&
+          !openedThread.agentId &&
+          !openedThread.groupId
+            ? () => callController.start(openedThread.id, openedThread.title)
+            : undefined
+        }
+        voiceCallOpen={voiceCallOpen}
+        chatMessageReceipts={session.chatMessageReceipts}
+        chatGroupMessageReceipts={session.chatGroupMessageReceipts}
+        chatHistoryFiltersEnabled={session.chatHistoryFiltersEnabled}
+        chatImageHistoryEnabled={session.chatImageHistoryEnabled}
+        chatGroupManagementEnabled={session.chatGroupManagementEnabled}
+        groupJoinApprovalEnabled={session.chatGroupJoinApprovalEnabled}
+        groupMentionsEnabled={session.chatGroupMentionsEnabled}
+        groupMentionAllEnabled={session.chatGroupMentionAllEnabled}
+        groupModeratedRecallEnabled={session.chatGroupModeratedRecallEnabled}
+        groupMemberMuteEnabled={session.chatGroupMemberMuteEnabled}
+        onGroupMuteRejection={session.applyGroupMuteRejection}
+        groupMessagePinEnabled={session.chatGroupMessagePinEnabled}
+        groupMessagePinSyncVersion={session.groupMessagePinSyncVersion}
+        groupAnnouncementReadEnabled={session.chatGroupAnnouncementReadEnabled}
+        groupAnnouncementSyncVersion={session.groupAnnouncementSyncVersion}
+        onGroupAnnouncementChanged={state => {
+          if (openedGroupId)
+            session.applyGroupAnnouncementState(
+              openedGroupId,
+              state.version,
+              state.needsConfirmation,
+            );
+        }}
+        openUnreadMention={Boolean(openedUnreadMention)}
+        onUnreadMentionRead={acknowledgeUnreadMention}
+        onUnreadMentionReturnToLatest={returnFromUnreadMention}
+        receiptActive={chatVisible}
+        onReadVisibleMessages={
+          useViewportRead ? readVisibleMessages : undefined
+        }
+        typingActive={Boolean(typingThreadId)}
+        typingParticipants={
+          typingSnapshot?.threadId === typingThreadId
+            ? typingSnapshot.participants
+            : undefined
+        }
+        onTypingChange={
+          typingThreadId && session.canPublishTyping
+            ? active => {
+                if (isCurrentTypingThread())
+                  reportTyping(typingThreadId, active);
+              }
+            : undefined
+        }
+        onConfirmUIPreferences={session.confirmUIPreferences}
+        workspaceContribution={openedContribution}
+        onOpenWorkspace={(workspace, continuationDraft) => {
+          if (workspaceChatScopeRef.current !== workspaceChatScope) return;
+          setSelectedWorkspace({
+            owner: workspaceOwner,
+            workspace,
+            ...(continuationDraft ? { continuationDraft } : {}),
+          });
+        }}
+        onAuthorizeAlbumAI={async () => openAgentManagement()}
+        onOpenAgentAccess={openAgentManagement}
+        onPublishComic={draft => {
+          if (
+            workspaceOwnerRef.current !== workspaceOwner ||
+            workspaceChatScopeRef.current !== workspaceChatScope
+          )
+            return;
+          setComicPostDraft({ owner: workspaceOwner, draft });
+          setIsPostComposerOpen(true);
+        }}
+        albums={session.stationContent.albums}
+        mediaAssets={session.stationContent.mediaAssets}
+        onPrepareComposerTool={prepareComposerTool}
+        agentGrantedScopes={
+          session.ownedAgents.find(
+            agent => agent.id === openedThread.agentId && agent.enabled,
+          )?.grantedScopes || []
+        }
+        key={`${workspaceOwner}:${openedThread.id}${contributionScope}`}
+        onPreserveDraftForAccess={draft => {
+          if (
+            openedContribution ||
+            workspaceOwnerRef.current !== workspaceOwner ||
+            workspaceChatScopeRef.current !== workspaceChatScope
+          )
+            return;
+          setAccessDrafts(current => ({
+            owner: workspaceOwner,
+            threads: {
+              ...(current.owner === workspaceOwner ? current.threads : {}),
+              [openedThread.id]: {
+                ...draft,
+                references: draft.references.map(reference => ({
+                  ...reference,
+                })),
+                ...(draft.groupMentions?.length
+                  ? {
+                      groupMentions: draft.groupMentions.map(mention => ({
+                        ...mention,
+                      })),
+                    }
+                  : {}),
+                ...(draft.source ? { source: { ...draft.source } } : {}),
+                ...(draft.workspaceContext
+                  ? {
+                      workspaceContext: {
+                        ...draft.workspaceContext,
+                      },
+                    }
+                  : {}),
+              },
+            },
+          }));
+        }}
+        initialDraft={hasButlerDraft ? butlerDraft : accessDraft?.text}
+        initialGroupMentions={accessDraft?.groupMentions}
+        initialContextRefs={
+          hasButlerDraft ? butlerReferences : accessDraft?.references
+        }
+        initialAssistSource={
+          hasButlerDraft ? butlerSource : accessDraft?.source
+        }
+        initialWorkspaceContext={
+          hasButlerDraft
+            ? butlerWorkspaceContext
+            : accessDraft?.workspaceContext
+        }
+        initialReplyTarget={
+          hasButlerDraft ? undefined : accessDraft?.replyTarget
+        }
+        initialAgentContextReset={accessDraft?.agentContextReset}
+        initialContentPreviewContext={accessDraft?.contentPreviewContext}
+        initialButlerContextReset={
+          hasButlerDraft
+            ? !butlerWorkspaceContext &&
+              Boolean(
+                butlerReferences.length &&
+                  pendingButlerClarification(openedThread),
+              )
+            : accessDraft?.butlerContextReset
+        }
+        onInitialDraftConsumed={() => {
+          if (
+            openedContribution ||
+            workspaceOwnerRef.current !== workspaceOwner ||
+            workspaceChatScopeRef.current !== workspaceChatScope
+          )
+            return;
+          setAccessDrafts(current => {
+            if (
+              current.owner !== workspaceOwner ||
+              !current.threads[openedThread.id]
+            )
+              return current;
+            const threads = { ...current.threads };
+            delete threads[openedThread.id];
+            return { owner: workspaceOwner, threads };
+          });
+          setButlerDraft('');
+          setButlerReferences([]);
+          setButlerSource(undefined);
+          setButlerWorkspaceContext(undefined);
+          setButlerDraftOwner('');
+        }}
+        onRefreshThread={() => session.refreshThreadMessages(openedThread.id)}
+        onLoadHistory={
+          session.chatHistoryPaginationEnabled &&
+          !openedThread.agentId &&
+          (openedThread.kind === 'direct' || openedThread.kind === 'group')
+            ? request =>
+                session.loadConversationHistory(openedThread.id, request)
+            : undefined
+        }
+        forwardTargets={session.threads.filter(
+          candidate =>
+            candidate.id !== openedThread.id &&
+            !candidate.hidden &&
+            !candidate.agentId &&
+            ((candidate.kind === 'direct' && Boolean(candidate.peerUserId)) ||
+              (Boolean(candidate.groupId) &&
+                groupMembershipForThread(candidate) === 'active')),
+        )}
+        chatMergedForwardEnabled={session.chatMergedForwardEnabled}
+        onForwardComplete={(destination, messages) => {
+          if (workspaceOwnerRef.current !== workspaceOwner) return;
+          session.applyForwardReceipt(destination.id, messages);
+        }}
+        onForwardSuccess={() =>
+          showToast(textFor(session.language, '已转发', 'Forwarded'))
+        }
+        palette={chatPalette}
+        language={session.language}
+        currentUserId={session.user?.id || ''}
+        currentUserName={session.user?.displayName || ''}
+        currentUserAvatarConfig={session.profile.avatarConfig}
+        thread={openedThread}
+        agents={session.agents}
+        renderUserAvatar={renderUserAvatar}
+        onBack={closeThread}
+        onSend={(...args) => session.sendMessage(openedThread.id, ...args)}
+        onDeleteMessage={messageId =>
+          session.deleteMessage(openedThread.id, messageId)
+        }
+        getDeletedMessageIds={session.getDeletedMessageIds}
+        onBatchDeleteMessages={
+          session.chatBatchDeleteEnabled &&
+          !openedThread.agentId &&
+          (openedThread.kind === 'direct' || openedThread.kind === 'group')
+            ? messageIds =>
+                session.batchDeleteMessages(openedThread.id, messageIds)
+            : undefined
+        }
+        onRecallMessage={(messageId, mode) =>
+          mode
+            ? session.recallMessage(openedThread.id, messageId, mode)
+            : session.recallMessage(openedThread.id, messageId)
+        }
+        onSetMuted={muted => session.setThreadMuted(openedThread.id, muted)}
+        onClearHistory={
+          session.chatConversationManagementEnabled &&
+          !openedThread.agentId &&
+          (openedThread.kind === 'direct' || openedThread.kind === 'group')
+            ? () => session.clearConversationHistory(openedThread.id)
+            : undefined
+        }
+        onGroupLeft={applyOpenedGroupLeave}
+        onGroupChanged={refreshOpenedGroup}
+        onActionError={message =>
+          showToast(
+            appErrorText(
+              session.language,
+              message,
+              '操作失败',
+              'Action failed',
+            ),
+          )
+        }
+        onOpenPeerProfile={
+          openedThread.peerAiId
+            ? () => {
+                if (modalRoute !== 'chat' && modalRoute !== 'butler') return;
+                profileReturn.current = {
+                  owner: workspaceOwner,
+                  threadId: openedThread.id,
+                  route: modalRoute,
+                };
+                profileFlows
+                  .openPublicProfileByAiId(openedThread.peerAiId || '')
+                  .catch(() => undefined);
+              }
+            : undefined
+        }
+      />
+    ) : null;
+  const assistRouteKey = `${
+    session.user?.id || ''
+  }:${selectedTab}:${selectedStationTab}:${
+    modalRoute || ''
+  }:${isPostComposerOpen}:${secondFloorOpen}:${requestComposerOpen}:${
+    miaoTask?.id || agentWorkspace?.id || ''
+  }:${secondFloorTool || ''}:${openedThread?.id || ''}:${selectedMessageTab}:${
+    session.token
+  }`;
+
+  return (
+    <AIAssistProvider
+      onAskButler={askButler}
+      scene={currentScene}
+      routeKey={assistRouteKey}
+    >
+      <RouteElementsProvider
+        shell={shellElement}
+        chat={chatElement}
+        palette={chatPalette}
+      >
+        <GestureHandlerRootView style={styles.safeArea}>
+          <NavigationContainer ref={navigationRef}>
+            <Stack.Navigator
+              screenOptions={{
+                headerShown: false,
+                animation: 'slide_from_right',
+              }}
+            >
+              <Stack.Screen name="Root" component={RootNavScreen} />
+              <Stack.Screen name="Chat" component={ChatNavScreen} />
+              <Stack.Screen name="Butler" component={ChatNavScreen} />
+            </Stack.Navigator>
+          </NavigationContainer>
+        </GestureHandlerRootView>
+      </RouteElementsProvider>
+    </AIAssistProvider>
   );
 }
 
