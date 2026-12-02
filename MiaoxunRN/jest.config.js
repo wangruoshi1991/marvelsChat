@@ -11,6 +11,6 @@ module.exports = {
   // react-native-gesture-handler, react-native-screens and react-navigation
   // ship ESM. Transform them so Jest (CommonJS) can load them.
   transformIgnorePatterns: [
-    'node_modules/(?!(react-native|@react-native|react-native-gesture-handler|react-native-screens|@react-navigation|react-native-safe-area-context)/)',
+    'node_modules/(?!(react-native|@react-native|react-native-gesture-handler|react-native-screens|@react-navigation|react-native-safe-area-context|react-native-keyboard-controller)/)',
   ],
 };

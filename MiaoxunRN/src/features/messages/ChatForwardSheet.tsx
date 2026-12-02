@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   FlatList,
   Keyboard,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
 
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';

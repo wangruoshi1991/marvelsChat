@@ -25,6 +25,7 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { KeyboardProvider } from 'react-native-keyboard-controller';
 import {
   NavigationContainer,
   createNavigationContainerRef,
@@ -2923,7 +2924,7 @@ function RootScreen(): React.JSX.Element {
   ) : null;
 
   const qrCodeElement = session.token ? (
-    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
+    <View style={appStyles.qrBackdrop}>
       <QRCodeSheet
         palette={palette}
         language={session.language}
@@ -2982,51 +2983,53 @@ function RootScreen(): React.JSX.Element {
         palette={chatPalette}
       >
         <GestureHandlerRootView style={styles.safeArea}>
-          <NavigationContainer ref={navigationRef}>
-            <Stack.Navigator
-              screenOptions={{
-                headerShown: false,
-                animation: 'slide_from_right',
-              }}
-            >
-              <Stack.Screen name="Root" component={RootNavScreen} />
-              <Stack.Screen name="Chat" component={ChatNavScreen} />
-              <Stack.Screen name="Butler" component={ChatNavScreen} />
-              <Stack.Screen
-                name="Settings"
-                component={SettingsNavScreen}
-                options={{ presentation: 'formSheet', gestureEnabled: true }}
-              />
-              <Stack.Screen
-                name="DeleteAccount"
-                component={DeleteAccountNavScreen}
-                options={{ presentation: 'formSheet', gestureEnabled: false }}
-              />
-              <Stack.Screen
-                name="StationLocation"
-                component={StationLocationNavScreen}
-                options={{ presentation: 'formSheet', gestureEnabled: true }}
-              />
-              <Stack.Screen
-                name="StationProfileEdit"
-                component={StationProfileEditNavScreen}
-                options={{ presentation: 'formSheet', gestureEnabled: false }}
-              />
-              <Stack.Screen
-                name="QRCode"
-                component={QRCodeNavScreen}
-                options={{
-                  presentation: 'transparentModal',
-                  animation: 'slide_from_bottom',
+          <KeyboardProvider>
+            <NavigationContainer ref={navigationRef}>
+              <Stack.Navigator
+                screenOptions={{
+                  headerShown: false,
+                  animation: 'slide_from_right',
                 }}
-              />
-              <Stack.Screen
-                name="CreateGroup"
-                component={CreateGroupNavScreen}
-                options={{ presentation: 'fullScreenModal' }}
-              />
-            </Stack.Navigator>
-          </NavigationContainer>
+              >
+                <Stack.Screen name="Root" component={RootNavScreen} />
+                <Stack.Screen name="Chat" component={ChatNavScreen} />
+                <Stack.Screen name="Butler" component={ChatNavScreen} />
+                <Stack.Screen
+                  name="Settings"
+                  component={SettingsNavScreen}
+                  options={{ presentation: 'formSheet', gestureEnabled: true }}
+                />
+                <Stack.Screen
+                  name="DeleteAccount"
+                  component={DeleteAccountNavScreen}
+                  options={{ presentation: 'formSheet', gestureEnabled: false }}
+                />
+                <Stack.Screen
+                  name="StationLocation"
+                  component={StationLocationNavScreen}
+                  options={{ presentation: 'formSheet', gestureEnabled: true }}
+                />
+                <Stack.Screen
+                  name="StationProfileEdit"
+                  component={StationProfileEditNavScreen}
+                  options={{ presentation: 'formSheet', gestureEnabled: false }}
+                />
+                <Stack.Screen
+                  name="QRCode"
+                  component={QRCodeNavScreen}
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: 'slide_from_bottom',
+                  }}
+                />
+                <Stack.Screen
+                  name="CreateGroup"
+                  component={CreateGroupNavScreen}
+                  options={{ presentation: 'fullScreenModal' }}
+                />
+              </Stack.Navigator>
+            </NavigationContainer>
+          </KeyboardProvider>
         </GestureHandlerRootView>
       </RouteElementsProvider>
     </AIAssistProvider>
@@ -3038,5 +3041,6 @@ export default App;
 const appStyles = StyleSheet.create({
   hidden: { display: 'none' },
   chatLayer: { ...StyleSheet.absoluteFill, zIndex: 2 },
+  qrBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
   retained: { flex: 1 },
 });
