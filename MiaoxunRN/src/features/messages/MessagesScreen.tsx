@@ -54,6 +54,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import Reanimated from 'react-native-reanimated';
 import {
   SafeAreaProvider,
   SafeAreaView,
@@ -139,10 +140,7 @@ import {
 } from './messageMenuGeometry';
 import { AlbumAssistantStatus } from './AlbumAssistantStatus';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
-import {
-  androidKeyboardOverlap,
-  keyboardBottomInset,
-} from './keyboardGeometry';
+import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import {
   iosBackEdge,
@@ -827,9 +825,6 @@ export function ChatScreen({
       discardChatVoice();
   }, [voiceCallOpen, currentVoiceStatus, discardChatVoice, cancelChatSpeech]);
   const chatScreenRef = useRef<View>(null);
-  const measureAndroidKeyboard = useRef<(() => void) | undefined>(undefined);
-  const keyboardInset = useRef(new Animated.Value(0)).current;
-  const keyboardInsetRef = useRef(0);
   const reduceMotion = useReduceMotion();
   const safeAreaInsets = useSafeAreaInsets();
   const [selectedMessage, setSelectedMessage] = useState<ChatMessage | null>(
@@ -2645,101 +2640,11 @@ export function ChatScreen({
     workspaceContext,
   ]);
 
-  useEffect(() => {
-    let animation: Animated.CompositeAnimation | undefined;
-    const stopAnimation = () => {
-      animation?.stop();
-      animation = undefined;
-      keyboardInset.stopAnimation();
-    };
-    // Preference/window changes interrupt an in-flight animation. Settle to
-    // its target so an unchanged keyboard frame cannot leave it halfway.
-    keyboardInset.setValue(keyboardInsetRef.current);
-    const resizeForKeyboard = (
-      nextInset: number,
-      event?: import('react-native').KeyboardEvent,
-    ) => {
-      if (keyboardInsetRef.current !== nextInset) prepareLayoutChange();
-      keyboardInsetRef.current = nextInset;
-      stopAnimation();
-      if (
-        reduceMotion ||
-        !event ||
-        !Number.isFinite(event.duration) ||
-        event.duration <= 0
-      ) {
-        keyboardInset.setValue(nextInset);
-        return;
-      }
-      const easing =
-        event.easing === 'linear'
-          ? Easing.linear
-          : event.easing === 'easeIn'
-          ? Easing.in(Easing.ease)
-          : event.easing === 'easeOut'
-          ? Easing.out(Easing.ease)
-          : event.easing === 'easeInEaseOut'
-          ? Easing.inOut(Easing.ease)
-          : // Match the system duration with a standard ease curve. UIKit's
-            // private keyboard curve cannot be reproduced exactly in JS.
-            Easing.bezier(0.25, 0.1, 0.25, 1);
-      animation = Animated.timing(keyboardInset, {
-        toValue: nextInset,
-        duration: event.duration,
-        easing,
-        useNativeDriver: false,
-      });
-      animation.start();
-    };
-    const moveWithKeyboard = (event: import('react-native').KeyboardEvent) => {
-      resizeForKeyboard(
-        keyboardBottomInset(
-          event.endCoordinates,
-          windowSize.height,
-          safeAreaInsets.bottom,
-        ),
-        event,
-      );
-    };
-    // iOS announces its final frame before animating. Applying it after the
-    // animation (didShow/didChangeFrame) makes the composer jump into place.
-    let measurement = 0;
-    const updateAndroidKeyboard = () => {
-      const request = ++measurement;
-      const screen = chatScreenRef.current;
-      const frame = Keyboard.metrics();
-      if (!screen || !frame) return;
-      screen.measure((_x, _y, _width, height, _pageX, pageY) => {
-        if (request === measurement && screen === chatScreenRef.current)
-          resizeForKeyboard(androidKeyboardOverlap(frame, pageY + height));
-      });
-    };
-    const frameSubscription =
-      Platform.OS === 'ios'
-        ? Keyboard.addListener('keyboardWillChangeFrame', moveWithKeyboard)
-        : Keyboard.addListener('keyboardDidShow', updateAndroidKeyboard);
-    if (Platform.OS === 'android') {
-      measureAndroidKeyboard.current = updateAndroidKeyboard;
-      updateAndroidKeyboard();
-    }
-    const hideSubscription = Keyboard.addListener('keyboardDidHide', () => {
-      measurement++;
-      resizeForKeyboard(0);
-    });
-    return () => {
-      measurement++;
-      measureAndroidKeyboard.current = undefined;
-      stopAnimation();
-      frameSubscription.remove();
-      hideSubscription.remove();
-    };
-  }, [
-    keyboardInset,
-    prepareLayoutChange,
+  const { surfaceStyle: keyboardSurfaceStyle } = useChatKeyboard({
+    safeAreaBottom: safeAreaInsets.bottom,
     reduceMotion,
-    safeAreaInsets.bottom,
-    windowSize.height,
-  ]);
+    onWillResize: prepareLayoutChange,
+  });
 
   const send = (
     stickerId?: string,
@@ -3596,18 +3501,12 @@ export function ChatScreen({
       <View
         ref={chatScreenRef}
         collapsable={false}
-        onLayout={() => measureAndroidKeyboard.current?.()}
         style={styles.chatScreen}
         onAccessibilityEscape={backFromChat}
       >
-        <Animated.View
+        <Reanimated.View
           testID="chat-keyboard-surface"
-          style={[
-            styles.chatSwipeSurface,
-            {
-              marginBottom: keyboardInset,
-            },
-          ]}
+          style={[styles.chatSwipeSurface, keyboardSurfaceStyle]}
         >
           <Animated.View
             style={[
@@ -4584,7 +4483,7 @@ export function ChatScreen({
               />
             ) : null}
           </Animated.View>
-        </Animated.View>
+        </Reanimated.View>
         {attachmentReviewOpen ? (
           <ChatAttachmentReview
             photoSelection={photoSelection}
