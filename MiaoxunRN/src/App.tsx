@@ -35,6 +35,10 @@ import {
   useRouteElements,
 } from './app/ChatRouteContext';
 import { AppModals } from './app/AppModals';
+import { SettingsScreen } from './features/settings/SettingsScreen';
+import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
+import { StationLocationScreen } from './features/station/StationLocationScreen';
+import { StationProfileEditScreen } from './features/station/StationProfileEditScreen';
 import { SessionProvider } from './app/SessionContext';
 import { ModalRoute } from './app/appTypes';
 import { LaunchAnimation } from './app/LaunchAnimation';
@@ -139,6 +143,10 @@ type RootStackParamList = {
   Root: undefined;
   Chat: undefined;
   Butler: undefined;
+  Settings: undefined;
+  DeleteAccount: undefined;
+  StationLocation: undefined;
+  StationProfileEdit: undefined;
 };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -155,6 +163,22 @@ function RootNavScreen() {
 function ChatNavScreen() {
   const { chat } = useRouteElements();
   return <>{chat}</>;
+}
+function SettingsNavScreen() {
+  const { settings } = useRouteElements();
+  return <>{settings}</>;
+}
+function DeleteAccountNavScreen() {
+  const { deleteAccount } = useRouteElements();
+  return <>{deleteAccount}</>;
+}
+function StationLocationNavScreen() {
+  const { stationLocation } = useRouteElements();
+  return <>{stationLocation}</>;
+}
+function StationProfileEditNavScreen() {
+  const { stationProfileEdit } = useRouteElements();
+  return <>{stationProfileEdit}</>;
 }
 
 function App(): React.JSX.Element {
@@ -272,6 +296,8 @@ function RootScreen(): React.JSX.Element {
   // the palette changes between Miao and Xun.
   const navigationHeight = 89;
   const workspaceOwner = `${session.user?.id || ''}:${session.token || ''}`;
+  const deletionBusy =
+    session.accountDeletionStatus === ('processing' as string);
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
   const [groupJoin, setGroupJoin] = useState<{
@@ -1965,10 +1991,10 @@ function RootScreen(): React.JSX.Element {
                           onSelectStationTab={setSelectedStationTab}
                           renderUserAvatar={renderUserAvatar}
                           onOpenLocation={() =>
-                            setModalRoute('station-location')
+                            navigationRef.navigate('StationLocation')
                           }
                           onOpenProfileEdit={() =>
-                            setModalRoute('station-profile-edit')
+                            navigationRef.navigate('StationProfileEdit')
                           }
                           onCopyAIID={copyAIID}
                           onOpenQRCode={profileFlows.openQRCode}
@@ -2096,9 +2122,11 @@ function RootScreen(): React.JSX.Element {
                           onClose={closeSecondFloor}
                           onOpenFriendThread={openFriendThread}
                           onOpenProfile={profileFlows.openPublicProfileByAiId}
-                          onOpenSettings={() => setModalRoute('settings')}
+                          onOpenSettings={() =>
+                            navigationRef.navigate('Settings')
+                          }
                           onOpenDeleteAccount={() =>
-                            setModalRoute('delete-account')
+                            navigationRef.navigate('DeleteAccount')
                           }
                           onOpenPostComposer={() => {
                             setComicPostDraft(null);
@@ -2758,6 +2786,122 @@ function RootScreen(): React.JSX.Element {
     session.token
   }`;
 
+  const settingsElement = session.token ? (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: palette.background }]}
+    >
+      <SettingsScreen
+        active
+        palette={palette}
+        userName={session.user?.displayName || '未登录'}
+        userRole={session.user?.role || 'user'}
+        language={session.language}
+        appearance={session.appearance}
+        profileVisibility={session.profileVisibility}
+        uiPreferences={session.uiPreferences}
+        onPreviewUIPreferences={session.previewUIPreferences}
+        onConfirmUIPreferences={session.confirmUIPreferences}
+        onResetUIPreferences={session.resetUIPreferences}
+        onUndoUIPreferences={session.undoUIPreferences}
+        onBack={() => {
+          setModalRoute(null);
+          if (navigationRef.isReady() && navigationRef.canGoBack())
+            navigationRef.goBack();
+        }}
+        onSetLanguage={session.setLanguage}
+        onSetAppearance={session.setAppearance}
+        onUpdateProfileVisibility={session.updateProfileVisibility}
+        onActionError={showToast}
+        onDeleteAccount={() => {
+          setModalRoute('delete-account');
+          navigationRef.navigate('DeleteAccount');
+        }}
+        onSignOut={async () => {
+          try {
+            await session.signOut();
+            setModalRoute(null);
+            if (navigationRef.isReady() && navigationRef.canGoBack())
+              navigationRef.goBack();
+          } catch (error) {
+            showToast(
+              appErrorText(
+                session.language,
+                error,
+                '退出登录失败',
+                'Logout failed',
+              ),
+            );
+          }
+        }}
+      />
+    </SafeAreaView>
+  ) : null;
+
+  const deleteAccountElement = session.token ? (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: palette.background }]}
+    >
+      <DeleteAccountSheet
+        palette={palette}
+        language={session.language}
+        isBusy={deletionBusy as boolean}
+        status={session.accountDeletionStatus}
+        onBack={() => {
+          setModalRoute('settings');
+          if (navigationRef.isReady() && navigationRef.canGoBack())
+            navigationRef.goBack();
+        }}
+        onRecheck={session.recheckAccountDeletion}
+        onDeleteAccount={async password => {
+          if (!(await session.deleteAccount(password))) return;
+          setModalRoute(null);
+          if (navigationRef.isReady()) navigationRef.goBack();
+          showToast(textFor(session.language, '账号已注销', 'Account deleted'));
+        }}
+      />
+    </SafeAreaView>
+  ) : null;
+
+  const stationLocationElement = session.token ? (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: palette.background }]}
+    >
+      <StationLocationScreen
+        palette={palette}
+        language={session.language}
+        profile={session.profile}
+        onBack={() => {
+          setModalRoute(null);
+          if (navigationRef.isReady() && navigationRef.canGoBack())
+            navigationRef.goBack();
+        }}
+        onResolveLocation={session.resolveLocation}
+        onUpdateProfile={session.updateProfile}
+        onActionError={showToast}
+      />
+    </SafeAreaView>
+  ) : null;
+
+  const stationProfileEditElement = session.token ? (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: palette.background }]}
+    >
+      <StationProfileEditScreen
+        palette={palette}
+        language={session.language}
+        profile={session.profile}
+        onResolveLocation={session.resolveLocation}
+        onBack={() => {
+          setModalRoute(null);
+          if (navigationRef.isReady() && navigationRef.canGoBack())
+            navigationRef.goBack();
+        }}
+        onUpdateProfile={session.updateProfile}
+        onActionError={showToast}
+      />
+    </SafeAreaView>
+  ) : null;
+
   return (
     <AIAssistProvider
       onAskButler={askButler}
@@ -2767,6 +2911,10 @@ function RootScreen(): React.JSX.Element {
       <RouteElementsProvider
         shell={shellElement}
         chat={chatElement}
+        settings={settingsElement}
+        deleteAccount={deleteAccountElement}
+        stationLocation={stationLocationElement}
+        stationProfileEdit={stationProfileEditElement}
         palette={chatPalette}
       >
         <GestureHandlerRootView style={styles.safeArea}>
@@ -2780,6 +2928,26 @@ function RootScreen(): React.JSX.Element {
               <Stack.Screen name="Root" component={RootNavScreen} />
               <Stack.Screen name="Chat" component={ChatNavScreen} />
               <Stack.Screen name="Butler" component={ChatNavScreen} />
+              <Stack.Screen
+                name="Settings"
+                component={SettingsNavScreen}
+                options={{ presentation: 'formSheet', gestureEnabled: true }}
+              />
+              <Stack.Screen
+                name="DeleteAccount"
+                component={DeleteAccountNavScreen}
+                options={{ presentation: 'formSheet', gestureEnabled: false }}
+              />
+              <Stack.Screen
+                name="StationLocation"
+                component={StationLocationNavScreen}
+                options={{ presentation: 'formSheet', gestureEnabled: true }}
+              />
+              <Stack.Screen
+                name="StationProfileEdit"
+                component={StationProfileEditNavScreen}
+                options={{ presentation: 'formSheet', gestureEnabled: false }}
+              />
             </Stack.Navigator>
           </NavigationContainer>
         </GestureHandlerRootView>

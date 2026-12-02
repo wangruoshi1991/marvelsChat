@@ -162,85 +162,6 @@ export function AppModals({
       </Modal>
 
       <Modal
-        visible={modalRoute === 'settings'}
-        onShow={() => setPresentedRoute('settings')}
-        onRequestClose={onCloseModal}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          <SettingsScreen
-            active={modalRoute === 'settings'}
-            palette={palette}
-            userName={session.user?.displayName || '未登录'}
-            userRole={session.user?.role || 'user'}
-            language={session.language}
-            appearance={session.appearance}
-            profileVisibility={session.profileVisibility}
-            uiPreferences={session.uiPreferences}
-            onPreviewUIPreferences={session.previewUIPreferences}
-            onConfirmUIPreferences={session.confirmUIPreferences}
-            onResetUIPreferences={session.resetUIPreferences}
-            onUndoUIPreferences={session.undoUIPreferences}
-            onBack={onCloseModal}
-            onSetLanguage={session.setLanguage}
-            onSetAppearance={session.setAppearance}
-            onUpdateProfileVisibility={session.updateProfileVisibility}
-            onActionError={onToast}
-            onDeleteAccount={() => onNavigateModal('delete-account')}
-            onSignOut={async () => {
-              try {
-                await session.signOut();
-                onCloseModal();
-              } catch (error) {
-                onToast(
-                  error instanceof Error
-                    ? error.message
-                    : textFor(
-                        session.language,
-                        '退出登录失败',
-                        'Logout failed',
-                      ),
-                );
-              }
-            }}
-          />
-          {modalRoute === 'settings' ? callOverlay : null}
-        </SafeAreaView>
-      </Modal>
-
-      <Modal
-        visible={modalRoute === 'delete-account'}
-        onShow={() => setPresentedRoute('delete-account')}
-        onRequestClose={closeDeleteAccount}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          <DeleteAccountSheet
-            palette={palette}
-            language={session.language}
-            isBusy={deletionBusy}
-            status={session.accountDeletionStatus}
-            onBack={closeDeleteAccount}
-            onRecheck={session.recheckAccountDeletion}
-            onDeleteAccount={async password => {
-              if (!(await session.deleteAccount(password))) return;
-              onCloseModal();
-              onToast(
-                textFor(session.language, '账号已注销', 'Account deleted'),
-              );
-            }}
-          />
-          {modalRoute === 'delete-account' ? callOverlay : null}
-        </SafeAreaView>
-      </Modal>
-
-      <Modal
         visible={modalRoute === 'create-group'}
         onShow={() => setPresentedRoute('create-group')}
         onRequestClose={onCloseModal}
@@ -265,53 +186,6 @@ export function AppModals({
             {modalRoute === 'create-group' ? callOverlay : null}
           </SafeAreaView>
         </SafeAreaProvider>
-      </Modal>
-
-      <Modal
-        visible={modalRoute === 'station-location'}
-        onShow={() => setPresentedRoute('station-location')}
-        onRequestClose={onCloseModal}
-        animationType="slide"
-        presentationStyle="pageSheet"
-      >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          <StationLocationScreen
-            palette={palette}
-            language={session.language}
-            profile={session.profile}
-            onBack={onCloseModal}
-            onResolveLocation={session.resolveLocation}
-            onUpdateProfile={session.updateProfile}
-            onActionError={onToast}
-          />
-          {modalRoute === 'station-location' ? callOverlay : null}
-        </SafeAreaView>
-      </Modal>
-
-      <Modal
-        visible={modalRoute === 'station-profile-edit'}
-        onShow={() => setPresentedRoute('station-profile-edit')}
-        onRequestClose={onCloseModal}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        allowSwipeDismissal={false}
-      >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          <StationProfileEditScreen
-            palette={palette}
-            language={session.language}
-            profile={session.profile}
-            onResolveLocation={session.resolveLocation}
-            onBack={onCloseModal}
-            onUpdateProfile={session.updateProfile}
-            onActionError={onToast}
-          />
-          {modalRoute === 'station-profile-edit' ? callOverlay : null}
-        </SafeAreaView>
       </Modal>
 
       <Modal

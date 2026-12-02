@@ -14,6 +14,10 @@ type RouteElementsContextValue = {
   shell: React.ReactNode;
   /** The fully-wired ChatScreen element, or null when no thread is open. */
   chat: React.ReactNode;
+  settings: React.ReactNode;
+  deleteAccount: React.ReactNode;
+  stationLocation: React.ReactNode;
+  stationProfileEdit: React.ReactNode;
   palette: Palette;
 };
 
@@ -24,11 +28,25 @@ const RouteElementsContext = createContext<RouteElementsContextValue | null>(
 export function RouteElementsProvider({
   shell,
   chat,
+  settings,
+  deleteAccount,
+  stationLocation,
+  stationProfileEdit,
   palette,
   children,
 }: RouteElementsContextValue & { children: React.ReactNode }) {
   return (
-    <RouteElementsContext.Provider value={{ shell, chat, palette }}>
+    <RouteElementsContext.Provider
+      value={{
+        shell,
+        chat,
+        settings,
+        deleteAccount,
+        stationLocation,
+        stationProfileEdit,
+        palette,
+      }}
+    >
       {children}
     </RouteElementsContext.Provider>
   );
