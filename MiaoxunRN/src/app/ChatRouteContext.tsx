@@ -18,6 +18,8 @@ type RouteElementsContextValue = {
   deleteAccount: React.ReactNode;
   stationLocation: React.ReactNode;
   stationProfileEdit: React.ReactNode;
+  qrCode: React.ReactNode;
+  createGroup: React.ReactNode;
   palette: Palette;
 };
 
@@ -32,6 +34,8 @@ export function RouteElementsProvider({
   deleteAccount,
   stationLocation,
   stationProfileEdit,
+  qrCode,
+  createGroup,
   palette,
   children,
 }: RouteElementsContextValue & { children: React.ReactNode }) {
@@ -44,6 +48,8 @@ export function RouteElementsProvider({
         deleteAccount,
         stationLocation,
         stationProfileEdit,
+        qrCode,
+        createGroup,
         palette,
       }}
     >

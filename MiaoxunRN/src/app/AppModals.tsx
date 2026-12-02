@@ -143,52 +143,6 @@ export function AppModals({
   return (
     <>
       <Modal
-        visible={modalRoute === 'qr-code'}
-        onShow={() => setPresentedRoute('qr-code')}
-        onRequestClose={onCloseModal}
-        animationType="slide"
-        transparent
-      >
-        <View style={styles.qrModalOverlay}>
-          <QRCodeSheet
-            palette={palette}
-            language={session.language}
-            aiId={session.user?.aiId || '--'}
-            payload={profileFlows.qrPayload}
-            onBack={onCloseModal}
-          />
-          {modalRoute === 'qr-code' ? callOverlay : null}
-        </View>
-      </Modal>
-
-      <Modal
-        visible={modalRoute === 'create-group'}
-        onShow={() => setPresentedRoute('create-group')}
-        onRequestClose={onCloseModal}
-        animationType={reduceMotion ? 'none' : 'fade'}
-        presentationStyle="fullScreen"
-      >
-        <SafeAreaProvider>
-          <SafeAreaView
-            style={[styles.safeArea, { backgroundColor: palette.background }]}
-          >
-            <GroupChatCreateScreen
-              token={session.token}
-              palette={resolveMessagePalette(palette)}
-              language={session.language}
-              onBack={onCloseModal}
-              onActionError={onToast}
-              onCreated={result => {
-                onCloseModal();
-                onOpenThread({ ...result.thread, messages: result.messages });
-              }}
-            />
-            {modalRoute === 'create-group' ? callOverlay : null}
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </Modal>
-
-      <Modal
         visible={modalRoute === 'group-join' && groupJoin !== null}
         onShow={() => setPresentedRoute('group-join')}
         onRequestClose={() => {

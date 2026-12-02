@@ -35,6 +35,8 @@ import {
   useRouteElements,
 } from './app/ChatRouteContext';
 import { AppModals } from './app/AppModals';
+import { QRCodeSheet } from './features/qr/QRCodeSheet';
+import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
 import { StationLocationScreen } from './features/station/StationLocationScreen';
@@ -147,6 +149,8 @@ type RootStackParamList = {
   DeleteAccount: undefined;
   StationLocation: undefined;
   StationProfileEdit: undefined;
+  QRCode: undefined;
+  CreateGroup: undefined;
 };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -179,6 +183,14 @@ function StationLocationNavScreen() {
 function StationProfileEditNavScreen() {
   const { stationProfileEdit } = useRouteElements();
   return <>{stationProfileEdit}</>;
+}
+function QRCodeNavScreen() {
+  const { qrCode } = useRouteElements();
+  return <>{qrCode}</>;
+}
+function CreateGroupNavScreen() {
+  const { createGroup } = useRouteElements();
+  return <>{createGroup}</>;
 }
 
 function App(): React.JSX.Element {
@@ -871,7 +883,14 @@ function RootScreen(): React.JSX.Element {
     resolveScanPayload: session.resolveScanPayload,
     openGroupJoinCode: openGroupJoin,
     showToast,
-    openModal: setModalRoute,
+    openModal: (route: import('./app/appTypes').ModalRoute) => {
+      if (route === 'qr-code') {
+        setModalRoute('qr-code');
+        navigationRef.navigate('QRCode');
+      } else {
+        setModalRoute(route);
+      }
+    },
     closePublicProfileModal,
   });
 
@@ -2425,6 +2444,7 @@ function RootScreen(): React.JSX.Element {
                 }}
                 onCreateGroup={() => {
                   setModalRoute('create-group');
+                  navigationRef.navigate('CreateGroup');
                 }}
                 groupJoin={activeGroupJoin}
                 onCloseGroupJoin={closeGroupJoin}
@@ -2902,6 +2922,48 @@ function RootScreen(): React.JSX.Element {
     </SafeAreaView>
   ) : null;
 
+  const qrCodeElement = session.token ? (
+    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' }}>
+      <QRCodeSheet
+        palette={palette}
+        language={session.language}
+        aiId={session.user?.aiId || '--'}
+        payload={profileFlows.qrPayload}
+        onBack={() => {
+          setModalRoute(null);
+          if (navigationRef.isReady() && navigationRef.canGoBack())
+            navigationRef.goBack();
+        }}
+      />
+    </View>
+  ) : null;
+
+  const createGroupElement = session.token ? (
+    <SafeAreaProvider>
+      <SafeAreaView
+        style={[styles.safeArea, { backgroundColor: palette.background }]}
+      >
+        <GroupChatCreateScreen
+          token={session.token}
+          palette={resolveMessagePalette(palette)}
+          language={session.language}
+          onBack={() => {
+            setModalRoute(null);
+            if (navigationRef.isReady() && navigationRef.canGoBack())
+              navigationRef.goBack();
+          }}
+          onActionError={showToast}
+          onCreated={result => {
+            setModalRoute(null);
+            if (navigationRef.isReady() && navigationRef.canGoBack())
+              navigationRef.goBack();
+            openThread({ ...result.thread, messages: result.messages });
+          }}
+        />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  ) : null;
+
   return (
     <AIAssistProvider
       onAskButler={askButler}
@@ -2915,6 +2977,8 @@ function RootScreen(): React.JSX.Element {
         deleteAccount={deleteAccountElement}
         stationLocation={stationLocationElement}
         stationProfileEdit={stationProfileEditElement}
+        qrCode={qrCodeElement}
+        createGroup={createGroupElement}
         palette={chatPalette}
       >
         <GestureHandlerRootView style={styles.safeArea}>
@@ -2947,6 +3011,19 @@ function RootScreen(): React.JSX.Element {
                 name="StationProfileEdit"
                 component={StationProfileEditNavScreen}
                 options={{ presentation: 'formSheet', gestureEnabled: false }}
+              />
+              <Stack.Screen
+                name="QRCode"
+                component={QRCodeNavScreen}
+                options={{
+                  presentation: 'transparentModal',
+                  animation: 'slide_from_bottom',
+                }}
+              />
+              <Stack.Screen
+                name="CreateGroup"
+                component={CreateGroupNavScreen}
+                options={{ presentation: 'fullScreenModal' }}
               />
             </Stack.Navigator>
           </NavigationContainer>
