@@ -24,6 +24,9 @@ import {
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AppModals } from './app/AppModals';
 import { ModalRoute } from './app/appTypes';
 import { LaunchAnimation } from './app/LaunchAnimation';
@@ -122,7 +125,28 @@ import {
 } from './features/voiceCalls/VoiceCallBar';
 import { canMinimizeVoiceCall } from './features/voiceCalls/voiceCallPresentation';
 
+// Navigation stack — P3a outer shell. Currently holds one screen (Root) so
+// the app behaves identically to before. Subsequent P3 steps add screens here.
+type RootStackParamList = {
+  Root: undefined;
+};
+const Stack = createNativeStackNavigator<RootStackParamList>();
+
 function App(): React.JSX.Element {
+  return (
+    <GestureHandlerRootView style={styles.safeArea}>
+      <NavigationContainer>
+        <Stack.Navigator
+          screenOptions={{ headerShown: false, animation: 'none' }}
+        >
+          <Stack.Screen name="Root" component={RootScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>
+    </GestureHandlerRootView>
+  );
+}
+
+function RootScreen(): React.JSX.Element {
   const session = useMiaoxunSession();
   const voiceCalls = useVoiceCalls({
     token: session.token,
