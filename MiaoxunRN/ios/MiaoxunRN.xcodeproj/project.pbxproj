@@ -10,7 +10,6 @@
 		0C80B921A6F3F58F76C31292 /* libPods-MiaoxunRN.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
-		AB1234560000001100000001 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1234560000001100000002 /* SceneDelegate.swift */; };
 		761780EF2CA45674006654EE /* QRCodeScannerModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EE /* QRCodeScannerModule.swift */; };
 		761780F12CA45674006654EE /* QRCodeScannerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780F02CA45674006654EE /* QRCodeScannerViewController.swift */; };
 		761780F32CA45674006654EE /* QRCodeScannerModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = 761780F22CA45674006654EE /* QRCodeScannerModuleBridge.m */; };
@@ -20,6 +19,7 @@
 		A5BA25080721E5EE847639B7 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */; };
 		AA1780F52CA45674006654EE /* MiaoxunDocumentPickerModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1780F42CA45674006654EE /* MiaoxunDocumentPickerModule.swift */; };
 		AA1780F72CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = AA1780F62CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m */; };
+		AB1234560000001100000001 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AB1234560000001100000002 /* SceneDelegate.swift */; };
 		B701A0012CA45674006654EE /* MiaoxunMediaLibraryModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B701A0002CA45674006654EE /* MiaoxunMediaLibraryModule.swift */; };
 		B701A0032CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = B701A0022CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m */; };
 		B701A0112CA45674006654EE /* MiaoxunChatVoiceModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = B701A0102CA45674006654EE /* MiaoxunChatVoiceModule.swift */; };
@@ -40,7 +40,6 @@
 		5709B34CF0A7D63546082F79 /* Pods-MiaoxunRN.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRN.release.xcconfig"; path = "Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MiaoxunRN.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = MiaoxunRN/AppDelegate.swift; sourceTree = "<group>"; };
-		AB1234560000001100000002 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = MiaoxunRN/SceneDelegate.swift; sourceTree = "<group>"; };
 		761780EE2CA45674006654EE /* QRCodeScannerModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QRCodeScannerModule.swift; path = MiaoxunRN/QRCodeScannerModule.swift; sourceTree = "<group>"; };
 		761780F02CA45674006654EE /* QRCodeScannerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QRCodeScannerViewController.swift; path = MiaoxunRN/QRCodeScannerViewController.swift; sourceTree = "<group>"; };
 		761780F22CA45674006654EE /* QRCodeScannerModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = QRCodeScannerModuleBridge.m; path = MiaoxunRN/QRCodeScannerModuleBridge.m; sourceTree = "<group>"; };
@@ -49,6 +48,7 @@
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = MiaoxunRN/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		AA1780F42CA45674006654EE /* MiaoxunDocumentPickerModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunDocumentPickerModule.swift; path = MiaoxunRN/MiaoxunDocumentPickerModule.swift; sourceTree = "<group>"; };
 		AA1780F62CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunDocumentPickerModuleBridge.m; path = MiaoxunRN/MiaoxunDocumentPickerModuleBridge.m; sourceTree = "<group>"; };
+		AB1234560000001100000002 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = MiaoxunRN/SceneDelegate.swift; sourceTree = "<group>"; };
 		B701A0002CA45674006654EE /* MiaoxunMediaLibraryModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunMediaLibraryModule.swift; path = MiaoxunRN/MiaoxunMediaLibraryModule.swift; sourceTree = "<group>"; };
 		B701A0022CA45674006654EE /* MiaoxunMediaLibraryModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunMediaLibraryModuleBridge.m; path = MiaoxunRN/MiaoxunMediaLibraryModuleBridge.m; sourceTree = "<group>"; };
 		B701A0102CA45674006654EE /* MiaoxunChatVoiceModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunChatVoiceModule.swift; path = MiaoxunRN/MiaoxunChatVoiceModule.swift; sourceTree = "<group>"; };
