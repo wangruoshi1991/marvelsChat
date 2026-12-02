@@ -18,6 +18,7 @@ import { messageSchema } from "../src/schemas.js";
 import { messageRequestFingerprint } from "../src/message-request.js";
 import { registerMessageRoutes } from "../src/routes/message-routes.js";
 import { registerAgentWorkspaceRoutes } from "../src/routes/agent-workspace-routes.js";
+import { registerAlbumChangePreviewRoutes } from "../src/routes/album-change-preview-routes.js";
 import { createRequestErrorHandler } from "../src/request-observability.js";
 import { projectMediaRetrievalSearchResponse } from "../../shared/media-retrieval-public-contract.js";
 
@@ -47,6 +48,7 @@ before(async () => {
   registerMessageRoutes(app, { authenticate, asyncHandler,
     getOnlineUserIds: () => [], sendRealtimeToUser() {}, runAgentRuntime: invokeRuntime });
   registerAgentWorkspaceRoutes(app, { authenticate, asyncHandler });
+  registerAlbumChangePreviewRoutes(app, { authenticate, asyncHandler });
   app.use(createRequestErrorHandler({ production: true, logger: { error() {} } }));
   await new Promise(resolve => { server = app.listen(0, "127.0.0.1", resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
@@ -80,11 +82,12 @@ beforeEach(async () => {
     return modelResult({ type: "reply", reply: "可以讨论整理思路。" }); };
 });
 async function send(input, owner = fixture, threadId = owner.threadId, contract = "6",
-  albumContract = owner.agent.key === "album-manager" ? "1" : null) {
+  albumContract = owner.agent.key === "album-manager" ? "1" : null, albumChangesContract = null) {
   const response = await fetch(`${origin}/api/threads/${threadId}/messages`, { method: "POST", headers: {
     Authorization: `Bearer ${owner.token}`, "Content-Type": "application/json", "X-Miaoxun-AI-Contract": "1", "X-Miaoxun-Chat-Content": "1",
     ...(contract === null ? {} : { "X-Miaoxun-Agent-Workspace": contract }),
     ...(albumContract === null ? {} : { "X-Miaoxun-Album-Chat": albumContract }),
+    ...(albumChangesContract === null ? {} : { "X-Miaoxun-Album-Changes": albumChangesContract }),
   }, body: JSON.stringify(input) });
   return { status: response.status, ...await response.json() };
 }
@@ -95,6 +98,142 @@ async function get(path, owner = fixture) {
 }
 const inputRows = () => query("SELECT * FROM chat_messages WHERE user_id=? AND sender_type='user' ORDER BY created_at,id", [fixture.userId]);
 const workspaces = () => query("SELECT * FROM agent_workspaces WHERE user_id=? ORDER BY created_at,id", [fixture.userId]);
+
+async function readAlbumChange(ref, owner, suffix = "", value, header = "1") {
+  const response = await fetch(`${origin}/api/album-change-previews/${ref.id}${suffix}`, {
+    method: value ? "POST" : "GET",
+    headers: { Authorization: `Bearer ${owner.token}`, "Content-Type": "application/json", "X-Miaoxun-Album-Changes": header },
+    ...(value ? { body: JSON.stringify(value) } : {}),
+  });
+  return { status: response.status, cache: response.headers.get("cache-control"), ...await response.json() };
+}
+
+integration("album chat negotiates, previews and confirms one persistent rename via authenticated HTTP", async t => {
+  fixture = await makeOwner("album-manager");
+  const originalAvailability = config.albumChangesEnabled;
+  config.albumChangesEnabled = true;
+  t.after(() => { config.albumChangesEnabled = originalAvailability; });
+  const albumId = crypto.randomUUID();
+  await query("INSERT INTO station_albums(id,user_id,title,description,visibility) VALUES (?,?,'Summer','Keep description','private')", [albumId, fixture.userId]);
+  const album = async () => (await query("SELECT title,description,visibility FROM station_albums WHERE id=?", [albumId]))[0];
+  const decision = { type: "album_rename_preview", albumTitle: "Summer", newTitle: "Road Trip" };
+  runtime = async options => {
+    await options.beforeModelCall(); modelCalls++;
+    return modelResult(options.appContext.specialistDispatch.albumChangesEnabled
+      ? decision : { type: "reply", reply: "Use the album editor." });
+  };
+  const post = (input, header) => send(input, fixture, fixture.threadId, "6", "1", header);
+  const command = "Rename Summer to Road Trip";
+  assert.equal((await post(body(command), "2")).status, 426);
+  assert.equal(modelCalls, 0);
+  const legacy = await post(body(command));
+  assert.equal(legacy.data.messages.at(-1).metadata.albumChangePreview, undefined);
+  const missingTitle = await post(body("Rename Summer"), "1");
+  assert.equal(missingTitle.data.messages.at(-1).metadata.agentDispatch.kind, "clarify");
+  const input = body(command);
+  const issued = await post(input, "1");
+  assert.equal(issued.status, 201, JSON.stringify(issued));
+  const output = issued.data.messages.at(-1);
+  const ref = output.metadata.albumChangePreview;
+  assert.equal(ref.version, 1);
+  assert.equal(output.metadata.agentDispatch.kind, "album_rename_preview");
+  assert.deepEqual(Object.keys(ref).sort(), ["id", "version"]);
+  assert.deepEqual((await post(input, "1")).data, issued.data);
+  assert.equal(modelCalls, 3);
+  assert.equal((await album()).title, "Summer");
+  assert.equal((await workspaces()).length, 0);
+
+  const ask = (...args) => readAlbumChange(ref, ...args);
+  assert.equal((await ask(await makeOwner())).status, 404);
+  assert.equal((await ask(fixture, "", undefined, "2")).status, 426);
+  const pending = await ask(fixture);
+  assert.equal(pending.status, 200, JSON.stringify(pending));
+  assert.equal(pending.cache, "private, no-store");
+  assert.equal(pending.data.outputMessageId, output.id);
+  assert.deepEqual(pending.data.snapshot, { albumId, oldTitle: "Summer", newTitle: "Road Trip", visibility: "private" });
+  const request = { revision: pending.data.revision, snapshotHash: pending.data.snapshotHash, idempotencyKey: crypto.randomUUID() };
+  const receipts = await Promise.all([ask(fixture, "/confirm", request), ask(fixture, "/confirm", request)]);
+  for (const receipt of receipts) {
+    assert.equal(receipt.status, 200, JSON.stringify(receipt));
+    assert.equal(receipt.data.status, "confirmed");
+    assert.equal(receipt.data.snapshot, null);
+    assert.deepEqual(receipt.data.result, { albumId });
+  }
+  assert.equal(modelCalls, 3);
+  assert.deepEqual(await album(), { title: "Road Trip", description: "Keep description", visibility: "private" });
+  const events = await query("SELECT event_type FROM usage_events WHERE user_id=? AND target_id=?", [fixture.userId, albumId]);
+  assert.equal(events.length, 1);
+});
+
+integration("album chat resolves selected photos and literal changes before moving or adding tags", async t => {
+  fixture = await makeOwner("album-manager");
+  const originalAvailability = config.albumChangesEnabled;
+  config.albumChangesEnabled = true;
+  t.after(() => { config.albumChangesEnabled = originalAvailability; });
+  const mediaId = crypto.randomUUID(), sourceId = crypto.randomUUID(), targetId = crypto.randomUUID();
+  await query("INSERT INTO station_albums(id,user_id,title,visibility) VALUES (?,?,'Original','private'),(?,?,'Destination','private')",
+    [sourceId, fixture.userId, targetId, fixture.userId]);
+  await query(`INSERT INTO station_media_assets(id,user_id,album_id,kind,mime_type,original_filename,status,storage_key,storage_provider,tags)
+    VALUES(?,?,?,'image','image/jpeg','photo.jpg','uploaded','isolated/photo.jpg','local','["keep"]'::jsonb)`,
+  [mediaId, fixture.userId, sourceId]);
+  const read = async () => (await query(`SELECT album_id,tags,storage_key,content_revision_at::text AS revision
+    FROM station_media_assets WHERE id=?`, [mediaId]))[0];
+  const initial = await read();
+  const photo = { kind: "station-photo", id: mediaId };
+  const target = { kind: "station-album", id: targetId };
+  let decision = { type: "album_move_photo_preview", targetAlbumTitle: "Destination" };
+  runtime = async options => {
+    assert.equal(options.appContext.specialistDispatch.albumChangesEnabled, true);
+    await options.beforeModelCall(); modelCalls++;
+    return modelResult(decision);
+  };
+  const sendChange = async (text, contextRefs) => {
+    const result = await send({ ...body(text), contextRefs, agentContextReset: true }, fixture, fixture.threadId, "6", "1", "1");
+    assert.equal(result.status, 201, JSON.stringify(result));
+    return result.data.messages.at(-1).metadata;
+  };
+  const missingPhoto = await sendChange("Move to Destination", []);
+  assert.deepEqual(missingPhoto.agentDispatch, { version: 1, kind: "clarify" });
+  assert.equal(missingPhoto.albumChangePreview, undefined);
+  const inventedTarget = await sendChange("Move it somewhere", [photo]);
+  assert.equal(inventedTarget.agentDispatch.kind, "clarify");
+
+  decision = { type: "album_move_photo_preview" };
+  const move = await sendChange("Move this photo to the selected album", [photo, target]);
+  assert.equal(move.agentDispatch.kind, decision.type);
+  assert.deepEqual(Object.keys(move.albumChangePreview).sort(), ["id", "version"]);
+  const confirm = async (ref, preview) => {
+    const result = await readAlbumChange(ref, fixture, "/confirm", {
+      revision: preview.revision, snapshotHash: preview.snapshotHash, idempotencyKey: crypto.randomUUID(),
+    });
+    assert.equal(result.status, 200, JSON.stringify(result));
+    assert.equal(result.data.status, "confirmed");
+    return result.data.result;
+  };
+  const moving = await readAlbumChange(move.albumChangePreview, fixture);
+  assert.equal(moving.status, 200, JSON.stringify(moving));
+  assert.deepEqual(moving.data.snapshot, { mediaId, filename: "photo.jpg",
+    sourceAlbum: { id: sourceId, title: "Original", visibility: "private" },
+    targetAlbum: { id: targetId, title: "Destination", visibility: "private" } });
+  assert.deepEqual(await read(), initial);
+  assert.deepEqual(await confirm(move.albumChangePreview, moving.data), { mediaId, albumId: targetId });
+
+  decision = { type: "album_append_tags_preview", tags: ["keep", "beach", "beach"] };
+  const inventedTag = await sendChange("Keep what is there", [photo]);
+  assert.equal(inventedTag.agentDispatch.kind, "clarify");
+  const ambiguous = await sendChange("Add keep and beach", [photo, target]);
+  assert.equal(ambiguous.agentDispatch.kind, "clarify");
+  const appended = await sendChange("Add keep and beach", [photo]);
+  assert.equal(appended.agentDispatch.kind, decision.type);
+  const tagging = await readAlbumChange(appended.albumChangePreview, fixture);
+  assert.equal(tagging.status, 200, JSON.stringify(tagging));
+  assert.deepEqual(tagging.data.snapshot, { mediaId, filename: "photo.jpg", existingTags: ["keep"], addedTags: ["beach"], finalTags: ["keep", "beach"] });
+  assert.deepEqual(await read(), { ...initial, album_id: targetId });
+  assert.deepEqual(await confirm(appended.albumChangePreview, tagging.data), { mediaId });
+  assert.deepEqual(await read(), { ...initial, album_id: targetId, tags: ["keep", "beach"] });
+  assert.equal((await workspaces()).length, 0);
+  assert.equal(modelCalls, 6);
+});
 
 integration("professional HTTP execution keeps its selected Agent and creates one direct workspace without a Butler grant", async () => {
   const input = body();

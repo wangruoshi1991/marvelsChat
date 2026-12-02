@@ -112,10 +112,15 @@ const toolPresentation = {
   视频: { label: 'Video', Icon: Film },
   位置: { label: 'Location', Icon: MapPin },
   小站素材: { label: 'My media', Icon: Images },
+  选择小站相册: { label: 'Choose Station album', Icon: Images },
+  选择小站照片: { label: 'Choose Station photo', Icon: Images },
 };
 
 type PanelTool = keyof typeof toolPresentation;
-export type ComposerTool = Exclude<PanelTool, '小站素材'>;
+export type ComposerTool = Exclude<
+  PanelTool,
+  '小站素材' | '选择小站相册' | '选择小站照片'
+>;
 
 export function ChatComposerPanels({
   panel,
@@ -434,9 +439,19 @@ export function ChatComposerPanels({
               return (
                 <Pressable
                   key={command}
+                  testID={
+                    command === '选择小站相册'
+                      ? 'chat-choose-station-album'
+                      : command === '选择小站照片'
+                      ? 'chat-choose-station-photo'
+                      : undefined
+                  }
                   accessibilityRole="button"
                   accessibilityLabel={
-                    command === '妙猜猜' || command === '拍摄'
+                    command === '妙猜猜' ||
+                    command === '拍摄' ||
+                    command === '选择小站相册' ||
+                    command === '选择小站照片'
                       ? textFor(language, command, label)
                       : textFor(language, `添加${command}`, `Add ${label}`)
                   }

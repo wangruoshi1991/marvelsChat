@@ -1,12 +1,17 @@
 import { HttpError } from "./http-error.js";
 
-export const aiClientContracts = Object.freeze({ aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1 });
+export const albumChangesContractVersion = 1;
+export const aiClientContracts = Object.freeze({
+  aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1,
+  comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: albumChangesContractVersion,
+});
 export const aiContractHeader = "X-Miaoxun-AI-Contract";
 export const siteDocumentContractHeader = "X-Miaoxun-Site-Document";
 export const agentWorkspaceContractHeader = "X-Miaoxun-Agent-Workspace";
 export const uiPreferencesContractHeader = "X-Miaoxun-UI-Preferences";
 export const workspaceContributionsContractHeader = "X-Miaoxun-Workspace-Contributions";
 export const albumChatContractHeader = "X-Miaoxun-Album-Chat";
+export const albumChangesContractHeader = "X-Miaoxun-Album-Changes";
 export const albumModelRequestTimeout = Object.freeze({
   status: 503,
   code: "ALBUM_MODEL_REQUEST_TIMEOUT",
@@ -22,6 +27,22 @@ export function requestsAlbumChatDelivery(req) {
     });
   }
   return true;
+}
+
+export function requestsAlbumChanges(req) {
+  const value = req.get(albumChangesContractHeader);
+  if (value === undefined) return false;
+  requireAlbumChangesContract(req);
+  return true;
+}
+
+export function requireAlbumChangesContract(req, _res, next) {
+  if (req.get(albumChangesContractHeader) !== String(albumChangesContractVersion)) {
+    throw new HttpError(426, "当前客户端不支持相册变更确认，请更新应用。", {
+      code: "ALBUM_CHANGES_CLIENT_UPDATE_REQUIRED", requiredContract: albumChangesContractVersion,
+    });
+  }
+  next?.();
 }
 
 export function requireWorkspaceContributionsContract(req, _res, next) {

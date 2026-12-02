@@ -12,6 +12,7 @@ import {
   requireAgentWorkspaceContract,
   requireUIPreferencesContract,
   requestsAlbumChatDelivery,
+  requestsAlbumChanges,
 } from "../ai-client-contract.js";
 import { createRateLimitMiddleware } from "../rate-limit-service.js";
 import { query, withTransaction } from "../db.js";
@@ -720,6 +721,7 @@ export function registerMessageRoutes(
           threadId: thread.id,
           body,
           albumChatDelivery: thread.agentId === "album-manager" && requestsAlbumChatDelivery(req),
+          albumChangesRequested: thread.agentId === "album-manager" && requestsAlbumChanges(req),
         });
         // An older server may have admitted this key before the cutover. Its
         // durable target wins; never create a second album or workspace task.

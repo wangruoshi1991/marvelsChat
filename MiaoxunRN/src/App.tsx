@@ -28,6 +28,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import {
   NavigationContainer,
+  StackActions,
   createNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -166,8 +167,18 @@ function RootNavScreen() {
 
 /** Renders the ChatScreen element built by RootScreen. */
 function ChatNavScreen() {
-  const { chat } = useRouteElements();
-  return <>{chat}</>;
+  const { chat, palette } = useRouteElements();
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={['top']}
+        testID="chat-route-safe-area"
+        style={[styles.safeArea, { backgroundColor: palette.background }]}
+      >
+        {chat}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
 }
 function SettingsNavScreen() {
   const { settings } = useRouteElements();
@@ -1280,6 +1291,11 @@ function RootScreen(): React.JSX.Element {
     closeSecondFloor();
     setSelectedStationTab('agents');
     setSelectedTab('station');
+    if (navigationRef.isReady()) {
+      const route = navigationRef.getCurrentRoute()?.name;
+      if (route === 'Chat' || route === 'Butler')
+        navigationRef.dispatch(StackActions.popToTop());
+    }
   };
   const openTask = useCallback(
     (task: AITaskDTO) => {
@@ -1751,9 +1767,6 @@ function RootScreen(): React.JSX.Element {
                 />
               ) : session.token ? (
                 <>
-                  {
-                    null /* chat renders in ChatNavScreen via RouteElementsProvider */
-                  }
                   <View
                     testID="app-shell"
                     onLayout={event => {
@@ -2603,6 +2616,20 @@ function RootScreen(): React.JSX.Element {
           });
         }}
         onAuthorizeAlbumAI={async () => openAgentManagement()}
+        onAlbumChangeApplied={() => {
+          if (workspaceOwnerRef.current !== workspaceOwner) return;
+          session.refreshStationContent().catch(error => {
+            if (workspaceOwnerRef.current !== workspaceOwner) return;
+            showToast(
+              appErrorText(
+                session.language,
+                error,
+                '相册操作已完成，小站同步失败。',
+                'The album change was saved. Refresh Station to sync.',
+              ),
+            );
+          });
+        }}
         onOpenAgentAccess={openAgentManagement}
         onPublishComic={draft => {
           if (
@@ -2992,8 +3019,17 @@ function RootScreen(): React.JSX.Element {
                 }}
               >
                 <Stack.Screen name="Root" component={RootNavScreen} />
-                <Stack.Screen name="Chat" component={ChatNavScreen} />
-                <Stack.Screen name="Butler" component={ChatNavScreen} />
+                {/* ChatScreen's edge gesture runs its draft and media guards. */}
+                <Stack.Screen
+                  name="Chat"
+                  component={ChatNavScreen}
+                  options={{ gestureEnabled: false }}
+                />
+                <Stack.Screen
+                  name="Butler"
+                  component={ChatNavScreen}
+                  options={{ gestureEnabled: false }}
+                />
                 <Stack.Screen
                   name="Settings"
                   component={SettingsNavScreen}

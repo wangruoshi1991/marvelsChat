@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aiClientContracts, requireAIClientContract, requireSiteDocumentContract, requireAgentWorkspaceContract, requireUIPreferencesContract, requireWorkspaceContributionsContract, rejectRetiredSiteApply, requestsAlbumChatDelivery } from "../src/ai-client-contract.js";
+import { aiClientContracts, requireAIClientContract, requireSiteDocumentContract, requireAgentWorkspaceContract, requireUIPreferencesContract, requireWorkspaceContributionsContract, rejectRetiredSiteApply, requestsAlbumChatDelivery, requestsAlbumChanges, requireAlbumChangesContract } from "../src/ai-client-contract.js";
 import { createSafeErrorResponse } from "../src/request-observability.js";
 import { registerStationSiteRoutes } from "../src/routes/station-site-routes.js";
 
@@ -17,7 +17,7 @@ test("an AI client must explicitly declare the supported contract, regardless of
   let called = false;
   requireAIClientContract({ get: () => "1" }, null, () => { called = true; });
   assert.equal(called, true);
-  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1 });
+  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: 1 });
 });
 
 test("only album chat version 1 opts in to inline delivery", () => {
@@ -26,6 +26,15 @@ test("only album chat version 1 opts in to inline delivery", () => {
   for (const value of ["", "0", "2", "1, 1"]) {
     assert.throws(() => requestsAlbumChatDelivery({ get: () => value }), error =>
       error.status === 426 && error.details.code === "ALBUM_CHAT_CLIENT_UPDATE_REQUIRED");
+  }
+});
+
+test("album mutation proposals and their private endpoints require their own version", () => {
+  assert.equal(requestsAlbumChanges({ get: () => undefined }), false);
+  assert.equal(requestsAlbumChanges({ get: name => name === "X-Miaoxun-Album-Changes" ? "1" : undefined }), true);
+  for (const value of [undefined, "", "0", "2", "1, 1"]) {
+    assert.throws(() => requireAlbumChangesContract({ get: () => value }), error =>
+      error.status === 426 && error.details.code === "ALBUM_CHANGES_CLIENT_UPDATE_REQUIRED");
   }
 });
 

@@ -36,6 +36,25 @@ test("specialist classifier cannot rewrite a goal, impersonate an Agent or expan
     { agentId: "site-builder", capabilities }), error => error.status === 502);
 });
 
+test("album change decisions cannot carry IDs or run outside the negotiated album conversation", () => {
+  const rename = { type: "album_rename_preview", albumTitle: "Old album", newTitle: "New album" };
+  const move = { type: "album_move_photo_preview", targetAlbumTitle: "My album" };
+  const append = { type: "album_append_tags_preview", tags: ["travel", "beach"] };
+  const gated = { agentId: "album-manager", capabilities: [], albumChangesEnabled: true };
+  for (const decision of [rename, move, { type: move.type }, append]) {
+    assert.deepEqual(validateSpecialistDispatch(decision, gated), decision);
+    for (const unsupported of [{ ...gated, albumChangesEnabled: false }, { ...gated, agentId: "comic-diary" }]) {
+      assert.throws(() => validateSpecialistDispatch(decision, unsupported), error => error.details.code === "SPECIALIST_DISPATCH_INVALID");
+    }
+  }
+  for (const invalid of [{ ...rename, albumId: crypto.randomUUID() }, { ...rename, newTitle: "line\nbreak" },
+    { ...move, mediaId: crypto.randomUUID() }, { ...move, targetAlbumId: crypto.randomUUID() },
+    { ...append, tags: [] }, { ...append, replace: true }, { ...append, tags: Array(13).fill("tag") },
+    { ...append, tags: ["x".repeat(41)] }]) {
+    assert.throws(() => validateSpecialistDispatch(invalid, gated), error => error.details.code === "SPECIALIST_DISPATCH_INVALID");
+  }
+});
+
 test("professional resets are explicit semantic input and cannot be mixed with other workflows", () => {
   const input = messageSchema.parse({ content: "A new request", clientMessageId: crypto.randomUUID() });
   assert.notEqual(messageRequestFingerprint({ ...input, agentContextReset: true }), messageRequestFingerprint(input));

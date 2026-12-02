@@ -624,7 +624,11 @@ export function useMiaoxunSession() {
       requestedGroupThreadsSyncRevision = groupThreadsSyncRevisionRef.current,
       resetOrdinaryHistory = false,
     ) => {
-      setAIContractSession(tokenRef.current, bootstrap.contracts);
+      setAIContractSession(
+        tokenRef.current,
+        bootstrap.contracts,
+        bootstrap.albumChangesEnabled,
+      );
       assertAgentDirectoryIdentity(
         bootstrap.agents.registered,
         bootstrap.agents.owned,

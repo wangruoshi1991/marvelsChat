@@ -13,11 +13,12 @@ export function agentScopesMatchDeclaration(agent, grantedScopes) {
 // user_agents is a display/availability projection, never an execution grant.
 // Read the exact consented version on every execution checkpoint. These reads
 // do not acquire product locks after callers already locked users/tasks.
-export async function assertAgentProductEntitlement({ userId, agent, queryFn = query }) {
+export async function assertAgentProductEntitlement({ userId, agent, entitlementId = null, queryFn = query }) {
   if (agent?.key === "miaoxun-butler") return { systemInitialization: true };
   const candidates = await queryFn(`SELECT e.id AS entitlement_id, e.product_id, e.product_version_id, e.contract_hash, e.granted_scopes
     FROM user_entitlements e JOIN product_agent_dependencies d ON d.product_version_id = e.product_version_id
-    WHERE e.user_id = ? AND e.status = 'enabled' AND d.agent_key = ? ORDER BY e.id`, [userId, agent?.key]);
+    WHERE e.user_id = ? AND e.status = 'enabled' AND d.agent_key = ?${entitlementId ? " AND e.id = ?" : ""}
+    ORDER BY e.id`, [userId, agent?.key, ...(entitlementId ? [entitlementId] : [])]);
   const repository = createProductCatalogRepository({ query: queryFn });
   for (const candidate of candidates) {
     const product = await repository.getProduct(String(candidate.product_id).trim(), { productVersionId: String(candidate.product_version_id).trim() });

@@ -284,9 +284,17 @@ export type MessageDTO = {
     contextRefs?: AIContextReference[];
     agentWorkspace?: { id: string };
     albumAssistant?: { outcome: AlbumAssistantOutcome };
+    albumChangePreview?: import('./albumChangePreview').AlbumChangePreviewRef;
     agentDispatch?: {
       version: 1;
-      kind: 'reply' | 'clarify' | 'workspace' | 'content_preview';
+      kind:
+        | 'reply'
+        | 'clarify'
+        | 'workspace'
+        | 'content_preview'
+        | 'album_rename_preview'
+        | 'album_move_photo_preview'
+        | 'album_append_tags_preview';
       contextResetReason?: 'agent_updated';
     };
     agentClarification?: {
@@ -860,6 +868,7 @@ export type ChatMessageTextAvailabilityDTO = {
 };
 
 export type BootstrapDTO = {
+  albumChangesEnabled?: boolean;
   chatSyncCursor?: string;
   contracts?: {
     aiTasks?: number;
@@ -869,6 +878,7 @@ export type BootstrapDTO = {
     comicRenders?: number;
     chatContent?: number;
     albumChat?: number;
+    albumChanges?: number;
   };
   chatMessageText?: ChatMessageTextAvailabilityDTO;
   chatVideoEnabled?: boolean;

@@ -192,6 +192,9 @@ jobs:
           - suite: station-albums
             test: test/station-albums-postgres.test.js
             feature_env: RUN_ACCOUNT_STORAGE_CLEANUP_POSTGRES
+          - suite: album-change-previews
+            test: test/album-change-previews-postgres.test.js
+            feature_env: RUN_ALBUM_CHANGES_POSTGRES
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -228,7 +231,7 @@ jobs:
       - name: Run migrated isolated regression
         run: |
           run_regression() {
-            if [[ "$FEATURE_ENV" == RUN_AI_TASK_INTEGRATION || "$FEATURE_ENV" == RUN_CHAT_GROUP_MESSAGE_RECEIPTS_POSTGRES ]]; then
+            if [[ "$FEATURE_ENV" == RUN_AI_TASK_INTEGRATION || "$FEATURE_ENV" == RUN_CHAT_GROUP_MESSAGE_RECEIPTS_POSTGRES || "$FEATURE_ENV" == RUN_ALBUM_CHANGES_POSTGRES ]]; then
               # These fixtures verify that the database server connection uses loopback.
               docker run --rm --network "container:$POSTGRES_SERVICE_ID" \
                 --volume "$GITHUB_WORKSPACE:/workspace:ro" --workdir /workspace/backend \

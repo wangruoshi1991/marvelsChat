@@ -128,19 +128,11 @@ export function registerStationMediaRoutes(
         mediaAssetId,
         ...body,
         hasAlbumId: Object.prototype.hasOwnProperty.call(body, "albumId"),
+        audit: { ipHash: hashRequestIp(req.ip), userAgent: req.get("user-agent") || "" },
       });
       if (!asset) {
         throw new HttpError(404, "Media asset not found");
       }
-      await createUsageEvent({
-        userId: req.user.id,
-        eventType: "station.media.update",
-        targetType: "station_media_asset",
-        targetId: asset.id,
-        payload: { albumId: asset.albumId },
-        ipHash: hashRequestIp(req.ip),
-        userAgent: req.get("user-agent") || "",
-      });
       res.json({ data: asset });
     }),
   );
@@ -498,15 +490,7 @@ export function registerStationMediaRoutes(
         caption: body.caption,
         tags: body.tags,
         metadata: body.metadata,
-      });
-      await createUsageEvent({
-        userId: req.user.id,
-        eventType: "station.media.tags.update",
-        targetType: "station_media_asset",
-        targetId: asset.id,
-        payload: { tagCount: asset.tags.length },
-        ipHash: hashRequestIp(req.ip),
-        userAgent: req.get("user-agent") || "",
+        audit: { ipHash: hashRequestIp(req.ip), userAgent: req.get("user-agent") || "" },
       });
       res.json({ data: asset });
     }),

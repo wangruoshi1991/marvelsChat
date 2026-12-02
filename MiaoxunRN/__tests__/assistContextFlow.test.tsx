@@ -1,4 +1,5 @@
 import React from 'react';
+import { createNavigationContainerRef } from '@react-navigation/native';
 import { AccessibilityInfo, Alert, Text, TextInput, View } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
@@ -854,6 +855,12 @@ test.each(['cancel', 'grant'])(
     );
     expect(root().findAllByType(ChatScreen)).toHaveLength(0);
     expect(root().findAllByType(ChatComposer)).toHaveLength(0);
+    expect(
+      createNavigationContainerRef<{
+        Root: undefined;
+        Butler: undefined;
+      }>().getCurrentRoute()?.name,
+    ).toBe('Root');
     expect(root().findByType(BottomBar).props.selectedTab).toBe('station');
     expect(root().findByType(StationScreen).props.selectedStationTab).toBe(
       'agents',

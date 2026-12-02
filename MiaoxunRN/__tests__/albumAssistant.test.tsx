@@ -10,6 +10,7 @@ import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { AlbumAssistantResults } from '../src/features/messages/AlbumAssistantResults';
 import { AlbumAssistantStatus } from '../src/features/messages/AlbumAssistantStatus';
+import { Action } from '../src/features/messages/ContentPreviewMessageCard';
 import { RetrievalResultCard } from '../src/features/media-retrieval/RetrievalResultCard';
 import { mediaRetrievalApi } from '../src/services/api/mediaRetrievalApi';
 import { request } from '../src/services/api/http';
@@ -50,6 +51,56 @@ beforeEach(() => {
 });
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+test('using an owned result photo is separate from opening the viewer and checks that it is still available', async () => {
+  const image = {
+    ...hit,
+    kind: 'image',
+    matchedFrameTimestampMs: null,
+    summary: '海边',
+    mediaAssetId: 'photo-1',
+  };
+  jest.mocked(request).mockResolvedValue([image, hit]);
+  jest
+    .mocked(stationContentApi.stationMediaAsset)
+    .mockResolvedValueOnce({ id: 'other', kind: 'image', status: 'uploaded' })
+    .mockResolvedValueOnce({
+      id: image.mediaAssetId,
+      kind: 'image',
+      status: 'uploaded',
+    });
+  const onSelectPhoto = jest.fn();
+  let renderer!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <AlbumAssistantResults
+        token="owner"
+        threadId="thread"
+        messageId="reply"
+        palette={palettes.light}
+        language="zh"
+        onSelectPhoto={onSelectPhoto}
+      />,
+    );
+  });
+  const use = () =>
+    renderer.root
+      .findAllByType(Action)
+      .find(node => node.props.testID === 'album-use-result-photo-1')!;
+  expect(renderer.root.findAllByType(RetrievalResultCard)).toHaveLength(2);
+  expect(renderer.root.findAllByType(Action)).toHaveLength(1);
+  await act(async () => use().props.onPress());
+  expect(onSelectPhoto).not.toHaveBeenCalled();
+  expect(JSON.stringify(renderer.toJSON())).toContain('照片已不可用');
+  await act(async () => use().props.onPress());
+  expect(onSelectPhoto).toHaveBeenCalledWith({
+    kind: 'station-photo',
+    id: 'photo-1',
+    title: '海边',
+  });
+  expect(renderer.root.findAllByType(StationPhotoViewer)).toHaveLength(0);
+  await act(async () => renderer.unmount());
 });
 
 test('an existing cloud consent is reused without another confirmation', async () => {

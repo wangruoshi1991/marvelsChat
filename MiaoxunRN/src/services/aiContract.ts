@@ -9,6 +9,7 @@ export const uiPreferencesHeaders = {
 export const comicRenderHeaders = { 'X-Miaoxun-Comic-Renders': '1' };
 export const chatContentHeaders = { 'X-Miaoxun-Chat-Content': '1' };
 export const albumChatHeaders = { 'X-Miaoxun-Album-Chat': '1' };
+export const albumChangesHeaders = { 'X-Miaoxun-Album-Changes': '1' };
 
 let session: {
   token: string;
@@ -19,11 +20,17 @@ let session: {
   comicRenders: boolean;
   chatContent: boolean;
   albumChat: boolean;
+  albumChanges: boolean;
+  albumChangeAdmission: boolean;
 } | null = null;
 
 // Only the active session's accepted bootstrap may establish this contract.
 // It is not persisted, inferred from a build number, or probed by a write.
-export function setAIContractSession(token: string, contracts?: unknown) {
+export function setAIContractSession(
+  token: string,
+  contracts?: unknown,
+  albumChangesEnabled?: boolean,
+) {
   session = token
     ? {
         token,
@@ -62,6 +69,12 @@ export function setAIContractSession(token: string, contracts?: unknown) {
           typeof contracts === 'object' &&
           'albumChat' in contracts &&
           contracts.albumChat === 1,
+        albumChanges:
+          contracts !== null &&
+          typeof contracts === 'object' &&
+          'albumChanges' in contracts &&
+          contracts.albumChanges === 1,
+        albumChangeAdmission: albumChangesEnabled === true,
       }
     : null;
 }
@@ -86,6 +99,14 @@ export function assertAlbumChatContract(token: string) {
   assertAgentWorkspaceContract(token);
   if (!session?.albumChat)
     throw new Error('当前服务器尚未支持相册对话，请在服务升级后刷新。');
+}
+
+export function supportsAlbumChanges(token: string) {
+  return Boolean(token && session?.token === token && session.albumChanges);
+}
+
+export function supportsAlbumChangeAdmission(token: string) {
+  return supportsAlbumChanges(token) && session?.albumChangeAdmission === true;
 }
 
 export function assertComicRenderContract(token: string) {
