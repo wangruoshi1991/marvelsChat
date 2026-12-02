@@ -4,9 +4,7 @@ import {
   Animated,
   BackHandler,
   FlatList,
-  Dimensions,
   Keyboard,
-  KeyboardEvent,
   Modal,
   Platform,
   Share,
@@ -18,6 +16,7 @@ import {
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import ReactTestRenderer from 'react-test-renderer';
+import { useKeyboardHandler } from 'react-native-keyboard-controller';
 
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import {
@@ -139,6 +138,61 @@ const thread = {
   messages: [message],
 } as ChatThread;
 const touchEvent = { nativeEvent: { pageX: 180, pageY: 260 } };
+
+// Drive the chat keyboard the way keyboard-controller does: the movement
+// starts with its destination, moves frame by frame, then ends.
+const latestKeyboardHandler = () => {
+  const handler = jest.mocked(useKeyboardHandler).mock.calls.at(-1)?.[0];
+  if (!handler) throw new Error('useKeyboardHandler was not registered');
+  return handler;
+};
+const keyboardEvent = (height: number, duration = 250) => ({
+  height,
+  progress: height > 0 ? 1 : 0,
+  duration,
+  target: 1,
+});
+// Under Jest, Reanimated applies animated styles on requestAnimationFrame.
+// These tests queue frames by hand to control list scrolling, so run the
+// keyboard's own UI frames immediately and leave the chat's frames queued.
+const withImmediateFrames = (run: () => void) => {
+  const queued = global.requestAnimationFrame;
+  global.requestAnimationFrame = callback => {
+    callback(0);
+    return 0;
+  };
+  try {
+    run();
+  } finally {
+    global.requestAnimationFrame = queued;
+  }
+};
+const startKeyboard = (height: number, duration?: number) =>
+  ReactTestRenderer.act(async () => {
+    withImmediateFrames(() =>
+      latestKeyboardHandler().onStart?.(keyboardEvent(height, duration)),
+    );
+    // scheduleOnRN delivers the JS-thread callback on a microtask.
+    await Promise.resolve();
+  });
+const moveKeyboard = async (height: number, duration?: number) => {
+  await startKeyboard(height, duration);
+  await ReactTestRenderer.act(async () =>
+    withImmediateFrames(() => {
+      const handler = latestKeyboardHandler();
+      handler.onMove?.(keyboardEvent(height, duration));
+      handler.onEnd?.(keyboardEvent(height, duration));
+    }),
+  );
+};
+const chatKeyboardMargin = (renderer: ReactTestRenderer.ReactTestRenderer) => {
+  const surfaces = renderer.root.findAll(
+    node =>
+      node.props.testID === 'chat-keyboard-surface' &&
+      node.props.jestAnimatedStyle !== undefined,
+  );
+  return surfaces.at(-1)?.props.jestAnimatedStyle.value.marginBottom ?? 0;
+};
 
 describe('Chat content actions', () => {
   let renderer: ReactTestRenderer.ReactTestRenderer;
@@ -2949,22 +3003,15 @@ describe('Chat content actions', () => {
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 
-  it('moves the chat with the announced iOS keyboard animation and retains browsing position', async () => {
+  it('moves the chat with keyboard-controller frames and retains browsing position', async () => {
     const originalOS = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
-    const callbacks = new Map<string, (event: KeyboardEvent) => void>();
     const frames: Array<Parameters<typeof requestAnimationFrame>[0]> = [];
     jest.spyOn(global, 'requestAnimationFrame').mockImplementation(callback => {
       frames.push(callback);
       return frames.length;
     });
-    const remove = jest.fn();
-    const add = jest
-      .spyOn(Keyboard, 'addListener')
-      .mockImplementation((name, callback) => {
-        callbacks.set(name, callback);
-        return { remove } as unknown as ReturnType<typeof Keyboard.addListener>;
-      });
+    const add = jest.spyOn(Keyboard, 'addListener');
     const animate = jest.spyOn(Keyboard, 'scheduleLayoutAnimation');
     const timing = jest.spyOn(Animated, 'timing');
     try {
@@ -2987,35 +3034,23 @@ describe('Chat content actions', () => {
           />,
         );
       });
-      const event = {
-        duration: 250,
-        easing: 'keyboard',
-        endCoordinates: {
-          screenY: Dimensions.get('window').height - 300,
-          height: 300,
-        },
-      };
+      // Reanimated starts the surface's style mapper on the next frame.
       await ReactTestRenderer.act(() =>
-        callbacks.get('keyboardWillChangeFrame')!(event as KeyboardEvent),
+        frames.splice(0).forEach(frame => frame(0)),
       );
+      await moveKeyboard(300);
       expect(animate).not.toHaveBeenCalled();
-      expect(timing).toHaveBeenCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          toValue: 300,
-          duration: 250,
-          useNativeDriver: false,
-        }),
-      );
-      const keyboardMargin = () => {
-        const margin = StyleSheet.flatten(
-          renderer.root.findByProps({ testID: 'chat-keyboard-surface' }).props
-            .style,
-        ).marginBottom;
-        return typeof margin === 'number' ? margin : margin.__getValue();
-      };
+      expect(timing).not.toHaveBeenCalled();
+      expect(chatKeyboardMargin(renderer)).toBe(300);
+      // Keyboard frames come only from keyboard-controller now.
       expect(
-        add.mock.calls.some(([name]) => name === 'keyboardDidChangeFrame'),
+        add.mock.calls.some(([name]) =>
+          [
+            'keyboardWillChangeFrame',
+            'keyboardDidChangeFrame',
+            'keyboardDidShow',
+          ].includes(name),
+        ),
       ).toBe(false);
       const list = renderer.root.findByType(FlatList);
       const toEnd = jest
@@ -3044,12 +3079,9 @@ describe('Chat content actions', () => {
         list.props.onLayout({ nativeEvent: { layout: { height: 400 } } }),
       );
       expect(toEnd).not.toHaveBeenCalled();
-      await ReactTestRenderer.act(() =>
-        callbacks.get('keyboardDidHide')!({} as KeyboardEvent),
-      );
-      expect(keyboardMargin()).toBe(0);
+      await moveKeyboard(0);
+      expect(chatKeyboardMargin(renderer)).toBe(0);
       await ReactTestRenderer.act(() => renderer.unmount());
-      expect(remove).toHaveBeenCalledTimes(2);
     } finally {
       Object.defineProperty(Platform, 'OS', {
         configurable: true,
@@ -3061,7 +3093,6 @@ describe('Chat content actions', () => {
   describe('keyboard viewport following', () => {
     let originalOS: typeof Platform.OS;
     let frames: Array<Parameters<typeof requestAnimationFrame>[0]>;
-    let callbacks: Map<string, (event: KeyboardEvent) => void>;
     let toEnd: jest.SpyInstance;
     const props = {
       palette: palettes.light,
@@ -3086,15 +3117,9 @@ describe('Chat content actions', () => {
       },
     });
     const list = () => renderer.root.findByType(FlatList);
+    // The keyboard announces its destination before the timeline relayouts.
     const keyboardFrame = (height: number, duration = 250) =>
-      callbacks.get('keyboardWillChangeFrame')!({
-        duration,
-        easing: 'keyboard',
-        endCoordinates: {
-          screenY: Dimensions.get('window').height - height,
-          height,
-        },
-      } as KeyboardEvent);
+      moveKeyboard(height, duration);
     const flushFrames = () => frames.splice(0).forEach(frame => frame(0));
     const layout = (height: number) =>
       list().props.onLayout({ nativeEvent: { layout: { height } } });
@@ -3107,20 +3132,11 @@ describe('Chat content actions', () => {
         value: 'ios',
       });
       frames = [];
-      callbacks = new Map();
       jest
         .spyOn(global, 'requestAnimationFrame')
         .mockImplementation(callback => {
           frames.push(callback);
           return frames.length;
-        });
-      jest
-        .spyOn(Keyboard, 'addListener')
-        .mockImplementation((name, callback) => {
-          callbacks.set(name, callback);
-          return { remove: jest.fn() } as unknown as ReturnType<
-            typeof Keyboard.addListener
-          >;
         });
       jest
         .spyOn(Keyboard, 'scheduleLayoutAnimation')
@@ -3199,72 +3215,56 @@ describe('Chat content actions', () => {
       expect(toEnd).toHaveBeenCalledWith({ offset: 600, animated: false });
     });
 
-    it('interrupts only the local keyboard animation on a new frame and on unmount', async () => {
-      const animations: Array<{ start: jest.Mock; stop: jest.Mock }> = [];
-      const timing = jest.spyOn(Animated, 'timing').mockImplementation(() => {
-        const animation = {
-          start: jest.fn(),
-          stop: jest.fn(),
-          reset: jest.fn(),
-        };
-        animations.push(animation);
-        return animation;
-      });
-      await ReactTestRenderer.act(() => keyboardFrame(300));
-      expect(timing).toHaveBeenLastCalledWith(
-        expect.anything(),
-        expect.objectContaining({
-          toValue: 300,
-          duration: 250,
-          useNativeDriver: false,
-        }),
+    it('tracks keyboard frames and interactive drags on the chat surface', async () => {
+      const margin = () => chatKeyboardMargin(renderer);
+      await ReactTestRenderer.act(async () => flushFrames());
+      await startKeyboard(300);
+      expect(margin()).toBe(0);
+      await ReactTestRenderer.act(async () =>
+        withImmediateFrames(() =>
+          latestKeyboardHandler().onMove?.(keyboardEvent(120)),
+        ),
       );
-      await ReactTestRenderer.act(() => keyboardFrame(200, 180));
-      expect(animations[0].stop).toHaveBeenCalled();
-      expect(timing).toHaveBeenLastCalledWith(
-        expect.anything(),
-        expect.objectContaining({ toValue: 200, duration: 180 }),
+      expect(margin()).toBe(120);
+      await ReactTestRenderer.act(async () =>
+        withImmediateFrames(() =>
+          latestKeyboardHandler().onEnd?.(keyboardEvent(300)),
+        ),
       );
-      await ReactTestRenderer.act(() => renderer.unmount());
-      expect(animations[1].stop).toHaveBeenCalled();
+      expect(margin()).toBe(300);
+      // Dragging the timeline down pulls the keyboard and composer together.
+      await ReactTestRenderer.act(async () =>
+        withImmediateFrames(() =>
+          latestKeyboardHandler().onInteractive?.(keyboardEvent(180)),
+        ),
+      );
+      expect(margin()).toBe(180);
+      await moveKeyboard(0);
+      expect(margin()).toBe(0);
     });
 
-    it('settles interrupted motion immediately when reduced motion is enabled', async () => {
-      const stop = jest.fn();
-      const timing = jest.spyOn(Animated, 'timing').mockReturnValue({
-        start: jest.fn(),
-        stop,
-        reset: jest.fn(),
-      });
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+    it('settles at the keyboard destination when reduced motion is enabled', async () => {
       jest.mocked(useReduceMotion).mockReturnValue(true);
       await ReactTestRenderer.act(() =>
         renderer.update(<ChatScreen {...props} />),
       );
-      expect(stop).toHaveBeenCalled();
-      const margin = () => {
-        const value = StyleSheet.flatten(
-          renderer.root.findByProps({ testID: 'chat-keyboard-surface' }).props
-            .style,
-        ).marginBottom;
-        return typeof value === 'number' ? value : value.__getValue();
-      };
+      await ReactTestRenderer.act(async () => flushFrames());
+      const margin = () => chatKeyboardMargin(renderer);
+      await startKeyboard(300);
       expect(margin()).toBe(300);
-      timing.mockClear();
-      await ReactTestRenderer.act(() => keyboardFrame(200));
-      expect(margin()).toBe(200);
-      expect(timing).not.toHaveBeenCalled();
-      jest.mocked(useReduceMotion).mockReturnValue(false);
-      await ReactTestRenderer.act(() =>
-        renderer.update(<ChatScreen {...props} />),
+      await ReactTestRenderer.act(async () =>
+        withImmediateFrames(() =>
+          latestKeyboardHandler().onMove?.(keyboardEvent(120)),
+        ),
       );
-      await ReactTestRenderer.act(() => keyboardFrame(100, 0));
-      expect(margin()).toBe(100);
-      expect(timing).not.toHaveBeenCalled();
+      expect(margin()).toBe(300);
+      await moveKeyboard(200);
+      expect(margin()).toBe(200);
+      jest.mocked(useReduceMotion).mockReturnValue(false);
     });
 
     it('keeps the latest reply visible when a resized native scroll arrives before layout', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         // iOS reports the shorter viewport before compensating its offset.
         list().props.onScroll(scroll(600, 100));
@@ -3292,7 +3292,7 @@ describe('Chat content actions', () => {
       });
       await ReactTestRenderer.act(flushFrames);
       toOffset.mockClear();
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         layout(268);
         list().props.onScroll(staleScroll);
@@ -3316,7 +3316,7 @@ describe('Chat content actions', () => {
         flushFrames();
       });
       toEnd.mockClear();
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         layout(268);
         list().props.onScroll({
@@ -3390,7 +3390,7 @@ describe('Chat content actions', () => {
     });
 
     it('ignores late resized scrolls after layout without retaining a follow snapshot', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => layout(100));
       await ReactTestRenderer.act(() => {
         list().props.onScroll(scroll(600, 100));
@@ -3409,11 +3409,11 @@ describe('Chat content actions', () => {
     });
 
     it('retains the original follow position across consecutive keyboard frames before layout', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(200));
+      await keyboardFrame(200);
       await ReactTestRenderer.act(() =>
         list().props.onScroll(scroll(600, 200)),
       );
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         list().props.onScroll(scroll(600, 100));
         layout(100);
@@ -3424,7 +3424,7 @@ describe('Chat content actions', () => {
 
     it('preserves a history position through a keyboard resize', async () => {
       await ReactTestRenderer.act(() => list().props.onScroll(scroll(100)));
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         list().props.onScroll(scroll(100, 100));
         layout(100);
@@ -3434,7 +3434,7 @@ describe('Chat content actions', () => {
     });
 
     it('cancels pending keyboard following when the user starts dragging', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         list().props.onScroll(scroll(600, 100));
         list().props.onScrollBeginDrag?.(scroll(600, 100));
@@ -3445,7 +3445,7 @@ describe('Chat content actions', () => {
     });
 
     it('cancels an already scheduled layout scroll when dragging starts before its frame', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => layout(100));
       await ReactTestRenderer.act(() => {
         list().props.onScrollBeginDrag?.(scroll(600, 100));
@@ -3455,7 +3455,7 @@ describe('Chat content actions', () => {
     });
 
     it('consumes the keyboard snapshot before later layouts while browsing history', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(() => {
         list().props.onScroll(scroll(600, 100));
         layout(100);
@@ -3472,7 +3472,7 @@ describe('Chat content actions', () => {
     });
 
     it('does not carry a pending keyboard snapshot into another conversation', async () => {
-      await ReactTestRenderer.act(() => keyboardFrame(300));
+      await keyboardFrame(300);
       await ReactTestRenderer.act(async () => {
         renderer.update(
           <ChatScreen {...props} thread={{ ...thread, id: 'thread-2' }} />,

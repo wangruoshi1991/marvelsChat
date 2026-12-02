@@ -170,3 +170,5 @@ jest.mock('react-native-qrcode-svg', () => {
 jest.mock('react-native-keyboard-controller', () =>
   require('react-native-keyboard-controller/jest'),
 );
+
+require('react-native-reanimated').setUpTests();
