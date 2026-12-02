@@ -32,6 +32,8 @@ import { palettes } from '../src/shared/theme';
 import {
   assertAIContract,
   clearAIContractSession,
+  supportsAlbumChangeAdmission,
+  supportsAlbumChanges,
 } from '../src/services/aiContract';
 
 jest.mock('../src/services/apiClient', () => ({
@@ -485,6 +487,39 @@ describe('session synchronization', () => {
     mockedApiClient.chatSyncPage
       .mockReset()
       .mockResolvedValue(emptyChatSyncPage);
+  });
+
+  test('album change discovery survives incremental reconnect and a full refresh applies the paused state', async () => {
+    const enabled: BootstrapDTO = {
+      ...bootstrap,
+      contracts: { ...bootstrap.contracts, albumChanges: 1 },
+      albumChangesEnabled: true,
+    };
+    mockedApiClient.bootstrap.mockResolvedValueOnce(enabled);
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      await flushEffects();
+    });
+    try {
+      expect(supportsAlbumChangeAdmission('saved-token')).toBe(true);
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.incrementalSync();
+      });
+      expect(supportsAlbumChangeAdmission('saved-token')).toBe(true);
+      mockedApiClient.bootstrap.mockResolvedValueOnce({
+        ...enabled,
+        albumChangesEnabled: false,
+      });
+      await ReactTestRenderer.act(async () => {
+        await currentSession!.refreshBootstrap();
+      });
+      expect(supportsAlbumChangeAdmission('saved-token')).toBe(false);
+      expect(supportsAlbumChanges('saved-token')).toBe(true);
+      expect(supportsAlbumChanges('other-token')).toBe(false);
+    } finally {
+      await ReactTestRenderer.act(async () => renderer.unmount());
+    }
   });
 
   test('resumes from the last applied chat page and preserves deletion, recall and clear revisions', async () => {

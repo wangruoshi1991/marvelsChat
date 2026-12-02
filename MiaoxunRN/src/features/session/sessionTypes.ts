@@ -34,9 +34,17 @@ export type ChatMessage = {
     assistSource?: AssistMessageSource;
     agentWorkspace?: { id: string };
     albumAssistant?: { outcome: AlbumAssistantOutcome };
+    albumChangePreview?: import('../../models/albumChangePreview').AlbumChangePreviewRef;
     agentDispatch?: {
       version: 1;
-      kind: 'reply' | 'clarify' | 'workspace' | 'content_preview';
+      kind:
+        | 'reply'
+        | 'clarify'
+        | 'workspace'
+        | 'content_preview'
+        | 'album_rename_preview'
+        | 'album_move_photo_preview'
+        | 'album_append_tags_preview';
       contextResetReason?: 'agent_updated';
     };
     agentClarification?: {

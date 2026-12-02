@@ -40,6 +40,7 @@ import { registerAgentAvatarRoutes } from "./routes/agent-avatar-routes.js";
 import { registerGroupChatRoutes } from "./routes/group-chat-routes.js";
 import { registerUIPreferenceRoutes } from "./routes/ui-preference-routes.js";
 import { registerChatContentPreviewRoutes } from "./routes/chat-content-preview-routes.js";
+import { registerAlbumChangePreviewRoutes } from "./routes/album-change-preview-routes.js";
 import { createChatMessageAI } from "./chat-message-ai.js";
 import { createVoiceCallService } from "./voice-call-service.js";
 import { registerVoiceCallRoutes } from "./routes/voice-call-routes.js";
@@ -159,6 +160,7 @@ registerAITaskRoutes(app, { authenticate, asyncHandler });
 registerAgentWorkspaceRoutes(app, { authenticate, asyncHandler });
 registerUIPreferenceRoutes(app, { authenticate, asyncHandler });
 registerChatContentPreviewRoutes(app, { authenticate, asyncHandler });
+registerAlbumChangePreviewRoutes(app, { authenticate, asyncHandler });
 
 registerEventRoutes(app, { authenticate, asyncHandler });
 

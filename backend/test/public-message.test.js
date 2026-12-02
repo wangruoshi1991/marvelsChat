@@ -99,6 +99,15 @@ test("only visible Agent replies expose album outcomes without private search or
   assert.deepEqual(publicMessage(legacy).metadata.albumAssistant, { outcome: "found" });
 });
 
+test("album rename card message references never project the private snapshot", () => {
+  const id = "be7c8911-081e-40ef-abd2-80112ba3c3a4";
+  const message = { senderType: "agent", metadata: { albumChangePreview: { version: 1, id, snapshot: "private" } } };
+  assert.deepEqual(publicMessage(message).metadata, { albumChangePreview: { version: 1, id } });
+  assert.deepEqual(publicMessage({ ...message, senderType: "user" }).metadata, {});
+  assert.deepEqual(publicMessage({ ...message, deletedAt: "2026-12-01T00:00:00Z" }).metadata, {});
+  assert.deepEqual(publicMessage({ ...message, recalledAt: "2026-12-01T00:00:00Z" }).metadata, {});
+});
+
 test("bootstrap and sync message maps use the same public message projection", () => {
   const source = {
     thread: [

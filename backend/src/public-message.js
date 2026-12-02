@@ -104,7 +104,8 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
   if (value.butlerContextReset === true) metadata.butlerContextReset = true;
   if (value.agentContextReset === true) metadata.agentContextReset = true;
   if (record(value.agentDispatch) && value.agentDispatch.version === 1 &&
-      ["reply", "clarify", "workspace", "content_preview"].includes(value.agentDispatch.kind)) {
+      ["reply", "clarify", "workspace", "content_preview", "album_rename_preview",
+        "album_move_photo_preview", "album_append_tags_preview"].includes(value.agentDispatch.kind)) {
     metadata.agentDispatch = { version: 1, kind: value.agentDispatch.kind,
       ...(value.agentDispatch.contextResetReason === "agent_updated" ? { contextResetReason: "agent_updated" } : {}) };
   }
@@ -136,6 +137,11 @@ function publicMetadata(value, suppressAttachments = false, isAgent = false) {
   if (!suppressAttachments && isAgent && record(value.contentPreview) && value.contentPreview.version === 1 &&
       /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value.contentPreview.id || "")) {
     metadata.contentPreview = { version: 1, id: value.contentPreview.id };
+  }
+  if (!suppressAttachments && isAgent && !value.forwarded &&
+      record(value.albumChangePreview) && value.albumChangePreview.version === 1 &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(value.albumChangePreview.id || "")) {
+    metadata.albumChangePreview = { version: 1, id: value.albumChangePreview.id };
   }
   if (record(value.agentWorkspace) && text(value.agentWorkspace.id)) {
     metadata.agentWorkspace = { id: value.agentWorkspace.id };

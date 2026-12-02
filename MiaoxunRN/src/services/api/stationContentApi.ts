@@ -55,7 +55,102 @@ function parsePostSubmission(value: unknown): StationPostSubmission {
   );
 }
 
+export type OwnedAlbumListItem = Pick<
+  StationAlbumDTO,
+  'id' | 'userId' | 'title' | 'visibility'
+> & { createdAt: string };
+
+type OwnedAlbumPage = {
+  albums: OwnedAlbumListItem[];
+  nextCursor: string | null;
+};
+
+export type OwnedPhoto = Pick<
+  StationMediaAssetDTO,
+  'id' | 'userId' | 'originalFilename'
+>;
+
+function parseOwnedAlbumPage(value: unknown, userId: string): OwnedAlbumPage {
+  const page = value as OwnedAlbumPage | null;
+  if (
+    page &&
+    Array.isArray(page.albums) &&
+    page.albums.length <= 30 &&
+    page.albums.every(
+      item =>
+        item &&
+        typeof item.id === 'string' &&
+        stationIdPattern.test(item.id) &&
+        item.userId === userId &&
+        typeof item.title === 'string' &&
+        item.title.trim().length > 0 &&
+        ['private', 'friends', 'public'].includes(item.visibility) &&
+        typeof item.createdAt === 'string' &&
+        Number.isFinite(Date.parse(item.createdAt)),
+    ) &&
+    new Set(page.albums.map(item => item.id)).size === page.albums.length &&
+    (page.nextCursor === null ||
+      (page.albums.length === 30 && page.nextCursor === page.albums.at(-1)?.id))
+  )
+    return page;
+  throw new MiaoxunApiError(
+    '服务端相册列表数据与当前 App 不匹配，请重新加载。',
+    {
+      code: 'STATION_ALBUM_PAGE_CONTRACT_MISMATCH',
+    },
+  );
+}
+
 export const stationContentApi = {
+  async listRecentOwnedPhotos(
+    token: string,
+    userId: string,
+  ): Promise<OwnedPhoto[]> {
+    const limit = 80;
+    const items = await request<StationMediaAssetDTO[]>(
+      `/api/station/media-assets/search?limit=${limit}`,
+      { token },
+    );
+    if (
+      !Array.isArray(items) ||
+      items.length > limit ||
+      items.some(
+        item =>
+          !item ||
+          typeof item.id !== 'string' ||
+          !stationIdPattern.test(item.id) ||
+          item.userId !== userId ||
+          typeof item.originalFilename !== 'string' ||
+          item.originalFilename.length > 180,
+      ) ||
+      new Set(items.map(item => item.id)).size !== items.length
+    )
+      throw new Error('相册照片列表与当前会话不一致，请重试。');
+    return items
+      .filter(
+        item =>
+          item.kind === 'image' &&
+          item.status === 'uploaded' &&
+          typeof item.storageKey === 'string' &&
+          item.storageKey.trim(),
+      )
+      .map(({ id, userId: ownerId, originalFilename }) => ({
+        id,
+        userId: ownerId,
+        originalFilename,
+      }));
+  },
+  async listOwnedAlbums(token: string, userId: string, after: string | null) {
+    return parseOwnedAlbumPage(
+      await request<unknown>(
+        `/api/station/albums${
+          after ? `?after=${encodeURIComponent(after)}` : ''
+        }`,
+        { token },
+      ),
+      userId,
+    );
+  },
   stationMediaAsset(token: string, mediaAssetId: string) {
     return request<Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>>(
       `/api/station/media-assets/${encodeURIComponent(mediaAssetId)}`,

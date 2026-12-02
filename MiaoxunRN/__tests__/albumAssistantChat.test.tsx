@@ -10,6 +10,13 @@ import { apiClient } from '../src/services/apiClient';
 import type { MessageDTO } from '../src/models/api';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { albumChangeApi } from '../src/services/api/albumChangeApi';
+import { stationContentApi } from '../src/services/api/stationContentApi';
+import {
+  clearAIContractSession,
+  setAIContractSession,
+} from '../src/services/aiContract';
+import type { PendingAlbumChange } from '../src/models/albumChangePreview';
 import type {
   ChatMessage,
   ChatThread,
@@ -147,10 +154,83 @@ afterEach(async () => {
   jest.restoreAllMocks();
   AppState.currentState = originalAppState;
   jest.useRealTimers();
+  clearAIContractSession();
+});
+
+test('an authenticated album reply renders the exact rename preview and refreshes Station after confirmation', async () => {
+  setAIContractSession('owner-token', { albumChanges: 1 });
+  AppState.currentState = 'active';
+  const preview: PendingAlbumChange = {
+    id: '11111111-1111-4111-8111-111111111111',
+    threadId: albumThread.id,
+    outputMessageId: pending.id,
+    version: 1,
+    revision: 1,
+    snapshotHash: 'd'.repeat(64),
+    kind: 'rename',
+    snapshot: {
+      albumId: albumRef.id,
+      oldTitle: '旧册',
+      newTitle: '新册',
+      visibility: 'friends',
+    },
+    result: null,
+    expiresAt: '2027-01-01T00:00:00Z',
+    allowedActions: ['confirm', 'reject'],
+    status: 'pending',
+  };
+  const get = jest.spyOn(albumChangeApi, 'get').mockResolvedValue(preview);
+  const decide = jest.spyOn(albumChangeApi, 'decide').mockResolvedValue({
+    ...preview,
+    revision: 2,
+    status: 'confirmed',
+    allowedActions: [],
+    snapshot: null,
+    result: { albumId: albumRef.id },
+  });
+  const onAlbumChangeApplied = jest.fn();
+  await mountChat({
+    onAlbumChangeApplied,
+    thread: {
+      ...albumThread,
+      messages: [
+        {
+          ...pending,
+          content: '请确认改名。',
+          metadata: { albumChangePreview: { version: 1, id: preview.id } },
+        },
+      ],
+    },
+  });
+  const hasText = (text: string) =>
+    renderer.root.findAll(
+      node =>
+        Array.isArray(node.props.children) &&
+        node.props.children.join('') === text,
+    ).length > 0;
+  expect(get).toHaveBeenCalledWith('owner-token', preview.id);
+  expect(hasText('原名称：旧册')).toBe(true);
+  expect(hasText('新名称：新册')).toBe(true);
+  expect(hasText('可见性：好友可见')).toBe(true);
+  expect(decide).not.toHaveBeenCalled();
+  const confirmPress = renderer.root
+    .findAllByProps({ testID: 'album-rename-confirm' })
+    .find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => {
+    confirmPress.props.onPress();
+    confirmPress.props.onPress();
+  });
+  expect(decide).toHaveBeenCalledTimes(1);
+  expect(decide).toHaveBeenCalledWith('owner-token', preview, 'confirm');
+  expect(onAlbumChangeApplied).toHaveBeenCalledTimes(1);
+  expect(
+    renderer.root.findAllByProps({ testID: 'album-rename-confirm' }),
+  ).toHaveLength(0);
 });
 
 test('describing a photo sends the search without opening or requiring an album picker', async () => {
   const props = await mountChat();
+  expect(composer().props.onSelectStationAlbum).toBeUndefined();
   expect(
     renderer.root.findAllByProps({ testID: 'chat-album-scope-action' }),
   ).toHaveLength(0);
@@ -165,6 +245,112 @@ test('describing a photo sends the search without opening or requiring an album 
     [],
   ]);
   expect(props.onPrepareComposerTool).not.toHaveBeenCalled();
+});
+
+test('selecting a specific Station album disambiguates the rename without sending until the user submits', async () => {
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  const item = {
+    id: albumRef.id,
+    userId: 'owner',
+    title: albumRef.title,
+    visibility: 'private' as const,
+    createdAt: '2026-11-22T10:00:00.000Z',
+  };
+  const pages = jest
+    .spyOn(stationContentApi, 'listOwnedAlbums')
+    .mockResolvedValue({
+      albums: [
+        item,
+        {
+          ...item,
+          id: '22222222-2222-4222-8222-222222222222',
+          visibility: 'friends',
+        },
+      ],
+      nextCursor: null,
+    });
+  const props = await mountChat();
+  await act(async () => composer().props.onSelectStationAlbum());
+  expect(pages).toHaveBeenCalledWith('owner-token', 'owner', null);
+  const press = (id: string) =>
+    renderer.root
+      .findAllByProps({ testID: id })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress();
+  await act(async () => press(`album-scope-item-${item.id}`));
+  await act(async () => press('album-scope-confirm'));
+  expect(composer().props.contextRefs).toEqual([albumRef]);
+  expect(props.onSend).not.toHaveBeenCalled();
+  await act(async () => composer().props.onChangeDraft('改名叫新册'));
+  await act(async () => composer().props.onSend());
+  expect(jest.mocked(props.onSend).mock.calls[0].slice(0, 4)).toEqual([
+    '改名叫新册',
+    undefined,
+    null,
+    [albumRef],
+  ]);
+});
+
+test('photo and private album pickers preserve both explicit references until send', async () => {
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  const photo = {
+    id: '33333333-3333-4333-8333-333333333333',
+    userId: 'owner',
+    originalFilename: 'rome.jpg',
+  };
+  const photos = jest
+    .spyOn(stationContentApi, 'listRecentOwnedPhotos')
+    .mockResolvedValue([photo]);
+  const source = {
+    id: albumRef.id,
+    userId: 'owner',
+    title: albumRef.title,
+    visibility: 'private' as const,
+    createdAt: '2026-11-22T10:00:00.000Z',
+  };
+  const friendsAlbum = {
+    ...source,
+    id: '22222222-2222-4222-8222-222222222222',
+    visibility: 'friends' as const,
+  };
+  jest.spyOn(stationContentApi, 'listOwnedAlbums').mockResolvedValue({
+    albums: [source, friendsAlbum],
+    nextCursor: null,
+  });
+  const props = await mountChat({
+    agentGrantedScopes: ['album:read', 'station:read'],
+  });
+  const control = (id: string) =>
+    renderer.root
+      .findAllByProps({ testID: id })
+      .find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => composer().props.onSelectStationPhoto());
+  expect(photos).toHaveBeenCalledWith('owner-token', 'owner');
+  await act(async () =>
+    control(`album-photo-item-${photo.id}`).props.onPress(),
+  );
+  await act(async () => control('album-photo-confirm').props.onPress());
+  await act(async () => composer().props.onSelectStationAlbum());
+  expect(control(`album-scope-item-${friendsAlbum.id}`).props.disabled).toBe(
+    true,
+  );
+  await act(async () =>
+    control(`album-scope-item-${source.id}`).props.onPress(),
+  );
+  await act(async () => control('album-scope-confirm').props.onPress());
+  expect(composer().props.contextHint).toContain('仅添加标签');
+  expect(props.onSend).not.toHaveBeenCalled();
+  await act(async () => composer().props.onChangeDraft('移动这张照片'));
+  await act(async () => composer().props.onSend());
+  expect(jest.mocked(props.onSend).mock.calls[0].slice(0, 4)).toEqual([
+    '移动这张照片',
+    undefined,
+    null,
+    [
+      { kind: 'station-photo', id: photo.id, title: photo.originalFilename },
+      albumRef,
+    ],
+  ]);
 });
 
 test('a restored album reference can still be removed and the normal upload entry works', async () => {

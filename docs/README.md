@@ -4,6 +4,7 @@
 
 ## 产品与实现
 
+- [Build 74 发布预检](reviews/2026-12-01-build74-preflight.md)与[相册对话管理方案](agents/album-change-preview-plan.md)记录 iOS 制品、配套后端差异、模型复验范围和用户确认流程。
 - [12 月 1 日正式主分支接手审查](reviews/2026-12-01-main-takeover.md)记录五个本地提交、跨层修复、旧路径清理依据及隔离回归。
 - [Chinese-CLIP 相册检索评测](../tools/chinese-clip-evaluation/README.md)覆盖固定模型、公开图库与现有相册 Agent 合同，供检索候选方案对照。
 - [11 月 25 日 Build 70 反馈与全项目复核](reviews/2026-11-25-build70-project-review.md)记录交互修复、开源参考、冗余清理、跨层问题及后续实现顺序。

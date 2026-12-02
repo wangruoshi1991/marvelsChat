@@ -273,6 +273,7 @@ export const config = {
   },
   newApi: createAgentModelConfig(process.env),
   albumChatAdmissionEnabled: parseStrictBoolean({ env: process.env, name: "ALBUM_CHAT_ADMISSION_ENABLED", fallback: true }),
+  albumChangesEnabled: parseStrictBoolean({ env: process.env, name: "ALBUM_CHANGES_ENABLED", fallback: false }),
   chatMessageAI: {
     translationEnabled: parseStrictBoolean({ env: process.env, name: "CHAT_MESSAGE_TRANSLATION_ENABLED" }),
     transcriptionEnabled: parseStrictBoolean({ env: process.env, name: "CHAT_MESSAGE_TRANSCRIPTION_ENABLED" }),

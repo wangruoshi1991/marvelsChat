@@ -1901,6 +1901,22 @@ function App(): React.JSX.Element {
                         onRefreshThread={() =>
                           session.refreshThreadMessages(openedThread.id)
                         }
+                        onAlbumChangeApplied={() => {
+                          if (workspaceOwnerRef.current !== workspaceOwner)
+                            return;
+                          session.refreshStationContent().catch(error => {
+                            if (workspaceOwnerRef.current !== workspaceOwner)
+                              return;
+                            showToast(
+                              appErrorText(
+                                session.language,
+                                error,
+                                '相册操作已完成，小站同步失败。',
+                                'The album change was saved. Refresh Station to sync.',
+                              ),
+                            );
+                          });
+                        }}
                         onLoadHistory={
                           session.chatHistoryPaginationEnabled &&
                           !openedThread.agentId &&

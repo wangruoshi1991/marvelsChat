@@ -1,4 +1,4 @@
-# 相册对话检索
+# 相册对话检索与管理
 
 更新：2026-12-01。以下产品/API说明对应本地工作区；正式部署、模型配置及设备验收见[当前交接](../handoffs/CURRENT.md)。带日期的证据仅说明当时结果。
 
@@ -14,9 +14,11 @@
 
 首次添加相册管理 Agent 时，统一说明已上传图片、视频代表帧和查询描述的云端 AI 处理，再由用户同意。已有 `media-retrieval-consent-v1` 同意直接复用，搜索不重复确认。手机系统相册访问与云端 AI 处理是不同数据流；系统相册权限不会自动上传本机照片。移除 Agent 会撤回并清理派生索引，原素材保留。
 
-当前可执行工具支持列相册、按画面检索和按素材信息查询；整理、移动、删除和跨 Agent 生成尚未接成模型写工具，助手不得声称已执行这些操作。后续实现写工具时仍需具体操作确认与事务验证。
+当前对话支持列相册、按画面检索和按素材信息查询。启用对话管理后，可提出改名、移动一张照片，或给一张照片追加标签。删除、改可见性和替换标签仍在小站操作。 [对话管理方案](album-change-preview-plan.md)
 
-「小站 → 相册」提供用户直接操作的管理界面，支持创建、编辑标题和说明、修改可见性、添加照片和删除。会话里的跨册检索、翻图与返回属于查找回归。对话整理、移动、打标签和删除仍是单独的管理能力，验收时需要核对确认步骤、素材归属及实际写入回执。
+「小站 → 相册」支持创建、编辑标题和说明、修改可见性、添加照片和删除。对话改名可输入相册完整现名和新名，也可从聊天「+ → 选择相册」点选本人的相册。卡片显示原名、新名和当前可见性，用户确认后才更新标题和审计。点取消会保留原相册。
+
+移图或加标签前，先从聊天「+」中选一张近期小站照片，或在检索结果中选用一张照片。移图同时指定一个不同的本人私密相册，照片当前需未归册或位于本人私密相册。加标签时只需选择照片，在消息中写出具体标签。预览分别展示原归册与目标归册，或者原标签、本次新增和确认后的标签列表。
 
 当前工具明确区分可检索、排队处理中和暂不可检索的素材。全部素材暂不可检索且没有活动任务时，
 返回 `index-unavailable`，不再提示继续等待；部分素材可用时仍可查询，并明确未覆盖的数量。
@@ -62,9 +64,12 @@
 回复只用 `results.length` 说明本次返回的匹配数量，不能把账号覆盖计数或返回条数当作所选相册总数，不能把账号其他相册的排队/失败状态归到所选相册。
 这些统计用于说明账号的索引覆盖，检索权限仍由服务端校验。
 
+相册管理确认卡通过 `GET /api/album-change-previews/:id` 读取提案，通过该路径下的 `POST /confirm` 或 `POST /reject` 决定。三个请求都需要认证与 `X-Miaoxun-Album-Changes: 1`。确认发送 `revision`、`snapshotHash` 和稳定的 `idempotencyKey`，取消发送 `revision`。请求状态不明时先读原提案。服务端从原消息定位提案，确认时复核完整声明权限、产品授权及发布状态、消息内容、会话、本人相册及照片快照。改名、移图或追加标签与审计和回执在同一事务提交。响应 `kind` 为 `rename`、`move_photo` 或 `append_tags`，照片操作通过快照指定照片，确认后只回传涉及的资源 ID。功能默认关闭，已保存的卡仍可查看和取消。 [协议与状态](album-change-preview-plan.md#会话和确认)
+
 ## 当前验证入口
 
 - 无付费合同检查：`MIAOXUN_DOTENV_ENABLED=false NODE_ENV=test DEFAULT_ADMIN_ENABLED=false node --test backend/test/album-assistant-e2e.test.js backend/test/ai-client-contract.test.js backend/test/album-assistant-eval.test.js`。覆盖一次提交、原回复刷新、命中结果读取、空结果、同键重放和异常停止。客户端界面回归：`npm --prefix MiaoxunRN test -- --runInBand albumAssistantChat.test.tsx albumAssistant.test.tsx`。
+- 对话相册管理的隔离 PostgreSQL 专项使用 `RUN_ALBUM_CHANGES_POSTGRES=1` 和 `backend/test/album-change-previews-postgres.test.js`，客户端回归见 `albumChangePreview.test.tsx`。
 - 在完整迁移的隔离 loopback PostgreSQL `*_migration_test` 测试库运行 `RUN_SPECIALIST_MESSAGE_INTEGRATION=1`、`RUN_AGENT_WORKSPACE_DIRECT_INTEGRATION=1` 对应的专业消息与直达工作区用例。相册工具、授权、结果访问、Chinese-CLIP 鉴权和索引生命周期分别由 `album-assistant-tools.test.js`、`album-assistant-access-service.test.js`、`album-assistant-result-access.test.js`、`media-retrieval-clip-http.integration.test.js` 与 `media-retrieval-migration.test.js` 覆盖。
 - `backend/scripts/album-assistant-eval.js --allow-paid` 使用真实对话模型和合成工具响应执行路由评测。输入题集覆盖中英文、指定相册、多轮、模糊描述、未上传本机素材、越权及 SQL 注入。
 - `backend/scripts/album-assistant-e2e.js --base http://127.0.0.1:<QA端口> --bicycle <公开图片> --car <公开图片> --allow-paid` 针对已启动的隔离 API、真实对象存储、媒体 Worker 和 AI Worker。使用公开图片与合成视频，覆盖账号范围检索、原消息结果、视频匹配时间、同键重放、跨账号权限、鉴权预览和明确空结果。成功后保留 QA 素材供设备验收，凭据存于权限为 0600 的临时会话文件。使用 `--cleanup <session.json>` 撤权并注销临时账号。

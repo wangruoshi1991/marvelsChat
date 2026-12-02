@@ -209,6 +209,7 @@ export function registerAppRoutes(
           ...(chatSyncCursor ? { chatSyncCursor } : {}),
           messagesByThread: publicThreadHistories(data.threads, data.messagesByThread),
           contracts: aiClientContracts,
+          albumChangesEnabled: config.albumChangesEnabled,
           chatMessageText,
           chatVoiceCalls: getChatVoiceCalls(),
           chatVideoEnabled: true,

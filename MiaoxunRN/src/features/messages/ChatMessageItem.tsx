@@ -102,6 +102,7 @@ export function ChatMessageItem({
   onEditFailedMention,
   onOpenAgentAccess,
   onOpenContextReference,
+  onSelectAlbumResultPhoto,
   onOpenWorkspace,
   onRestoreWorkspaceContext,
   onEditWorkspaceDiscussion,
@@ -148,6 +149,7 @@ export function ChatMessageItem({
   onEditFailedMention?: (message: ChatMessage) => void;
   onOpenAgentAccess?: () => void;
   onOpenContextReference?: (reference: AIContextReference) => void;
+  onSelectAlbumResultPhoto?: (reference: AIContextReference) => void;
   onOpenWorkspace?: (
     workspace: AgentWorkspace,
     draft?: WorkspaceContinuationDraft,
@@ -858,6 +860,7 @@ export function ChatMessageItem({
           messageId={item.id}
           palette={palette}
           language={language}
+          onSelectPhoto={onSelectAlbumResultPhoto}
         />
       ) : null}
       {item.senderType === 'agent' &&

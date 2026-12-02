@@ -20,6 +20,7 @@ import {
 import { request } from './http';
 import {
   agentWorkspaceHeaders,
+  albumChangesHeaders,
   albumChatHeaders,
   assertAlbumChatContract,
   assertAgentWorkspaceContract,
@@ -28,6 +29,7 @@ import {
   uiPreferencesHeaders,
   chatContentHeaders,
   supportsChatContent,
+  supportsAlbumChangeAdmission,
 } from '../aiContract';
 
 export const maxBatchDeleteSelection = 20;
@@ -693,6 +695,9 @@ export const messageApi = {
         ...(supportsUIPreferences(token) ? uiPreferencesHeaders : {}),
         ...(supportsChatContent(token) ? chatContentHeaders : {}),
         ...(albumChat ? albumChatHeaders : {}),
+        ...(albumChat && supportsAlbumChangeAdmission(token)
+          ? albumChangesHeaders
+          : {}),
       },
     });
   },

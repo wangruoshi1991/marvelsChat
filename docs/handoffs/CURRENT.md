@@ -4,6 +4,22 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-01 相册对话移图与追加标签
+
+- 聊天可点选一张小站已上传照片，也可选用检索结果中的照片。移图预览展示原归册、目标相册和私密可见性，源限本人私密相册或未归册，目标限另一册本人私密相册。标签预览展示原有、将新增和保存后的标签，保留原标签顺序并去掉重复新增，最多 12 个。一次确认只处理一张照片的一种变更。 [操作范围与合同](../agents/album-change-preview-plan.md)
+- 服务端从鉴权引用解析照片与相册，复核用户原文中的目标名或标签。迁移 093 扩展提案表并保留已有改名记录。确认时先锁定涉及的相册，再锁照片，复核授权、可见性、照片归册、版本及提案来源。移动或追加、审计和确认回执同事务，保留文件、说明和视觉索引版本。手动移图和编辑标签也在同一事务写审计。
+- 隔离 PostgreSQL 18 共 69 项通过，含真实消息与确认 HTTP 回归 41 项。Node 22 / PostgreSQL 16 专项 17 项通过，全部零跳过，覆盖越权、源或目标变更、并发、审计失败回滚。空库应用 92 份迁移，重复运行新增 0。092 的待确认改名在升级后沿用原快照确认与重放。Build 74 仍对应 `942f16a` 的 90 份迁移，三项新的对话管理与迁移 092–093 留在正式工作树，开关默认关闭。 [真实消息回归](/private/tmp/miaoxun-album-move-tag-http.KKBkuD/specialist-http.log) · [PG18 联合回归](/private/tmp/miaoxun-photo-mutations-pg.i9XWIT/focused-pg18.log) · [PG16 专项](/private/tmp/miaoxun-photo-mutations-pg.i9XWIT/pg16-test.log) · [旧提案升级](/private/tmp/miaoxun-photo-mutations-pg.i9XWIT/valid-upgrade.log)
+- 整仓检查通过，RN 163 套 2,034 项。Android API 36 编译并实测确认移图、确认追加标签、取消追加标签与两次重开照片选择页。修复了 Android 复开后已返回照片却不显示的问题。移图、追加各仅写一条审计，取消无业务写入，原图、说明、内容版本和其他照片保持一致。 [整仓日志](/private/tmp/miaoxun-album-move-tag-gate.oEfgc4/check-repository-final.log) · [Android 选图复开](/private/tmp/miaoxun-album-photo-qa.Qq6YN4/android-photo-picker-repeat-2.png) · [Android 确认回执](/private/tmp/miaoxun-album-photo-qa.Qq6YN4/android-db-androidTagsConfirmed.json) · [Android 取消回执](/private/tmp/miaoxun-album-photo-qa.Qq6YN4/android-cancel-database.json)
+- iPhone 17 模拟器复测 9 项通过，覆盖点选照片、输入精确目标册名、点选私密目标册、两种操作的预览与确认和取消，以及两次重开选图。修复 Android 复开后列表空白后，用最终布局重新打包复验标签以及重开场景。数据库八个检查点只记录两次确认写入。双端用真实隔离 API、PostgreSQL 与本地模型替身。 [iOS 复验](/private/tmp/miaoxun-album-photo-qa.Qq6YN4/recheck-ios/ios-final-recheck.json)
+
+#### 2026-12-01 Build 74 预检与相册对话管理
+
+- Build 74 从 `942f16a` 生成正式 Bundle、正式 HTTPS 的 iPhoneOS Release 签名归档，核对聊天返回底栏、全屏翻图和妙页语音入口、Hermes 输出及 App 和四个框架 dSYM。Organizer 已用云签名校验通过，时间 16:51:54，0 错误、0 警告。TestFlight 上传待单独确认。 [发布预检与归档](../reviews/2026-12-01-build74-preflight.md)
+- 用户选择与 Build 74 同源的完整主线配套。生产只读核对 341 个现行文件和 75 条账本摘要一致。候选包含 API、双 Worker 和前端制品共 376 个文件，补齐 072–086 后为 90 条账本。隔离重放保留既有校验和与合成数据，重跑新增 0。Linux x86-64 用正式候选的 API 和双 Worker 实测就绪 200，停双 Worker 后就绪 503。生产切换窗口和真实付费模型复验待分别确认。 [生产差异与复验范围](../reviews/2026-12-01-build74-preflight.md#生产配套) · [本地配套切换手册](</Users/gary/Library/Application Support/MiaoxunReleasePreparations/miaoxun-build74-backend-942f16a.FjlyyJnr/CUTOVER.md>)
+- 对话改名已在本地接通。输入完整名称或从「+ → 选择相册」点选本人相册，在原聊天卡核对原名、新名和可见性，再确认或取消。确认时复核权限、消息和相册快照，改名、审计和回执同事务。契约与开放开关分开，默认关闭。此功能及迁移 092 属于后续版本。 [操作范围与合同](../agents/album-change-preview-plan.md)
+- 对话改名整仓检查通过，RN 163 套 2,028 项通过。默认后端跑 1,176 项，按环境门控跳过的 PostgreSQL 项不计作通过。独立 PostgreSQL 18 跑过改名、专业会话和手动相册 57 项，Node 22 / PostgreSQL 16 跑过新增 10 项，均零跳过。iPhone 17 模拟器 4 项通过，Android API 36 Debug 构建及模拟器通过选册、系统返回、确认和取消，二楼相册显示确认后的名称。双端隔离数据库确认预览和取消对相册和编辑审计零写入，确认只改一个标题并记一条审计。测试模型走本地替身。 [整仓检查](/private/tmp/miaoxun-album-management-gate.yvMr7h/check-repository.log) · [隔离 PostgreSQL](/private/tmp/miaoxun-album-rename-pg.mhZ4DO/regression.final.log) · [iOS 回执](/private/tmp/miaoxun-album-rename-ios.SSIKs4/final-fixture/rename-ios-verification.json) · [Android 回执](/private/tmp/miaoxun-album-rename-android.9KgV9F/completion.log)
+- 已联网核对本地 `main`、`origin/main` 与 GitHub `main` 均为 `942f16aab737fcc7b7611d183a43d53e182098eb`。GitHub API 显示主分支当前没有保护规则。对话改名代码与预检交接留在工作区，暂存区为空。下一项对话管理能力为私密相册移图和追加标签。
+
 #### 2026-12-01 正式工作树接手审查
 
 - 接手时暂存区为空，本地 `main` 比 GitHub `main` 的 `eae185f` 多 5 个提交。复核并保留了 083、085 聊天与恢复候选、两次归档证据和统一相册检索。PR #10 保持开放供原型复现，当前相册对话沿用仓库现有 Agent、Worker 与 Chinese-CLIP 集成。
