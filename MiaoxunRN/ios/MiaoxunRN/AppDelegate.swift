@@ -5,6 +5,8 @@ import ReactAppDependencyProvider
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
+  /// SceneDelegate creates and owns the window; this reference is kept so that
+  /// code reading UIApplication.shared.delegate?.window still works.
   var window: UIWindow?
 
   var reactNativeDelegate: ReactNativeDelegate?
@@ -27,14 +29,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     reactNativeDelegate = delegate
     reactNativeFactory = factory
 
-    window = UIWindow(frame: UIScreen.main.bounds)
-
-    factory.startReactNative(
-      withModuleName: "MiaoxunRN",
-      in: window,
-      launchOptions: launchOptions
-    )
-
+    // Window creation and startReactNative are deferred to SceneDelegate,
+    // which runs after the scene connects to its UIWindowScene.
     return true
   }
 }
