@@ -142,7 +142,9 @@ import {
 import { canMinimizeVoiceCall } from './features/voiceCalls/voiceCallPresentation';
 
 // Navigation stack — P3b. Root renders the tab shell; Chat and Butler are
-// native-stack screens with swipe-back, replacing the isChatRoute overlay.
+// native-stack screens replacing the isChatRoute overlay. Native swipe-back is
+// off for them (gestureEnabled: false); the chat's own guarded iOS edge gesture
+// handles back so unsent drafts and media are protected.
 type RootStackParamList = {
   Root: undefined;
   Chat: undefined;
