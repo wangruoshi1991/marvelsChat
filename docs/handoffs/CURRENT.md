@@ -9,7 +9,10 @@
 - `main` 的 `e07eef3` 在 CI run `47038077035` 中，`chat-message-batch-delete` 为 14 通过、3 失败。窗口用例向同一私聊连发 43 条，触发 F5 的每用户每会话 30 条/分钟限制；撤回与引用修正用例继续使用同一会话，也收到 429。第三个失败是父测试聚合结果。整仓检查默认未启用这个 PostgreSQL 门控套件。Android debug compile 通过。 [主线失败任务](https://github.com/wangruoshi1991/marvelsChat/actions/runs/47038077035/job/144020542274)
 - PR #22 的 `b51e4a5` 导出了供测试调用的限流重置函数。复核后去掉通用 `send()` 的逐条重置，只在 43 条窗口消息前和第 31 条前重置，用两个计数窗口构造数据。撤回与引用修正沿用实际额度。同一函数在 `backend/src` 中仅有定义，服务端路由限额与调用路径保持原样。静态复核其他隔离 PostgreSQL 套件未发现意外触发同一限额的批量发送，群聊套件保留第 31 条和跨会话第 601 条返回 429 的用例。 [PR #22](https://github.com/wangruoshi1991/marvelsChat/pull/22)
 - 回环隔离 PostgreSQL 18 应用 95 份迁移。批量删除套件 17 通过、0 失败、0 跳过。整仓检查通过，RN 164 套、2,035 项通过。临时库已停止并删除。 [PostgreSQL TAP](/tmp/miaoxun-pr22.FpmpF4Re/batch-delete-postgres.tap) · [整仓检查](/tmp/miaoxun-pr22.FpmpF4Re/check-repository.log)
-- 下一步查看 PR #22 最新提交的 CI。合入 `main` 需用户另行确认。
+- PR #22 已用普通 merge commit 合入 `main`。合并提交 `b37c496e057ba8eb532bce8c3ab1f5f78c34272c`，父提交为 `e07eef3` 和 `4c7b54c`。合并后的主线 push CI（run `47045338220`）18 项全部通过，`chat-message-batch-delete` 通过，Android debug compile 首次通过，耗时约 18 分钟，未遇到 Maven 429。 [主线 CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/47045338220)
+- 确认远端 `claude/fix-batch-delete-rate-limit` 指向 `4c7b54c` 且该提交是 `origin/main` 的祖先后，已删除远端分支并用 `git ls-remote` 复核。本地分支、工作树与未跟踪的 `codex-merge-prompt.txt` 保留。
+- 查询显示 `main` 无分支保护，仓库 rulesets 为空。用主线 CI 的实际 18 项任务配置严格必需检查时，GitHub API 返回 `404 Not Found`。当前 GitHub 凭据权限为 `admin: false`。回读确认 `main` 的 `protected` 仍为 `false`。
+- 下一步由仓库管理员启用严格分支保护，并复核生效的 18 项必需检查。配置后若 Android 因 Maven 429 失败，使用 `gh run rerun <run-id> --failed` 重跑失败任务。
 
 #### 2026-12-03 全项目审查修复合并与迁移预检
 
