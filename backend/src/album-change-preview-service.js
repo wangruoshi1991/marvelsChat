@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getAgent } from "../../agents/registry.js";
 import { assertAgentProductEntitlement, agentScopesMatchDeclaration } from "./ai-agent-access.js";
-import { activeRealtimeSessionFilter } from "./auth.js";
+import { activeSessionFilter } from "./auth.js";
 import { validateContentSourceMessages } from "./chat-content-provenance.js";
 import { config } from "./config.js";
 import { withTransaction } from "./db.js";
@@ -204,7 +204,7 @@ async function lockActiveSession(connection, userId, sessionId) {
   const [user] = await connection.query("SELECT id FROM users WHERE id = ? AND status = 'active' FOR SHARE", [userId]);
   if (!user) throw fail(401, "ALBUM_CHANGE_SESSION_EXPIRED", "会话已失效，请重新登录。");
   const [session] = await connection.query(`SELECT s.id FROM auth_sessions s
-    WHERE s.id = ? AND s.user_id = ? AND ${activeRealtimeSessionFilter} FOR SHARE`, [sessionId, userId]);
+    WHERE s.id = ? AND s.user_id = ? AND ${activeSessionFilter} FOR SHARE`, [sessionId, userId]);
   if (!session) throw fail(401, "ALBUM_CHANGE_SESSION_EXPIRED", "会话已失效，请重新登录。");
 }
 
@@ -377,7 +377,7 @@ export function createAlbumChangePreviewService({
       if (operation === "get") return { dto: toDTO(row, isEnabled()) };
       if (!isEnabled()) return { error: fail(503, "ALBUM_CHANGES_UNAVAILABLE", "相册更改暂不可用，请稍后重试。") };
       const [stillActive] = await connection.query(`SELECT s.id FROM auth_sessions s
-        WHERE s.id = ? AND s.user_id = ? AND ${activeRealtimeSessionFilter}`, [sessionId, userId]);
+        WHERE s.id = ? AND s.user_id = ? AND ${activeSessionFilter}`, [sessionId, userId]);
       if (!stillActive) throw fail(401, "ALBUM_CHANGE_SESSION_EXPIRED", "会话已失效，请重新登录。");
       const [stillValid] = await connection.query("SELECT expires_at > clock_timestamp() AS valid FROM album_change_previews WHERE id = ?", [row.id]);
       if (!stillValid.valid) {

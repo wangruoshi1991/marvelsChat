@@ -164,7 +164,7 @@ try {
   await waitForReady();
   const login = await request("/api/auth/login", {
     method: "POST",
-    body: { identifier: adminLogin, password: adminPassword },
+    body: { identifier: adminLogin, password: adminPassword, audience: "admin" },
   });
   const token = login.session.token;
 
@@ -936,19 +936,21 @@ try {
       "UPDATE users SET role='admin', admin_permissions='[\"admin:access\",\"users:read\"]'::jsonb WHERE id=$1",
       [restricted.user.id]
     );
-    await request("/api/admin/overview", { token: restricted.session.token });
-    for (const [account, expectedStatus] of [[user, 403], [restricted, 200]]) {
-      await request("/api/auth/login", {
-        method: "POST",
-        status: expectedStatus,
-        body: { identifier: account.user.email, password: adminPassword, audience: "admin" },
-      });
-    }
+    await request("/api/admin/overview", { token: restricted.session.token, status: 401 });
+    const loginAdmin = (account, status) => request("/api/auth/login", {
+      method: "POST",
+      status,
+      body: { identifier: account.user.email, password: adminPassword, audience: "admin" },
+    });
+    await loginAdmin(user, 403);
+    const { session: restrictedAdminSession } = await loginAdmin(restricted, 200);
+    const restrictedAdminToken = restrictedAdminSession.token;
+    await request("/api/admin/overview", { token: restrictedAdminToken });
     const ordinarySessions = await verify.query("SELECT COUNT(*)::int AS count FROM auth_sessions WHERE user_id=$1", [user.user.id]);
     assert.equal(ordinarySessions.rows[0].count, 1, "Admin login must not create a session for a regular user");
     const permissionPath = `/api/admin/users/${restricted.user.id}/permissions`;
     await request(permissionPath, {
-      method: "PATCH", token: restricted.session.token, status: 403, body: { permissions: ["*"] },
+      method: "PATCH", token: restrictedAdminToken, status: 403, body: { permissions: ["*"] },
     });
     await request(permissionPath, {
       method: "PATCH", token, body: { permissions: ["users:read", "tasks:read"] },
@@ -962,28 +964,28 @@ try {
     await request(permissionPath, {
       method: "PATCH", token, body: { permissions: ["users:read"] },
     });
-    for (const restrictedToken of [
-      user.session.token,
-      restricted.session.token,
+    for (const [restrictedToken, status] of [
+      [user.session.token, 401],
+      [restrictedAdminToken, 403],
     ]) {
       for (const route of [
         `/api/admin/tasks/${taskIds.failed}`,
         `/api/admin/agent-releases/${release.id}`,
         `/api/admin/products/${product.id}`,
       ])
-        await request(route, { token: restrictedToken, status: 403 });
+        await request(route, { token: restrictedToken, status });
       await request(`/api/admin/agent-releases/${release.id}/publish`, {
         method: "POST",
         token: restrictedToken,
         headers: { "Idempotency-Key": `forbidden-release-${suffix}` },
-        status: 403,
+        status,
       });
       await request(`/api/admin/products/${product.id}/pause`, {
         method: "POST",
         token: restrictedToken,
         headers: { "Idempotency-Key": `forbidden-pause-${suffix}` },
         body: { productVersionId: nextDraft.productVersionId },
-        status: 403,
+        status,
       });
     }
   } finally {

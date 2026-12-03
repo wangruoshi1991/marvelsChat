@@ -6,7 +6,7 @@ import {
   isCompleteAgentIdentity,
 } from "../../shared/agent-catalog.js";
 import { getAgent } from "../../agents/registry.js";
-import { createPlainToken, hashToken, sessionExpiryDate } from "./auth.js";
+import { activeSessionFilter, createPlainToken, hashToken, sessionExpiryDate } from "./auth.js";
 import { HttpError } from "./http-error.js";
 import { listWindowedMessagesForThreads } from "./chat-message-history.js";
 import { agentScopesMatchDeclaration } from "./ai-agent-access.js";
@@ -213,10 +213,10 @@ export async function createManagedUserWithAudit({
   return readUser(userId);
 }
 
-export async function createSessionForUser(userId, { verifiedPasswordHash, audience } = {}) {
+export async function createSessionForUser(userId, { verifiedPasswordHash, audience = "app" } = {}) {
   const token = createPlainToken();
   const sessionId = crypto.randomUUID();
-  const expiresAt = sessionExpiryDate();
+  const expiresAt = sessionExpiryDate(audience);
 
   await withTransaction(async ({ query: runQuery }) => {
     const [user] = await runQuery(
@@ -229,9 +229,9 @@ export async function createSessionForUser(userId, { verifiedPasswordHash, audie
       throw new HttpError(403, "此账号没有后台访问权限。");
     }
     await runQuery(
-      `INSERT INTO auth_sessions (id, user_id, token_hash, expires_at)
-      VALUES (?, ?, ?, ?)`,
-      [sessionId, userId, hashToken(token), expiresAt],
+      `INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, audience)
+      VALUES (?, ?, ?, ?, ?)`,
+      [sessionId, userId, hashToken(token), expiresAt, audience],
     );
   });
 
@@ -269,9 +269,9 @@ export async function adminSessionSummary(userId) {
   const rows = await query(
     `SELECT
       COUNT(*) AS total,
-      SUM(CASE WHEN revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END) AS active,
-      SUM(CASE WHEN revoked_at IS NOT NULL THEN 1 ELSE 0 END) AS revoked
-    FROM auth_sessions
+      COUNT(*) FILTER (WHERE ${activeSessionFilter}) AS active,
+      COUNT(*) FILTER (WHERE s.revoked_at IS NOT NULL) AS revoked
+    FROM auth_sessions s
     WHERE user_id = ?`,
     [userId],
   );
