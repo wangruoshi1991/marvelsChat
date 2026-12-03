@@ -157,9 +157,10 @@ before(async () => {
   assert.match(database.pathname, /_migration_test$/);
   assert.match((await query("SELECT current_database() AS name"))[0].name, /_migration_test$/);
   for (const [index, person] of people.entries()) {
-    person.aiId = String(crypto.randomInt(100000000000, 999999999999));
-    await query("INSERT INTO users(id,email,password_hash,display_name,ai_id) VALUES (?,?,'test-only',?,?)",
-      [person.id, `${person.id}@example.invalid`, `Group fixture ${index}`, person.aiId]);
+    const legacyAiId = String(crypto.randomInt(100000000000, 999999999999));
+    const [saved] = await query("INSERT INTO users(id,email,password_hash,display_name,ai_id) VALUES (?,?,'test-only',?,?) RETURNING ai_id_random",
+      [person.id, `${person.id}@example.invalid`, `Group fixture ${index}`, legacyAiId]);
+    person.aiId = saved.ai_id_random;
     await query("INSERT INTO user_profiles(user_id,nickname,avatar_text) VALUES (?,?,'群')", [person.id, `Group fixture ${index}`]);
     await query("INSERT INTO auth_sessions(id,user_id,token_hash,expires_at) VALUES (?,?,?,CURRENT_TIMESTAMP + INTERVAL '1 hour')", [crypto.randomUUID(), person.id, hashToken(person.token)]);
   }

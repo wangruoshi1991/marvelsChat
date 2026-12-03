@@ -1,3 +1,4 @@
+import { aiIdPattern } from "./ai-id.js";
 import { normalizeAvatarConfig } from "./avatar-service.js";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
@@ -96,13 +97,15 @@ export async function updateProfileVisibility(userId, visibility = {}) {
 }
 
 export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds = [] }) {
-  const normalizedAiId = String(aiId || "").replace(/\D/g, "");
+  const normalizedAiId = String(aiId || "").trim();
+  if (!aiIdPattern.test(normalizedAiId)) return null;
   const onlineIds = normalizeOnlineUserIds(onlineUserIds);
   const rows = await query(
     `SELECT
       u.id AS user_id,
       u.display_name,
       u.ai_id,
+      u.ai_id_random,
       u.presence_mode,
       (u.id = ANY(?::text[])) AS is_connected,
       p.nickname,
@@ -136,7 +139,7 @@ export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN profile_visibility v ON v.user_id = u.id
-    WHERE u.ai_id = ? AND u.status = 'active'
+    WHERE u.ai_id_random = ? AND u.status = 'active'
     LIMIT 1`,
     [onlineIds, normalizedAiId],
   );

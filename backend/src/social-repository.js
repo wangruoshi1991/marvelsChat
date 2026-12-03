@@ -284,6 +284,7 @@ export async function listRelationshipProfiles(userId, type = "friends", limit =
       u.id AS user_id,
       u.display_name,
       u.ai_id,
+      u.ai_id_random,
       u.presence_mode,
       (u.id = ANY(?::text[])) AS is_connected,
       p.nickname,

@@ -1,33 +1,30 @@
-import crypto from "crypto";
+import { randomInt } from "node:crypto";
 
-const AI_ID_SEQUENCE_NAME = "users_ai_id_seq";
-const AI_ID_SEQUENCE_LIMIT = 999999;
+export const aiIdPattern = /^[A-Za-z0-9]{12}$/;
+const leadingCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const aiIdCharacters = leadingCharacters + "abcdefghijklmnopqrstuvwxyz0123456789";
 
-const sixDigit = (value) => String(value).padStart(6, "0");
-
-const numericEmailSuffix = (email) => {
-  const normalized = String(email || "").trim().toLowerCase();
-  const digest = crypto.createHash("sha256").update(normalized).digest();
-  return sixDigit(digest.readUInt32BE(0) % 1000000);
-};
-
-const contactSuffix = ({ email, phoneNumber }) => {
-  const normalizedPhoneNumber = String(phoneNumber || "").replace(/\D/g, "");
-  if (normalizedPhoneNumber) {
-    return normalizedPhoneNumber.slice(-6).padStart(6, "0");
-  }
-  return numericEmailSuffix(email);
-};
-
-function formatAiId(sequenceValue, { email, phoneNumber }) {
-  if (!Number.isInteger(sequenceValue) || sequenceValue < 1 || sequenceValue > AI_ID_SEQUENCE_LIMIT) {
-    throw new Error("AI ID sequence is exhausted");
-  }
-  return `${sixDigit(sequenceValue)}${contactSuffix({ email, phoneNumber })}`;
+export function generateAiId() {
+  const first = leadingCharacters[randomInt(leadingCharacters.length)];
+  const rest = Array.from({ length: 11 }, () =>
+    aiIdCharacters[randomInt(aiIdCharacters.length)]).join("");
+  return first + rest;
 }
 
-export async function createAiId(connection, { email, phoneNumber }) {
-  const [rows] = await connection.execute(`SELECT nextval('${AI_ID_SEQUENCE_NAME}') AS value`);
+export async function insertUserWithAiId(insertUser) {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const aiId = generateAiId();
+    // The insert ignores only an AI ID conflict. Other uniqueness errors propagate.
+    if (await insertUser(aiId)) return aiId;
+  }
+  throw new Error("Could not allocate a unique AI ID");
+}
+
+export async function createLegacyAiId(connection) {
+  const [rows] = await connection.execute("SELECT nextval('users_ai_id_seq') AS value");
   const sequenceValue = Number(rows[0]?.value);
-  return formatAiId(sequenceValue, { email, phoneNumber });
+  if (!Number.isInteger(sequenceValue) || sequenceValue < 1 || sequenceValue > 999999) {
+    throw new Error("Legacy AI ID sequence is exhausted");
+  }
+  return String(sequenceValue).padStart(6, "0") + "000000";
 }

@@ -272,6 +272,7 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
   // A chat audio blob must never be described to the user as an AI transcript.
   if (thread.agent_id) fail(400, 'AGENT_ATTACHMENT_REFERENCE_REQUIRED', 'Agent会话请使用素材引用；语音可先转成文字后发送。');
   let normalized = upload ? await normalizeChatUpload(upload) : null;
+  let legacyContactAiId;
   if (structured) {
     let title, data;
     if (structured.kind === 'location') {
@@ -285,12 +286,13 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
         data.address = structured.address.trim();
       }
     } else if (structured.kind === 'contact') {
-      const [profile] = await queryFn(`SELECT u.id, COALESCE(NULLIF(p.nickname,''),u.display_name) AS name, u.ai_id
+      const [profile] = await queryFn(`SELECT u.id, COALESCE(NULLIF(p.nickname,''),u.display_name) AS name, u.ai_id_random, u.ai_id
         FROM users u JOIN user_profiles p ON p.user_id=u.id
         WHERE u.id=? AND u.status='active' AND (u.id=? OR EXISTS(SELECT 1 FROM social_relationships r WHERE r.relation_type='friend' AND r.status='active' AND r.follower_user_id=? AND r.followed_user_id=u.id))`, [structured.userId,userId,userId]);
       if (!profile) fail(404, 'CHAT_CONTACT_NOT_FOUND', '联系人不存在或不在好友列表。');
       title = profile.name;
-      data = { userId: profile.id, name: profile.name, aiId: profile.ai_id };
+      data = { userId: profile.id, name: profile.name, aiId: profile.ai_id_random };
+      legacyContactAiId = profile.ai_id;
     } else if (structured.kind === 'task') {
       const table = structured.taskKind === 'workspace' ? 'agent_workspaces' : structured.taskKind === 'ai' ? 'ai_tasks' : null;
       if (!table) fail(400, 'CHAT_TASK_KIND', '任务类型无效。');
@@ -305,10 +307,11 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
   if (!normalized) fail(400, 'CHAT_ATTACHMENT_EMPTY', '附件内容缺失。');
   const { kind, filename, title, mimeType, durationMs, content, data } = normalized;
   const checksum = content ? crypto.createHash('sha256').update(content).digest('hex') : null;
-  const requestHash = crypto.createHash('sha256').update(JSON.stringify({
-    threadId, kind, filename, mimeType, durationMs, checksum, data,
+  const hashRequest = (requestData) => crypto.createHash('sha256').update(JSON.stringify({
+    threadId, kind, filename, mimeType, durationMs, checksum, data: requestData,
     ...(upload?.imageMode === 'original' ? { imageMode: 'original' } : {}),
   })).digest('hex');
+  const requestHash = hashRequest(data);
   const row = await transact(async connection => {
     let member;
     if (thread.group_id) {
@@ -326,7 +329,12 @@ export async function createChatAttachment({ userId, threadId, idempotencyKey, u
     await lockChatAttachmentCapacity(connection);
     const [existing] = await connection.query('SELECT * FROM chat_attachments WHERE user_id=? AND idempotency_key=?', [userId, idempotencyKey]);
     if (existing) {
-      if (existing.request_hash !== requestHash) fail(409, 'CHAT_ATTACHMENT_IDEMPOTENCY_CONFLICT', '此附件请求已用于其他内容。');
+      // A contact draft saved before the migration has the legacy AI ID in its hash.
+      const matchesLegacyContact = legacyContactAiId && existing.kind === 'contact' &&
+        existing.request_hash === hashRequest({ ...data, aiId: legacyContactAiId });
+      if (existing.request_hash !== requestHash && !matchesLegacyContact) {
+        fail(409, 'CHAT_ATTACHMENT_IDEMPOTENCY_CONFLICT', '此附件请求已用于其他内容。');
+      }
       return existing;
     }
     if (member) assertGroupMemberCanSend(member);

@@ -159,6 +159,20 @@ try {
   assert.equal((await request("/api/health")).ok, true);
   const owner = await register(`auditOwner${suffix}`);
   const peer = await register(`auditPeer${suffix}`);
+  assert.match(owner.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
+  assert.match(peer.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
+  assert.notEqual(owner.user.aiId, peer.user.aiId);
+  const [ownerIds] = (await queryTestDatabase("SELECT ai_id, ai_id_random FROM users WHERE id = $1", [owner.user.id])).rows;
+  assert.equal(ownerIds.ai_id_random, owner.user.aiId);
+  assert.match(ownerIds.ai_id, /^\d{6}000000$/);
+  assert.notEqual(ownerIds.ai_id, owner.user.aiId);
+  const search = await request(`/api/search/users?query=${owner.user.aiId}`, { token: peer.session.token });
+  assert.ok(search.some(item => item.user.id === owner.user.id && item.user.aiId === owner.user.aiId));
+  await request(`/api/profiles/ai/${ownerIds.ai_id}`, { token: peer.session.token, status: 404 });
+  await request("/api/scan/resolve", {
+    method: "POST", token: peer.session.token, status: 404,
+    body: { payload: `miaoxun://ai/${ownerIds.ai_id}` },
+  });
   const ownerToken = owner.session.token;
   const peerToken = peer.session.token;
   const asset = await request("/api/station/media-assets", {

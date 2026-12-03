@@ -17,7 +17,7 @@ const userRow = {
   email: "person@example.com",
   phone_number: null,
   display_name: "Person",
-  ai_id: "123456789012",
+  ai_id_random: "1AbCdE234FgH",
   role: "user",
   admin_permissions: [],
   status: "active",

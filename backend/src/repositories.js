@@ -10,7 +10,7 @@ import { activeSessionFilter, createPlainToken, hashToken, sessionExpiryDate } f
 import { HttpError } from "./http-error.js";
 import { listWindowedMessagesForThreads } from "./chat-message-history.js";
 import { agentScopesMatchDeclaration } from "./ai-agent-access.js";
-import { createAiId } from "./ai-id.js";
+import { aiIdPattern, createLegacyAiId, insertUserWithAiId } from "./ai-id.js";
 import { createAvatarConfig } from "./avatar-service.js";
 import { buildAgentReadiness } from "./agent-readiness-service.js";
 import {
@@ -131,30 +131,30 @@ export async function createUserWithDefaults(
   const avatarText = displayInitial(nickname);
 
   await transaction(async (connection) => {
-    const aiId = await createAiId(connection, {
-      email: normalizedEmail,
-      phoneNumber: normalizedPhoneNumber,
+    const legacyAiId = await createLegacyAiId(connection);
+    const aiId = await insertUserWithAiId(async (candidate) => {
+      const [rows] = await connection.execute(
+        `INSERT INTO users
+          (id, email, phone_number, password_hash, display_name, ai_id, ai_id_random, role, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (ai_id_random) DO NOTHING
+        RETURNING id`,
+        [
+          userId,
+          normalizedEmail,
+          normalizedPhoneNumber,
+          passwordHash,
+          nickname,
+          legacyAiId,
+          candidate,
+          role,
+          status,
+        ],
+      );
+      return rows.length > 0;
     });
 
-    await connection.execute(
-      `INSERT INTO users
-        (id, email, phone_number, password_hash, display_name, ai_id, role, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        userId,
-        normalizedEmail,
-        normalizedPhoneNumber,
-        passwordHash,
-        nickname,
-        aiId,
-        role,
-        status,
-      ],
-    );
-
-    const avatarConfig = createAvatarConfig(
-      `${aiId}:${normalizedEmail}:${normalizedPhoneNumber || ""}`,
-    );
+    const avatarConfig = createAvatarConfig(aiId);
 
     await connection.execute(
       `INSERT INTO user_profiles
@@ -285,9 +285,8 @@ export async function adminSessionSummary(userId) {
 
 export function parseAiIdFromScanPayload(payload) {
   const value = String(payload || "").trim();
-  const match =
-    value.match(/miaoxun:\/\/ai\/(\d{12})/) || value.match(/^(\d{12})$/);
-  return match ? match[1] : "";
+  const match = value.match(/^miaoxun:\/\/ai\/([A-Za-z0-9]{12})(?:[?&][^#\s]+)?$/);
+  return match ? match[1] : aiIdPattern.test(value) ? value : "";
 }
 
 async function listOwnedAgents(userId, registeredAgents = []) {

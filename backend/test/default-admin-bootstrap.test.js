@@ -58,6 +58,7 @@ const createConnection = ({ users = [] } = {}) => {
           return [users];
         }
         if (sql.includes("nextval")) return [[{ value: "42" }]];
+        if (sql.includes("INSERT INTO users")) return [[{ id: params[0] }]];
         return [[]];
       },
     },
@@ -76,7 +77,8 @@ test("bootstrap creates administrator profile records with the default Butler", 
   );
   assert.ok(userInsert);
   assert.match(userInsert.params[3], /^pbkdf2\$/);
-  assert.match(userInsert.params[5], /^000042\d{6}$/);
+  assert.equal(userInsert.params[5], "000042000000");
+  assert.match(userInsert.params[6], /^[A-Za-z0-9]{12}$/);
   assert.ok(
     calls.some((call) => call.sql.includes("INSERT INTO user_profiles"))
   );

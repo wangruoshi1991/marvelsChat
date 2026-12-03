@@ -424,6 +424,7 @@ export async function listThreadsForUser(userId, onlineUserIds = [], threadIds =
     `SELECT
       t.*,
       peer_user.ai_id AS peer_ai_id,
+      peer_user.ai_id_random AS peer_ai_id_random,
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,
@@ -603,6 +604,7 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
     `SELECT
       t.*,
       peer_user.ai_id AS peer_ai_id,
+      peer_user.ai_id_random AS peer_ai_id_random,
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,

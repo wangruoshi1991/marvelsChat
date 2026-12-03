@@ -137,7 +137,7 @@ test('a scanner response returning after a session change cannot start a profile
 test('a valid identity code opens the profile with the server relationship state', async () => {
   const view = mountFlows();
   try {
-    const identity = 'miaoxun://ai/123456789012';
+    const identity = 'miaoxun://ai/1AbCdE234FgH?e=1234567890';
     const peer = {
       ...profile('peer'),
       relation: {

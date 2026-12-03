@@ -83,7 +83,7 @@ const sessionUserColumns = `
   u.email,
   u.phone_number,
   u.display_name,
-  u.ai_id,
+  u.ai_id_random,
   u.role,
   u.admin_permissions,
   u.presence_mode,
@@ -128,7 +128,7 @@ export async function getSessionUserFromToken(token, { requireAdminSession = fal
       email: user.email,
       phoneNumber: user.phone_number || null,
       displayName: user.display_name,
-      aiId: user.ai_id,
+      aiId: user.ai_id_random,
       role: user.role,
       adminPermissions: typeof user.admin_permissions === "string"
         ? JSON.parse(user.admin_permissions || "[]")

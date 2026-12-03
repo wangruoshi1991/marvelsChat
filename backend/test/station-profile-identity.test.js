@@ -135,7 +135,8 @@ test("admin profile audit failure aborts the same transaction", async () => {
 });
 
 const profileRow = {
-  ai_id: "10000042",
+  ai_id: "000001000042",
+  ai_id_random: "1AbCdE234FgH",
   user_id: "user-1", nickname: "林未", avatar_text: "林", bio: "独立设计师",
   headline: identity.headline, public_location: identity.publicLocation,
   experience_years: identity.experienceYears, languages: identity.languages,
@@ -195,7 +196,7 @@ test("relationship lists enforce AI ID and count privacy independently", () => {
     show_counts: true,
     show_collections: false,
   });
-  assert.equal(collectionsHidden.user.aiId, profileRow.ai_id);
+  assert.equal(collectionsHidden.user.aiId, profileRow.ai_id_random);
   assert.equal(collectionsHidden.profile.followersCount, profileRow.followers_count);
   assert.equal(collectionsHidden.profile.likesCount, profileRow.likes_count);
   assert.equal(collectionsHidden.profile.collectionsCount, 0);

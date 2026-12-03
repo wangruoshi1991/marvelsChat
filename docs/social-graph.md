@@ -30,7 +30,7 @@
 - iOS 和 Android 的相机取景铺满屏幕，全帧识别二维码。关闭按钮和提示避开系统安全区。关闭和 Android 系统返回结束本次扫码。相机权限被拒时可以从提示打开系统设置，授权后重新扫码。
 - 相机识别后自动关闭，客户端打开独立的全屏资料页，并等待 `/api/scan/resolve` 返回真实关系。iOS 从屏幕左边缘向右滑或点页面返回，Android 支持页面及系统返回。系统减少动态效果开启时，资料页直接切换。
 - 扫码只负责打开对方公开主页，不直接创建好友关系。
-- 客户端只接受 `miaoxun://ai/<12位AI ID>` 或裸 12 位 AI ID 作为主页扫码结果；其他二维码必须直接提示无效，不进入主页解析加载。
+- 客户端接受 `miaoxun://ai/<12 位字母数字 AI ID>` 或裸 12 位字母数字 AI ID。主页、用户搜索和扫码均使用新随机 ID。迁移前生成的旧码需要重新打开二维码，旧版客户端也需要更新扫码校验。
 - 过期、无效、无权限都要明确报错，不做静默跳转。
 
 公开参考包括微信客户端调起扫码流程，以及 Signal Android 的取景引导组件。妙讯将身份码识别与添加操作分为两步，并按全屏取景需求移除中央框。 [微信扫码 API](https://developers.weixin.qq.com/miniprogram/dev/api/device/scan/wx.scanCode.html) · [Signal Android 源码](https://github.com/signalapp/Signal-Android/blob/main/app/src/main/java/org/thoughtcrime/securesms/qr/QrCrosshair.kt)
