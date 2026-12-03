@@ -599,7 +599,7 @@ export const searchHistoryParamsSchema = z.object({
 });
 
 export const searchUsersSchema = z.object({
-  query: z.string().trim().min(1).max(120),
+  query: z.string().trim().min(2).max(120),
 });
 
 export const eventSchema = z.object({
