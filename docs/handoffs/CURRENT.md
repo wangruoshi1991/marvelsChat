@@ -4,6 +4,12 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-02 全项目分模块审查
+
+- 以 `main` `b17581e` 为基线，按 14 个模块只读审查，未改代码、未访问生产、未调用付费接口、未在真机运行。结果见[全项目审查](../reviews/2026-12-02-full-project-review.md)：高危 F8（生产仍是 75 份迁移的冻结包，`main` 92 份）和 F10（3D 对所有人开放、媒体检索预算在生产为空、漫画生图无上限，注册不需验证），中危 10 项，没有发现越权、账号接管、路径穿越或 SQL 注入。
+- PR #18–#20 已合并，集成分支 `codex/album-management-integration-20261202` 和两个交接文档分支已删除，本地与远端只剩 `main` 和 `archive/*`。上一节"删除已合并的集成分支"已完成。
+- 下一步：在后台填上媒体检索预算（运维操作）；按审查文档的处理顺序先做 F10 的 3D 全站上限、F12 搜索与 AI ID、F1、F2；F8 需单独授权；季度恢复演练在 2026-12-15 前完成。审查列出的生产 Nginx、AI ID 格式和备份定时任务需要只读核对。
+
 #### 2026-12-02 相册管理与原生导航集成
 
 - 以远端主线 `d18972d` 为基线，在本地 `codex/album-management-integration-20261202` 合并已保全的相册分支 `c411774`。保留原生导航与键盘控制器、双方 CI 用例和交接条目。改名、移图、追加标签及迁移 092–093 随集成分支保留，功能开关默认关闭。
@@ -15,7 +21,7 @@
 - 经用户确认，交接文档 PR #19（分支 `docs/handoff-pr18-merged-20261202`）以普通 merge commit 合入 `main`：合并前 PR head 为 `ffaa494`，状态 CLEAN、MERGEABLE，36 项检查全部通过，合并时锁定该 head；合并提交 `bef1cc2`，父提交为 `9d0474f` 与 `ffaa494`，时间 2026-12-02 11:08 UTC。本地 `main` 当时未被任何工作树检出，引用直接 fast-forward 到 `bef1cc2`，本地 `main`、`origin/main` 与 GitHub `main` 一致。`main` 上 `bef1cc2` 的 push CI（Repository Quality，run `46868195400`，11:08:18–11:26:53 UTC）首次运行通过，18 个 job 全部成功，含 Android debug compile（约 15 分钟）。
 - 删除前确认本地、`origin` 与 GitHub 上的 `docs/handoff-pr18-merged-20261202` 均指向 `ffaa494`，PR #19 已合并，分支没有 `main` 缺少的提交，也没有其他打开的 PR 使用该分支。本工作树切回 `main` 后，用 `git branch -d` 删除本地分支，用 `--force-with-lease` 删除远端分支；本地分支、`origin` 跟踪引用、`ls-remote` 和 GitHub API 均已查不到。主文件夹的 `d18972d` 与 iOS 发布准备目录的 `33de46e` 两个分离检出未动。本条记录在新分支 `docs/handoff-pr19-merged-20261202`（基于 `bef1cc2`）。
 - CI 等待参考：Repository Quality 的 Android debug compile 要等 `quality` job（约 3 分钟）完成后才开始，近 6 次成功运行用时 13–21 分钟，整轮约 20 分钟，job 超时为 30 分钟。等待 CI 时至少留 25–30 分钟。
-- 未部署、未上传 TestFlight、未调用付费服务。`main` 仍无分支保护，GitHub 不会拦截未经 CI 的合并。`ALBUM_CHANGES_ENABLED` 保持默认关闭，开启与生产迁移 092–093 需单独授权。Android 集成版本只构建未运行，真机与 TestFlight 未验。下一步：经确认后删除已合并的集成分支；仓库所有者为 `main` 开启分支保护并要求 CI 通过；相册对话管理发版前补 Android 运行与真机验收。
+- 未部署、未上传 TestFlight、未调用付费服务。`main` 仍无分支保护，GitHub 不会拦截未经 CI 的合并。`ALBUM_CHANGES_ENABLED` 保持默认关闭，开启与生产迁移 092–093 需单独授权。Android 集成版本只构建未运行，真机与 TestFlight 未验。集成分支已于同日删除（见上节）。下一步：仓库所有者为 `main` 开启分支保护并要求 CI 通过；相册对话管理发版前补 Android 运行与真机验收。
 
 #### 2026-12-02 P4 合入与工作树整理
 
