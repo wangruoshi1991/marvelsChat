@@ -126,8 +126,9 @@ export function createAvatar3dSessionService({
   revokeSession = revokeStoredSession,
   randomToken = () => crypto.randomBytes(32).toString("base64url"),
 } = {}) {
-  const createAvatarWebSession = async ({ identifier, password }) => {
+  const createAvatarWebSession = async ({ identifier, password }, { checkAccount = () => {} } = {}) => {
     const userRow = await findUser(identifier);
+    checkAccount(userRow?.id);
     const valid = userRow
       && userRow.status === "active"
       && await verifyPassword(password, userRow.password_hash);

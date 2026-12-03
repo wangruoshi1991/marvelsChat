@@ -13,6 +13,7 @@ import {
   requireAvatarCsrf,
   requireAvatarHttps,
 } from "../avatar-3d-session.js";
+import { authIpLimit, enforceAuthAccountLimit } from "../auth-attempt-limits.js";
 import { createRateLimitMiddleware } from "../rate-limit-service.js";
 import { createUsageEvent } from "../repositories.js";
 import { loginSchema } from "../schemas.js";
@@ -26,7 +27,8 @@ const loginLimit = createRateLimitMiddleware({
   keyGenerator: (req) => {
     const identifier = String(req.body?.identifier || req.body?.email || "")
       .trim()
-      .toLowerCase();
+      .toLowerCase()
+      .slice(0, 190);
     return `${req.ip || "anonymous"}:${identifier}`;
   },
 });
@@ -54,10 +56,13 @@ export function registerAvatar3dRoutes(app, {
   app.post(
     "/api/avatar-3d/session",
     requireHttps,
+    authIpLimit,
     loginLimit,
     asyncHandler(async (req, res) => {
       const body = loginSchema.parse(req.body);
-      const result = await sessionService.createAvatarWebSession(body);
+      const result = await sessionService.createAvatarWebSession(body, {
+        checkAccount: (userId) => enforceAuthAccountLimit(req, res, userId, body.identifier),
+      });
       setSessionCookies(res, result.cookies);
       noStore(res);
       res.json({ data: { user: result.user, csrfToken: result.csrfToken } });
