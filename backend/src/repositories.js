@@ -73,17 +73,22 @@ export async function findUserByPhoneNumber(phoneNumber) {
   return rows[0] || null;
 }
 
+async function findUserByLoginName(loginName) {
+  const rows = await query("SELECT * FROM users WHERE login_name = ? LIMIT 1", [
+    normalizeLoginName(loginName),
+  ]);
+  return rows[0] || null;
+}
+
 export async function findUserByLoginIdentifier(identifier) {
   const normalized = normalizeLoginName(identifier);
-  const phoneNumber = normalizePhoneNumber(identifier);
-  const rows = await query(
-    `SELECT *
-    FROM users
-    WHERE email = ? OR login_name = ? OR lower(display_name) = ? OR phone_number = ?
-    LIMIT 1`,
-    [normalized, normalized, normalized, phoneNumber],
-  );
-  return rows[0] || null;
+  if (!normalized) return null;
+  return (await findUserByEmail(normalized))
+    ?? (/^[0-9\s()+.-]+$/.test(normalized) && /[0-9]/.test(normalized)
+      ? await findUserByPhoneNumber(normalized)
+      : null)
+    ?? (await findUserByLoginName(normalized))
+    ?? await findUserByDisplayName(normalized);
 }
 
 export async function findUserByDisplayName(displayName, runQuery = query) {

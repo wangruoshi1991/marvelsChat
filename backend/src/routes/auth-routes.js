@@ -6,7 +6,6 @@ import {
   createUsageEvent,
   createUserWithDefaults,
   determineUserRole,
-  findUserByDisplayName,
   findUserByEmail,
   findUserByLoginIdentifier,
   findUserByPhoneNumber,
@@ -78,8 +77,8 @@ export function registerAuthRoutes(app, { authenticate, asyncHandler }) {
         const existed = await findUserByPhoneNumber(body.phoneNumber);
         if (existed) throw new HttpError(409, "Phone number already registered");
       }
-      const existedName = await findUserByDisplayName(body.displayName);
-      if (existedName) throw new HttpError(409, "Display name already registered");
+      const existedName = await findUserByLoginIdentifier(body.displayName);
+      if (existedName) throw new HttpError(409, "Display name already in use");
 
       const passwordHash = await hashPassword(body.password);
       const role = body.email ? await determineUserRole(body.email) : "user";

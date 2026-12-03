@@ -143,6 +143,8 @@ Agent 身份 -> registry/release/product publish -> /api/app/bootstrap agents.re
 后台管理 -> /api/admin/* -> PostgreSQL 账号/权限/Agent release/产品发布/任务与监控聚合
 ```
 
+登录按邮箱、手机号、登录名、昵称的顺序查询，使用第一个匹配的账号。公开注册要求昵称不能与已有账号的上述任何标识重名。
+
 数据库未配置、未迁移或连接失败时，后端返回明确错误。App 不展示原型账号、静态聊天、静态 Agent 或静态内容流作为真实数据；未登录时只进入登录/注册流程。
 
 启动页逐行显示「妙讯，与你一起成长的数字身份」，系统减动开启时显示静态文案。登录和注册页不展示未上线的忘记密码、短信或邮件验证说明；对应能力接入后再补真实入口，不在客户端放提前说明。App 不使用 `LogBox.ignoreLogs` 隐藏运行时 warning。3D 查看器源码位于 `avatar-web/src/app-viewer/`，构建产物内嵌到 `MiaoxunRN/src/assets/avatar-viewer/avatar-viewer.html`；仓库检查会验证两者一致，禁止手工维护两份实现。
