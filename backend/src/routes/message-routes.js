@@ -14,7 +14,7 @@ import {
   requestsAlbumChatDelivery,
   requestsAlbumChanges,
 } from "../ai-client-contract.js";
-import { createRateLimitMiddleware } from "../rate-limit-service.js";
+import { applyRateLimitResult, createInMemoryRateLimiter, createRateLimitMiddleware } from "../rate-limit-service.js";
 import { query, withTransaction } from "../db.js";
 import {
   assertAgentAvailable,
@@ -104,7 +104,8 @@ const batchDeleteBody = z.object({
 const recallBody = z.object({ mode: z.literal("moderation").optional() }).strict();
 
 const agentRuntimeFailureCode = "AGENT_RUNTIME_FAILED";
-const hour = 60 * 60 * 1000;
+const minute = 60 * 1000;
+const hour = 60 * minute;
 const staleAgentMessageMs = Math.max(
   2 * 60 * 1000,
   config.newApi.timeoutMs + 30 * 1000,
@@ -132,6 +133,25 @@ const agentMessageCreateLimit = createRateLimitMiddleware({
   windowMs: hour,
   message: "Agent 消息发送过于频繁，请稍后再试。",
 });
+const chatThreadSendLimiter = createInMemoryRateLimiter({ limit: 30, windowMs: minute });
+const chatUserSendLimiter = createInMemoryRateLimiter({ limit: 600, windowMs: hour });
+const chatSendLimitMessage = "聊天消息发送过于频繁，请稍后再试。";
+
+function enforceChatMessageCreateLimit(userId, threadId, res) {
+  const threadKey = `${userId}:${threadId}`;
+  const threadLimit = chatThreadSendLimiter.peek(threadKey);
+  if (!threadLimit.limited) {
+    const userLimit = chatUserSendLimiter.check(userId);
+    if (userLimit.limited) {
+      applyRateLimitResult(res, { action: "chat.message.send.user", message: chatSendLimitMessage, result: userLimit });
+    }
+  }
+  applyRateLimitResult(res, {
+    action: "chat.message.send.thread",
+    message: chatSendLimitMessage,
+    result: threadLimit.limited ? threadLimit : chatThreadSendLimiter.check(threadKey),
+  });
+}
 
 function enforceAgentMessageCreateLimit(req, res) {
   let nextError = null;
@@ -516,6 +536,7 @@ export function registerMessageRoutes(
       }
       const clientMessageId = body.clientMessageId || crypto.randomUUID();
       const requestFingerprint = messageRequestFingerprint(body);
+      const admitNewMessage = () => enforceChatMessageCreateLimit(req.user.id, thread.id, res);
       if (thread.kind === "group") {
         if (body.contextRefs.length || body.workspaceContext || body.clientContext || body.butlerContextReset !== undefined || body.agentContextReset !== undefined)
           throw new HttpError(400, "群聊消息不能包含 Agent 执行上下文。");
@@ -543,6 +564,7 @@ export function registerMessageRoutes(
           requestFingerprint,
           mentions: body.mentions,
           metadata: { ...replyMetadata, ...(attachments.length ? { attachments } : {}), ...(sticker ? {sticker} : {}) },
+          admitNewMessage,
         });
         if (!result.reused) {
           notifyMessageRevival(sendRealtimeToUser, req.user.id, result.message);
@@ -921,6 +943,7 @@ export function registerMessageRoutes(
             : {}),
         },
         clientMessageId,
+        ...(thread.kind === "direct" && !thread.agentId ? { admitNewMessage } : {}),
       });
       if (!userInsert.created) return replay(userInsert.message);
       const userMessage = userInsert.message;

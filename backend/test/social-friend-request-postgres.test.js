@@ -61,6 +61,11 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
   if (winner.status === "accepted") {
     await assert.rejects(createFriendRequest({ requesterUserId: requesterId, targetUserId: otherId, message: "retry" }), { status: 409 });
   } else {
+    await assert.rejects(
+      createFriendRequest({ requesterUserId: requesterId, targetUserId: otherId, message: "retry" }),
+      error => error.status === 429 && error.details.code === "FRIEND_REQUEST_COOLDOWN" && error.details.retryAfterSeconds > 0,
+    );
+    await query("UPDATE social_requests SET responded_at = statement_timestamp() - INTERVAL '25 hours' WHERE id = ?", [rejected.id]);
     const reactivated = await createFriendRequest({ requesterUserId: requesterId, targetUserId: otherId, message: "retry" });
     const [requestRow] = await query("SELECT id,status,message FROM social_requests WHERE id=?", [reactivated.id]);
     assert.deepEqual(requestRow, { id: reactivated.id, status: "pending", message: "retry" });
@@ -90,4 +95,42 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
   else assert.equal(acceptedDuplicate[1].reason.status, 409);
   const pending = await query("SELECT id FROM social_requests WHERE requester_user_id=? AND target_user_id=? AND status='pending'", [requesterId, racedTarget]);
   assert.deepEqual(pending, []);
+});
+
+test("friend request quota serializes different targets and preserves pending retries", {
+  skip: !enabled && "RUN_SOCIAL_FRIEND_REQUEST_POSTGRES=1 requires a loopback *_migration_test database",
+}, async t => {
+  const database = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1"].includes(database.hostname));
+  assert.match(database.pathname, /_migration_test$/);
+  const ids = Array.from({ length: 22 }, () => randomUUID());
+  const [requesterUserId, ...targets] = ids;
+  t.after(async () => {
+    await query("DELETE FROM users WHERE id = ANY(?::bpchar[])", [ids]);
+    await closeDatabase();
+  });
+  await query(`INSERT INTO users (id, email, password_hash, display_name, ai_id)
+    SELECT id, id || '@quota.example.invalid', 'test', id, (931000000000 + ordinal)::text
+    FROM unnest(?::text[]) WITH ORDINALITY AS people(id, ordinal)`, [ids]);
+
+  const outcomes = await Promise.allSettled(targets.map(targetUserId => (
+    createFriendRequest({ requesterUserId, targetUserId })
+  )));
+  assert.equal(outcomes.filter(result => result.status === "fulfilled").length, 20);
+  const blocked = outcomes.findIndex(result => result.status === "rejected");
+  assert.equal(outcomes[blocked].reason.status, 429);
+  assert.equal(outcomes[blocked].reason.details.code, "RATE_LIMITED");
+  assert.ok(outcomes[blocked].reason.details.retryAfterSeconds > 0);
+
+  const replayIndex = outcomes.findIndex(result => result.status === "fulfilled");
+  const original = outcomes[replayIndex].value;
+  const repeated = await createFriendRequest({ requesterUserId, targetUserId: targets[replayIndex] });
+  assert.deepEqual(repeated, { id: original.id, status: "pending" });
+  await cancelFriendRequest({ requestId: original.id, requesterUserId });
+  await assert.rejects(createFriendRequest({ requesterUserId, targetUserId: targets[replayIndex] }), { status: 429 });
+
+  await query("UPDATE social_requests SET created_at = statement_timestamp() - INTERVAL '25 hours' WHERE id = ?", [original.id]);
+  const admitted = await createFriendRequest({ requesterUserId, targetUserId: targets[blocked] });
+  assert.equal(admitted.status, "pending");
+  assert.ok(admitted.notification);
 });

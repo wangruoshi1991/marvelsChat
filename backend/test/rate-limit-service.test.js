@@ -39,6 +39,21 @@ test("rate limiter keeps the anonymous bucket bounded", () => {
   assert.equal(limiter.check("").limited, true);
 });
 
+test("checking a limit without consuming does not create or spend a bucket", () => {
+  let now = 1_000;
+  const limiter = createInMemoryRateLimiter({ limit: 1, windowMs: 1_000, now: () => now });
+
+  assert.equal(limiter.peek("first").remaining, 1);
+  assert.equal(limiter.size(), 0);
+  assert.equal(limiter.check("first").limited, false);
+  assert.equal(limiter.peek("first").limited, true);
+
+  now = 2_001;
+  assert.equal(limiter.peek("first").remaining, 1);
+  assert.equal(limiter.check("first").limited, false);
+  assert.equal(limiter.check("first").limited, true);
+});
+
 test("rate limiter evicts expired and oldest buckets at the configured bound", () => {
   let now = 5_000;
   const limiter = createInMemoryRateLimiter({

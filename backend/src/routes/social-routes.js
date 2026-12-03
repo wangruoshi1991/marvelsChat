@@ -92,6 +92,11 @@ export function registerSocialRoutes(
         requesterUserId: req.user.id,
         targetUserId: target.id,
         message: body.message,
+      }).catch((error) => {
+        if (error.status === 429) {
+          res.set("Retry-After", String(error.details.retryAfterSeconds));
+        }
+        throw error;
       });
       if (request.notification) {
         sendNotificationChanged(target.id, "friend.request", request.notification);

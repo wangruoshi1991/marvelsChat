@@ -40,18 +40,20 @@ export function createInMemoryRateLimiter({
     if (oldestKey !== undefined) buckets.delete(oldestKey);
   };
 
-  const check = (rawKey) => {
+  const evaluate = (rawKey, consume) => {
     const key = String(rawKey || defaultKey);
     const currentTime = now();
     let bucket = buckets.get(key);
 
     if (!bucket || currentTime >= bucket.resetAt) {
-      if (!bucket) makeRoom(currentTime);
       bucket = {
         count: 0,
         resetAt: currentTime + safeWindowMs,
       };
-      buckets.set(key, bucket);
+      if (consume) {
+        if (!buckets.has(key)) makeRoom(currentTime);
+        buckets.set(key, bucket);
+      }
     }
 
     if (bucket.count >= safeLimit) {
@@ -67,7 +69,7 @@ export function createInMemoryRateLimiter({
       };
     }
 
-    bucket.count += 1;
+    if (consume) bucket.count += 1;
     return {
       limited: false,
       limit: safeLimit,
@@ -78,10 +80,30 @@ export function createInMemoryRateLimiter({
   };
 
   return {
-    check,
+    check: (key) => evaluate(key, true),
+    peek: (key) => evaluate(key, false),
     reset: () => buckets.clear(),
     size: () => buckets.size,
   };
+}
+
+export function applyRateLimitResult(res, { action, message, result }) {
+  res.set("X-RateLimit-Limit", String(result.limit));
+  res.set("X-RateLimit-Remaining", String(result.remaining));
+  res.set("X-RateLimit-Reset", String(Math.ceil(result.resetAt / 1000)));
+
+  if (result.limited) {
+    res.set("Retry-After", String(result.retryAfterSeconds));
+    const error = new HttpError(429, message, {
+      code: "RATE_LIMITED",
+      action,
+      limit: result.limit,
+      retryAfterSeconds: result.retryAfterSeconds,
+      resetAt: new Date(result.resetAt).toISOString(),
+    });
+    error.publicCode = "RATE_LIMITED";
+    throw error;
+  }
 }
 
 export function createRateLimitMiddleware({
@@ -97,24 +119,12 @@ export function createRateLimitMiddleware({
   return (req, res, next) => {
     const subject = keyGenerator(req) || defaultKey;
     const result = limiter.check(`${actionName}:${subject}`);
-    res.set("X-RateLimit-Limit", String(result.limit));
-    res.set("X-RateLimit-Remaining", String(result.remaining));
-    res.set("X-RateLimit-Reset", String(Math.ceil(result.resetAt / 1000)));
-
-    if (!result.limited) {
-      next();
+    try {
+      applyRateLimitResult(res, { action: actionName, message, result });
+    } catch (error) {
+      next(error);
       return;
     }
-
-    res.set("Retry-After", String(result.retryAfterSeconds));
-    const error = new HttpError(429, message, {
-      code: "RATE_LIMITED",
-      action: actionName,
-      limit: result.limit,
-      retryAfterSeconds: result.retryAfterSeconds,
-      resetAt: new Date(result.resetAt).toISOString(),
-    });
-    error.publicCode = "RATE_LIMITED";
-    next(error);
+    next();
   };
 }
