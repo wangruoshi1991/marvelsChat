@@ -24,3 +24,34 @@ test("registers persistent search history routes", () => {
   assert.ok(routes.includes("DELETE /api/search/history"));
   assert.ok(routes.includes("DELETE /api/search/history/:historyId"));
 });
+
+test("search and scan have independent authenticated user quotas", () => {
+  const routes = new Map();
+  const authenticate = (_req, _res, next) => next();
+  const app = {};
+  for (const method of ["get", "post", "patch", "delete"]) {
+    app[method] = (path, ...handlers) => routes.set(path, handlers);
+  }
+  registerAppRoutes(app, { authenticate, asyncHandler: (handler) => handler });
+
+  const check = (path, userId) => {
+    const [auth, limiter] = routes.get(path);
+    assert.equal(auth, authenticate);
+    const headers = {};
+    let result;
+    limiter({ user: { id: userId }, ip: "127.0.0.1" }, {
+      set: (name, value) => { headers[name] = value; },
+    }, (error) => { result = error; });
+    return { headers, result };
+  };
+
+  for (const [path, limit] of [["/api/search/users", 20], ["/api/scan/resolve", 10]]) {
+    for (let attempt = 0; attempt < limit; attempt += 1) {
+      assert.equal(check(path, "first").result, undefined);
+    }
+    const blocked = check(path, "first");
+    assert.equal(blocked.result.status, 429);
+    assert.ok(Number(blocked.headers["Retry-After"]) > 0);
+    assert.equal(check(path, "second").result, undefined);
+  }
+});
