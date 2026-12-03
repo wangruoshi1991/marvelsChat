@@ -15,7 +15,7 @@ import { createRealtimeGateway } from "../src/realtime-gateway.js";
 import { registerAppRoutes } from "../src/routes/app-routes.js";
 import { registerChatAttachmentRoutes } from "../src/routes/chat-attachment-routes.js";
 import { registerGroupChatRoutes } from "../src/routes/group-chat-routes.js";
-import { registerMessageRoutes } from "../src/routes/message-routes.js";
+import { registerMessageRoutes, resetChatMessageSendLimitsForTests } from "../src/routes/message-routes.js";
 import { registerSocialRoutes } from "../src/routes/social-routes.js";
 
 const enabled = process.env.RUN_CHAT_MESSAGE_BATCH_DELETE_POSTGRES === "1";
@@ -124,6 +124,8 @@ test("deleting chat history applies only to the authenticated account's copy", {
   }
 
   const send = async (user, threadId, content, attachmentIds = []) => {
+    // Windowing cases replay bursts larger than the per-thread send limit.
+    resetChatMessageSendLimitsForTests();
     const { messages } = await request(threadMessages(threadId), {
       user, status: 201, body: { clientMessageId: randomUUID(), content, attachmentIds },
     });
