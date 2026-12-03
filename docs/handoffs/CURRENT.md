@@ -4,6 +4,12 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-03 全项目审查修复合并与迁移预检
+
+- 按用户确认在 `admin-lifecycle-release` 工作树将 `codex/review-fixes-20261203` 合入本地 `main`。合并提交 `ef30036`，父提交为 `64b3d32` 和 `db69949`。合并后的源码树与 `db69949` 一致。整仓检查退出 0，Backend 1,186 项通过、533 项环境门控跳过，RN 164 套、2,035 项通过。 [整仓检查](/tmp/miaoxun-review-merge.4hUEr3SP/check-repository.log)
+- 迁移预检使用仅监听本地 Unix socket 的 PostgreSQL 18.4，基线应用至 093，按旧注册序列上限生成 `users`、`auth_sessions`、`social_requests` 各 999,999 行。094、095、096 分别耗时 0.045、2.128、55.678 秒，096 含回填及提交。迁移后 `ai_id_random` 空值和格式异常均为 0，抽查 3 行全部通过。历史会话全部为 `app`，好友申请新增索引均有效。重跑新增 0，账本 95 份。 [迁移预检](/tmp/miaoxun-review-merge.4hUEr3SP/migration-preflight.log)
+- 验证采用合成数据和本机资源，生产实际行数及执行环境未核验。L1、L2 留待后续。下一步待用户明确授权后推送，生产迁移、切换和真机扫码仍按各自范围验收。
+
 #### 2026-12-03 全项目审查修复
 
 - 从 `64b3d32` 建立独立分支 `codex/review-fixes-20261203`，验证范围为本地源码、隔离 PostgreSQL 和独立 iPhone 17 模拟器。
