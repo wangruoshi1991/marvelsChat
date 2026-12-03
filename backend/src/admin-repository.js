@@ -32,7 +32,7 @@ export async function adminOverview() {
       query("SELECT COUNT(*) AS total FROM usage_events WHERE created_at >= CURRENT_DATE"),
       query("SELECT COUNT(*) AS total FROM agent_runs WHERE created_at >= CURRENT_DATE"),
       query(
-        `SELECT id, login_name, email, phone_number, display_name, ai_id, role, admin_permissions, status, created_at, last_login_at
+        `SELECT id, login_name, email, phone_number, display_name, ai_id_random, role, admin_permissions, status, created_at, last_login_at
         FROM users
         ORDER BY created_at DESC
         LIMIT 6`,

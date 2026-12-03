@@ -6,6 +6,7 @@ import { config } from "../config.js";
 import { chatImageAIAvailable } from "../agent-runtime.js";
 import { checkDatabase } from "../db.js";
 import { HttpError } from "../http-error.js";
+import { createRateLimitMiddleware } from "../rate-limit-service.js";
 import { chatHistoryMode, listWindowedMessagesForThreads } from "../chat-message-history.js";
 import { openChatSyncCursor, readChatSyncPage } from "../chat-sync-repository.js";
 import {
@@ -91,6 +92,17 @@ export function registerAppRoutes(
     getChatVoiceCalls = () => undefined,
   },
 ) {
+  const searchUserLimit = createRateLimitMiddleware({
+    action: "search.users",
+    limit: 20,
+    windowMs: 60_000,
+  });
+  const scanResolveLimit = createRateLimitMiddleware({
+    action: "scan.resolve",
+    limit: 10,
+    windowMs: 60_000,
+  });
+
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
@@ -417,6 +429,7 @@ export function registerAppRoutes(
   app.post(
     "/api/scan/resolve",
     authenticate,
+    scanResolveLimit,
     asyncHandler(async (req, res) => {
       const { payload } = scanPayloadSchema.parse(req.body);
       const aiId = parseAiIdFromScanPayload(payload);
@@ -533,6 +546,7 @@ export function registerAppRoutes(
   app.get(
     "/api/search/users",
     authenticate,
+    searchUserLimit,
     asyncHandler(async (req, res) => {
       const { query } = searchUsersSchema.parse(req.query);
       res.json({

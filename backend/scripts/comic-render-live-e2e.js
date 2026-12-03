@@ -187,7 +187,7 @@ export async function runComicRenderLiveE2E({ configFile, outputDir }) {
       if (healthy) break; await pause(100);
     }
     if (!healthy) throw failure('COMIC_E2E_RUNTIME_NOT_READY');
-    admin = await request('/api/auth/login', { method: 'POST', body: { identifier: login, password } });
+    admin = await request('/api/auth/login', { method: 'POST', body: { identifier: login, password, audience: 'admin' } });
     const token = admin.session.token;
     let code;
     for (let attempt = 0; attempt < 45; attempt++) {

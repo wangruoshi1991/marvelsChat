@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiIdPattern } from "./ai-id.js";
 import { messageContextReferencesSchema } from "./ai-context.js";
 import { workspaceContextSchema } from "./workspace-discussion-contract.js";
 import {
@@ -553,7 +554,7 @@ export const scanPayloadSchema = z.object({
 });
 
 export const aiIdSchema = z.object({
-  aiId: z.string().trim().regex(/^\d{12}$/),
+  aiId: z.string().trim().regex(aiIdPattern),
 });
 
 export const friendRequestSchema = z.object({
@@ -599,7 +600,7 @@ export const searchHistoryParamsSchema = z.object({
 });
 
 export const searchUsersSchema = z.object({
-  query: z.string().trim().min(1).max(120),
+  query: z.string().trim().min(2).max(120),
 });
 
 export const eventSchema = z.object({

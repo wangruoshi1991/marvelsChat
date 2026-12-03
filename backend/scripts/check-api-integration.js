@@ -159,6 +159,20 @@ try {
   assert.equal((await request("/api/health")).ok, true);
   const owner = await register(`auditOwner${suffix}`);
   const peer = await register(`auditPeer${suffix}`);
+  assert.match(owner.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
+  assert.match(peer.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
+  assert.notEqual(owner.user.aiId, peer.user.aiId);
+  const [ownerIds] = (await queryTestDatabase("SELECT ai_id, ai_id_random FROM users WHERE id = $1", [owner.user.id])).rows;
+  assert.equal(ownerIds.ai_id_random, owner.user.aiId);
+  assert.match(ownerIds.ai_id, /^\d{6}000000$/);
+  assert.notEqual(ownerIds.ai_id, owner.user.aiId);
+  const search = await request(`/api/search/users?query=${owner.user.aiId}`, { token: peer.session.token });
+  assert.ok(search.some(item => item.user.id === owner.user.id && item.user.aiId === owner.user.aiId));
+  await request(`/api/profiles/ai/${ownerIds.ai_id}`, { token: peer.session.token, status: 404 });
+  await request("/api/scan/resolve", {
+    method: "POST", token: peer.session.token, status: 404,
+    body: { payload: `miaoxun://ai/${ownerIds.ai_id}` },
+  });
   const ownerToken = owner.session.token;
   const peerToken = peer.session.token;
   const asset = await request("/api/station/media-assets", {
@@ -227,28 +241,60 @@ try {
   }
   await request("/api/me/profile", { method: "PATCH", token: ownerToken, body: { ...profileInput, ...identity } });
 
-  const adminProfileRoute = `/api/admin/users/${owner.user.id}/profile`;
+  const adminUserRoute = `/api/admin/users/${owner.user.id}`;
+  const adminProfileRoute = `${adminUserRoute}/profile`;
   const adminInput = {
     nickname: profileInput.nickname, bio: profileInput.bio,
     community: profileInput.community, activityArea: profileInput.activityArea,
   };
   await request(adminProfileRoute, { method: "PATCH", body: adminInput, status: 401 });
-  await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: adminInput, status: 403 });
+  await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: adminInput, status: 401 });
   await queryTestDatabase("UPDATE users SET role = 'admin', admin_permissions = $1::jsonb WHERE id = $2", [JSON.stringify(["users:read"]), peer.user.id]);
-  assertIdentity((await request(`/api/admin/users/${owner.user.id}`, { token: peerToken })).profile, identity);
-  await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: adminInput, status: 403 });
+  await request(adminUserRoute, { token: peerToken, status: 401 });
+  await request(adminUserRoute.replace("/api/admin", "/API/ADMIN"), { token: peerToken, status: 401 });
+  await request(`/api/admin/agent-avatar-assets/${owner.user.id}/${"0".repeat(64)}.webp`, { token: peerToken, status: 401 });
+
+  const signInAsAdmin = () => request("/api/auth/login", {
+    method: "POST", body: { identifier: peer.user.email, password, audience: "admin" },
+  });
+  const { session: adminSession } = await signInAsAdmin();
+  const adminToken = adminSession.token;
+  const adminTokenHash = crypto.createHash("sha256").update(adminToken).digest("hex");
+  const readAdminSession = async () => (await queryTestDatabase(
+    `SELECT audience, expires_at, created_at, last_used_at FROM auth_sessions WHERE token_hash = $1`, [adminTokenHash],
+  )).rows[0];
+  const storedAdminSession = await readAdminSession();
+  assert.equal(storedAdminSession.audience, "admin");
+  assert.equal(storedAdminSession.expires_at.toISOString(), adminSession.expiresAt);
+  assert.ok(Math.abs(storedAdminSession.expires_at - storedAdminSession.created_at - 8 * 60 * 60 * 1000) < 10_000);
+  await request("/api/me", { token: adminToken });
+  assert.deepEqual((await readAdminSession()).last_used_at, storedAdminSession.last_used_at);
+  assertIdentity((await request(adminUserRoute, { token: adminToken })).profile, identity);
+  assert.ok((await readAdminSession()).last_used_at >= storedAdminSession.created_at);
+  await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: adminInput, status: 403 });
   await queryTestDatabase("UPDATE users SET admin_permissions = $1::jsonb WHERE id = $2", [JSON.stringify(["users:read", "users:write"]), peer.user.id]);
   const adminIdentity = { ...identity, headline: "独立产品设计师", experienceYears: 8, languages: ["zh", "ja"] };
-  const adminSaved = await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: { ...adminInput, ...adminIdentity } });
+  const adminSaved = await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: { ...adminInput, ...adminIdentity } });
   assertIdentity(adminSaved.profile, adminIdentity);
   assert.equal(adminSaved.profile.avatarText, profileInput.avatarText);
   assertIdentity((await request("/api/app/bootstrap", { token: ownerToken })).profile, adminIdentity);
-  const adminOmitted = await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: adminInput });
+  const adminOmitted = await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: adminInput });
   assertIdentity(adminOmitted.profile, adminIdentity);
-  const adminCleared = await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: { ...adminInput, ...emptyIdentity } });
+  const adminCleared = await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: { ...adminInput, ...emptyIdentity } });
   assertIdentity(adminCleared.profile, emptyIdentity);
-  await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: { ...adminInput, headLine: "unknown" }, status: 400 });
-  await request(adminProfileRoute, { method: "PATCH", token: peerToken, body: { ...adminInput, ...identity } });
+  await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: { ...adminInput, headLine: "unknown" }, status: 400 });
+  await request(adminProfileRoute, { method: "PATCH", token: adminToken, body: { ...adminInput, ...identity } });
+
+  await queryTestDatabase("UPDATE auth_sessions SET last_used_at = NOW() - INTERVAL '2 hours' WHERE token_hash = $1", [adminTokenHash]);
+  await request(adminUserRoute, { token: adminToken, status: 401 });
+  await request("/api/me", { token: adminToken, status: 401 });
+  const absoluteSession = (await signInAsAdmin()).session;
+  const absoluteTokenHash = crypto.createHash("sha256").update(absoluteSession.token).digest("hex");
+  await queryTestDatabase("UPDATE auth_sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1", [absoluteTokenHash]);
+  await request(adminUserRoute, { token: absoluteSession.token, status: 401 });
+  const logoutSession = (await signInAsAdmin()).session;
+  await request("/api/auth/logout", { method: "POST", token: logoutSession.token });
+  await request(adminUserRoute, { token: logoutSession.token, status: 401 });
 
   const diary = await request("/api/station/diary", {
     method: "POST", status: 201, token: ownerToken,

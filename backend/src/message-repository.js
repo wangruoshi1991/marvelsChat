@@ -247,8 +247,8 @@ export async function mirrorDirectMessageToPeer({ thread, senderUser, content, m
   });
 }
 
-export async function getMessageByClientId({ userId, threadId, clientMessageId, source }) {
-  const rows = await query(
+export async function getMessageByClientId({ userId, threadId, clientMessageId, source }, runQuery = query) {
+  const rows = await runQuery(
     `SELECT m.*, CASE WHEN ${ordinaryHistoryThreadSql}
       THEN ${historyTimestampSql("m.created_at")} END AS timeline_created_at
     FROM chat_messages m
@@ -271,7 +271,7 @@ export async function addMessageToThreadOnce(options) {
   const existing = await getMessageByClientId(lookup);
   if (existing) return { message: existing, created: false };
   try {
-    return { message: await addMessageToThread(options), created: true };
+    return await addMessageToThread(options);
   } catch (error) {
     if (error?.code !== '23505') throw error;
     const raced = await getMessageByClientId(lookup);
@@ -424,6 +424,7 @@ export async function listThreadsForUser(userId, onlineUserIds = [], threadIds =
     `SELECT
       t.*,
       peer_user.ai_id AS peer_ai_id,
+      peer_user.ai_id_random AS peer_ai_id_random,
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,
@@ -603,6 +604,7 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
     `SELECT
       t.*,
       peer_user.ai_id AS peer_ai_id,
+      peer_user.ai_id_random AS peer_ai_id_random,
       peer_user.presence_mode AS peer_presence_mode,
       (peer_user.id = ANY(?::text[])) AS peer_is_connected,
       peer_profile.avatar_config AS peer_avatar_config,
@@ -705,6 +707,7 @@ async function addMessageToThread({
   metadata = {},
   clientMessageId = crypto.randomUUID(),
   countUnread,
+  admitNewMessage,
 }) {
   const messageId = crypto.randomUUID();
   const shouldIncreaseUnread = countUnread ?? senderType !== "user";
@@ -716,6 +719,14 @@ async function addMessageToThread({
     );
     if (!threads.length) throw new HttpError(404, "Thread not found");
     await lockDirectConversation(connection, userId, threads[0].peer_user_id);
+    if (admitNewMessage) {
+      const existing = await getMessageByClientId(
+        { userId, threadId, clientMessageId, source: metadata.source },
+        connection.query,
+      );
+      if (existing) return { message: existing, created: false };
+      admitNewMessage();
+    }
     let resolvedMetadata =
       threads[0].peer_user_id && senderType === "user"
         ? { ...metadata, senderUserId: metadata.senderUserId || userId }
@@ -773,8 +784,11 @@ async function addMessageToThread({
         shouldIncreaseUnread ? delivery.unread_delivered : null, delivery.history_revision, delivery.preferences_revision],
     );
     return {
-      ...mapMessage(row),
-      ...(delivery.revived ? { threadManagementState: mapThreadState(delivery) } : {}),
+      message: {
+        ...mapMessage(row),
+        ...(delivery.revived ? { threadManagementState: mapThreadState(delivery) } : {}),
+      },
+      created: true,
     };
   });
 }

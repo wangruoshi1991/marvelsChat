@@ -112,6 +112,16 @@ WITH checks(check_name, passed) AS (
       FROM users
       WHERE id = '00000000-0000-4000-8000-000000000003'
     )),
+    ('random AI IDs are populated, valid and distinct', (
+      SELECT count(DISTINCT ai_id_random) = count(*) AND bool_and(ai_id_random ~ '^[A-Za-z][A-Za-z0-9]{11}$')
+      FROM users
+    )),
+    ('AI ID uniqueness and format are enforced', (
+      SELECT count(*) = 2
+      FROM pg_constraint
+      WHERE conrelid = 'users'::regclass
+        AND conname IN ('users_ai_id_random_key', 'chk_users_ai_id_random_format')
+    )),
     ('presence mode check constraint exists', EXISTS (
       SELECT 1
       FROM pg_constraint

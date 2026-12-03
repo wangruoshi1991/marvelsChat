@@ -23,6 +23,47 @@ function lockFriendPair(connection, userId, otherUserId) {
   return connection.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [`friend-request:${pair}`]);
 }
 
+const friendRequestDailyLimit = 20;
+
+async function enforceFriendRequestQuota(connection, requesterUserId, targetUserId) {
+  const [recentRejection] = await connection.query(
+    `SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (
+       responded_at + INTERVAL '24 hours' - statement_timestamp()
+     ))))::int AS retry_after_seconds
+     FROM social_requests
+     WHERE requester_user_id = ? AND target_user_id = ?
+       AND request_type = 'friend' AND status = 'rejected'
+       AND responded_at > statement_timestamp() - INTERVAL '24 hours'
+     ORDER BY responded_at DESC LIMIT 1`,
+    [requesterUserId, targetUserId],
+  );
+  if (recentRejection) {
+    throw new HttpError(429, "好友申请被拒后，请等待 24 小时再重试。", {
+      code: "FRIEND_REQUEST_COOLDOWN",
+      retryAfterSeconds: recentRejection.retry_after_seconds,
+    });
+  }
+
+  const [dailyLimit] = await connection.query(
+    `SELECT GREATEST(1, CEIL(EXTRACT(EPOCH FROM (
+       created_at + INTERVAL '24 hours' - statement_timestamp()
+     ))))::int AS retry_after_seconds
+     FROM social_requests
+     WHERE requester_user_id = ? AND request_type = 'friend'
+       AND created_at > statement_timestamp() - INTERVAL '24 hours'
+     ORDER BY created_at DESC LIMIT 1 OFFSET ?`,
+    [requesterUserId, friendRequestDailyLimit - 1],
+  );
+  if (dailyLimit) {
+    throw new HttpError(429, "好友申请已达到每日上限，请稍后再试。", {
+      code: "RATE_LIMITED",
+      action: "social.friend_request.create",
+      limit: friendRequestDailyLimit,
+      retryAfterSeconds: dailyLimit.retry_after_seconds,
+    });
+  }
+}
+
 async function refreshSocialCounts(connection, userId) {
   await connection.execute(
     `UPDATE user_profiles
@@ -111,19 +152,28 @@ export async function createFriendRequest({ requesterUserId, targetUserId, messa
 
   const requester = await getRawUserById(requesterUserId);
   return withTransaction(async connection => {
+    await connection.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [`friend-request-sender:${requesterUserId}`]);
     await lockFriendPair(connection, requesterUserId, targetUserId);
     const [friend] = await connection.query(`SELECT id FROM social_relationships
       WHERE follower_user_id=? AND followed_user_id=? AND relation_type='friend' AND status='active' LIMIT 1`,
     [requesterUserId,targetUserId]);
     if (friend) throw new HttpError(409, "Already friends");
+    const [pending] = await connection.query(
+      `UPDATE social_requests SET message = ?
+       WHERE requester_user_id = ? AND target_user_id = ? AND request_type = 'friend' AND status = 'pending'
+       RETURNING id, status`,
+      [message, requesterUserId, targetUserId],
+    );
+    if (pending) return pending;
+
+    await enforceFriendRequestQuota(connection, requesterUserId, targetUserId);
     const [row] = await connection.query(`INSERT INTO social_requests
-      (id, requester_user_id, target_user_id, request_type, status, message)
-      VALUES (?, ?, ?, 'friend', 'pending', ?)
-      ON CONFLICT (requester_user_id, target_user_id, request_type) WHERE status = 'pending'
-      DO UPDATE SET message=EXCLUDED.message RETURNING id,status,(xmax = 0) AS created`,
-    [crypto.randomUUID(),requesterUserId,targetUserId,message]);
+      (id, requester_user_id, target_user_id, request_type, status, message, created_at, updated_at)
+      VALUES (?, ?, ?, 'friend', 'pending', ?, statement_timestamp(), statement_timestamp())
+      RETURNING id, status`,
+    [crypto.randomUUID(), requesterUserId, targetUserId, message]);
     if (!row) throw new HttpError(500, "Could not create friend request");
-    const notification = row.created ? await createNotification({
+    const notification = await createNotification({
       userId: targetUserId,
       actorUserId: requesterUserId,
       actorName: requester?.display_name || "",
@@ -131,7 +181,7 @@ export async function createFriendRequest({ requesterUserId, targetUserId, messa
       targetType: "friend_request",
       targetId: row.id,
       payload: { requesterUserId },
-    }, connection.query) : null;
+    }, connection.query);
     return { id: row.id, status: row.status, ...(notification ? { notification } : {}) };
   });
 }
@@ -191,7 +241,11 @@ export async function acceptFriendRequest({ requestId, targetUserId }) {
 
 export async function rejectFriendRequest({ requestId, targetUserId }) {
   return withTransaction(async connection => {
-    const [request] = await connection.query(`UPDATE social_requests SET status='rejected',responded_at=CURRENT_TIMESTAMP
+    const [pending] = await connection.query(`SELECT requester_user_id FROM social_requests
+      WHERE id=? AND target_user_id=? AND request_type='friend' AND status='pending'`, [requestId, targetUserId]);
+    if (!pending) throw new HttpError(409, "Friend request has already changed", { code: "FRIEND_REQUEST_STATE_CHANGED" });
+    await lockFriendPair(connection, pending.requester_user_id, targetUserId);
+    const [request] = await connection.query(`UPDATE social_requests SET status='rejected',responded_at=statement_timestamp()
       WHERE id=? AND target_user_id=? AND request_type='friend' AND status='pending' RETURNING id,requester_user_id`,
     [requestId,targetUserId]);
     if (!request) throw new HttpError(409, "Friend request has already changed", { code: "FRIEND_REQUEST_STATE_CHANGED" });
@@ -202,6 +256,10 @@ export async function rejectFriendRequest({ requestId, targetUserId }) {
 
 export async function cancelFriendRequest({ requestId, requesterUserId }) {
   return withTransaction(async connection => {
+    const [pending] = await connection.query(`SELECT target_user_id FROM social_requests
+      WHERE id=? AND requester_user_id=? AND request_type='friend' AND status='pending'`, [requestId, requesterUserId]);
+    if (!pending) throw new HttpError(409, "Friend request has already changed", { code: "FRIEND_REQUEST_STATE_CHANGED" });
+    await lockFriendPair(connection, requesterUserId, pending.target_user_id);
     const [request] = await connection.query(`UPDATE social_requests SET status='cancelled',responded_at=CURRENT_TIMESTAMP
       WHERE id=? AND requester_user_id=? AND request_type='friend' AND status='pending' RETURNING id,target_user_id`,
     [requestId,requesterUserId]);
@@ -226,6 +284,7 @@ export async function listRelationshipProfiles(userId, type = "friends", limit =
       u.id AS user_id,
       u.display_name,
       u.ai_id,
+      u.ai_id_random,
       u.presence_mode,
       (u.id = ANY(?::text[])) AS is_connected,
       p.nickname,

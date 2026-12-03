@@ -6,11 +6,11 @@ import {
   isCompleteAgentIdentity,
 } from "../../shared/agent-catalog.js";
 import { getAgent } from "../../agents/registry.js";
-import { createPlainToken, hashToken, sessionExpiryDate } from "./auth.js";
+import { activeSessionFilter, createPlainToken, hashToken, sessionExpiryDate } from "./auth.js";
 import { HttpError } from "./http-error.js";
 import { listWindowedMessagesForThreads } from "./chat-message-history.js";
 import { agentScopesMatchDeclaration } from "./ai-agent-access.js";
-import { createAiId } from "./ai-id.js";
+import { aiIdPattern, createLegacyAiId, insertUserWithAiId } from "./ai-id.js";
 import { createAvatarConfig } from "./avatar-service.js";
 import { buildAgentReadiness } from "./agent-readiness-service.js";
 import {
@@ -73,17 +73,22 @@ export async function findUserByPhoneNumber(phoneNumber) {
   return rows[0] || null;
 }
 
+async function findUserByLoginName(loginName) {
+  const rows = await query("SELECT * FROM users WHERE login_name = ? LIMIT 1", [
+    normalizeLoginName(loginName),
+  ]);
+  return rows[0] || null;
+}
+
 export async function findUserByLoginIdentifier(identifier) {
   const normalized = normalizeLoginName(identifier);
-  const phoneNumber = normalizePhoneNumber(identifier);
-  const rows = await query(
-    `SELECT *
-    FROM users
-    WHERE email = ? OR login_name = ? OR lower(display_name) = ? OR phone_number = ?
-    LIMIT 1`,
-    [normalized, normalized, normalized, phoneNumber],
-  );
-  return rows[0] || null;
+  if (!normalized) return null;
+  return (await findUserByEmail(normalized))
+    ?? (/^[0-9\s()+.-]+$/.test(normalized) && /[0-9]/.test(normalized)
+      ? await findUserByPhoneNumber(normalized)
+      : null)
+    ?? (await findUserByLoginName(normalized))
+    ?? await findUserByDisplayName(normalized);
 }
 
 export async function findUserByDisplayName(displayName, runQuery = query) {
@@ -126,30 +131,30 @@ export async function createUserWithDefaults(
   const avatarText = displayInitial(nickname);
 
   await transaction(async (connection) => {
-    const aiId = await createAiId(connection, {
-      email: normalizedEmail,
-      phoneNumber: normalizedPhoneNumber,
+    const legacyAiId = await createLegacyAiId(connection);
+    const aiId = await insertUserWithAiId(async (candidate) => {
+      const [rows] = await connection.execute(
+        `INSERT INTO users
+          (id, email, phone_number, password_hash, display_name, ai_id, ai_id_random, role, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT (ai_id_random) DO NOTHING
+        RETURNING id`,
+        [
+          userId,
+          normalizedEmail,
+          normalizedPhoneNumber,
+          passwordHash,
+          nickname,
+          legacyAiId,
+          candidate,
+          role,
+          status,
+        ],
+      );
+      return rows.length > 0;
     });
 
-    await connection.execute(
-      `INSERT INTO users
-        (id, email, phone_number, password_hash, display_name, ai_id, role, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        userId,
-        normalizedEmail,
-        normalizedPhoneNumber,
-        passwordHash,
-        nickname,
-        aiId,
-        role,
-        status,
-      ],
-    );
-
-    const avatarConfig = createAvatarConfig(
-      `${aiId}:${normalizedEmail}:${normalizedPhoneNumber || ""}`,
-    );
+    const avatarConfig = createAvatarConfig(aiId);
 
     await connection.execute(
       `INSERT INTO user_profiles
@@ -208,10 +213,10 @@ export async function createManagedUserWithAudit({
   return readUser(userId);
 }
 
-export async function createSessionForUser(userId, { verifiedPasswordHash, audience } = {}) {
+export async function createSessionForUser(userId, { verifiedPasswordHash, audience = "app" } = {}) {
   const token = createPlainToken();
   const sessionId = crypto.randomUUID();
-  const expiresAt = sessionExpiryDate();
+  const expiresAt = sessionExpiryDate(audience);
 
   await withTransaction(async ({ query: runQuery }) => {
     const [user] = await runQuery(
@@ -224,9 +229,9 @@ export async function createSessionForUser(userId, { verifiedPasswordHash, audie
       throw new HttpError(403, "此账号没有后台访问权限。");
     }
     await runQuery(
-      `INSERT INTO auth_sessions (id, user_id, token_hash, expires_at)
-      VALUES (?, ?, ?, ?)`,
-      [sessionId, userId, hashToken(token), expiresAt],
+      `INSERT INTO auth_sessions (id, user_id, token_hash, expires_at, audience)
+      VALUES (?, ?, ?, ?, ?)`,
+      [sessionId, userId, hashToken(token), expiresAt, audience],
     );
   });
 
@@ -264,9 +269,9 @@ export async function adminSessionSummary(userId) {
   const rows = await query(
     `SELECT
       COUNT(*) AS total,
-      SUM(CASE WHEN revoked_at IS NULL AND expires_at > CURRENT_TIMESTAMP THEN 1 ELSE 0 END) AS active,
-      SUM(CASE WHEN revoked_at IS NOT NULL THEN 1 ELSE 0 END) AS revoked
-    FROM auth_sessions
+      COUNT(*) FILTER (WHERE ${activeSessionFilter}) AS active,
+      COUNT(*) FILTER (WHERE s.revoked_at IS NOT NULL) AS revoked
+    FROM auth_sessions s
     WHERE user_id = ?`,
     [userId],
   );
@@ -280,9 +285,8 @@ export async function adminSessionSummary(userId) {
 
 export function parseAiIdFromScanPayload(payload) {
   const value = String(payload || "").trim();
-  const match =
-    value.match(/miaoxun:\/\/ai\/(\d{12})/) || value.match(/^(\d{12})$/);
-  return match ? match[1] : "";
+  const match = value.match(/^miaoxun:\/\/ai\/([A-Za-z0-9]{12})(?:[?&][^#\s]+)?$/);
+  return match ? match[1] : aiIdPattern.test(value) ? value : "";
 }
 
 async function listOwnedAgents(userId, registeredAgents = []) {

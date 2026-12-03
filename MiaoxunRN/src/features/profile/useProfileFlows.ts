@@ -7,7 +7,7 @@ import { appErrorText, textFor } from '../../shared/i18n';
 import { Language } from '../session/useMiaoxunSession';
 
 const miaoxunScanPayloadPattern =
-  /^(miaoxun:\/\/ai\/\d{12}(?:[?&][^#\s]+)?|\d{12})$/;
+  /^(miaoxun:\/\/ai\/[A-Za-z0-9]{12}(?:[?&][^#\s]+)?|[A-Za-z0-9]{12})$/;
 
 type ProfileFlowsOptions = {
   sessionOwner: string;

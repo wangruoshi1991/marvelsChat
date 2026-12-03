@@ -102,11 +102,11 @@ async function insertExtraGroupUsers(ids) {
   await query(`INSERT INTO user_profiles(user_id,nickname,avatar_text)
     SELECT unnest(?::text[]), 'Group cap fixture', '群'`, [ids]);
 }
-async function makeExtraGroupUsersFriends(ids) {
+async function makeExtraGroupUsersFriends(ids, person = owner) {
   await query(`INSERT INTO social_relationships(id,follower_user_id,followed_user_id,relation_type,status)
     SELECT gen_random_uuid(), ?::text, id, 'friend', 'active' FROM unnest(?::text[]) AS peers(id)
     UNION ALL SELECT gen_random_uuid(), id, ?::text, 'friend', 'active' FROM unnest(?::text[]) AS peers(id)`,
-  [owner.id, ids, owner.id, ids]);
+  [person.id, ids, person.id, ids]);
 }
 const send = (group, person, body) => request(`/api/threads/${group.threads.get(person.id)}/messages`, { person, body: { content: "隔离测试群消息", clientMessageId: crypto.randomUUID(), ...body } });
 const forward = (source, targetThreadId, { person = owner, clientMessageId = crypto.randomUUID() } = {}) =>
@@ -157,9 +157,10 @@ before(async () => {
   assert.match(database.pathname, /_migration_test$/);
   assert.match((await query("SELECT current_database() AS name"))[0].name, /_migration_test$/);
   for (const [index, person] of people.entries()) {
-    person.aiId = String(crypto.randomInt(100000000000, 999999999999));
-    await query("INSERT INTO users(id,email,password_hash,display_name,ai_id) VALUES (?,?,'test-only',?,?)",
-      [person.id, `${person.id}@example.invalid`, `Group fixture ${index}`, person.aiId]);
+    const legacyAiId = String(crypto.randomInt(100000000000, 999999999999));
+    const [saved] = await query("INSERT INTO users(id,email,password_hash,display_name,ai_id) VALUES (?,?,'test-only',?,?) RETURNING ai_id_random",
+      [person.id, `${person.id}@example.invalid`, `Group fixture ${index}`, legacyAiId]);
+    person.aiId = saved.ai_id_random;
     await query("INSERT INTO user_profiles(user_id,nickname,avatar_text) VALUES (?,?,'群')", [person.id, `Group fixture ${index}`]);
     await query("INSERT INTO auth_sessions(id,user_id,token_hash,expires_at) VALUES (?,?,?,CURRENT_TIMESTAMP + INTERVAL '1 hour')", [crypto.randomUUID(), person.id, hashToken(person.token)]);
   }
@@ -1875,7 +1876,8 @@ integration("unread group mention counts survive the history window and follow t
   const secondMention = expectGroupStatus(await send(group, owner, mention), 201).messages[0];
   const [secondCopy] = (await readGroupMessages(group, first)).filter(item => item.clientMessageId === secondMention.clientMessageId);
   for (let index = 0; index < 41; index += 1) {
-    expectGroupStatus(await send(group, owner, { content: `窗口内普通消息 ${index}` }), 201);
+    const sender = index % 2 === 0 ? owner : second;
+    expectGroupStatus(await send(group, sender, { content: `窗口内普通消息 ${index}` }), 201);
   }
 
   const bootstrap = expectGroupStatus(await request("/api/app/bootstrap?history=windowed", { person: first }), 200);
@@ -2168,7 +2170,8 @@ integration("older group pins respect history windows, local removal and group r
   const ownerCopy = await groupCopy(group, owner, original);
   const firstCopy = await groupCopy(group, first, original);
   for (let index = 0; index < 41; index += 1) {
-    expectGroupStatus(await send(group, owner, { content: `窗口内消息 ${index + 1}` }), 201);
+    const sender = index % 2 === 0 ? owner : second;
+    expectGroupStatus(await send(group, sender, { content: `窗口内消息 ${index + 1}` }), 201);
   }
   realtime = [];
   groupPinState(await putGroupPin(group, owner, ownerCopy.id, 0), 1);
@@ -2756,4 +2759,56 @@ integration("incremental group sync picks up an implicit unmute after a prolonge
   assert.equal(thread.groupRole, "owner");
   assert.equal(thread.groupManagementRevision, transferred.revision);
   assert.equal(thread.groupMutedUntil, null);
+});
+
+integration("ordinary sends cap each conversation and preserve concurrent retries at the limit", async () => {
+  const group = await createManagedGroup();
+  await friendDirection(owner, outsider);
+  await friendDirection(outsider, owner);
+  const { thread: direct } = await ensureFriendThreadForUser(owner.id, outsider.id);
+
+  for (const threadId of [group.threads.get(owner.id), direct.id]) {
+    const path = `/api/threads/${threadId}/messages`;
+    const sendMessage = body => request(path, { body });
+    for (let count = 0; count < 29; count += 1) {
+      expectGroupStatus(await sendMessage({ content: `Before the limit ${count}`, clientMessageId: crypto.randomUUID() }), 201);
+    }
+    const lastMessage = { content: "Last admitted message", clientMessageId: crypto.randomUUID() };
+    const simultaneous = await Promise.all([sendMessage(lastMessage), sendMessage(lastMessage)]);
+    assert.deepEqual(simultaneous.map(result => result.status).sort(), [200, 201]);
+    assert.equal(simultaneous[0].data.messages[0].id, simultaneous[1].data.messages[0].id);
+    const denied = await sendMessage({ content: "Blocked message", clientMessageId: crypto.randomUUID() });
+    expectGroupStatus(denied, 429, "RATE_LIMITED");
+    assert.equal(denied.error.details.limit, 30);
+    const retry = expectGroupStatus(await sendMessage(lastMessage), 200);
+    assert.equal(retry.messages[0].id, simultaneous[0].data.messages[0].id);
+  }
+});
+
+integration("ordinary sends share the hourly quota across conversations", async t => {
+  const peers = Array.from({ length: 21 }, () => crypto.randomUUID());
+  t.after(() => query("DELETE FROM users WHERE id = ANY(?::bpchar[])", [peers]));
+  await insertExtraGroupUsers(peers);
+  await makeExtraGroupUsersFriends(peers, otherApplicant);
+
+  const sendTo = async (peerId) => {
+    const { thread } = await ensureFriendThreadForUser(otherApplicant.id, peerId);
+    return (content) => request(`/api/threads/${thread.id}/messages`, {
+      person: otherApplicant,
+      body: { content, clientMessageId: crypto.randomUUID() },
+    });
+  };
+  for (const peerId of peers.slice(0, 20)) {
+    const sendMessage = await sendTo(peerId);
+    for (let message = 0; message < 30; message += 1) {
+      expectGroupStatus(await sendMessage(`Hourly quota message ${message}`), 201);
+    }
+  }
+
+  const sendAfterQuota = await sendTo(peers[20]);
+  const denied = await sendAfterQuota("New conversation above the hourly quota");
+  expectGroupStatus(denied, 429, "RATE_LIMITED");
+  assert.equal(denied.error.details.action, "chat.message.send.user");
+  assert.equal(denied.error.details.limit, 600);
+  assert.ok(denied.error.details.retryAfterSeconds > 0);
 });

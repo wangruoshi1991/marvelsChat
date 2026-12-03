@@ -83,7 +83,7 @@ async function readGroupDetails(runQuery, userId, groupId) {
         'name', COALESCE(m.group_nickname, NULLIF(p.nickname, ''), u.display_name),
         'nickname', m.group_nickname,
         'profileName', COALESCE(NULLIF(p.nickname, ''), u.display_name),
-        'aiId', CASE WHEN m.user_id = requester.user_id OR v.show_ai_id IS NOT FALSE THEN u.ai_id ELSE '' END,
+        'aiId', CASE WHEN m.user_id = requester.user_id OR v.show_ai_id IS NOT FALSE THEN u.ai_id_random ELSE '' END,
         'mentionable', u.status = 'active',
         'avatarText', COALESCE(NULLIF(p.avatar_text, ''), left(u.display_name, 1)),
         'role', CASE WHEN g.owner_user_id = m.user_id THEN 'owner' ELSE m.role END
@@ -311,7 +311,7 @@ function validateGroupMentions(mentions, content, senderUserId, members, canMent
 }
 
 /** All member copies commit together. Sender identity is never the local thread owner. */
-export async function sendGroupMessage({ userId, threadId, content, clientMessageId, requestFingerprint, mentions = [], metadata = {} }) {
+export async function sendGroupMessage({ userId, threadId, content, clientMessageId, requestFingerprint, mentions = [], metadata = {}, admitNewMessage }) {
   return withTransaction(async connection => {
     const [thread] = await connection.query("SELECT group_id FROM chat_threads WHERE id = ? AND user_id = ? AND kind = 'group'", [threadId, userId]);
     if (!thread?.group_id) throw new HttpError(404, "群聊不存在。");
@@ -331,6 +331,7 @@ export async function sendGroupMessage({ userId, threadId, content, clientMessag
     assertGroupMemberCanSend(sender);
     const canMentionAll = group.owner_user_id === userId || sender.role === "admin";
     const mentionedUsers = validateGroupMentions(mentions, content, userId, members, canMentionAll);
+    admitNewMessage?.();
     await lockGroupRecipientThreads(connection, members);
     const deliveries = [];
     let message;

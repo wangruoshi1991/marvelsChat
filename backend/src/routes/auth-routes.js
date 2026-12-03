@@ -1,4 +1,5 @@
 import { hashPassword, verifyPassword } from "../auth.js";
+import { authIpLimit, enforceAuthAccountLimit } from "../auth-attempt-limits.js";
 import { HttpError } from "../http-error.js";
 import { withTransaction } from "../db.js";
 import {
@@ -6,7 +7,6 @@ import {
   createUsageEvent,
   createUserWithDefaults,
   determineUserRole,
-  findUserByDisplayName,
   findUserByEmail,
   findUserByLoginIdentifier,
   findUserByPhoneNumber,
@@ -51,9 +51,11 @@ export async function verifyLoginCredentials(
   {
     findUser = findUserByLoginIdentifier,
     verify = verifyPassword,
+    checkAccount = () => {},
   } = {},
 ) {
   const user = await findUser(identifier);
+  checkAccount(user?.id);
   const valid = await verify(
     password,
     user?.password_hash || dummyPasswordHash,
@@ -68,6 +70,7 @@ export async function verifyLoginCredentials(
 export function registerAuthRoutes(app, { authenticate, asyncHandler }) {
   app.post(
     "/api/auth/register",
+    authIpLimit,
     registerLimit,
     asyncHandler(async (req, res) => {
       const body = registerSchema.parse(req.body);
@@ -78,8 +81,8 @@ export function registerAuthRoutes(app, { authenticate, asyncHandler }) {
         const existed = await findUserByPhoneNumber(body.phoneNumber);
         if (existed) throw new HttpError(409, "Phone number already registered");
       }
-      const existedName = await findUserByDisplayName(body.displayName);
-      if (existedName) throw new HttpError(409, "Display name already registered");
+      const existedName = await findUserByLoginIdentifier(body.displayName);
+      if (existedName) throw new HttpError(409, "Display name already in use");
 
       const passwordHash = await hashPassword(body.password);
       const role = body.email ? await determineUserRole(body.email) : "user";
@@ -107,10 +110,13 @@ export function registerAuthRoutes(app, { authenticate, asyncHandler }) {
 
   app.post(
     "/api/auth/login",
+    authIpLimit,
     loginLimit,
     asyncHandler(async (req, res) => {
       const body = loginSchema.parse(req.body);
-      const userRow = await verifyLoginCredentials(body);
+      const userRow = await verifyLoginCredentials(body, {
+        checkAccount: (userId) => enforceAuthAccountLimit(req, res, userId, body.identifier),
+      });
       const session = await createSessionForUser(userRow.id, {
         verifiedPasswordHash: userRow.password_hash,
         audience: body.audience,

@@ -75,6 +75,7 @@ test("new accounts receive the default Butler grant and conversation in the acco
         await work({
           execute: async (sql, params = []) => {
             calls.push({ sql, params });
+            if (sql.includes("INSERT INTO users")) return [[{ id: params[0] }]];
             if (sql.includes("FROM agent_catalog")) return [[butlerCatalogRow]];
             if (sql.includes("SELECT id FROM users WHERE id = ? FOR UPDATE"))
               return [[{ id: params[0] }]];
@@ -89,6 +90,7 @@ test("new accounts receive the default Butler grant and conversation in the acco
   assert.match(account.id, /^[0-9a-f-]{36}$/);
   const user = calls.find((call) => call.sql.includes("INSERT INTO users"));
   assert.equal(user.params[0], account.id);
+  assert.match(user.params[6], /^[A-Za-z][A-Za-z0-9]{11}$/);
   assert.ok(
     calls.some((call) => call.sql.includes("INSERT INTO user_profiles"))
   );
@@ -129,7 +131,8 @@ test("a failed account transaction never returns a partially created account", a
       {
         transaction: async (work) =>
           work({
-            execute: async (sql) => {
+            execute: async (sql, params) => {
+              if (sql.includes("INSERT INTO users")) return [[{ id: params[0] }]];
               if (sql.includes("nextval")) return [[{ value: "51" }]];
               if (sql.includes("INSERT INTO user_profiles"))
                 throw new Error("profile write rejected");
@@ -162,6 +165,7 @@ test("a failed default Butler welcome write rolls back the new account transacti
           work({
             execute: async (sql, params = []) => {
               calls.push({ sql, params });
+              if (sql.includes("INSERT INTO users")) return [[{ id: params[0] }]];
               if (sql.includes("FROM agent_catalog")) return [[butlerCatalogRow]];
               if (sql.includes("SELECT id FROM users WHERE id = ? FOR UPDATE"))
                 return [[{ id: params[0] }]];

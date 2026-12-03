@@ -103,7 +103,7 @@ POSTGRES_CONNECTION_LIMIT=10
 - `schema_migrations`：已执行迁移文件、SHA-256 校验和与执行时间。
 - `user_profiles`：小站资料。昵称、头像文字、`avatar_config`、简介、社区、活动区域、`miao_points`、关注/粉丝/收藏计数保存在这里；关注和粉丝计数由社交关系写入后刷新。`avatar_config` 只接受 v2 字段，迁移 `025_avatar_config_v2.sql` 会将旧 `palette` 映射到 `accent`，并从资料和穿搭快照中移除旧 `palette`、`shape` 键。
 - `ui_preference_previews`：迁移 `055_ui_preference_previews.sql` 引入的本人预览记录。它只保存服务端验证后的补丁、`before_preferences` 确认前快照和合并快照，10分钟后不可确认；确认、重置、过期和 `undone_at` 都有明确状态，不能跨账号读取或重放。最终 UI 偏好位于 `user_profiles.station_config.uiPreferences`，通过专用 UI 偏好服务写入，不由通用站点配置 PATCH 绕过合同。
-- `auth_sessions`：登录 token 的哈希值、过期时间和最近使用时间。
+- `auth_sessions`：登录 token 的哈希值、过期时间、最近使用时间和会话 audience。迁移 `094_auth_session_audience.sql` 将已有会话归为 `app`，后台登录签发 `admin` 会话。
 - `user_agents`：用户已启用的 Agent 和明确授权范围。迁移 `026_agent_granted_scopes.sql` 是历史数据调整；2026-10-14工作区的启用/执行合同要求范围集合与当前注册声明完整一致，除下述默认管家040约定外，旧不完整授权必须移除后重新添加，不自动补权或通过新迁移批量扩权。任务仍保留自己的最小范围与原授权快照。
 - `agent_catalog`：迁移 `044_agent_catalog.sql` 引入的 Agent 展示投影，保留已部署执行器的目录元数据，不是独立上架入口。当前可发现性由 `agent_releases`、`products`/`product_versions` 和用户 `entitlements` 的发布链路决定；后台只能通过已审核、合同哈希一致的 release 创建或发布产品版本，不能直接 PATCH 目录绕过 release。展示名称、描述、标准化 identity 和颜色必须来自同一份发布合同；产品暂停或 release 失效时，既有 entitlement 保留历史但会标记不可用，新推荐与新授权被拒绝。
 - `user_agents.alias_source`：迁移 `045_agent_alias_source.sql` 标记 Agent 别名来自系统目录还是用户自定义。后台修改目录展示名时只迁移仍等于旧系统名的别名，不覆盖用户自定义名称。
@@ -199,7 +199,7 @@ DEFAULT_ADMIN_PASSWORD=<至少 16 位的非占位强密码>
 
 - API 不使用客户端静态数组作为业务数据 fallback。
 - PostgreSQL 未配置、未迁移或连接失败时，后端返回明确错误。
-- AI ID 为注册时生成的 12 位纯数字标识，生成后不随手机号、邮箱、其他账号删除或重复迁移而改变。迁移只为非 12 位旧标识分配新值，并确保 `users_ai_id_seq` 不低于现有 AI ID 的最大前 6 位。前 6 位来自该顺序号；手机号注册时后 6 位取手机号后六位；邮箱注册时后 6 位取规范化邮箱的 SHA-256 摘要并转换为 6 位数字，不直接暴露邮箱字符。
+- API 的 `aiId` 来自 `users.ai_id_random`。迁移 096 为现有用户分配独立生成的 12 位随机字母数字标识，首字符为字母，并以唯一约束保护。此后注册和新增后台账号也使用随机值。旧 `users.ai_id` 的已有值保留，仅供历史数据和旧版后端使用。应用 096 后再启用读取 `ai_id_random` 的后端。迁移回填期间持有 `users` 表锁。
 - `agent_runs.token_total` 等字段只有接入真实模型供应商并返回用量后才写入；未配置 provider 时记录为 `not-configured`，不伪造 token。
 - 后台启用/停用、角色调整、重置密码等管理动作会写入 `usage_events`。
 

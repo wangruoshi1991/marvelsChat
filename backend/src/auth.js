@@ -47,13 +47,15 @@ export async function verifyPassword(password, storedHash) {
 
 export const hashToken = (token) => crypto.createHash("sha256").update(token).digest("hex");
 
-export const activeRealtimeSessionFilter = "s.revoked_at IS NULL AND s.expires_at > statement_timestamp()";
+export const activeSessionFilter = `s.revoked_at IS NULL
+  AND s.expires_at > statement_timestamp()
+  AND (s.audience = 'app' OR COALESCE(s.last_used_at, s.created_at) > statement_timestamp() - INTERVAL '2 hours')`;
 
 export async function getActiveRealtimeSessionIds(sessionIds) {
   if (!sessionIds.length) return new Set();
   const rows = await query(
     `SELECT s.id FROM auth_sessions s JOIN users u ON u.id = s.user_id
-     WHERE s.id = ANY(?::bpchar[]) AND ${activeRealtimeSessionFilter} AND u.status = 'active'`,
+     WHERE s.id = ANY(?::bpchar[]) AND ${activeSessionFilter} AND u.status = 'active'`,
     [sessionIds],
   );
   return new Set(rows.map(row => row.id));
@@ -63,46 +65,59 @@ export function createPlainToken() {
   return crypto.randomBytes(32).toString("base64url");
 }
 
-export function sessionExpiryDate() {
+export function sessionExpiryDate(audience) {
+  if (audience === "admin") {
+    return new Date(Date.now() + config.auth.adminSessionTtlHours * 60 * 60 * 1000);
+  }
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + config.auth.sessionTtlDays);
   return expiresAt;
 }
 
-export async function getSessionUserFromToken(token) {
+const sessionUserColumns = `
+  s.id AS session_id,
+  s.expires_at,
+  s.audience,
+  u.id,
+  u.login_name,
+  u.email,
+  u.phone_number,
+  u.display_name,
+  u.ai_id_random,
+  u.role,
+  u.admin_permissions,
+  u.presence_mode,
+  u.created_at`;
+
+export async function getSessionUserFromToken(token, { requireAdminSession = false } = {}) {
   const plainToken = String(token || "").trim();
   if (!plainToken) throw new HttpError(401, "Authentication required");
 
-  const rows = await query(
-    `SELECT
-      s.id AS session_id,
-      s.expires_at,
-      u.id,
-      u.login_name,
-      u.email,
-      u.phone_number,
-      u.display_name,
-      u.ai_id,
-      u.role,
-      u.admin_permissions,
-      u.status,
-      u.presence_mode,
-      u.created_at
-    FROM auth_sessions s
-    JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ?
-      AND s.revoked_at IS NULL
-      AND s.expires_at > CURRENT_TIMESTAMP
-    LIMIT 1`,
-    [hashToken(plainToken)],
-  );
+  const tokenHash = hashToken(plainToken);
+  const [user] = requireAdminSession
+    ? await query(
+      `UPDATE auth_sessions s
+       SET last_used_at = GREATEST(s.last_used_at, statement_timestamp())
+       FROM users u
+       WHERE u.id = s.user_id AND u.status = 'active'
+         AND s.token_hash = ? AND s.audience = 'admin' AND ${activeSessionFilter}
+       RETURNING ${sessionUserColumns}`,
+      [tokenHash],
+    )
+    : await query(
+      `SELECT ${sessionUserColumns}
+       FROM auth_sessions s JOIN users u ON u.id = s.user_id
+       WHERE u.status = 'active' AND s.token_hash = ? AND ${activeSessionFilter}`,
+      [tokenHash],
+    );
+  if (!user) throw new HttpError(401, "Invalid session");
 
-  const user = rows[0];
-  if (!user || user.status !== "active") throw new HttpError(401, "Invalid session");
-
-  await query("UPDATE auth_sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", [
-    user.session_id,
-  ]);
+  // Shared endpoints can validate an admin session without extending its idle deadline.
+  if (user.audience === "app") {
+    await query("UPDATE auth_sessions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?", [
+      user.session_id,
+    ]);
+  }
 
   return {
     sessionId: user.session_id,
@@ -113,7 +128,7 @@ export async function getSessionUserFromToken(token) {
       email: user.email,
       phoneNumber: user.phone_number || null,
       displayName: user.display_name,
-      aiId: user.ai_id,
+      aiId: user.ai_id_random,
       role: user.role,
       adminPermissions: typeof user.admin_permissions === "string"
         ? JSON.parse(user.admin_permissions || "[]")
@@ -130,7 +145,8 @@ export async function authenticate(req, _res, next) {
   try {
     const header = req.get("authorization") || "";
     const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-    const session = await getSessionUserFromToken(token);
+    const requireAdminSession = /^\/api\/admin(?:\/|$)/i.test(req.path);
+    const session = await getSessionUserFromToken(token, { requireAdminSession });
     req.user = session.user;
     req.sessionId = session.sessionId;
     next();

@@ -1,4 +1,4 @@
-import { activeRealtimeSessionFilter } from "./auth.js";
+import { activeSessionFilter } from "./auth.js";
 import { query } from "./db.js";
 import { activeGroupMemberMute } from "./group-member-mute.js";
 
@@ -13,7 +13,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
           SELECT 1 FROM auth_sessions s
           JOIN users u ON u.id = s.user_id AND u.status = 'active'
           WHERE s.id = request.session_id AND s.user_id = request.user_id
-            AND ${activeRealtimeSessionFilter}
+            AND ${activeSessionFilter}
         )
       ) AS active
       FROM request
@@ -54,7 +54,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
     )
     SELECT source.active AS source_active, audience.*,
       ARRAY(SELECT s.id FROM auth_sessions s WHERE s.user_id = audience.user_id
-        AND ${activeRealtimeSessionFilter}) AS session_ids
+        AND ${activeSessionFilter}) AS session_ids
     FROM source LEFT JOIN audience ON true
   `, [userId, sourceSessionId, clearing, threadId]);
 

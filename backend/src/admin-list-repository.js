@@ -1,3 +1,4 @@
+import { activeSessionFilter } from "./auth.js";
 import { query } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { mapAgentRun, parseJson, publicUser, toIso } from "./repository-mappers.js";
@@ -7,12 +8,12 @@ import { mapProduct } from "./product-catalog-repository.js";
 const configurations = {
   users: {
     from: "users u",
-    select: `u.id, u.login_name, u.email, u.phone_number, u.display_name, u.ai_id, u.role, u.admin_permissions, u.status, u.created_at, u.last_login_at,
+    select: `u.id, u.login_name, u.email, u.phone_number, u.display_name, u.ai_id_random, u.role, u.admin_permissions, u.status, u.created_at, u.last_login_at,
       (SELECT COUNT(*) FROM chat_threads t WHERE t.user_id = u.id) AS thread_count,
       (SELECT COUNT(*) FROM chat_messages m WHERE m.user_id = u.id) AS message_count,
-      (SELECT COUNT(*) FROM auth_sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > CURRENT_TIMESTAMP) AS active_session_count,
+      (SELECT COUNT(*) FROM auth_sessions s WHERE s.user_id = u.id AND ${activeSessionFilter}) AS active_session_count,
       (SELECT COUNT(*) FROM user_agents a WHERE a.user_id = u.id AND a.enabled = TRUE) AS agent_count`,
-    search: ["u.id::text", "u.login_name", "u.email", "u.phone_number", "u.display_name", "u.ai_id"],
+    search: ["u.id::text", "u.login_name", "u.email", "u.phone_number", "u.display_name", "u.ai_id_random"],
     filters: { status: "u.status", role: "u.role" },
     sorts: { createdAt: "u.created_at", lastLoginAt: "u.last_login_at", displayName: "u.display_name", email: "u.email", status: "u.status", role: "u.role" },
     defaultSort: "createdAt", tie: "u.id",

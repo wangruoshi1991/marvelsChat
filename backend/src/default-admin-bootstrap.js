@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { createAiId } from "./ai-id.js";
+import { createLegacyAiId, insertUserWithAiId } from "./ai-id.js";
 import { hashPassword } from "./auth.js";
 import { ensureInitialDefaultButlerPublication } from "./default-butler-publication.js";
 import { ensureDefaultButlerAccess } from "./repositories.js";
@@ -95,25 +95,27 @@ export async function bootstrapDefaultAdmin(connection, defaultAdmin, { initiali
 
   const userId = crypto.randomUUID();
   const passwordHash = await hashPassword(defaultAdmin.password);
-  const aiId = await createAiId(connection, {
-    email: defaultAdmin.email,
-    phoneNumber: null,
+  const legacyAiId = await createLegacyAiId(connection);
+  await insertUserWithAiId(async (candidate) => {
+    const [inserted] = await connection.execute(
+      `INSERT INTO users
+        (id, login_name, email, password_hash, display_name, ai_id, ai_id_random, role, admin_permissions, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', ?::jsonb, 'active')
+      ON CONFLICT (ai_id_random) DO NOTHING
+      RETURNING id`,
+      [
+        userId,
+        defaultAdmin.loginName,
+        defaultAdmin.email,
+        passwordHash,
+        defaultAdmin.displayName,
+        legacyAiId,
+        candidate,
+        adminPermissions,
+      ],
+    );
+    return inserted.length > 0;
   });
-
-  await connection.execute(
-    `INSERT INTO users
-      (id, login_name, email, password_hash, display_name, ai_id, role, admin_permissions, status)
-    VALUES (?, ?, ?, ?, ?, ?, 'admin', ?::jsonb, 'active')`,
-    [
-      userId,
-      defaultAdmin.loginName,
-      defaultAdmin.email,
-      passwordHash,
-      defaultAdmin.displayName,
-      aiId,
-      adminPermissions,
-    ],
-  );
   await ensureAdminProfile(connection, {
     userId,
     displayName: defaultAdmin.displayName,

@@ -51,7 +51,7 @@ export const publicUser = (row) => ({
   email: row.email,
   phoneNumber: row.phone_number || null,
   displayName: row.display_name,
-  aiId: row.ai_id,
+  aiId: row.ai_id_random,
   role: row.role,
   adminPermissions: parseJson(row.admin_permissions, []),
   status: row.status,
@@ -354,7 +354,7 @@ export const mapThread = (row) => ({
     groupAnnouncementVersion: Number(row.group_announcement_version),
     groupAnnouncementUnread: row.group_announcement_unread === true,
   }),
-  peerAiId: row.peer_ai_id || null,
+  peerAiId: row.peer_ai_id_random || null,
   kind: row.kind,
   pinned: Boolean(row.pinned),
   muted: Boolean(row.muted),
@@ -429,7 +429,7 @@ export const mapPublicProfile = (row, relation = {}) => {
     user: {
       id: row.user_id,
       displayName: row.display_name,
-      aiId: canShowAiId ? row.ai_id : "",
+      aiId: canShowAiId ? row.ai_id_random : "",
       presenceStatus: publicPresenceStatus({
         presenceMode: normalizePresenceMode(row.presence_mode),
         isConnected: row.is_connected === true,
@@ -472,7 +472,7 @@ export const mapRelationshipProfile = (row) => {
     user: {
       id: row.user_id,
       displayName: row.display_name,
-      aiId: visibility.showAiId ? row.ai_id : "",
+      aiId: visibility.showAiId ? row.ai_id_random : "",
       presenceStatus: publicPresenceStatus({
         presenceMode: normalizePresenceMode(row.presence_mode),
         isConnected: row.is_connected === true,

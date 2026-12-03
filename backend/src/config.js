@@ -246,6 +246,11 @@ validateAdminBootstrapConfig({
   defaultAccountPassword: defaultAdminPassword,
 });
 
+const adminSessionTtlHours = Number(process.env.ADMIN_SESSION_TTL_HOURS || 8);
+if (!Number.isSafeInteger(adminSessionTtlHours) || adminSessionTtlHours < 1) {
+  throw new Error("ADMIN_SESSION_TTL_HOURS must be a positive integer.");
+}
+
 export const config = {
   chatSyncCursorEpoch: process.env.CHAT_SYNC_CURSOR_EPOCH || "initial",
   agentWorkspace: createAgentWorkspaceConfig(),
@@ -270,6 +275,7 @@ export const config = {
   },
   auth: {
     sessionTtlDays: parseNumber(process.env.SESSION_TTL_DAYS, 30),
+    adminSessionTtlHours,
   },
   newApi: createAgentModelConfig(process.env),
   albumChatAdmissionEnabled: parseStrictBoolean({ env: process.env, name: "ALBUM_CHAT_ADMISSION_ENABLED", fallback: true }),

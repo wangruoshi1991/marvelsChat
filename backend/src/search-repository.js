@@ -93,29 +93,31 @@ export const deleteSearchHistoryItem = searchHistoryRepository.deleteItem;
 
 export async function searchPublicProfiles({ viewerUserId, queryText, limit = 20, onlineUserIds = [] }) {
   const normalized = String(queryText || "").trim();
-  if (!normalized) return [];
+  if (normalized.length < 2) return [];
   const safeLimit = sqlLimit(limit, 20, 50);
-  const pattern = `%${normalized.toLowerCase()}%`;
+  const pattern = `%${normalized.toLowerCase().replace(/[!%_]/g, "!$&")}%`;
   const rows = await query(
     `SELECT
-      u.ai_id
+      u.ai_id_random
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
+    JOIN profile_visibility v ON v.user_id = u.id
     WHERE u.status = 'active'
+      AND v.show_ai_id = TRUE
       AND u.id <> ?
       AND (
-        lower(u.display_name) LIKE ?
-        OR lower(p.nickname) LIKE ?
-        OR u.ai_id LIKE ?
+        lower(u.display_name) LIKE ? ESCAPE '!'
+        OR lower(p.nickname) LIKE ? ESCAPE '!'
+        OR u.ai_id_random = ?
       )
     ORDER BY
-      CASE WHEN u.ai_id = ? THEN 0 ELSE 1 END,
+      CASE WHEN u.ai_id_random = ? THEN 0 ELSE 1 END,
       u.created_at DESC
     LIMIT ${safeLimit}`,
-    [viewerUserId, pattern, pattern, pattern, normalized],
+    [viewerUserId, pattern, pattern, normalized, normalized],
   );
   const profiles = await Promise.all(
-    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id, onlineUserIds })),
+    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id_random, onlineUserIds })),
   );
-  return profiles.filter(Boolean);
+  return profiles.filter((profile) => profile?.visibility.showAiId);
 }

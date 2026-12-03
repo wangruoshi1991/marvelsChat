@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { activeSessionFilter } from "./auth.js";
 import { getPool, query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { createVoiceCallSignalBuffer } from "./voice-call-signals.js";
@@ -65,7 +66,7 @@ export function createVoiceCallService({ settings, queryFn = query, transaction 
   });
   async function authenticateActor(connection, actor) {
     const [session] = await connection.query(`SELECT s.id FROM auth_sessions s JOIN users u ON u.id=s.user_id
-      WHERE s.id=? AND s.user_id=? AND s.revoked_at IS NULL AND s.expires_at>CURRENT_TIMESTAMP AND u.status='active'`,
+      WHERE s.id=? AND s.user_id=? AND ${activeSessionFilter} AND u.status='active'`,
     [actor.sessionId, actor.userId]);
     if (!session) throw failure(401, "VOICE_CALL_SESSION_INVALID");
   }
@@ -103,7 +104,7 @@ export function createVoiceCallService({ settings, queryFn = query, transaction 
       return end(connection, call, "disconnected");
     const sessionIds = [call.caller_session_id, ...(call.callee_session_id ? [call.callee_session_id] : [])];
     const sessions = await connection.query(`SELECT s.id FROM auth_sessions s JOIN users u ON u.id=s.user_id
-      WHERE s.id=ANY(?::bpchar[]) AND s.revoked_at IS NULL AND s.expires_at>CURRENT_TIMESTAMP AND u.status='active'`, [sessionIds]);
+      WHERE s.id=ANY(?::bpchar[]) AND ${activeSessionFilter} AND u.status='active'`, [sessionIds]);
     if (sessions.length !== sessionIds.length) return end(connection, call, "session_ended");
     if (!await areFriends(connection, call.caller_user_id, call.callee_user_id)) return end(connection, call, "friendship_ended");
     return call;
