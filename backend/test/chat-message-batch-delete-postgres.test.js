@@ -124,8 +124,6 @@ test("deleting chat history applies only to the authenticated account's copy", {
   }
 
   const send = async (user, threadId, content, attachmentIds = []) => {
-    // Windowing cases replay bursts larger than the per-thread send limit.
-    resetChatMessageSendLimitsForTests();
     const { messages } = await request(threadMessages(threadId), {
       user, status: 201, body: { clientMessageId: randomUUID(), content, attachmentIds },
     });
@@ -619,10 +617,14 @@ test("deleting chat history applies only to the authenticated account's copy", {
     const peerGroup = (await sync(peer)).threads.find(({ groupId: id }) => id === groupId);
     const before = await windowedSync(owner);
     assert.equal(before.chatHistoryPaginationEnabled, true);
+    // Populate the history burst across two per-thread quota windows.
+    resetChatMessageSendLimitsForTests();
     const first = await send(owner, ownerThread, "Windowed delta first");
     const later = [first];
-    for (let index = 1; index <= 42; index += 1)
+    for (let index = 1; index <= 42; index += 1) {
+      if (later.length === 30) resetChatMessageSendLimitsForTests();
       later.push(await send(owner, ownerThread, `Windowed delta ${index}`));
+    }
 
     const groups = await query(`INSERT INTO chat_messages
       (id, thread_id, user_id, sender_type, sender_name, content)
