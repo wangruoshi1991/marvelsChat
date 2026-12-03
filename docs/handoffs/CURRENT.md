@@ -4,6 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-03 PR #22 聊天批量删除 PostgreSQL 回归
+
+- `main` 的 `e07eef3` 在 CI run `47038077035` 中，`chat-message-batch-delete` 为 14 通过、3 失败。窗口用例向同一私聊连发 43 条，触发 F5 的每用户每会话 30 条/分钟限制；撤回与引用修正用例继续使用同一会话，也收到 429。第三个失败是父测试聚合结果。整仓检查默认未启用这个 PostgreSQL 门控套件。Android debug compile 通过。 [主线失败任务](https://github.com/wangruoshi1991/marvelsChat/actions/runs/47038077035/job/144020542274)
+- PR #22 的 `b51e4a5` 导出了供测试调用的限流重置函数。复核后去掉通用 `send()` 的逐条重置，只在 43 条窗口消息前和第 31 条前重置，用两个计数窗口构造数据。撤回与引用修正沿用实际额度。同一函数在 `backend/src` 中仅有定义，服务端路由限额与调用路径保持原样。静态复核其他隔离 PostgreSQL 套件未发现意外触发同一限额的批量发送，群聊套件保留第 31 条和跨会话第 601 条返回 429 的用例。 [PR #22](https://github.com/wangruoshi1991/marvelsChat/pull/22)
+- 回环隔离 PostgreSQL 18 应用 95 份迁移。批量删除套件 17 通过、0 失败、0 跳过。整仓检查通过，RN 164 套、2,035 项通过。临时库已停止并删除。 [PostgreSQL TAP](/tmp/miaoxun-pr22.FpmpF4Re/batch-delete-postgres.tap) · [整仓检查](/tmp/miaoxun-pr22.FpmpF4Re/check-repository.log)
+- 下一步查看 PR #22 最新提交的 CI。合入 `main` 需用户另行确认。
+
 #### 2026-12-03 全项目审查修复合并与迁移预检
 
 - 按用户确认在 `admin-lifecycle-release` 工作树将 `codex/review-fixes-20261203` 合入本地 `main`。合并提交 `ef30036`，父提交为 `64b3d32` 和 `db69949`。合并后的源码树与 `db69949` 一致。整仓检查退出 0，Backend 1,186 项通过、533 项环境门控跳过，RN 164 套、2,035 项通过。 [整仓检查](/tmp/miaoxun-review-merge.4hUEr3SP/check-repository.log)

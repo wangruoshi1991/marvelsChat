@@ -137,6 +137,11 @@ const chatThreadSendLimiter = createInMemoryRateLimiter({ limit: 30, windowMs: m
 const chatUserSendLimiter = createInMemoryRateLimiter({ limit: 600, windowMs: hour });
 const chatSendLimitMessage = "聊天消息发送过于频繁，请稍后再试。";
 
+export function resetChatMessageSendLimitsForTests() {
+  chatThreadSendLimiter.reset();
+  chatUserSendLimiter.reset();
+}
+
 function enforceChatMessageCreateLimit(userId, threadId, res) {
   const threadKey = `${userId}:${threadId}`;
   const threadLimit = chatThreadSendLimiter.peek(threadKey);
