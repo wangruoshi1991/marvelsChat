@@ -1,5 +1,12 @@
 import React from 'react';
-import { Alert, Modal, Text } from 'react-native';
+import {
+  AccessibilityInfo,
+  Alert,
+  AppState,
+  BackHandler,
+  Platform,
+  Text,
+} from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
   albumAssistantConsent,
@@ -9,6 +16,8 @@ import {
 import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { AlbumAssistantResults } from '../src/features/messages/AlbumAssistantResults';
+import { ChatPageVisibility } from '../src/features/messages/ChatPageModal';
+import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
 import { AlbumAssistantStatus } from '../src/features/messages/AlbumAssistantStatus';
 import { Action } from '../src/features/messages/ContentPreviewMessageCard';
 import { RetrievalResultCard } from '../src/features/media-retrieval/RetrievalResultCard';
@@ -17,6 +26,11 @@ import { request } from '../src/services/api/http';
 import { stationContentApi } from '../src/services/api/stationContentApi';
 import { profileApi } from '../src/services/api/profileApi';
 import { palettes } from '../src/shared/theme';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 
 jest.mock('../src/services/api/mediaRetrievalApi', () => ({
   mediaRetrievalApi: { status: jest.fn() },
@@ -28,9 +42,14 @@ jest.mock('../src/services/api/http', () => ({
 jest.mock('../src/services/api/stationContentApi', () => ({
   stationContentApi: { stationMediaAsset: jest.fn() },
 }));
-jest.mock('../src/features/station/StationMediaPreviewScreen', () => ({
-  StationMediaPreviewScreen: () => null,
-}));
+jest.mock('react-native-safe-area-context', () => {
+  const NativeView = require('react-native').View;
+  return {
+    SafeAreaProvider: NativeView,
+    SafeAreaView: NativeView,
+    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+  };
+});
 const ready = {
   enabled: true,
   consentVersion: 'media-retrieval-consent-v1',
@@ -45,9 +64,26 @@ const hit = {
   matchReasons: [],
   scoreBucket: 'high',
 };
+function withOverlay(children: React.ReactNode) {
+  return (
+    <OverlayProvider>
+      <OverlayContent>{children}</OverlayContent>
+      <OverlayHost />
+    </OverlayProvider>
+  );
+}
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockReturnValue({ remove: jest.fn() });
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  jest
+    .spyOn(AccessibilityInfo, 'addEventListener')
+    .mockImplementation(jest.fn().mockReturnValue({ remove: jest.fn() }));
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -418,40 +454,173 @@ test.each(['resolve', 'reject'])(
             finishFirst = () => {
               if (completion === 'reject')
                 reject(new Error('Old preview failed'));
-              else resolve({ kind: 'video', status: 'uploaded' } as never);
+              else
+                resolve({
+                  id: hit.mediaAssetId,
+                  kind: 'video',
+                  status: 'uploaded',
+                });
             };
           }),
       )
-      .mockResolvedValueOnce({ kind: 'video', status: 'uploaded' } as never);
+      .mockResolvedValueOnce({
+        id: nextHit.mediaAssetId,
+        kind: 'video',
+        status: 'uploaded',
+      });
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
       renderer = TestRenderer.create(
-        <AlbumAssistantResults
-          token="owner"
-          threadId="thread"
-          messageId="message"
-          palette={palettes.light}
-          language="en"
-        />,
+        withOverlay(
+          <AlbumAssistantResults
+            token="owner"
+            threadId="thread"
+            messageId="message"
+            palette={palettes.light}
+            language="en"
+          />,
+        ),
       );
     });
     const [first, second] = renderer.root.findAllByType(RetrievalResultCard);
     await act(async () => first.props.onPress());
     await act(async () => second.props.onPress());
-    const modal = () => renderer.root.findByType(Modal);
-    expect(modal().props.visible).toBe(true);
-    expect(
-      modal().props.children.props.children.props.children.props.asset.id,
-    ).toBe(nextHit.mediaAssetId);
-    await act(async () => modal().props.onRequestClose());
+    const player = renderer.root.findByType(StationMediaPreviewScreen);
+    expect(player.props.asset.id).toBe(nextHit.mediaAssetId);
+    await act(async () => player.props.onBack());
     await act(async () => finishFirst());
-    expect(modal().props.visible).toBe(false);
+    expect(renderer.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+      0,
+    );
     expect(JSON.stringify(renderer.toJSON())).not.toContain(
       'Old preview failed',
     );
     await act(async () => renderer.unmount());
   },
 );
+
+test('video results seek to the authenticated match and Android Back restores the result focus', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const back = jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockReturnValue({ remove: jest.fn() });
+  const focus = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => undefined);
+  jest.mocked(request).mockResolvedValue([hit]);
+  jest.mocked(stationContentApi.stationMediaAsset).mockResolvedValue({
+    id: hit.mediaAssetId,
+    kind: 'video',
+    status: 'uploaded',
+  });
+  const report = jest.fn();
+  let renderer!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(
+      withOverlay(
+        <ChatPageVisibility.Provider value={report}>
+          <AlbumAssistantResults
+            token="owner"
+            threadId="thread"
+            messageId="message"
+            palette={palettes.light}
+            language="zh"
+          />
+        </ChatPageVisibility.Provider>,
+      ),
+    );
+  });
+  const label = `打开视频：${hit.summary}`;
+  const open = () =>
+    renderer.root
+      .findAllByProps({ accessibilityLabel: label })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress();
+  await act(async () => open());
+  const player = renderer.root.findByProps({ testID: 'native-video' });
+  expect(player.props.source).toMatchObject({
+    uri: expect.stringContaining('/api/station/media-assets/asset-1/file'),
+    headers: { Authorization: 'Bearer owner' },
+  });
+  await act(async () => player.props.onLoad({ duration: 10 }));
+  expect(player.props.seek).toHaveBeenCalledWith(4);
+  expect(report.mock.calls).toEqual([[1]]);
+  expect(focus).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      props: expect.objectContaining({ children: '素材预览' }),
+    }),
+    'focus',
+  );
+  const previous = renderer.root.findByType(StationMediaPreviewScreen).props;
+  await act(async () => {
+    expect(
+      back.mock.lastCall?.[1]({ type: 'hardwareBackPress', timeStamp: 0 }),
+    ).toBe(true);
+  });
+  await act(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(focus).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      props: expect.objectContaining({ accessibilityLabel: label }),
+    }),
+    'focus',
+  );
+  expect(report.mock.calls).toEqual([[1], [-1]]);
+  await act(async () => open());
+  await act(async () => {
+    previous.onBack();
+    previous.onUnavailable(hit.mediaAssetId);
+  });
+  expect(renderer.root.findByType(StationMediaPreviewScreen)).toBeDefined();
+  expect(renderer.root.findByType(RetrievalResultCard)).toBeDefined();
+  await act(async () => renderer.unmount());
+  expect(report.mock.calls).toEqual([[1], [-1], [1], [-1]]);
+});
+
+test('leaving chat invalidates a pending video preview without reloading the results', async () => {
+  jest.mocked(request).mockResolvedValue([hit]);
+  let complete!: (asset: {
+    id: string;
+    kind: 'video';
+    status: 'uploaded';
+  }) => void;
+  jest.mocked(stationContentApi.stationMediaAsset).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        complete = resolve;
+      }),
+  );
+  const render = (previewActive: boolean) =>
+    withOverlay(
+      <AlbumAssistantResults
+        token="owner"
+        threadId="thread"
+        messageId="message"
+        previewActive={previewActive}
+        palette={palettes.light}
+        language="zh"
+      />,
+    );
+  let renderer!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    renderer = TestRenderer.create(render(true));
+  });
+  const open = renderer.root.findByType(RetrievalResultCard).props.onPress;
+  await act(async () => open());
+  await act(async () => renderer.update(render(false)));
+  await act(async () => renderer.update(render(true)));
+  await act(async () => {
+    complete({ id: hit.mediaAssetId, kind: 'video', status: 'uploaded' });
+    open();
+  });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(stationContentApi.stationMediaAsset).toHaveBeenCalledTimes(1);
+  expect(renderer.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+    0,
+  );
+  await act(async () => renderer.unmount());
+});
 
 test('inline photo opens the tapped result in the authenticated swipeable gallery', async () => {
   const photo = (id: string) => ({

@@ -1,10 +1,24 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import React, {
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  AccessibilityInfo,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { request } from '../../services/api/http';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { Palette } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { RetrievalResultCard } from '../media-retrieval/RetrievalResultCard';
@@ -14,6 +28,13 @@ import { StationPhotoViewer } from '../station/StationPhotoViewer';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import type { AIContextReference } from '../../models/aiTask';
 import { Action } from './ContentPreviewMessageCard';
+import { ChatPageVisibility } from './ChatPageModal';
+
+type ResultPreview = {
+  result: MediaRetrievalSearchResult;
+  generation: number;
+  restoreFocus?: () => void;
+};
 
 export function AlbumAssistantResults({
   token,
@@ -21,6 +42,7 @@ export function AlbumAssistantResults({
   messageId,
   palette,
   language,
+  previewActive = true,
   onSelectPhoto,
 }: {
   token: string;
@@ -28,6 +50,7 @@ export function AlbumAssistantResults({
   messageId: string;
   palette: Palette;
   language: Language;
+  previewActive?: boolean;
   onSelectPhoto?: (reference: AIContextReference) => void;
 }) {
   const [results, setResults] = useState<MediaRetrievalSearchResult[]>([]);
@@ -35,8 +58,8 @@ export function AlbumAssistantResults({
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
   const scope = useMemo(
-    () => ({ token, threadId, messageId }),
-    [token, threadId, messageId],
+    () => ({ token, threadId, messageId, previewActive }),
+    [token, threadId, messageId, previewActive],
   );
   const isCurrentScope = useCurrentScope(scope);
   const generation = useRef(0);
@@ -45,14 +68,40 @@ export function AlbumAssistantResults({
   const [selectionError, setSelectionError] = useState('');
   const selectPhoto = useRef(onSelectPhoto);
   selectPhoto.current = onSelectPhoto;
-  const [preview, setPreview] = useState<{
-    result: MediaRetrievalSearchResult;
-    generation: number;
-  } | null>(null);
-  const closePreview = () => {
-    if (!isCurrentScope()) return;
+  const [preview, setPreview] = useState<ResultPreview | null>(null);
+  const currentPreview =
+    previewActive && preview?.generation === generation.current
+      ? preview
+      : null;
+  const videoPreview =
+    currentPreview?.result.kind === 'video' ? currentPreview : null;
+  const videoVisible = Boolean(videoPreview);
+  const videoTitle = useRef<Text>(null);
+  const reportVisibility = useContext(ChatPageVisibility);
+  useLayoutEffect(() => {
+    if (!videoVisible || !reportVisibility) return;
+    reportVisibility(1);
+    return () => reportVisibility(-1);
+  }, [reportVisibility, videoVisible]);
+  useLayoutEffect(() => {
+    if (previewActive) return;
+    generation.current += 1;
+    selectingRef.current = false;
+    setSelecting(false);
+    setPreview(null);
+  }, [previewActive]);
+  const closePreview = (shown: ResultPreview) => {
+    if (!isCurrentScope() || generation.current !== shown.generation)
+      return false;
     generation.current += 1;
     setPreview(null);
+    return true;
+  };
+  const removeUnavailable = (shown: ResultPreview, assetId: string) => {
+    if (!closePreview(shown)) return;
+    setResults(current =>
+      current.filter(result => result.mediaAssetId !== assetId),
+    );
   };
   useLayoutEffect(() => {
     let active = true;
@@ -87,12 +136,13 @@ export function AlbumAssistantResults({
   const choosePhoto = async (result: MediaRetrievalSearchResult) => {
     if (
       !selectPhoto.current ||
+      !previewActive ||
       !isCurrentScope() ||
       selectingRef.current ||
       result.kind !== 'image'
     )
       return;
-    const selectionGeneration = generation.current;
+    const selectionGeneration = ++generation.current;
     selectingRef.current = true;
     setSelecting(true);
     setSelectionError('');
@@ -172,21 +222,33 @@ export function AlbumAssistantResults({
             language={language}
             disabled={false}
             inline
-            onPress={() => {
-              if (!isCurrentScope() || selectingRef.current) return;
+            onPress={restoreFocus => {
+              if (!previewActive || !isCurrentScope() || selectingRef.current)
+                return;
               const currentGeneration = ++generation.current;
+              const isCurrent = () =>
+                isCurrentScope() && generation.current === currentGeneration;
               setPreview(null);
               setError('');
               stationContentApi
                 .stationMediaAsset(token, result.mediaAssetId)
                 .then(asset => {
-                  if (generation.current !== currentGeneration) return;
-                  if (asset.kind !== result.kind || asset.status !== 'uploaded')
+                  if (!isCurrent()) return;
+                  if (
+                    asset.id !== result.mediaAssetId ||
+                    asset.kind !== result.kind ||
+                    asset.status !== 'uploaded'
+                  )
                     throw new Error('素材已更新，请重新查找');
-                  setPreview({ result, generation: currentGeneration });
+                  if (result.kind === 'video') Keyboard.dismiss();
+                  setPreview({
+                    result,
+                    generation: currentGeneration,
+                    restoreFocus,
+                  });
                 })
                 .catch(issue => {
-                  if (generation.current !== currentGeneration) return;
+                  if (!isCurrent()) return;
                   setError(
                     issue instanceof Error ? issue.message : '素材加载失败',
                   );
@@ -206,10 +268,10 @@ export function AlbumAssistantResults({
           ) : null}
         </View>
       ))}
-      {preview?.result.kind === 'image' ? (
+      {currentPreview?.result.kind === 'image' ? (
         <StationPhotoViewer
-          key={preview.generation}
-          initialId={preview.result.mediaAssetId}
+          key={currentPreview.generation}
+          initialId={currentPreview.result.mediaAssetId}
           photos={results
             .filter(result => result.kind === 'image')
             .map(result => ({
@@ -220,47 +282,48 @@ export function AlbumAssistantResults({
             }))}
           token={token}
           language={language}
-          onClose={closePreview}
-          onUnavailable={assetId => {
-            if (generation.current !== preview.generation) return;
-            closePreview();
-            setResults(current =>
-              current.filter(result => result.mediaAssetId !== assetId),
-            );
-          }}
+          onClose={() => closePreview(currentPreview)}
+          onUnavailable={assetId => removeUnavailable(currentPreview, assetId)}
         />
       ) : null}
-      <Modal
-        visible={preview?.result.kind === 'video'}
-        presentationStyle="fullScreen"
-        onRequestClose={closePreview}
-      >
-        {preview?.result.kind === 'video' ? (
-          <SafeAreaProvider>
-            <SafeAreaView style={local.preview} edges={['top', 'bottom']}>
-              <StationMediaPreviewScreen
-                asset={{
-                  id: preview.result.mediaAssetId,
-                  kind: preview.result.kind,
-                  status: 'uploaded',
-                }}
-                timestampMs={preview.result.matchedFrameTimestampMs}
-                token={token}
-                palette={palette}
-                language={language}
-                onBack={closePreview}
-                onUnavailable={assetId => {
-                  if (generation.current !== preview.generation) return;
-                  closePreview();
-                  setResults(current =>
-                    current.filter(result => result.mediaAssetId !== assetId),
-                  );
-                }}
-              />
-            </SafeAreaView>
-          </SafeAreaProvider>
-        ) : null}
-      </Modal>
+      {videoPreview ? (
+        <Sheet
+          needsViewController
+          enterDuration={0}
+          exitDuration={0}
+          onRequestClose={() => closePreview(videoPreview)}
+          onShow={() => {
+            if (videoTitle.current)
+              AccessibilityInfo.sendAccessibilityEvent(
+                videoTitle.current,
+                'focus',
+              );
+          }}
+          onDismiss={() => {
+            if (isCurrentScope()) videoPreview.restoreFocus?.();
+          }}
+        >
+          <SafeAreaView style={local.preview} edges={['top', 'bottom']}>
+            <StationMediaPreviewScreen
+              key={videoPreview.generation}
+              asset={{
+                id: videoPreview.result.mediaAssetId,
+                kind: 'video',
+                status: 'uploaded',
+              }}
+              timestampMs={videoPreview.result.matchedFrameTimestampMs}
+              token={token}
+              palette={palette}
+              language={language}
+              titleRef={videoTitle}
+              onBack={() => closePreview(videoPreview)}
+              onUnavailable={assetId =>
+                removeUnavailable(videoPreview, assetId)
+              }
+            />
+          </SafeAreaView>
+        </Sheet>
+      ) : null}
     </View>
   );
 }
@@ -268,5 +331,6 @@ export function AlbumAssistantResults({
 const local = StyleSheet.create({
   results: { gap: 8, marginTop: 8 },
   result: { alignSelf: 'stretch', gap: 5 },
-  preview: { flex: 1 },
+  // Match the opaque RN Modal behind the top and bottom safe areas.
+  preview: { flex: 1, backgroundColor: 'white' },
 });

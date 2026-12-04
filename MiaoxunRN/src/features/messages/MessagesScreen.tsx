@@ -2044,6 +2044,7 @@ export function ChatScreen({
       !referencePreview &&
       !deleteSelection &&
       !groupPin.intent &&
+      openChatPages === 0 &&
       !isChatInteractionBlocked &&
       !finishingSwipe.current,
     reduceMotion,
@@ -2556,6 +2557,7 @@ export function ChatScreen({
         onAttachmentActionConsumed={consumeAttachmentAction}
         onActionMessage={onActionError}
         onOpenContextReference={openContextReference}
+        albumResultPreviewActive={routeFocused}
         onConfirmUIPreferences={onConfirmUIPreferences}
         contentPreviewCard={contentPreviewCard || albumChangeCard}
         onSelectAlbumResultPhoto={

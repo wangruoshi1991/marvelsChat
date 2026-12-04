@@ -106,6 +106,7 @@ export function ChatMessageItem({
   onOpenAgentAccess,
   onOpenContextReference,
   onSelectAlbumResultPhoto,
+  albumResultPreviewActive,
   onOpenWorkspace,
   onRestoreWorkspaceContext,
   onEditWorkspaceDiscussion,
@@ -153,6 +154,7 @@ export function ChatMessageItem({
   onOpenAgentAccess?: () => void;
   onOpenContextReference?: OpenContextReference;
   onSelectAlbumResultPhoto?: (reference: AIContextReference) => void;
+  albumResultPreviewActive?: boolean;
   onOpenWorkspace?: (
     workspace: AgentWorkspace,
     draft?: WorkspaceContinuationDraft,
@@ -866,6 +868,7 @@ export function ChatMessageItem({
           messageId={item.id}
           palette={palette}
           language={language}
+          previewActive={albumResultPreviewActive}
           onSelectPhoto={onSelectAlbumResultPhoto}
         />
       ) : null}
