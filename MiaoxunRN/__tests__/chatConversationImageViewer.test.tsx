@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
@@ -74,8 +74,31 @@ const props = {
 
 let tree: ReactTestRenderer | undefined;
 const pager = () => tree!.root.findByType(ChatAttachmentViewer);
+const nativePager = () =>
+  tree!.root
+    .findAllByType(ScrollView)
+    .find(node => node.props.testID === 'chat-attachment-viewer-pager')!;
+const viewerPhoto = () =>
+  tree!.root.findByProps({ testID: 'chat-attachment-viewer-photo' });
 const names = () =>
   pager().props.images.map((photo: { filename: string }) => photo.filename);
+
+function delayOlderPhotos() {
+  jest.spyOn(messageApi, 'imageHistoryAround').mockResolvedValue({
+    ...archived,
+    olderCursor: 'older-1',
+  });
+  let finish!: (
+    page: Awaited<ReturnType<typeof messageApi.imageHistoryPage>>,
+  ) => void;
+  jest.spyOn(messageApi, 'imageHistoryPage').mockReturnValue(
+    new Promise(resolve => {
+      finish = resolve;
+    }),
+  );
+  return () =>
+    finish({ items: [oldest, before], nextCursor: null, historyRevision: 1 });
+}
 
 afterEach(async () => {
   await act(async () => tree?.unmount());
@@ -190,34 +213,156 @@ it('hides a recalled off-window photo and a server-rejected opening photo', asyn
   expect(tree!.root.findAllByType(ChatAttachmentViewer)).toHaveLength(0);
 });
 
-it('defers prepending older photos until the ongoing swipe selects its target', async () => {
-  let finish!: (
-    page: Awaited<ReturnType<typeof messageApi.imageHistoryPage>>,
-  ) => void;
-  jest.spyOn(messageApi, 'imageHistoryAround').mockResolvedValue({
-    ...archived,
-    olderCursor: 'older-1',
+it.each(['with momentum', 'without momentum'] as const)(
+  'prepends older photos after the native pager settles %s and preserves the swipe target',
+  async mode => {
+    const width = 390;
+    jest
+      .spyOn(require('react-native'), 'useWindowDimensions')
+      .mockReturnValue({ width, height: 844, scale: 3, fontScale: 1 });
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    const finish = delayOlderPhotos();
+    const selectedPhoto = () => viewerPhoto().props.accessibilityLabel;
+    const originalPhotos = [
+      'photo-1.jpg',
+      'photo-2.jpg',
+      'photo-3.jpg',
+      'photo-4.jpg',
+    ];
+    const target = { nativeEvent: { contentOffset: { x: width, y: 0 } } };
+    try {
+      await act(async () => {
+        tree = create(<ChatConversationImageViewer {...props} />);
+      });
+      const scrollTo = (nativePager().instance as ScrollView).scrollTo;
+      await act(async () => {
+        nativePager().props.onContentSizeChange(originalPhotos.length * width);
+        nativePager().props.onScrollBeginDrag();
+      });
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: width * 2,
+        animated: false,
+      });
+      jest.mocked(scrollTo).mockClear();
+      expect(selectedPhoto()).toBe('photo-3.jpg');
+
+      await act(async () => finish());
+      expect(names()).toEqual(originalPhotos);
+      expect(selectedPhoto()).toBe('photo-3.jpg');
+      expect(scrollTo).not.toHaveBeenCalled();
+
+      await act(async () => {
+        nativePager().props.onScrollEndDrag({
+          nativeEvent: {
+            contentOffset: { x: width * 1.75, y: 0 },
+            targetContentOffset: target.nativeEvent.contentOffset,
+            velocity: { x: -0.4, y: 0 },
+          },
+        });
+      });
+      if (mode === 'with momentum') {
+        await act(async () => nativePager().props.onMomentumScrollBegin());
+        await act(async () => jest.advanceTimersByTime(180));
+        expect(names()).toEqual(originalPhotos);
+        expect(selectedPhoto()).toBe('photo-3.jpg');
+        await act(async () => nativePager().props.onMomentumScrollEnd(target));
+      } else {
+        await act(async () => nativePager().props.onScroll(target));
+        await act(async () => jest.advanceTimersByTime(179));
+        expect(names()).toEqual(originalPhotos);
+        expect(selectedPhoto()).toBe('photo-3.jpg');
+        await act(async () => jest.advanceTimersByTime(1));
+      }
+
+      expect(names()).toEqual(['photo-0.jpg', ...originalPhotos]);
+      expect(selectedPhoto()).toBe('photo-2.jpg');
+      expect(pager().props.index).toBe(2);
+      expect(pager().props.hasMorePhotos).toBe(false);
+      expect(scrollTo).toHaveBeenLastCalledWith({
+        x: width * 2,
+        animated: false,
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+it('repositions the Android pager on the next frame after its content expands', async () => {
+  const width = 390;
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(require('react-native'), 'useWindowDimensions')
+    .mockReturnValue({ width, height: 844, scale: 3, fontScale: 1 });
+  jest.useFakeTimers({
+    doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
   });
-  jest.spyOn(messageApi, 'imageHistoryPage').mockImplementation(
-    async () =>
-      new Promise(resolve => {
-        finish = resolve;
+  jest.spyOn(messageApi, 'imageHistoryAround').mockResolvedValue(archived);
+  try {
+    await act(async () => {
+      tree = create(<ChatConversationImageViewer {...props} />);
+    });
+    const scrollTo = jest.mocked(
+      (nativePager().instance as ScrollView).scrollTo,
+    );
+    expect(nativePager().props.contentOffset).toBeUndefined();
+    scrollTo.mockClear();
+
+    await act(async () => nativePager().props.onContentSizeChange(width * 4));
+    expect(scrollTo).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(17));
+    expect(scrollTo).toHaveBeenCalledWith({ x: width * 2, animated: false });
+    expect(viewerPhoto().props.accessibilityLabel).toBe('photo-3.jpg');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('keeps native paging locked when older history moves a zoomed photo to a new index', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+  });
+  const finish = delayOlderPhotos();
+  const visiblePhotoId = () => pager().props.images[pager().props.index].id;
+  const toggleZoom = async () => {
+    await act(async () =>
+      viewerPhoto().props.onAccessibilityAction({
+        nativeEvent: { actionName: 'zoom' },
       }),
-  );
-  await act(async () => {
-    tree = create(<ChatConversationImageViewer {...props} />);
-  });
-  await act(async () => pager().props.onPagingChange(true));
-  await act(async () =>
-    finish({ items: [oldest], nextCursor: null, historyRevision: 1 }),
-  );
-  expect(names()[0]).toBe('photo-1.jpg');
-  await act(async () => {
-    pager().props.onSelect(1);
-    pager().props.onPagingChange(false);
-  });
-  expect(names()[0]).toBe('photo-0.jpg');
-  expect(names()[pager().props.index]).toBe('photo-2.jpg');
+    );
+    await act(async () => jest.advanceTimersByTime(17));
+  };
+  try {
+    await act(async () => {
+      tree = create(<ChatConversationImageViewer {...props} />);
+    });
+    const originalId = visiblePhotoId();
+    expect(pager().props.index).toBe(2);
+    await act(async () =>
+      tree!.root
+        .findByProps({ testID: 'chat-attachment-viewer-image' })
+        .props.onLoad({
+          nativeEvent: { source: { width: 1200, height: 900 } },
+        }),
+    );
+    expect(nativePager().props.scrollEnabled).toBe(true);
+    await toggleZoom();
+    expect(nativePager().props.scrollEnabled).toBe(false);
+
+    await act(async () => finish());
+    expect(pager().props.index).toBe(3);
+    expect(visiblePhotoId()).toBe(originalId);
+    expect(viewerPhoto().props.accessibilityLabel).toBe('photo-3.jpg');
+    expect(nativePager().props.scrollEnabled).toBe(false);
+
+    await toggleZoom();
+    expect(nativePager().props.scrollEnabled).toBe(true);
+    expect(visiblePhotoId()).toBe(originalId);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 it('opens the conversation viewer by tapping a photo in the chat screen and closes in place', async () => {

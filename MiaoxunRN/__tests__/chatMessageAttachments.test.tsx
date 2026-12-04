@@ -152,17 +152,20 @@ function photoDrag() {
   };
 }
 
-async function openReadyViewer(reduceMotion = false) {
+async function openReadyViewer(
+  reduceMotion = false,
+  attachments = [
+    image('123e4567-e89b-12d3-a456-426614174001'),
+    image('123e4567-e89b-12d3-a456-426614174002'),
+  ],
+) {
   const ref = React.createRef<ChatMessageAttachmentsHandle>();
   let tree!: TestRenderer.ReactTestRenderer;
   await act(async () => {
     tree = TestRenderer.create(
       <ChatMessageAttachments
         ref={ref}
-        attachments={[
-          image('123e4567-e89b-12d3-a456-426614174001'),
-          image('123e4567-e89b-12d3-a456-426614174002'),
-        ]}
+        attachments={attachments}
         token="token"
         palette={palette}
         language="en"
@@ -544,6 +547,43 @@ describe('chat message attachments', () => {
         deliberate.release(photoTouch(0, 11));
       });
       await finishFrame();
+      expect(
+        tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+      ).toHaveLength(0);
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  it('allows a single photo to close when a horizontal start turns into a downward drag', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    try {
+      tree = await openReadyViewer(true, [
+        image('123e4567-e89b-12d3-a456-426614174001'),
+      ]);
+      const pager = tree.root.findByProps({
+        testID: 'chat-attachment-viewer-pager',
+      });
+      expect(pager.props.scrollEnabled).toBe(false);
+
+      const drag = photoDrag();
+      await act(async () => {
+        drag.begin();
+        drag.move([photoTouch(12, 0)]);
+      });
+      expect(drag.activation).not.toHaveBeenCalled();
+      await act(async () => {
+        drag.move([photoTouch(12, 22)]);
+        drag.move([photoTouch(12, 132)]);
+        drag.release();
+      });
+      await finishFrame();
+      expect(drag.failure).not.toHaveBeenCalled();
+      expect(drag.activation).toHaveBeenCalledTimes(1);
       expect(
         tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
       ).toHaveLength(0);

@@ -87,19 +87,32 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
   const width = layout.width || window.width;
   const height = layout.height || window.height;
   const pager = useRef<ScrollView>(null);
-  const initialOffset = useRef({ x: index * width, y: 0 }).current;
+  const isAndroid = Platform.OS === 'android';
+  // Android can replay contentOffset when scrollEnabled changes for zoom.
+  const initialOffset = useRef(
+    isAndroid ? undefined : { x: index * width, y: 0 },
+  ).current;
   const settledIndex = useRef(index);
   const previousWidth = useRef(width);
   const laidOutWidth = useRef<number | null>(null);
   const deferredReposition = useRef<number | null>(null);
+  const repositionFrame = useRef<number | null>(null);
   const [pagingLocked, setPagingLocked] = useState(false);
+  const selectedPhotoId = images[index]?.id;
+  const canPage = images.length > 1 && !pagingLocked;
   const scrolling = useSharedValue(false);
   const dragEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearDragEnd = useCallback(() => {
     if (dragEnd.current !== null) clearTimeout(dragEnd.current);
     dragEnd.current = null;
   }, []);
+  const clearRepositionFrame = useCallback(() => {
+    if (repositionFrame.current !== null)
+      cancelAnimationFrame(repositionFrame.current);
+    repositionFrame.current = null;
+  }, []);
   useEffect(() => clearDragEnd, [clearDragEnd]);
+  useLayoutEffect(() => clearRepositionFrame, [clearRepositionFrame]);
   const offset = useSharedValue(index * width);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const count = hasMorePhotos ? '' : `${index + 1}/${images.length}`;
@@ -115,10 +128,11 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
   };
   useLayoutEffect(() => {
     setPagingLocked(false);
-  }, [height, index, width]);
+  }, [height, selectedPhotoId, width]);
   useLayoutEffect(() => {
     if (settledIndex.current === index && previousWidth.current === width)
       return;
+    clearRepositionFrame();
     settledIndex.current = index;
     previousWidth.current = width;
     if (
@@ -129,7 +143,9 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
     else deferredReposition.current = null;
     offset.value = pageOffset;
     pager.current?.scrollTo({ x: pageOffset, animated: false });
-  }, [index, offset, pageOffset, width]);
+    // A page selection and a history prepend can land in the same render.
+    // The selected photo can change while its final numeric index stays put.
+  }, [clearRepositionFrame, index, offset, pageOffset, selectedPhotoId, width]);
   const selectVisiblePage = (x: number) => {
     clearDragEnd();
     const nextIndex = clamp(Math.round(x / width), 0, images.length - 1);
@@ -140,7 +156,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
     onPagingChange?.(false);
   };
 
-  const Viewport = Platform.OS === 'android' ? GestureHandlerRootView : View;
+  const Viewport = isAndroid ? GestureHandlerRootView : View;
   return (
     <ChatPageModal
       backgroundColor="#000000"
@@ -150,9 +166,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
       backGestureEnabled={false}
       statusBarStyle="light"
     >
-      {Platform.OS === 'android' ? (
-        <StatusBar barStyle="light-content" />
-      ) : null}
+      {isAndroid ? <StatusBar barStyle="light-content" /> : null}
       <Viewport
         style={s.viewport}
         onLayout={({ nativeEvent: { layout: next } }) =>
@@ -171,7 +185,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
           pagingEnabled
           disableIntervalMomentum
           directionalLockEnabled
-          scrollEnabled={images.length > 1 && !pagingLocked}
+          scrollEnabled={canPage}
           showsHorizontalScrollIndicator={false}
           contentOffset={initialOffset}
           contentInsetAdjustmentBehavior="never"
@@ -186,7 +200,16 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
                 (laidOutWidth.current === null ? index * width : null);
               laidOutWidth.current = contentWidth;
               deferredReposition.current = null;
-              if (x !== null) pager.current?.scrollTo({ x, animated: false });
+              if (x === null) return;
+              if (isAndroid) {
+                // Fabric reports layout before Android mounts the new width.
+                // A command in this callback can be clamped to the old width.
+                clearRepositionFrame();
+                repositionFrame.current = requestAnimationFrame(() => {
+                  repositionFrame.current = null;
+                  pager.current?.scrollTo({ x, animated: false });
+                });
+              } else pager.current?.scrollTo({ x, animated: false });
             }
           }}
           onScroll={event => {
@@ -194,6 +217,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
           }}
           onScrollBeginDrag={() => {
             clearDragEnd();
+            clearRepositionFrame();
             scrolling.value = true;
             onPagingChange?.(true);
           }}
@@ -239,7 +263,14 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
               >
                 {Math.abs(page - index) <= 1 ? (
                   <ViewerPhoto
-                    {...{ active, width, height, language, reduceMotion }}
+                    {...{
+                      active,
+                      width,
+                      height,
+                      language,
+                      reduceMotion,
+                      canPage,
+                    }}
                     filename={image.filename}
                     source={sourceFor(image)}
                     canInteract={isSettled}
@@ -348,6 +379,7 @@ function ViewerPhoto({
   source,
   language,
   reduceMotion,
+  canPage,
   canInteract,
   onPagingLock,
   onClose,
@@ -363,6 +395,7 @@ function ViewerPhoto({
   source: ImageSourcePropType;
   language: Language;
   reduceMotion: boolean;
+  canPage: boolean;
   canInteract: () => boolean;
   onPagingLock: (locked: boolean) => void;
   onClose: () => void;
@@ -490,7 +523,12 @@ function ViewerPhoto({
         const dy = point.y - origin.y;
         const zoomed = transform.value.scale > 1;
         // At original size the native pager owns a horizontal pull.
-        if (!zoomed && Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) {
+        if (
+          !zoomed &&
+          canPage &&
+          Math.abs(dx) > 10 &&
+          Math.abs(dx) >= Math.abs(dy)
+        ) {
           GestureStateManager.fail(event.handlerTag);
           return;
         }

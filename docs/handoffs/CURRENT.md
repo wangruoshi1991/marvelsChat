@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 跨消息图片查看器
+
+- `ChatConversationImageViewer` 复用已迁移的 `ChatAttachmentViewer` 手势。旧页在翻页中返回时，按选中图片 ID 重新对齐原生页，覆盖最终数字索引恰好相同的情况。旧页插入后，同一张放大的图片保留缩放和分页锁。单图没有横翻时，横向起手仍可转向下拉关闭。
+- Android 的 Fabric 布局事件可能早于内容扩宽。内容尺寸反馈后的定位命令延至下一帧，避免目标偏移被旧宽度截断。用户开始横拖时取消尚未执行的定位。原生分页随缩放启停时曾重放打开偏移，Android 现在通过内容布局后定位。 [修复前事件](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-candidate-position-trace/pinch-trace.log) · [修复后事件](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-candidate-position-no-offset/pinch-trace.log)
+- iOS 26.5 和 27.2 的最终候选各通过 4 项 XCUITest。两版基线均为 3 项通过，失败时页码为 3/5、屏幕仍显示前一张图。候选的截图和页码一致，缩放中的图片在历史前插后保持选中，缩回后恢复分页。还覆盖两种 503 重试和下拉关闭。 [iOS 26.5](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/ios26-conversation-candidate-final-offset.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/ios27-conversation-candidate-final-offset.xcresult) · [基线错位](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/ios27-conversation-baseline-first-shots/02-prepend-kept-swipe-target.png)
+- Pixel 7 API 36 的最终候选通过 6 次冷启动和 13 个原生检查点。截图与无障碍节点核对了拖动期间回填、跨消息连续翻页、缩放后历史前插、恢复翻页、两种 503 重试和下拉关闭。模拟器恢复原应用和 Metro 转发，测试服务已停止。 [冷启动](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-final-run.log) · [截图对照](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-final-compare.log) · [帧统计](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-candidate-final/framestats.txt)
+- 整仓 `./scripts/check-repository.sh` 通过。RN Jest 164 套、2,069 项，比上一组多 4 项，包含同一工作树内的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/check-repository-final-candidate.log)
+- 基线与候选的 Jest 注入均复现一处已有的宽度变化问题。无惯性滚动等待结算时改变窗口宽度，可能按旧宽度算到另一张图。iPad／Android 旋转或多窗口留待设备复测。 [基线复现](/private/tmp/miaoxun-viewer-audit.A67JwSww/baseline/__tests__/audit.test.tsx:134) · [候选复现](/private/tmp/miaoxun-viewer-audit.A67JwSww/current/__tests__/audit.test.tsx:213)
+- 真机图片手势、读屏和掉帧留到最终 TestFlight 验收。按用户确认本地提交。下一组件为 `ChatLocationMapPicker`。 [提交前整仓检查](/private/tmp/miaoxun-p5-conversation-commit.c2sXntMF/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 聊天附件图片查看器
 
 - `ChatAttachmentViewer` 的捏合、放大后平移和下拉改为 Gesture Handler 3 与 Reanimated。保留原生横向分页、1–4 倍缩放、220ms 单双击窗口、双击切换 2.5 倍、下拉关闭的原阈值及 170ms 回弹。手势可从动画当前位移接手。读屏前后翻页、缩放以及图片操作沿用现有入口。
@@ -11,7 +21,7 @@
 - iOS 26.5 原版和候选均通过双向分页、两次双击缩放和还原、放大后平移、捏合缩放及下拉回弹和关闭。iOS 27.2 候选通过分页、捏合、放大平移和下拉。同台同节奏的原版与候选在翻页后双击均曾关闭查看器。诊断包收到两次点击时正确缩放 2.5 倍，出现关页的那次只收到一次触摸序列，按单击关闭。iOS 27.2 双击留待真机复验。 [iOS 26.5 候选](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios26-viewer-candidate-strict.xcresult) · [iOS 27.2 原版](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-baseline-spaced.xcresult) · [iOS 27.2 候选](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-candidate-spaced.xcresult) · [触摸诊断](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-candidate-event-trace.log)
 - Pixel 7 API 36 用原生双指和双击事件验证正常双向分页、捏合放大和缩回、放大后平移与分页互斥、双击放大和还原、短下拉回弹、长下拉关闭及长按打开图片操作。使用真实查看器弹层与本地合成图案，按实际图案位置和页码核对。 [Android 对照](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-compare-horizontal.log) · [长按对照](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-menu-compare.log) · [帧统计](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-candidate/framestats.txt)
 - 图片查看定向 Jest 4 套、55 项通过，覆盖放大时禁止翻页、取消回位、精确关闭阈值、减弱动态效果和现有无障碍操作。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,065 项，包含同一工作树内的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/check-repository-final.log)
-- 真机手感、读屏和可比的掉帧测量留到最终 TestFlight 验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,065 项通过。下一组为 `ChatConversationImageViewer` 的跨消息图片查看流程。 [提交前整仓检查](/private/tmp/miaoxun-p5-attachment-commit.ChsSiZ7S/check-repository.log)
+- 真机手感、读屏和可比的掉帧测量留到最终 TestFlight 验收。按用户确认完成本地提交 `768b556`，提交前复验仍为 RN Jest 164 套、2,065 项通过。下一组为 `ChatConversationImageViewer` 的跨消息图片查看流程。 [提交前整仓检查](/private/tmp/miaoxun-p5-attachment-commit.ChsSiZ7S/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 聊天相册预览翻页
 
