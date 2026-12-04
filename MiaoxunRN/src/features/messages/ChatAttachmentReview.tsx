@@ -36,6 +36,7 @@ import type { ChatLocation } from '../../models/api';
 import { profileApi } from '../../services/api/profileApi';
 import { chatLocationDetails } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
+import { isXunPalette } from '../../shared/xunPalette';
 import { ChatPageModal } from './ChatPageModal';
 import { ChatLocationMapPicker } from './ChatLocationMapPicker';
 import { androidKeyboardOverlap } from './keyboardGeometry';
@@ -222,6 +223,7 @@ export function ChatAttachmentReview({
   return (
     <ChatPageModal
       backgroundColor={palette.background}
+      statusBarStyle={isXunPalette(palette) ? 'dark' : 'light'}
       onBack={onOverlayBack ?? close}
       backGestureEnabled={!!onOverlayBack || !locked}
       testID="chat-attachment-review"

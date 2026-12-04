@@ -4,6 +4,7 @@ import React, {
   useLayoutEffect,
   useEffect,
   useRef,
+  useState,
 } from 'react';
 import {
   Animated,
@@ -14,6 +15,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Screen, ScreenContainer } from 'react-native-screens';
 import {
   iosBackEdge,
   useIOSBackGesture,
@@ -24,6 +26,22 @@ export const ChatPageVisibility = createContext<
   ((change: 1 | -1) => void) | undefined
 >(undefined);
 
+type ModalStatusBarStyle = 'light' | 'dark';
+const ChatPageStatusBar = createContext<
+  ((style: ModalStatusBarStyle | undefined) => void) | undefined
+>(undefined);
+
+export function useChatPageStatusBarOverride(
+  style: ModalStatusBarStyle | undefined,
+) {
+  const setStyle = useContext(ChatPageStatusBar);
+  useLayoutEffect(() => {
+    if (!setStyle || !style) return;
+    setStyle(style);
+    return () => setStyle(undefined);
+  }, [setStyle, style]);
+}
+
 type ChatPageModalProps = React.PropsWithChildren<{
   backgroundColor: string;
   onBack: () => void;
@@ -31,6 +49,7 @@ type ChatPageModalProps = React.PropsWithChildren<{
   visible?: boolean;
   backGestureEnabled?: boolean;
   reduceMotion?: boolean;
+  statusBarStyle?: ModalStatusBarStyle;
 }>;
 
 export function ChatPageModal({
@@ -47,11 +66,14 @@ function OpenChatPageModal({
   testID,
   backGestureEnabled = true,
   reduceMotion: reduceMotionOverride,
+  statusBarStyle,
 }: Omit<ChatPageModalProps, 'visible'>) {
   const systemReduceMotion = useReduceMotion();
   const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const { width } = useWindowDimensions();
   const translateX = useRef(new Animated.Value(0)).current;
+  const [statusBarOverride, setStatusBarOverride] =
+    useState<ModalStatusBarStyle>();
   const reportVisibility = useContext(ChatPageVisibility);
   useLayoutEffect(() => {
     if (!reportVisibility) return;
@@ -81,6 +103,28 @@ function OpenChatPageModal({
     }
   }, [backGestureEnabled, reduceMotion, translateX]);
 
+  const content = (
+    <View style={[styles.frame, { backgroundColor }]}>
+      <Animated.View
+        accessibilityViewIsModal
+        onAccessibilityEscape={onBack}
+        style={[styles.frame, { transform: [{ translateX }] }]}
+      >
+        <SafeAreaView style={styles.frame} testID={testID}>
+          {children}
+          {Platform.OS === 'ios' && backGestureEnabled ? (
+            <View
+              {...edgeBack}
+              accessible={false}
+              importantForAccessibility="no"
+              style={iosBackEdge}
+            />
+          ) : null}
+        </SafeAreaView>
+      </Animated.View>
+    </View>
+  );
+
   return (
     <Modal
       visible
@@ -91,28 +135,27 @@ function OpenChatPageModal({
       navigationBarTranslucent
     >
       <SafeAreaProvider>
-        <View style={[styles.frame, { backgroundColor }]}>
-          <Animated.View
-            accessibilityViewIsModal
-            onAccessibilityEscape={onBack}
-            style={[styles.frame, { transform: [{ translateX }] }]}
-          >
-            <SafeAreaView style={styles.frame} testID={testID}>
-              {children}
-              {Platform.OS === 'ios' && backGestureEnabled ? (
-                <View
-                  {...edgeBack}
-                  accessible={false}
-                  importantForAccessibility="no"
-                  style={iosBackEdge}
-                />
-              ) : null}
-            </SafeAreaView>
-          </Animated.View>
-        </View>
+        {Platform.OS === 'ios' && statusBarStyle ? (
+          <ChatPageStatusBar.Provider value={setStatusBarOverride}>
+            {/* The child controller supplies the style. The modal retains
+                its own touch surface for interactive content. */}
+            <ScreenContainer pointerEvents="none" style={styles.statusHost}>
+              <Screen
+                activityState={2}
+                statusBarStyle={statusBarOverride ?? statusBarStyle}
+              />
+            </ScreenContainer>
+            {content}
+          </ChatPageStatusBar.Provider>
+        ) : (
+          content
+        )}
       </SafeAreaProvider>
     </Modal>
   );
 }
 
-const styles = StyleSheet.create({ frame: { flex: 1 } });
+const styles = StyleSheet.create({
+  frame: { flex: 1 },
+  statusHost: { position: 'absolute', width: 0, height: 0 },
+});

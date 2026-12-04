@@ -13,6 +13,7 @@ import {
   FlatList,
   Image,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -41,9 +42,10 @@ import {
 } from '../../services/chatPhotoLibrary';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
+import { isXunPalette } from '../../shared/xunPalette';
 import { ChatHeader } from '../../shared/ui';
 import type { Language } from '../session/sessionTypes';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageModal, useChatPageStatusBarOverride } from './ChatPageModal';
 import { ChatPhotoEditor } from './ChatPhotoEditor';
 
 const columns = 3;
@@ -486,6 +488,10 @@ export function ChatPhotoAlbum({
       if (Math.abs(dx) > 42) movePreview(dx < 0 ? 1 : -1);
     },
   });
+  const darkChrome = Boolean(displayed || editing);
+  useChatPageStatusBarOverride(
+    embeddedBack && darkChrome ? 'light' : undefined,
+  );
   const initialError = status === 'failed';
   const content = editing ? (
     <ChatPhotoEditor
@@ -500,7 +506,9 @@ export function ChatPhotoAlbum({
     <>
       {displayed ? (
         <View style={styles.previewHeader}>
-          <StatusBar barStyle="light-content" />
+          {Platform.OS === 'android' ? (
+            <StatusBar barStyle="light-content" />
+          ) : null}
           <Pressable
             testID="chat-photo-album-back"
             accessibilityRole="button"
@@ -957,6 +965,7 @@ export function ChatPhotoAlbum({
     <ChatPageModal
       backgroundColor={displayed || editing ? '#000000' : palette.background}
       backGestureEnabled={!editing}
+      statusBarStyle={darkChrome || !isXunPalette(palette) ? 'light' : 'dark'}
       onBack={close}
       testID="chat-photo-album"
     >

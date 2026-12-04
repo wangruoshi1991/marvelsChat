@@ -30,13 +30,22 @@ import {
   NavigationContainer,
   StackActions,
   createNavigationContainerRef,
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+  type NavigationState,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   RouteElementsProvider,
   useRouteElements,
 } from './app/ChatRouteContext';
-import { AppModals } from './app/AppModals';
+import {
+  GroupJoinStackScreen,
+  MessageActionsStackScreen,
+  PublicProfileStackScreen,
+  SearchStackScreen,
+} from './app/AppStackScreens';
 import { QRCodeSheet } from './features/qr/QRCodeSheet';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
@@ -44,7 +53,6 @@ import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
 import { StationLocationScreen } from './features/station/StationLocationScreen';
 import { StationProfileEditScreen } from './features/station/StationProfileEditScreen';
 import { SessionProvider } from './app/SessionContext';
-import { ModalRoute } from './app/appTypes';
 import { LaunchAnimation } from './app/LaunchAnimation';
 import { RestoreErrorScreen } from './app/RestoreErrorScreen';
 import {
@@ -78,6 +86,7 @@ import { StationTab } from './features/station/stationTypes';
 import { AvatarConfigDTO } from './models/api';
 import { appErrorText, textFor } from './shared/i18n';
 import { styles } from './shared/styles';
+import { useReduceMotion } from './shared/useReduceMotion';
 import { palettes } from './shared/theme';
 import { BottomBar, RootTab } from './shared/ui';
 import { AIAssistProvider } from './features/assist/AIAssistProvider';
@@ -141,10 +150,7 @@ import {
 } from './features/voiceCalls/VoiceCallBar';
 import { canMinimizeVoiceCall } from './features/voiceCalls/voiceCallPresentation';
 
-// Navigation stack — P3b. Root renders the tab shell; Chat and Butler are
-// native-stack screens replacing the isChatRoute overlay. Native swipe-back is
-// off for them (gestureEnabled: false); the chat's own guarded iOS edge gesture
-// handles back so unsent drafts and media are protected.
+// Chat keeps its own guarded edge swipe until native back has device coverage.
 type RootStackParamList = {
   Root: undefined;
   Chat: undefined;
@@ -155,11 +161,46 @@ type RootStackParamList = {
   StationProfileEdit: undefined;
   QRCode: undefined;
   CreateGroup: undefined;
+  Search: undefined;
+  GroupJoin: undefined;
+  MessageActions: undefined;
+  Scan: undefined;
+  PublicProfile: undefined;
+};
+type RootStackRoute = keyof RootStackParamList;
+type PendingScan = {
+  owner: string;
+  started: boolean;
 };
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 // Module-level ref so RootScreen can call navigate/goBack without useNavigation.
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+function goBackFrom(route: RootStackRoute) {
+  if (
+    navigationRef.isReady() &&
+    navigationRef.getCurrentRoute()?.name === route &&
+    navigationRef.canGoBack()
+  ) {
+    navigationRef.goBack();
+  }
+}
+
+function ChatBackGuard({
+  allowRemoval,
+  onBack,
+}: {
+  allowRemoval: () => boolean;
+  onBack: () => void;
+}) {
+  const navigation = useNavigation();
+  usePreventRemove(true, ({ data }) => {
+    if (allowRemoval()) navigation.dispatch(data.action);
+    else onBack();
+  });
+  return null;
+}
 
 /** Renders the tab-shell element built by RootScreen. */
 function RootNavScreen() {
@@ -169,7 +210,8 @@ function RootNavScreen() {
 
 /** Renders the ChatScreen element built by RootScreen. */
 function ChatNavScreen() {
-  const { chat, palette } = useRouteElements();
+  const { chat, palette, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
   return (
     <SafeAreaProvider>
       <SafeAreaView
@@ -179,32 +221,90 @@ function ChatNavScreen() {
       >
         {chat}
       </SafeAreaView>
+      {focused ? callOverlay : null}
     </SafeAreaProvider>
   );
 }
 function SettingsNavScreen() {
-  const { settings } = useRouteElements();
-  return <>{settings}</>;
+  const { settings, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {settings}
+      {focused ? callOverlay : null}
+    </>
+  );
 }
 function DeleteAccountNavScreen() {
-  const { deleteAccount } = useRouteElements();
-  return <>{deleteAccount}</>;
+  const { deleteAccount, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {deleteAccount}
+      {focused ? callOverlay : null}
+    </>
+  );
 }
 function StationLocationNavScreen() {
-  const { stationLocation } = useRouteElements();
-  return <>{stationLocation}</>;
+  const { stationLocation, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {stationLocation}
+      {focused ? callOverlay : null}
+    </>
+  );
 }
 function StationProfileEditNavScreen() {
-  const { stationProfileEdit } = useRouteElements();
-  return <>{stationProfileEdit}</>;
+  const { stationProfileEdit, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {stationProfileEdit}
+      {focused ? callOverlay : null}
+    </>
+  );
 }
 function QRCodeNavScreen() {
-  const { qrCode } = useRouteElements();
-  return <>{qrCode}</>;
+  const { qrCode, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {qrCode}
+      {focused ? callOverlay : null}
+    </>
+  );
 }
 function CreateGroupNavScreen() {
-  const { createGroup } = useRouteElements();
-  return <>{createGroup}</>;
+  const { createGroup, callOverlay } = useRouteElements();
+  const focused = useIsFocused();
+  return (
+    <>
+      {createGroup}
+      {focused ? callOverlay : null}
+    </>
+  );
+}
+
+function SearchNavScreen() {
+  const { search } = useRouteElements();
+  return <>{search}</>;
+}
+function GroupJoinNavScreen() {
+  const { groupJoin } = useRouteElements();
+  return <>{groupJoin}</>;
+}
+function MessageActionsNavScreen() {
+  const { messageActions } = useRouteElements();
+  return <>{messageActions}</>;
+}
+function ScanNavScreen() {
+  const { callOverlay } = useRouteElements();
+  return <View style={styles.safeArea}>{callOverlay}</View>;
+}
+function PublicProfileNavScreen() {
+  const { publicProfile } = useRouteElements();
+  return <>{publicProfile}</>;
 }
 
 function App(): React.JSX.Element {
@@ -213,6 +313,7 @@ function App(): React.JSX.Element {
 
 function RootScreen(): React.JSX.Element {
   const session = useMiaoxunSession();
+  const reduceMotion = useReduceMotion();
   const voiceCalls = useVoiceCalls({
     token: session.token,
     userId: session.user?.id,
@@ -274,7 +375,17 @@ function RootScreen(): React.JSX.Element {
   const [selectedStationTab, setSelectedStationTab] =
     useState<StationTab>('posts');
   const [isPostComposerOpen, setIsPostComposerOpen] = useState(false);
-  const [modalRoute, setModalRoute] = useState<ModalRoute>(null);
+  const [stackState, setStackState] = useState<NavigationState>();
+  const focusedRoute = stackState?.routes[stackState.index];
+  const routeName = focusedRoute?.name ?? 'Root';
+  const rootFocused = routeName === 'Root';
+  const chatFocused = routeName === 'Chat' || routeName === 'Butler';
+  const chatInStack = Boolean(
+    stackState?.routes.some(
+      route => route.name === 'Chat' || route.name === 'Butler',
+    ),
+  );
+  const allowChatRemoval = useRef(false);
   const [messageMenuTop, setMessageMenuTop] = useState<number>();
   const [messageMenuPullHintVisible, setMessageMenuPullHintVisible] =
     useState(false);
@@ -303,7 +414,7 @@ function RootScreen(): React.JSX.Element {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMessageTab, setSelectedMessageTab] =
     useState<MessageTab>('chat');
-  const [pendingScanOwner, setPendingScanOwner] = useState<string | null>(null);
+  const pendingScan = useRef<PendingScan | null>(null);
   const [stationVisited, setStationVisited] = useState(false);
   const [butlerDraft, setButlerDraft] = useState('');
   const [butlerDraftOwner, setButlerDraftOwner] = useState('');
@@ -333,12 +444,6 @@ function RootScreen(): React.JSX.Element {
   const groupJoinRef = useRef(groupJoin);
   const activeGroupJoin =
     groupJoin?.owner === workspaceOwner ? groupJoin : null;
-  const pendingScanRequest = pendingScanOwner === workspaceOwner;
-  const profileReturn = useRef<{
-    owner: string;
-    threadId: string;
-    route: 'chat' | 'butler';
-  } | null>(null);
   const [comicPostDraft, setComicPostDraft] = useState<{
     owner: string;
     draft: ComicPublishDraft;
@@ -426,7 +531,6 @@ function RootScreen(): React.JSX.Element {
   const updateRequestDraft = (text: string) =>
     setRequestDraftState({ owner: workspaceOwner, text });
   useEffect(() => {
-    profileReturn.current = null;
     setUnreadMentionEntry(null);
     setAnnouncementEntry(null);
     setAccessDrafts({ owner: '', threads: {} });
@@ -462,11 +566,20 @@ function RootScreen(): React.JSX.Element {
     setActiveThread(null);
     setActiveThreadOwner(null);
     setWorkspaceContribution(null);
-    setModalRoute(null);
+    groupJoinRef.current = null;
+    setGroupJoin(null);
+    pendingScan.current = null;
     setIsPostComposerOpen(false);
-    setPendingScanOwner(null);
     setSearchQuery('');
-  }, [closeSecondFloor, session.user?.id]);
+    if (navigationRef.isReady() && navigationRef.canGoBack()) {
+      allowChatRemoval.current = true;
+      try {
+        navigationRef.resetRoot({ routes: [{ name: 'Root' }] });
+      } finally {
+        allowChatRemoval.current = false;
+      }
+    }
+  }, [closeSecondFloor, workspaceOwner]);
 
   // The retained station screen deliberately stays mounted so the profile
   // collapse and post timeline do not jump when switching root tabs. Its
@@ -476,7 +589,7 @@ function RootScreen(): React.JSX.Element {
   // leave the 「我的 Agent」 panel showing the first bootstrap forever.
   const stationVisible =
     selectedTab === 'station' &&
-    !modalRoute &&
+    rootFocused &&
     !isPostComposerOpen &&
     !requestComposerOpen &&
     !selectedMiaoTask &&
@@ -516,7 +629,7 @@ function RootScreen(): React.JSX.Element {
   }, [
     agentWorkspace?.id,
     isPostComposerOpen,
-    modalRoute,
+    routeName,
     requestComposerOpen,
     secondFloorOpen,
     miaoTask?.id,
@@ -549,15 +662,17 @@ function RootScreen(): React.JSX.Element {
   const contributionScope = openedContribution
     ? `:${openedContribution.workspace.id}:${openedContribution.step.id}`
     : '';
-  const workspaceChatScope = `${workspaceOwner}:${modalRoute || ''}:${
-    openedThread?.id || ''
-  }:${agentWorkspace?.id || ''}:${requestComposerOpen}${contributionScope}`;
+  const workspaceChatScope = `${workspaceOwner}:${
+    focusedRoute?.key || 'Root'
+  }:${openedThread?.id || ''}:${
+    agentWorkspace?.id || ''
+  }:${requestComposerOpen}${contributionScope}`;
   const workspaceChatScopeRef = useRef(workspaceChatScope);
   workspaceChatScopeRef.current = workspaceChatScope;
   const miaoVoiceActive =
     selectedTab === 'agents' &&
     !voiceCallOpen &&
-    !modalRoute &&
+    rootFocused &&
     !requestComposerOpen &&
     !miaoTask &&
     !agentWorkspace &&
@@ -589,9 +704,9 @@ function RootScreen(): React.JSX.Element {
       !accessDraft);
   const currentScene = useMemo<AIAssistScene>(() => {
     const t = (zh: string, en: string) => textFor(session.language, zh, en);
-    if (modalRoute === 'butler' || modalRoute === 'chat')
+    if (routeName === 'Butler' || routeName === 'Chat')
       return {
-        page: modalRoute === 'butler' ? 'messages.butler' : 'messages.chat',
+        page: routeName === 'Butler' ? 'messages.butler' : 'messages.chat',
         label: t('讯 · 对话', 'Xun · Conversation'),
         module: {
           key: 'conversation',
@@ -641,7 +756,7 @@ function RootScreen(): React.JSX.Element {
     return { page: `messages.${selectedMessageTab}`, label: t('讯', 'Xun') };
   }, [
     session.language,
-    modalRoute,
+    routeName,
     openedThread?.title,
     secondFloorOpen,
     secondFloorTool,
@@ -673,7 +788,11 @@ function RootScreen(): React.JSX.Element {
   );
   const openThread = useCallback(
     (thread: ChatThread, locateUnreadMention = false) => {
-      profileReturn.current = null;
+      if (
+        !navigationRef.isReady() ||
+        workspaceOwnerRef.current !== workspaceOwner
+      )
+        return;
       setUnreadMentionEntry(
         locateUnreadMention
           ? { owner: workspaceOwner, threadId: thread.id }
@@ -683,8 +802,33 @@ function RootScreen(): React.JSX.Element {
       setActiveThreadOwner(session.user?.id || null);
       session.setActiveThreadId(thread.id);
       const chatRoute = thread.agentId === 'miaoxun-butler' ? 'Butler' : 'Chat';
-      setModalRoute(chatRoute.toLowerCase() as 'chat' | 'butler');
-      if (navigationRef.isReady()) navigationRef.navigate(chatRoute);
+      const state = navigationRef.getRootState();
+      if (!state) return;
+      const current = state.routes[state.index];
+      if (current.name === chatRoute) return;
+      if (current.name === 'Root') {
+        navigationRef.navigate(chatRoute);
+        return;
+      }
+
+      // Search, completed joins, and profiles do not remain under a new chat.
+      allowChatRemoval.current = true;
+      try {
+        if (state.index === 1) {
+          navigationRef.dispatch(StackActions.replace(chatRoute));
+        } else if (state.routes[1]?.name === chatRoute) {
+          navigationRef.dispatch(StackActions.popTo(chatRoute));
+        } else {
+          navigationRef.resetRoot({
+            routes: [
+              { name: 'Root', key: state.routes[0].key },
+              { name: chatRoute },
+            ],
+          });
+        }
+      } finally {
+        allowChatRemoval.current = false;
+      }
     },
     [session, workspaceOwner],
   );
@@ -693,15 +837,27 @@ function RootScreen(): React.JSX.Element {
     [openThread],
   );
 
+  const { setActiveThreadId } = session;
+  const hadChatInStack = useRef(false);
+  useEffect(() => {
+    if (hadChatInStack.current && !chatInStack) {
+      setActiveThread(null);
+      setActiveThreadOwner(null);
+      setUnreadMentionEntry(null);
+      setWorkspaceContribution(null);
+      setActiveThreadId(null);
+    }
+    hadChatInStack.current = chatInStack;
+  }, [chatInStack, setActiveThreadId]);
+
   const closeThread = () => {
-    profileReturn.current = null;
-    setUnreadMentionEntry(null);
-    setModalRoute(null);
-    setActiveThread(null);
-    setWorkspaceContribution(null);
-    session.setActiveThreadId(null);
-    if (navigationRef.isReady() && navigationRef.canGoBack())
-      navigationRef.goBack();
+    if (workspaceOwnerRef.current !== workspaceOwner) return;
+    allowChatRemoval.current = true;
+    try {
+      if (routeName === 'Chat' || routeName === 'Butler') goBackFrom(routeName);
+    } finally {
+      allowChatRemoval.current = false;
+    }
   };
 
   const showToast = useCallback((message: string) => {
@@ -822,26 +978,24 @@ function RootScreen(): React.JSX.Element {
     showToast(notice.title || notice.body);
   }, [session.realtimeNotificationNotice, showToast]);
 
-  const closePublicProfileModal = useCallback(() => {
-    const source = profileReturn.current;
-    profileReturn.current = null;
-    const route =
-      source?.owner === workspaceOwnerRef.current ? source.route : null;
-    setModalRoute(current => (current === 'public-profile' ? route : current));
-  }, []);
+  const closePublicProfileModal = useCallback(
+    () => goBackFrom('PublicProfile'),
+    [],
+  );
   const closeGroupJoin = useCallback(() => {
     groupJoinRef.current = null;
     setGroupJoin(null);
-    setModalRoute(current => (current === 'group-join' ? null : current));
+    goBackFrom('GroupJoin');
   }, []);
-  useEffect(() => {
-    closeGroupJoin();
-  }, [closeGroupJoin, workspaceOwner]);
 
   const { chatGroupJoinApprovalEnabled, loadApprovedGroupThread } = session;
   const openGroupJoin = useCallback(
     (code?: string) => {
-      if (workspaceOwnerRef.current !== workspaceOwner) return;
+      if (
+        !navigationRef.isReady() ||
+        workspaceOwnerRef.current !== workspaceOwner
+      )
+        return;
       if (!chatGroupJoinApprovalEnabled) {
         showToast(
           textFor(
@@ -855,20 +1009,30 @@ function RootScreen(): React.JSX.Element {
       const route = { owner: workspaceOwner, code };
       groupJoinRef.current = route;
       setGroupJoin(route);
-      setModalRoute('group-join');
+      const from = navigationRef.getCurrentRoute()?.name;
+      if (from === 'MessageActions' || from === 'Scan') {
+        navigationRef.dispatch(StackActions.replace('GroupJoin'));
+      } else {
+        navigationRef.navigate('GroupJoin');
+      }
     },
     [chatGroupJoinApprovalEnabled, language, showToast, workspaceOwner],
   );
+  const isGroupJoinCurrent = useCallback(
+    () =>
+      Boolean(
+        activeGroupJoin &&
+          groupJoinRef.current === activeGroupJoin &&
+          workspaceOwnerRef.current === activeGroupJoin.owner &&
+          navigationRef.getCurrentRoute()?.name === 'GroupJoin',
+      ),
+    [activeGroupJoin],
+  );
   const openApprovedGroupThread = useCallback(
     async (threadId: string) => {
-      const route = activeGroupJoin;
-      if (!route || groupJoinRef.current !== route) return;
+      if (!isGroupJoinCurrent()) return;
       const thread = await loadApprovedGroupThread(threadId);
-      if (
-        workspaceOwnerRef.current !== route.owner ||
-        groupJoinRef.current !== route
-      )
-        return;
+      if (!isGroupJoinCurrent()) return;
       if (!thread)
         throw new Error(
           textFor(
@@ -877,34 +1041,34 @@ function RootScreen(): React.JSX.Element {
             'Cannot open the group. Refresh your join requests.',
           ),
         );
-      closeGroupJoin();
+      groupJoinRef.current = null;
+      setGroupJoin(null);
       openThread(thread);
     },
-    [
-      activeGroupJoin,
-      closeGroupJoin,
-      language,
-      loadApprovedGroupThread,
-      openThread,
-    ],
+    [isGroupJoinCurrent, language, loadApprovedGroupThread, openThread],
+  );
+  const openProfileRoute = useCallback(
+    (route: 'qr-code' | 'public-profile') => {
+      if (!navigationRef.isReady()) return;
+      const destination = route === 'qr-code' ? 'QRCode' : 'PublicProfile';
+      if (navigationRef.getCurrentRoute()?.name === 'Scan') {
+        navigationRef.dispatch(StackActions.replace(destination));
+      } else {
+        navigationRef.navigate(destination);
+      }
+    },
+    [],
   );
   const profileFlows = useProfileFlows({
     sessionOwner: workspaceOwner,
-    profileVisible: modalRoute === 'public-profile',
+    profileVisible: routeName === 'PublicProfile',
     language: session.language,
     user: session.user,
     loadPublicProfileByAiId: session.loadPublicProfileByAiId,
     resolveScanPayload: session.resolveScanPayload,
     openGroupJoinCode: openGroupJoin,
     showToast,
-    openModal: (route: import('./app/appTypes').ModalRoute) => {
-      if (route === 'qr-code') {
-        setModalRoute('qr-code');
-        navigationRef.navigate('QRCode');
-      } else {
-        setModalRoute(route);
-      }
-    },
+    openModal: openProfileRoute,
     closePublicProfileModal,
   });
 
@@ -916,7 +1080,6 @@ function RootScreen(): React.JSX.Element {
       try {
         const thread = await session.openFriendThread(friendUserId);
         if (!canOpen()) return;
-        setModalRoute(null);
         openThread(thread);
       } catch (error) {
         if (!canOpen()) return;
@@ -1285,7 +1448,6 @@ function RootScreen(): React.JSX.Element {
     setSelectedWorkspace(null);
     setSelectedMiaoTask(null);
     setRequestComposer(null);
-    setModalRoute(null);
     setUnreadMentionEntry(null);
     setActiveThread(null);
     setWorkspaceContribution(null);
@@ -1293,10 +1455,13 @@ function RootScreen(): React.JSX.Element {
     closeSecondFloor();
     setSelectedStationTab('agents');
     setSelectedTab('station');
-    if (navigationRef.isReady()) {
-      const route = navigationRef.getCurrentRoute()?.name;
-      if (route === 'Chat' || route === 'Butler')
+    if (navigationRef.isReady() && navigationRef.canGoBack()) {
+      allowChatRemoval.current = true;
+      try {
         navigationRef.dispatch(StackActions.popToTop());
+      } finally {
+        allowChatRemoval.current = false;
+      }
     }
   };
   const openTask = useCallback(
@@ -1364,7 +1529,7 @@ function RootScreen(): React.JSX.Element {
     openedThread && isOrdinaryConversation(openedThread),
   );
   const ordinaryChatInFront =
-    modalRoute === 'chat' &&
+    routeName === 'Chat' &&
     !callExpanded &&
     !secondFloorOpen &&
     !isPostComposerOpen &&
@@ -1375,7 +1540,7 @@ function RootScreen(): React.JSX.Element {
   const readScope = useMemo(
     () => ({
       workspaceOwner,
-      modalRoute,
+      routeName,
       openedThreadId,
       callExpanded,
       openedUnreadMention,
@@ -1383,7 +1548,7 @@ function RootScreen(): React.JSX.Element {
     }),
     [
       workspaceOwner,
-      modalRoute,
+      routeName,
       openedThreadId,
       callExpanded,
       openedUnreadMention,
@@ -1443,7 +1608,7 @@ function RootScreen(): React.JSX.Element {
     );
   }, [isCurrentReadScreen, openedUnreadMention]);
   useEffect(() => {
-    if (!openedThreadId || (modalRoute !== 'chat' && modalRoute !== 'butler')) {
+    if (!openedThreadId || !chatFocused) {
       readEntry.current = null;
       return;
     }
@@ -1472,7 +1637,7 @@ function RootScreen(): React.JSX.Element {
     isCurrentReadScreen,
     markThreadRead,
     manualUnreadOnEntry,
-    modalRoute,
+    chatFocused,
     openedUnreadMention,
     openedThreadId,
     ordinaryChatInFront,
@@ -1498,35 +1663,50 @@ function RootScreen(): React.JSX.Element {
     showToast(textFor(session.language, '已复制ID', 'ID copied'));
   };
 
+  const { startQRCodeScan } = profileFlows;
+  const startPendingScan = useCallback(
+    (scanRoute: 'Root' | 'Scan') => {
+      const request = pendingScan.current;
+      if (
+        !request ||
+        request.started ||
+        request.owner !== workspaceOwnerRef.current ||
+        navigationRef.getCurrentRoute()?.name !== scanRoute
+      )
+        return;
+      request.started = true;
+      startQRCodeScan()
+        .finally(() => {
+          if (pendingScan.current !== request) return;
+          pendingScan.current = null;
+          if (scanRoute === 'Scan') goBackFrom('Scan');
+        })
+        .catch(() => undefined);
+    },
+    [startQRCodeScan],
+  );
+  useEffect(() => {
+    if (Platform.OS !== 'ios' && rootFocused) startPendingScan('Root');
+  }, [rootFocused, startPendingScan]);
+
   const requestMessageQRCodeScan = () => {
-    if (profileFlows.isScanning() || pendingScanRequest) {
+    if (
+      navigationRef.getCurrentRoute()?.name !== 'MessageActions' ||
+      profileFlows.isScanning() ||
+      pendingScan.current
+    )
       return;
+    pendingScan.current = { owner: workspaceOwner, started: false };
+    if (Platform.OS === 'ios') {
+      // The next screen appears only after UIKit has dismissed the menu.
+      // The removed menu can lose its native event emitter during dismissal.
+      navigationRef.dispatch(StackActions.replace('Scan'));
+    } else {
+      goBackFrom('MessageActions');
     }
-    setPendingScanOwner(workspaceOwner);
-    setModalRoute(null);
   };
 
-  const consumePendingScanRequest = useCallback(() => {
-    if (!pendingScanRequest) {
-      return;
-    }
-    setPendingScanOwner(null);
-    profileFlows.startQRCodeScan().catch(() => undefined);
-  }, [pendingScanRequest, profileFlows]);
-
-  useEffect(() => {
-    if (Platform.OS === 'ios' || !pendingScanRequest || modalRoute !== null) {
-      return;
-    }
-    consumePendingScanRequest();
-  }, [consumePendingScanRequest, modalRoute, pendingScanRequest]);
-  const isChatRoute =
-    Boolean(openedThread) &&
-    (modalRoute === 'butler' ||
-      modalRoute === 'chat' ||
-      (modalRoute === 'public-profile' &&
-        profileReturn.current?.threadId === openedThread?.id &&
-        profileReturn.current?.owner === workspaceOwner));
+  const isChatRoute = Boolean(openedThread) && chatInStack;
   const chatPalette = isChatRoute ? xunPalette(basePalette) : messagePalette;
   const isRootTabRoute = Boolean(session.token) && !isChatRoute;
   const voiceDockBottomOffset = navigationHeight + 102;
@@ -1546,7 +1726,7 @@ function RootScreen(): React.JSX.Element {
       : palette.surface;
   const launchOverlayVisible = !launchDismissed;
   const chatVisible =
-    modalRoute === 'chat' &&
+    routeName === 'Chat' &&
     !callExpanded &&
     !secondFloorOpen &&
     !isPostComposerOpen &&
@@ -1606,9 +1786,7 @@ function RootScreen(): React.JSX.Element {
       ? 'post'
       : taskModalOpen
       ? 'task'
-      : session.token && modalRoute && !['chat', 'butler'].includes(modalRoute)
-      ? 'app-modal'
-      : 'root';
+      : 'screen';
   const endCall = async () => {
     const notice = await callController?.end();
     if (notice) showToast(notice);
@@ -1618,9 +1796,12 @@ function RootScreen(): React.JSX.Element {
       {callBar
         ? React.cloneElement(callBar, {
             topInset:
-              callHost === 'root' ||
-              (callHost === 'app-modal' &&
-                (modalRoute === 'qr-code' || modalRoute === 'message-actions')),
+              callHost === 'screen' &&
+              (rootFocused ||
+                chatFocused ||
+                routeName === 'QRCode' ||
+                routeName === 'MessageActions' ||
+                routeName === 'Scan'),
           })
         : null}
       <VoiceCallSheet
@@ -1723,18 +1904,6 @@ function RootScreen(): React.JSX.Element {
                 { backgroundColor: bottomSafeAreaColor },
               ]}
             >
-              <StatusBar
-                barStyle={
-                  isChatRoute
-                    ? isXunPalette(chatPalette)
-                      ? 'dark-content'
-                      : 'light-content'
-                    : isV6Palette(palette) ||
-                      (!session.token && session.appearance === 'dark')
-                    ? 'light-content'
-                    : 'dark-content'
-                }
-              />
               {session.isRestoring ? null : session.restoreStatus ===
                 'networkError' ? (
                 <RestoreErrorScreen
@@ -1803,7 +1972,7 @@ function RootScreen(): React.JSX.Element {
                         token={session.token}
                         active={
                           !isChatRoute &&
-                          !modalRoute &&
+                          rootFocused &&
                           !requestComposerOpen &&
                           !miaoTask &&
                           !agentWorkspace &&
@@ -1848,7 +2017,7 @@ function RootScreen(): React.JSX.Element {
                           active={
                             !secondFloorOpen &&
                             !isChatRoute &&
-                            !modalRoute &&
+                            rootFocused &&
                             !isPostComposerOpen &&
                             !requestComposerOpen &&
                             !miaoTask &&
@@ -1870,8 +2039,7 @@ function RootScreen(): React.JSX.Element {
                           onSecondFloorPreviewChange={setSecondFloorPreview}
                           uiPreferences={session.uiPreferences}
                           messageActionsOpen={
-                            modalRoute === 'message-actions' ||
-                            miaoVoiceExpanded
+                            routeName === 'MessageActions' || miaoVoiceExpanded
                           }
                           palette={conversationPalette}
                           language={session.language}
@@ -1937,11 +2105,11 @@ function RootScreen(): React.JSX.Element {
                             setMessageMenuPullHintVisible(
                               Boolean(pullHintVisible),
                             );
-                            setModalRoute('message-actions');
+                            navigationRef.navigate('MessageActions');
                           }}
                           onOpenSearch={() => {
                             setSearchQuery('');
-                            setModalRoute('search');
+                            navigationRef.navigate('Search');
                           }}
                           onSelectMessageTab={setSelectedMessageTab}
                           onMarkNotificationRead={session.markNotificationRead}
@@ -2013,7 +2181,7 @@ function RootScreen(): React.JSX.Element {
                           active={
                             selectedTab === 'station' &&
                             !isChatRoute &&
-                            !modalRoute &&
+                            rootFocused &&
                             !isPostComposerOpen &&
                             !requestComposerOpen &&
                             !miaoTask &&
@@ -2086,7 +2254,7 @@ function RootScreen(): React.JSX.Element {
                         active={
                           !voiceCallOpen &&
                           !isChatRoute &&
-                          !modalRoute &&
+                          rootFocused &&
                           !isPostComposerOpen &&
                           !requestComposerOpen &&
                           !miaoTask &&
@@ -2143,7 +2311,7 @@ function RootScreen(): React.JSX.Element {
                           active={
                             secondFloorOpen &&
                             !isChatRoute &&
-                            !modalRoute &&
+                            rootFocused &&
                             !isPostComposerOpen &&
                             !requestComposerOpen
                           }
@@ -2432,44 +2600,6 @@ function RootScreen(): React.JSX.Element {
                   </SafeAreaProvider>
                 </Modal>
               ) : null}
-              <AppModals
-                modalRoute={modalRoute}
-                voiceCallOverlay={callHost === 'app-modal' ? callOverlay : null}
-                messageMenuTop={messageMenuTop}
-                messageMenuPullHintVisible={messageMenuPullHintVisible}
-                palette={palette}
-                session={session}
-                profileFlows={profileFlows}
-                searchQuery={searchQuery}
-                renderUserAvatar={renderUserAvatar}
-                onCloseModal={() => setModalRoute(null)}
-                onNavigateModal={setModalRoute}
-                onOpenThread={openThread}
-                onSelectTab={tab => {
-                  closeSecondFloor();
-                  setSelectedTab(tab);
-                }}
-                onComposeWithButler={composeWithButler}
-                onOpenTaskInbox={openTaskInbox}
-                onAssistantExpandedChange={setMiaoVoiceExpanded}
-                onSearchQueryChange={setSearchQuery}
-                onOpenFriendThread={openFriendThread}
-                onStartChat={() => {
-                  setSearchQuery('');
-                  setModalRoute('search');
-                }}
-                onCreateGroup={() => {
-                  setModalRoute('create-group');
-                  navigationRef.navigate('CreateGroup');
-                }}
-                groupJoin={activeGroupJoin}
-                onCloseGroupJoin={closeGroupJoin}
-                onOpenGroupJoinRequests={() => openGroupJoin()}
-                onOpenApprovedGroupThread={openApprovedGroupThread}
-                onRequestMessageQRCodeScan={requestMessageQRCodeScan}
-                onConsumePendingScanRequest={consumePendingScanRequest}
-                onToast={showToast}
-              />
               {announcementThread?.groupId && session.token ? (
                 <ChatGroupAnnouncementSheet
                   scope={`${workspaceOwner}:${announcementThread.id}`}
@@ -2528,7 +2658,7 @@ function RootScreen(): React.JSX.Element {
               ) : null}
             </SafeAreaView>
           </SafeAreaView>
-          {callHost === 'root' ? callOverlay : null}
+          {callHost === 'screen' && rootFocused ? callOverlay : null}
           {launchOverlayVisible ? (
             <LaunchAnimation
               showIntro={showLaunchAnimation}
@@ -2554,7 +2684,7 @@ function RootScreen(): React.JSX.Element {
         onStartVoiceCall={
           callController &&
           !voiceCallOpen &&
-          modalRoute === 'chat' &&
+          routeName === 'Chat' &&
           openedThread.kind === 'direct' &&
           openedThread.peerUserId &&
           !openedThread.agentId &&
@@ -2771,6 +2901,16 @@ function RootScreen(): React.JSX.Element {
         agents={session.agents}
         renderUserAvatar={renderUserAvatar}
         onBack={closeThread}
+        routeFocused={chatFocused}
+        renderBackGuard={onBack => (
+          <ChatBackGuard
+            allowRemoval={() =>
+              allowChatRemoval.current ||
+              workspaceOwnerRef.current !== workspaceOwner
+            }
+            onBack={onBack}
+          />
+        )}
         onSend={(...args) => session.sendMessage(openedThread.id, ...args)}
         onDeleteMessage={messageId =>
           session.deleteMessage(openedThread.id, messageId)
@@ -2812,12 +2952,7 @@ function RootScreen(): React.JSX.Element {
         onOpenPeerProfile={
           openedThread.peerAiId
             ? () => {
-                if (modalRoute !== 'chat' && modalRoute !== 'butler') return;
-                profileReturn.current = {
-                  owner: workspaceOwner,
-                  threadId: openedThread.id,
-                  route: modalRoute,
-                };
+                if (!chatFocused) return;
                 profileFlows
                   .openPublicProfileByAiId(openedThread.peerAiId || '')
                   .catch(() => undefined);
@@ -2826,10 +2961,76 @@ function RootScreen(): React.JSX.Element {
         }
       />
     ) : null;
+  const screenCallOverlay =
+    callHost === 'screen' && !rootFocused ? callOverlay : null;
+  const stackScreenProps = { palette, session };
+  const searchElement = (
+    <SearchStackScreen
+      {...stackScreenProps}
+      active={routeName === 'Search'}
+      voiceCallOverlay={routeName === 'Search' ? screenCallOverlay : null}
+      searchQuery={searchQuery}
+      renderUserAvatar={renderUserAvatar}
+      onCloseModal={() => goBackFrom('Search')}
+      onOpenThread={openThread}
+      onSelectTab={tab => {
+        closeSecondFloor();
+        setSelectedTab(tab);
+      }}
+      onComposeWithButler={composeWithButler}
+      onOpenTaskInbox={openTaskInbox}
+      onAssistantExpandedChange={setMiaoVoiceExpanded}
+      onSearchQueryChange={setSearchQuery}
+      onOpenFriendThread={openFriendThread}
+      onToast={showToast}
+    />
+  );
+  const groupJoinElement = activeGroupJoin ? (
+    <GroupJoinStackScreen
+      {...stackScreenProps}
+      code={activeGroupJoin.code}
+      voiceCallOverlay={routeName === 'GroupJoin' ? screenCallOverlay : null}
+      isGroupJoinCurrent={isGroupJoinCurrent}
+      onCloseGroupJoin={closeGroupJoin}
+      onOpenApprovedGroupThread={openApprovedGroupThread}
+    />
+  ) : null;
+  const messageActionsElement = (
+    <MessageActionsStackScreen
+      {...stackScreenProps}
+      voiceCallOverlay={
+        routeName === 'MessageActions' ? screenCallOverlay : null
+      }
+      messageMenuTop={messageMenuTop}
+      messageMenuPullHintVisible={messageMenuPullHintVisible}
+      onCloseModal={() => goBackFrom('MessageActions')}
+      onStartChat={() => {
+        setSearchQuery('');
+        navigationRef.dispatch(StackActions.replace('Search'));
+      }}
+      onCreateGroup={() =>
+        navigationRef.dispatch(StackActions.replace('CreateGroup'))
+      }
+      onOpenGroupJoinRequests={() => openGroupJoin()}
+      onRequestMessageQRCodeScan={requestMessageQRCodeScan}
+    />
+  );
+  const publicProfileElement = (
+    <PublicProfileStackScreen
+      {...stackScreenProps}
+      voiceCallOverlay={
+        routeName === 'PublicProfile' ? screenCallOverlay : null
+      }
+      profileFlows={profileFlows}
+      renderUserAvatar={renderUserAvatar}
+      onOpenFriendThread={openFriendThread}
+      onToast={showToast}
+    />
+  );
   const assistRouteKey = `${
     session.user?.id || ''
   }:${selectedTab}:${selectedStationTab}:${
-    modalRoute || ''
+    focusedRoute?.key || 'Root'
   }:${isPostComposerOpen}:${secondFloorOpen}:${requestComposerOpen}:${
     miaoTask?.id || agentWorkspace?.id || ''
   }:${secondFloorTool || ''}:${openedThread?.id || ''}:${selectedMessageTab}:${
@@ -2853,25 +3054,17 @@ function RootScreen(): React.JSX.Element {
         onConfirmUIPreferences={session.confirmUIPreferences}
         onResetUIPreferences={session.resetUIPreferences}
         onUndoUIPreferences={session.undoUIPreferences}
-        onBack={() => {
-          setModalRoute(null);
-          if (navigationRef.isReady() && navigationRef.canGoBack())
-            navigationRef.goBack();
-        }}
+        onBack={() => goBackFrom('Settings')}
         onSetLanguage={session.setLanguage}
         onSetAppearance={session.setAppearance}
         onUpdateProfileVisibility={session.updateProfileVisibility}
         onActionError={showToast}
         onDeleteAccount={() => {
-          setModalRoute('delete-account');
           navigationRef.navigate('DeleteAccount');
         }}
         onSignOut={async () => {
           try {
             await session.signOut();
-            setModalRoute(null);
-            if (navigationRef.isReady() && navigationRef.canGoBack())
-              navigationRef.goBack();
           } catch (error) {
             showToast(
               appErrorText(
@@ -2896,16 +3089,10 @@ function RootScreen(): React.JSX.Element {
         language={session.language}
         isBusy={deletionBusy as boolean}
         status={session.accountDeletionStatus}
-        onBack={() => {
-          setModalRoute('settings');
-          if (navigationRef.isReady() && navigationRef.canGoBack())
-            navigationRef.goBack();
-        }}
+        onBack={() => goBackFrom('DeleteAccount')}
         onRecheck={session.recheckAccountDeletion}
         onDeleteAccount={async password => {
           if (!(await session.deleteAccount(password))) return;
-          setModalRoute(null);
-          if (navigationRef.isReady()) navigationRef.goBack();
           showToast(textFor(session.language, '账号已注销', 'Account deleted'));
         }}
       />
@@ -2920,11 +3107,7 @@ function RootScreen(): React.JSX.Element {
         palette={palette}
         language={session.language}
         profile={session.profile}
-        onBack={() => {
-          setModalRoute(null);
-          if (navigationRef.isReady() && navigationRef.canGoBack())
-            navigationRef.goBack();
-        }}
+        onBack={() => goBackFrom('StationLocation')}
         onResolveLocation={session.resolveLocation}
         onUpdateProfile={session.updateProfile}
         onActionError={showToast}
@@ -2941,11 +3124,7 @@ function RootScreen(): React.JSX.Element {
         language={session.language}
         profile={session.profile}
         onResolveLocation={session.resolveLocation}
-        onBack={() => {
-          setModalRoute(null);
-          if (navigationRef.isReady() && navigationRef.canGoBack())
-            navigationRef.goBack();
-        }}
+        onBack={() => goBackFrom('StationProfileEdit')}
         onUpdateProfile={session.updateProfile}
         onActionError={showToast}
       />
@@ -2959,11 +3138,7 @@ function RootScreen(): React.JSX.Element {
         language={session.language}
         aiId={session.user?.aiId || '--'}
         payload={profileFlows.qrPayload}
-        onBack={() => {
-          setModalRoute(null);
-          if (navigationRef.isReady() && navigationRef.canGoBack())
-            navigationRef.goBack();
-        }}
+        onBack={() => goBackFrom('QRCode')}
       />
     </View>
   ) : null;
@@ -2977,22 +3152,23 @@ function RootScreen(): React.JSX.Element {
           token={session.token}
           palette={resolveMessagePalette(palette)}
           language={session.language}
-          onBack={() => {
-            setModalRoute(null);
-            if (navigationRef.isReady() && navigationRef.canGoBack())
-              navigationRef.goBack();
-          }}
+          onBack={() => goBackFrom('CreateGroup')}
           onActionError={showToast}
           onCreated={result => {
-            setModalRoute(null);
-            if (navigationRef.isReady() && navigationRef.canGoBack())
-              navigationRef.goBack();
-            openThread({ ...result.thread, messages: result.messages });
+            if (navigationRef.getCurrentRoute()?.name === 'CreateGroup')
+              openThread({ ...result.thread, messages: result.messages });
           }}
         />
       </SafeAreaView>
     </SafeAreaProvider>
   ) : null;
+
+  const rootStatusBarStyle =
+    isV6Palette(palette) || (!session.token && session.appearance === 'dark')
+      ? 'light'
+      : 'dark';
+  const chatStatusBarStyle = isXunPalette(chatPalette) ? 'dark' : 'light';
+  const fadeAnimation = reduceMotion ? 'none' : 'fade';
 
   return (
     <AIAssistProvider
@@ -3009,28 +3185,58 @@ function RootScreen(): React.JSX.Element {
         stationProfileEdit={stationProfileEditElement}
         qrCode={qrCodeElement}
         createGroup={createGroupElement}
+        search={searchElement}
+        groupJoin={groupJoinElement}
+        messageActions={messageActionsElement}
+        publicProfile={publicProfileElement}
+        callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
         <GestureHandlerRootView style={styles.safeArea}>
           <KeyboardProvider>
-            <NavigationContainer ref={navigationRef}>
+            {Platform.OS === 'android' ? (
+              <StatusBar
+                barStyle={
+                  (isChatRoute ? chatStatusBarStyle : rootStatusBarStyle) ===
+                  'light'
+                    ? 'light-content'
+                    : 'dark-content'
+                }
+              />
+            ) : null}
+            <NavigationContainer
+              ref={navigationRef}
+              onReady={() => setStackState(navigationRef.getRootState())}
+              onStateChange={setStackState}
+            >
               <Stack.Navigator
                 screenOptions={{
                   headerShown: false,
                   animation: 'slide_from_right',
+                  statusBarStyle: rootStatusBarStyle,
                 }}
               >
-                <Stack.Screen name="Root" component={RootNavScreen} />
+                <Stack.Screen
+                  name="Root"
+                  component={RootNavScreen}
+                  options={{ freezeOnBlur: false }}
+                />
                 {/* ChatScreen's edge gesture runs its draft and media guards. */}
                 <Stack.Screen
                   name="Chat"
                   component={ChatNavScreen}
-                  options={{ gestureEnabled: false }}
+                  options={{
+                    gestureEnabled: false,
+                    statusBarStyle: chatStatusBarStyle,
+                  }}
                 />
                 <Stack.Screen
                   name="Butler"
                   component={ChatNavScreen}
-                  options={{ gestureEnabled: false }}
+                  options={{
+                    gestureEnabled: false,
+                    statusBarStyle: chatStatusBarStyle,
+                  }}
                 />
                 <Stack.Screen
                   name="Settings"
@@ -3064,6 +3270,59 @@ function RootScreen(): React.JSX.Element {
                   name="CreateGroup"
                   component={CreateGroupNavScreen}
                   options={{ presentation: 'fullScreenModal' }}
+                />
+                <Stack.Screen
+                  name="Search"
+                  component={SearchNavScreen}
+                  options={{
+                    presentation: 'fullScreenModal',
+                    animation: fadeAnimation,
+                    gestureEnabled: false,
+                  }}
+                />
+                <Stack.Screen
+                  name="GroupJoin"
+                  component={GroupJoinNavScreen}
+                  options={{
+                    presentation: 'fullScreenModal',
+                    animation: fadeAnimation,
+                    gestureEnabled: false,
+                  }}
+                />
+                <Stack.Screen
+                  name="MessageActions"
+                  component={MessageActionsNavScreen}
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: fadeAnimation,
+                    gestureEnabled: false,
+                  }}
+                />
+                <Stack.Screen
+                  name="Scan"
+                  component={ScanNavScreen}
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: 'none',
+                    gestureEnabled: false,
+                  }}
+                  listeners={{
+                    transitionEnd: ({ data }) => {
+                      if (!data.closing) startPendingScan('Scan');
+                    },
+                  }}
+                />
+                <Stack.Screen
+                  name="PublicProfile"
+                  component={PublicProfileNavScreen}
+                  options={{
+                    presentation: 'transparentModal',
+                    animation: 'none',
+                    gestureEnabled: false,
+                    statusBarStyle: isChatRoute
+                      ? chatStatusBarStyle
+                      : rootStatusBarStyle,
+                  }}
                 />
               </Stack.Navigator>
             </NavigationContainer>

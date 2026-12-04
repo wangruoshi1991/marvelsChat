@@ -1,5 +1,4 @@
 import React from 'react';
-import { createNavigationContainerRef } from '@react-navigation/native';
 import {
   AccessibilityInfo,
   Alert,
@@ -12,7 +11,6 @@ import {
   NativeModules,
   PanResponder,
   Platform,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
@@ -20,7 +18,7 @@ import {
 } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
-import { AppModals } from '../src/app/AppModals';
+import { appNavigation } from '../__fixtures__/appNavigation';
 import { LaunchAnimation } from '../src/app/LaunchAnimation';
 import { RestoreErrorScreen } from '../src/app/RestoreErrorScreen';
 import { BottomBar } from '../src/shared/ui';
@@ -29,6 +27,9 @@ import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
+import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
+import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
+import { PublicProfileScreen } from '../src/features/profile/PublicProfileScreen';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import {
   emptyProfile,
@@ -41,6 +42,8 @@ import { WorkspaceSubmissionRecovery } from '../src/features/workspaces/Workspac
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { groupUnreadMentionApi } from '../src/services/api/groupUnreadMentionApi';
+import { groupChatJoinApi } from '../src/services/api/groupChatJoinApi';
+import { groupJoinQRCodePayload } from '../src/services/groupJoinQRCode';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
@@ -78,7 +81,6 @@ jest.mock('../src/features/ai/useAITasks', () => ({
 jest.mock('../src/services/api/chatContentApi', () => ({
   chatContentApi: { comics: jest.fn(async () => []) },
 }));
-jest.mock('../src/app/AppModals', () => ({ AppModals: () => null }));
 jest.mock('../src/features/station/StationScreen', () => {
   const ReactModule = require('react');
   const NativeView = require('react-native').View;
@@ -119,6 +121,17 @@ let mockSession = {
 };
 let renderer: TestRenderer.ReactTestRenderer;
 let mockBottomInset = 0;
+
+async function openGroupJoin() {
+  await act(async () =>
+    renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+  );
+  await act(async () =>
+    renderer.root
+      .findByType(MessageActionSheet)
+      .props.onOpenGroupJoinRequests(),
+  );
+}
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   mockBottomInset = 0;
@@ -188,6 +201,9 @@ test('a ready session keeps the brief intro without claiming to sync', async () 
 test('closing and reopening an approved group sheet blocks a late open from the earlier sheet', async () => {
   const previousSession = mockSession;
   jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+  jest
+    .spyOn(groupChatJoinApi, 'listMyRequests')
+    .mockResolvedValue({ requests: [] });
   const groupThread: ChatThread = {
     id: 'joined-thread',
     groupId: 'private-group',
@@ -217,23 +233,27 @@ test('closing and reopening an approved group sheet blocks a late open from the 
     await act(async () => {
       renderer = TestRenderer.create(<App />);
     });
-    const menu = () => renderer.root.findByType(AppModals).props;
-    act(() => menu().onOpenGroupJoinRequests());
-    expect(menu().modalRoute).toBe('group-join');
-    expect(menu().groupJoin.code).toBeUndefined();
+    const navigation = appNavigation(renderer);
+    await openGroupJoin();
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    const join = () => renderer.root.findByType(ApplicantGroupJoinSheet);
+    expect(join().props.code).toBeUndefined();
 
-    const previousOpening = menu().onOpenApprovedGroupThread(groupThread.id);
-    act(() => menu().onCloseGroupJoin());
-    act(() => menu().onOpenGroupJoinRequests());
+    const previousOpening = join().props.onOpenThread(groupThread.id);
+    await act(async () => join().props.onClose());
+    await openGroupJoin();
     await act(async () => {
       receiveThread(groupThread);
       await previousOpening;
     });
-    expect(menu().modalRoute).toBe('group-join');
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
     expect(renderer.root.findAllByType(ChatScreen)).toHaveLength(0);
 
-    await act(async () => menu().onOpenApprovedGroupThread(groupThread.id));
-    expect(menu().groupJoin).toBeNull();
+    await act(async () => join().props.onOpenThread(groupThread.id));
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(renderer.root.findAllByType(ApplicantGroupJoinSheet)).toHaveLength(
+      0,
+    );
     expect(renderer.root.findByType(ChatScreen).props.thread).toEqual(
       groupThread,
     );
@@ -241,6 +261,166 @@ test('closing and reopening an approved group sheet blocks a late open from the 
     mockSession = previousSession;
   }
 });
+
+test('navigation back dismisses a group withdrawal confirmation before leaving the requests screen', async () => {
+  const previousSession = mockSession;
+  mockSession = { ...previousSession, chatGroupJoinApprovalEnabled: true };
+  const cancelRequest = jest.spyOn(groupChatJoinApi, 'cancel');
+  jest.spyOn(groupChatJoinApi, 'listMyRequests').mockResolvedValue({
+    requests: [
+      {
+        id: 'pending',
+        groupTitle: '周末小组',
+        status: 'pending',
+        createdAt: '2026-11-25T02:00:00.000Z',
+        updatedAt: '2026-11-25T02:00:00.000Z',
+        threadId: null,
+      },
+    ],
+  });
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(<App />);
+    });
+    await openGroupJoin();
+    const button = (accessibilityLabel: string) =>
+      renderer.root
+        .findAllByProps({ accessibilityLabel })
+        .find(node => typeof node.props.onPress === 'function');
+    await act(async () => button('撤回申请')!.props.onPress());
+    expect(button('确认撤回')).toBeDefined();
+
+    const navigation = appNavigation(renderer);
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    expect(button('确认撤回')).toBeUndefined();
+    expect(button('撤回申请')).toBeDefined();
+    expect(cancelRequest).not.toHaveBeenCalled();
+
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(renderer.root.findAllByType(ApplicantGroupJoinSheet)).toHaveLength(
+      0,
+    );
+  } finally {
+    mockSession = previousSession;
+  }
+});
+
+test.each([false, true])(
+  'iOS opens the scanner only after native dismissal and ignores stale requests on account change (%s)',
+  async switchAccount => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const previousSession = mockSession;
+    const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+    scan.mockClear();
+    scan.mockRejectedValueOnce({ code: 'scanner_cancelled' });
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+      );
+      const navigation = appNavigation(renderer);
+      expect(navigation.getCurrentRoute()?.name).toBe('MessageActions');
+      await act(async () =>
+        renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
+      );
+      expect(navigation.getCurrentRoute()?.name).toBe('Scan');
+      expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
+      const { onTransitionEnd } = renderer.root.findByProps({
+        testID: 'stack-screen-Scan',
+      }).props;
+      await act(async () => onTransitionEnd(true));
+      expect(scan).not.toHaveBeenCalled();
+      if (switchAccount) {
+        mockSession = { ...mockSession, user: { id: 'next-account' } };
+        await act(async () => renderer.update(<App />));
+      }
+      // UIKit finishes closing the menu before the next presenter appears.
+      await act(async () => onTransitionEnd(false));
+      await act(async () => onTransitionEnd(false));
+      expect(scan).toHaveBeenCalledTimes(switchAccount ? 0 : 1);
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    } finally {
+      scan.mockReset();
+      scan.mockResolvedValue('miaoxun://ai/900202606160001');
+      mockSession = previousSession;
+    }
+  },
+);
+
+test.each(['PublicProfile', 'GroupJoin'] as const)(
+  'a successful iOS scan replaces the scanner with %s and returns directly to the root',
+  async destination => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const previousSession = mockSession;
+    const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+    const code = 'a'.repeat(43);
+    const user = { id: 'peer', aiId: 'A12345678901', displayName: 'Peer' };
+    const aiPayload = `miaoxun://ai/${user.aiId}`;
+    const resolveScanPayload = jest.fn(async () => ({
+      user,
+      profile: { ...emptyProfile, userId: user.id, nickname: user.displayName },
+      relation: { isSelf: false, isFollowing: false, isFriend: false },
+    }));
+    const preview = jest
+      .spyOn(groupChatJoinApi, 'preview')
+      .mockResolvedValue({ groupTitle: '周末小组' });
+    mockSession = Object.assign({}, previousSession, {
+      resolveScanPayload,
+      chatGroupJoinApprovalEnabled: true,
+    });
+    scan.mockClear();
+    scan.mockResolvedValueOnce(
+      destination === 'GroupJoin' ? groupJoinQRCodePayload(code) : aiPayload,
+    );
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+      );
+      await act(async () =>
+        renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
+      );
+      const navigation = appNavigation(renderer);
+      const routes = () =>
+        navigation.getRootState()?.routes.map(route => route.name);
+      expect(routes()).toEqual(['Root', 'Scan']);
+      expect(scan).not.toHaveBeenCalled();
+      const { onTransitionEnd } = renderer.root.findByProps({
+        testID: 'stack-screen-Scan',
+      }).props;
+      await act(async () => onTransitionEnd(false));
+
+      expect(scan).toHaveBeenCalledTimes(1);
+      expect(routes()).toEqual(['Root', destination]);
+      if (destination === 'GroupJoin') {
+        expect(preview).toHaveBeenCalledWith(code, mockSession.token);
+        expect(resolveScanPayload).not.toHaveBeenCalled();
+        expect(
+          renderer.root.findByType(ApplicantGroupJoinSheet).props.code,
+        ).toBe(code);
+      } else {
+        expect(resolveScanPayload).toHaveBeenCalledWith(aiPayload);
+        expect(preview).not.toHaveBeenCalled();
+        expect(
+          renderer.root.findByType(PublicProfileScreen).props.profile.user,
+        ).toEqual(user);
+      }
+
+      await act(async () => navigation.goBack());
+      expect(routes()).toEqual(['Root']);
+    } finally {
+      scan.mockReset();
+      scan.mockResolvedValue('miaoxun://ai/900202606160001');
+      mockSession = previousSession;
+    }
+  },
+);
 
 test('comic chat exposes read-only history instead of a separate creation form', async () => {
   mockSession = {
@@ -406,15 +586,11 @@ test.each([
       threads: [thread],
       setActiveThreadId: activeThread,
     };
-    const navigation = createNavigationContainerRef<{
-      Root: undefined;
-      Chat: undefined;
-      Butler: undefined;
-    }>();
     try {
       await act(async () => {
         renderer = TestRenderer.create(<App />);
       });
+      const navigation = appNavigation(renderer);
       await act(async () =>
         renderer.root.findByType(LaunchAnimation).props.onDismiss(),
       );
@@ -795,6 +971,18 @@ test('a finished recording survives settings and only discards when explicitly l
     );
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();
+
+    const navigation = appNavigation(renderer);
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(confirm).toHaveBeenCalledWith(
+      '丢弃未发语音？',
+      expect.any(String),
+      expect.arrayContaining([expect.objectContaining({ text: '继续编辑' })]),
+    );
+    expect(voice().status).toBe('ready');
+    expect(release).not.toHaveBeenCalled();
+
     await act(async () => press('返回'));
     expect(confirm).toHaveBeenLastCalledWith(
       '丢弃未发语音？',
@@ -1000,9 +1188,10 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   });
   act(() => renderer.root.findByType(BottomBar).props.onSelectTab('agents'));
   expect(renderer.root.findByType(MiaoTaskFeed)).toBeTruthy();
-  expect(renderer.root.findByType(StatusBar).props.barStyle).toBe(
-    'light-content',
-  );
+  expect(
+    renderer.root.findByProps({ testID: 'stack-screen-Root' }).props
+      .screenOptions.statusBarStyle,
+  ).toBe('light');
   expect(
     StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'app-top-safe-area' }).props.style,
@@ -1028,9 +1217,10 @@ test('three root tabs retain the station, keep navigation under voice menus, and
     'unit-test-token',
     false,
   );
-  expect(renderer.root.findByType(StatusBar).props.barStyle).toBe(
-    'light-content',
-  );
+  expect(
+    renderer.root.findByProps({ testID: 'stack-screen-Root' }).props
+      .screenOptions.statusBarStyle,
+  ).toBe('light');
   expect(
     renderer.root.findByProps({ testID: 'retained-station-screen' }).props
       .active,
@@ -1104,9 +1294,19 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   act(() =>
     renderer.root.findByType(ThreadListScreen).props.onOpenSecondFloor(),
   );
+  const navigation = appNavigation(renderer);
+  const previousRootKey = navigation.getCurrentRoute()?.key;
+  await act(async () =>
+    renderer.root.findByType(SecondFloorScreen).props.onOpenSettings(),
+  );
+  expect(navigation.getCurrentRoute()?.name).toBe('Settings');
   mockSession = { ...mockSession, user: { id: 'account-2' } };
   await act(async () => renderer.update(<App />));
   expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+  ]);
+  expect(navigation.getCurrentRoute()?.key).not.toBe(previousRootKey);
   // A different account starts fresh on 讯, the same page a cold start opens.
   expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe(
     'messages',

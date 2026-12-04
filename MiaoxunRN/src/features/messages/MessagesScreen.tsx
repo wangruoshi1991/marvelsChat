@@ -296,6 +296,8 @@ export function ChatScreen({
   agents,
   renderUserAvatar,
   onBack,
+  routeFocused = true,
+  renderBackGuard,
   onSend,
   onDeleteMessage,
   onBatchDeleteMessages,
@@ -378,6 +380,8 @@ export function ChatScreen({
   agents: AgentDTO[];
   renderUserAvatar: UserAvatarRenderer;
   onBack: () => void;
+  routeFocused?: boolean;
+  renderBackGuard?: (onBack: () => void) => React.ReactNode;
   onSend: (
     content: string,
     retryMessageId?: string,
@@ -1911,7 +1915,8 @@ export function ChatScreen({
     }).start();
   }, [chatTranslateX, reduceMotion]);
   const backGesture = useIOSBackGesture({
-    enabled: !isChatInteractionBlocked && !finishingSwipe.current,
+    enabled:
+      routeFocused && !isChatInteractionBlocked && !finishingSwipe.current,
     reduceMotion,
     translateX: chatTranslateX,
     width: windowSize.width,
@@ -1955,7 +1960,7 @@ export function ChatScreen({
     if (!closeMessageActionLayer()) closeChatRef.current();
   };
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (Platform.OS !== 'android' || !routeFocused) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
@@ -1969,7 +1974,7 @@ export function ChatScreen({
       },
     );
     return () => subscription.remove();
-  }, [assist.isActive, closeMessageActionLayer]);
+  }, [assist.isActive, closeMessageActionLayer, routeFocused]);
   const positionMessageMenu = () => {
     const anchor = menuAnchor.current;
     const area = messageAreaRef.current;
@@ -4622,7 +4627,10 @@ export function ChatScreen({
                 backgroundColor: messagePalette.surface,
               }}
             />
-            {Platform.OS === 'ios' && !isChatInteractionBlocked ? (
+            {renderBackGuard?.(backFromChat)}
+            {Platform.OS === 'ios' &&
+            routeFocused &&
+            !isChatInteractionBlocked ? (
               <View
                 {...backGesture}
                 testID="chat-back-edge"

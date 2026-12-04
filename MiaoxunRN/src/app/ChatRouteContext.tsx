@@ -20,6 +20,11 @@ type RouteElementsContextValue = {
   stationProfileEdit: React.ReactNode;
   qrCode: React.ReactNode;
   createGroup: React.ReactNode;
+  search: React.ReactNode;
+  groupJoin: React.ReactNode;
+  messageActions: React.ReactNode;
+  publicProfile: React.ReactNode;
+  callOverlay: React.ReactNode;
   palette: Palette;
 };
 
@@ -28,31 +33,11 @@ const RouteElementsContext = createContext<RouteElementsContextValue | null>(
 );
 
 export function RouteElementsProvider({
-  shell,
-  chat,
-  settings,
-  deleteAccount,
-  stationLocation,
-  stationProfileEdit,
-  qrCode,
-  createGroup,
-  palette,
   children,
+  ...elements
 }: RouteElementsContextValue & { children: React.ReactNode }) {
   return (
-    <RouteElementsContext.Provider
-      value={{
-        shell,
-        chat,
-        settings,
-        deleteAccount,
-        stationLocation,
-        stationProfileEdit,
-        qrCode,
-        createGroup,
-        palette,
-      }}
-    >
+    <RouteElementsContext.Provider value={elements}>
       {children}
     </RouteElementsContext.Provider>
   );

@@ -12,6 +12,7 @@ import {
   Image,
   ImageSourcePropType,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -127,8 +128,11 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
       onBack={onClose}
       testID="chat-attachment-viewer"
       backGestureEnabled={false}
+      statusBarStyle="light"
     >
-      <StatusBar barStyle="light-content" />
+      {Platform.OS === 'android' ? (
+        <StatusBar barStyle="light-content" />
+      ) : null}
       <View
         style={s.viewport}
         onLayout={({ nativeEvent: { layout: next } }) =>

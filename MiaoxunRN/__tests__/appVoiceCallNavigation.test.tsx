@@ -1,9 +1,9 @@
 import React from 'react';
-import { Modal, Text, TextInput } from 'react-native';
+import { AccessibilityInfo, Modal, Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { BottomBar } from '../src/shared/ui';
-import { AppModals } from '../src/app/AppModals';
+import { appNavigation } from '../__fixtures__/appNavigation';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
@@ -20,6 +20,7 @@ import type { ChatThread } from '../src/features/session/sessionTypes';
 import { VoiceCallSheet } from '../src/features/voiceCalls/VoiceCallSheet';
 import { createVoiceCallController } from '../src/features/voiceCalls/voiceCallController';
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
+import type { PublicProfileDTO } from '../src/models/api';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -75,6 +76,7 @@ const first: ChatThread = {
   title: 'First chat',
   kind: 'direct',
   peerUserId: 'peer-1',
+  peerAiId: 'A12345678901',
   pinned: false,
   avatarText: 'F',
   lastContent: '',
@@ -88,6 +90,7 @@ const second: ChatThread = {
   id: 'voice-call-second-chat',
   title: 'Second chat',
   peerUserId: 'peer-2',
+  peerAiId: 'A12345678902',
 };
 const connected: VoiceCallDisplay = {
   peerName: first.title,
@@ -117,6 +120,7 @@ const sessionDefaults = {
   markThreadRead: jest.fn(),
   refreshStationContent: jest.fn(async () => emptyStationContent),
   refreshBootstrap: jest.fn(async () => undefined),
+  loadPublicProfileByAiId: jest.fn<Promise<PublicProfileDTO>, [string]>(),
 };
 let mockSession = sessionDefaults;
 let mockPublishDisplay: (display: VoiceCallDisplay | null) => void;
@@ -177,6 +181,12 @@ const press = (testID: string) =>
   });
 const publish = (display: VoiceCallDisplay | null) =>
   act(async () => mockPublishDisplay(display));
+const openSearch = () =>
+  act(async () =>
+    renderer.root.findByType(ThreadListScreen).props.onOpenSearch(),
+  );
+const searchPage = () =>
+  renderer.root.findByProps({ testID: 'app-modal-search' });
 
 test('minimized calls retain the owner while chats, drafts and root navigation remain usable', async () => {
   await renderApp();
@@ -342,23 +352,16 @@ test('search owns the only call controls and preserves its query on repeated res
   await renderApp();
   await publish(connected);
   await press('voice-call-minimize');
-  await act(async () =>
-    renderer.root.findByType(AppModals).props.onNavigateModal('search'),
-  );
-  const searchModal = renderer.root
-    .findAllByType(Modal)
-    .find(node => node.props.testID === 'app-modal-search')!;
-  expect(searchModal.props.visible).toBe(true);
-  // A nested native call sheet waits until its page has actually presented.
-  expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(0);
-  await act(async () => searchModal.props.onShow());
+  await openSearch();
+  const search = searchPage();
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
   await act(async () =>
     renderer.root.findByType(SearchScreen).props.onChangeQuery('保留搜索条件'),
   );
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await press('voice-call-bar');
-    expectOwnedSheet(searchModal);
-    expect(renderer.root.findByType(AppModals).props.modalRoute).toBe('search');
+    expectOwnedSheet(search);
+    expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
     expect(renderer.root.findByType(SearchScreen).props.query).toBe(
       '保留搜索条件',
     );
@@ -369,11 +372,10 @@ test('search owns the only call controls and preserves its query on repeated res
     renderer.root.findByType(SearchScreen).props.onError(notice),
   );
   expect(
-    searchModal
-      .findAllByType(Text)
-      .some(node => node.props.children === notice),
+    search.findAllByType(Text).some(node => node.props.children === notice),
   ).toBe(true);
   await act(async () => renderer.root.findByType(SearchScreen).props.onBack());
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
   expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(1);
   await press('voice-call-bar');
   expect(sheet().props.display).toBe(connected);
@@ -420,43 +422,64 @@ test('the handle position belongs to one call and clears before the next call', 
   expect(renderer.root.findByType(VoiceCallBar).props.position).toBeUndefined();
 });
 
-test('a profile page presents its own call sheet without dismissing the profile', async () => {
+test('a profile pushed over a chat owns call controls and pops back to the same chat draft', async () => {
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  mockSession.loadPublicProfileByAiId.mockResolvedValueOnce({
+    user: { id: 'peer-1', aiId: first.peerAiId!, displayName: 'First peer' },
+    profile: { ...emptyProfile, userId: 'peer-1', nickname: 'First peer' },
+    relation: { isSelf: false, isFollowing: false, isFriend: false },
+  });
   await renderApp();
+  await open(first);
+  const navigation = appNavigation(renderer);
+  const originalChatKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('主页下方的聊天草稿'));
   await publish(connected);
   await press('voice-call-minimize');
-  await act(async () =>
-    renderer.root.findByType(AppModals).props.onNavigateModal('public-profile'),
+  await act(async () => chat().props.onOpenPeerProfile());
+  expect(mockSession.loadPublicProfileByAiId).toHaveBeenCalledWith(
+    first.peerAiId,
   );
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+    'Chat',
+    'PublicProfile',
+  ]);
+  expect(chat().props.receiptActive).toBe(false);
   const profile = renderer.root.findByType(PublicProfilePage);
-  expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(0);
-  await act(async () => profile.findByType(Modal).props.onShow());
   await press('voice-call-bar');
   expectOwnedSheet(profile);
-  expect(renderer.root.findByType(AppModals).props.modalRoute).toBe(
-    'public-profile',
-  );
+  expect(navigation.getCurrentRoute()?.name).toBe('PublicProfile');
   await press('voice-call-minimize');
   expect(profile.findByType(VoiceCallBar)).toBeDefined();
+  const back = profile
+    .findAllByProps({ accessibilityLabel: '返回' })
+    .find(node => typeof node.props.onPress === 'function');
+  expect(back).toBeDefined();
+  await act(async () => back!.props.onPress());
+  expect(navigation.getCurrentRoute()).toMatchObject({
+    name: 'Chat',
+    key: originalChatKey,
+  });
+  expect(chat().props.thread.id).toBe(first.id);
+  expect(input().props.value).toBe('主页下方的聊天草稿');
 });
 
-test('a minimized call ending in search leaves its feedback inside that modal', async () => {
+test('a minimized call ending in search leaves its feedback inside that screen', async () => {
   await renderApp();
   await publish(connected);
   await press('voice-call-minimize');
-  await act(async () =>
-    renderer.root.findByType(AppModals).props.onNavigateModal('search'),
-  );
-  const modal = renderer.root
-    .findAllByType(Modal)
-    .find(node => node.props.testID === 'app-modal-search')!;
-  await act(async () => modal.props.onShow());
+  await openSearch();
+  const search = searchPage();
   await publish({ ...connected, phase: 'ended', message: '对方已挂断' });
   expect(
-    modal
+    search
       .findAllByType(Text)
       .some(node => node.props.children === '对方已挂断'),
   ).toBe(true);
-  expect(renderer.root.findByType(AppModals).props.modalRoute).toBe('search');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
   expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
   expect(mockCallController.dismiss).toHaveBeenCalledTimes(1);
 });

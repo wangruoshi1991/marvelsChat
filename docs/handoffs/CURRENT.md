@@ -1,8 +1,22 @@
 # 妙讯当前交接入口
 
-更新：2026-12-03。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-04。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-03 移动端基础架构迁移 P3e 导航收尾
+
+- 基于 `origin/main` 的 `c94ad35` 建立本地分支 `codex/mobile-foundation-migration`。4.0 校验 Desktop 工作区干净、归档分支只有 `2906ffc` 超出本地 `main`、远端无同名分支。确认仓库外 bundle 包含完整历史后，Desktop 切到本地 `main` 的 `e07eef3` 分离检出，删除指定本地归档分支。 [可恢复备份](</Users/gary/Backups/miaoxun/archive-desktop-redesign-20261201.bundle>)
+- 逐项复核主线源码。P4a 列出的 10 个文件已使用 keyboard-controller。JSX `Modal` 共 19 个文件、26 处，另外两处匹配是泛型。`FlatList` 共 10 个文件、11 处 JSX，另有类型引用及使用 `SectionList` 的任务收件箱。4 个 Jest 套件直接渲染 App。
+- 搜索、入群、消息操作及公开主页由 native-stack 承载，删除 `ModalRoute` 与 `AppModals`。公开主页回到原聊天路由并保留草稿。入群确认和聊天离开接入 `usePreventRemove`。聊天继续使用原 iOS 边缘手势。切换账号重置到讯页并清空二楼，根屏关闭 `freezeOnBlur`。任务、发帖和其余弹层按 P6 接续处理。
+- iOS 菜单出栈后可能收不到关闭回调，扫码改为等待下一个透明原生页面出现。各屏声明 iOS 状态栏样式，并保留相册和图片页的深浅图标。Android 淡入淡出沿用原窗口资源的系统时长和缓动。已迁的 `src/app` 用 lint 限制重新引入 RN Modal、PanResponder 和核心键盘避让。
+- `./scripts/check-repository.sh` 全部通过。RN Jest 164 套 2,040 项，比主线记录多 5 项。测试使用真实 NavigationContainer 和 StackRouter，替代原生视图，覆盖账号切换、保留聊天、返回拦截和扫码的取消、账号切换、识别个人码和群邀请码。 [整仓检查](/private/tmp/miaoxun-p3e-devices.poSG8k1f/check-repository-p3e-final.log)
+- iPhone 17 的 iOS 26.5 和 27.2 各通过一条 XCUITest，覆盖搜索进入私聊、从聊天设置打开公开主页、返回原聊天、沿用边缘返回、菜单退场后扫码显示相机不可用。Android API 36（Pixel 7 配置）Debug 构建及九项导航断言通过，包含系统返回。APK 确认沿用旧淡入淡出资源的时长与插值器。 [iOS 26.5 复验](/private/tmp/miaoxun-p3e-devices.poSG8k1f/ios26-p3e-passive-status.xcresult) · [iOS 27.2 复验](/private/tmp/miaoxun-p3e-devices.poSG8k1f/ios27-p3e-passive-status.xcresult) · [Android 复验](/private/tmp/miaoxun-p3e-devices.poSG8k1f/android-scan-handoff.log)
+- iOS 27.2 补测发现，状态栏容器包裹相册内容时会拦截点击。改为独立不可交互的控制器后，切换相册、预览、编辑、取消和返回聊天全部通过。截图确认相册的黑色状态栏文字和图标在深色预览与编辑页切换为白色，返回时恢复。 [相册回归](/private/tmp/miaoxun-p3e-status.DmZbdZya/status-passive.xcresult)
+- Android 收集 `gfxinfo framestats`，预测式返回动效待验。iOS 模拟器的 Instruments Animation Hitches 返回不支持该平台。
+- 12 月 4 日，iPhone 14 Pro（iOS 17.6.1）已连接，独立 arm64 Debug 包完成构建、签名校验、安装和启动。XCUITest runner 在执行首条用例前以 74 退出。真机本地 HTTPS 健康接口可由 Safari 打开，App 仍提示网络连接失败，登录、导航手势、实体扫码、通话与掉帧测量均待验。 [真机构建](/private/tmp/miaoxun-p3e-devices.poSG8k1f/iphone14pro-build.log) · [真机 XCUITest](/private/tmp/miaoxun-p3e-physical.Rh6ybFRy/physical-navigation.log)
+- 按用户要求，后续本地验收统一使用现有开发库 `miaoxun_development`，两套 iOS QA 入口已共用同一本地 API。临时真机局域网入口及旧 QA PostgreSQL 已停止，旧数据文件保留。12 月 4 日复跑整仓检查通过，RN Jest 164 套、2,040 项。 [整仓复验](/private/tmp/miaoxun-p3e-physical.Rh6ybFRy/check-repository-final.log)
+- 用户决定将真机验收延至文档内迁移全部完成后的统一 TestFlight 构建。P3e 已获用户确认可本地提交。下一步按顺序复验 P4，再推进 P5–P9。
 
 #### 2026-12-03 PR #22 聊天批量删除 PostgreSQL 回归
 
@@ -85,7 +99,7 @@
 #### 2026-12-01 分支与工作树整理
 
 - 本地与 GitHub 只保留 `main` 作为发布主线。旧发布分支和远程旧功能分支先打 `archive/*` 标签再删除：`archive/codex/*` 五个、`archive/feat/*` 三个，Build 68 发布准备源码打 `archive/ios-build68-source`。这些标签和下列归档分支只在开发 Mac 本地，未推送。
-- Desktop 文件夹原在 `feature/redesign-by-prototype`，落后 `main` 45 个提交、有 375 项未提交修改，已整体提交到本地分支 `archive/desktop-redesign-20261201`，文件夹改为 `main` 的分离检出。四个有未提交修改的旧 Codex 工作树同样提交到 `archive/codex-worktree-<id>-20261201` 后移除，另有三个干净工作树直接移除。归档分支的 055 迁移与 `main` 不同，只能按需挑选，不能合并。
+- Desktop 文件夹原在 `feature/redesign-by-prototype`，落后 `main` 45 个提交、有 375 项未提交修改，已整体提交到本地分支 `archive/desktop-redesign-20261201`。该分支于 2026-12-03 删除，完整历史保存于 `/Users/gary/Backups/miaoxun/archive-desktop-redesign-20261201.bundle`，Desktop 当前为本地 `main` 的分离检出（`e07eef3`）。四个有未提交修改的旧 Codex 工作树同样提交到 `archive/codex-worktree-<id>-20261201` 后移除，另有三个干净工作树直接移除。归档分支的 055 迁移与 `main` 不同，只能按需挑选，不能合并。
 - 修复聊天分享 AI 任务卡查询不存在的 `ai_tasks.goal` 列导致 500 的问题，见 PR #11；仓库可见性和 `main` 分支保护需仓库所有者账号设置。
 
 #### 2026-12-01 移动端基础架构迁移计划
