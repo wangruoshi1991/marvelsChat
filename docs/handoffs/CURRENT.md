@@ -4,13 +4,21 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 漫画画格查看器
+
+- 消息卡片和漫画详情的画格查看器共用根 `Sheet`。打开在点中的格，保留横滑、按钮翻页和保存入口；关闭回焦原画格，从详情打开时保留其已展开的分镜。Android 返回和 Escape 由当前最上层面板处理，查看器退场时底层不会提前收到返回。换页、关闭或离开聊天后的旧保存回执不再显示。
+- iOS 26.5、27.2 各 2 项 XCUITest 通过。12 组截图内容区逐像素一致。模拟保存失败后重试，仍保存当前画格。候选进场设为 400ms、退场设为 520ms。录屏第 1 格退场实测 430–433ms，旧版 440–450ms。第 2 格实测 350ms，旧版 447–450ms，淡出尾段有差异。 [iOS 26.5](/private/tmp/miaoxun-p6-comic-viewer-ios.Vjnmpxwr/ios26-comic-viewer-candidate-exit520.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-comic-viewer-ios.Vjnmpxwr/ios27-comic-viewer-candidate-exit520.xcresult) · [截图对照](/private/tmp/miaoxun-p6-comic-viewer-ios.Vjnmpxwr/visual-compare-exit520.txt) · [逐帧记录](/private/tmp/miaoxun-p6-comic-viewer-ios.Vjnmpxwr/image-motion-summary.txt)
+- Android Pixel 7 API 36 用真实详情和离线画格，验证横划、箭头、模拟保存成功与失败、重开定位及逐层返回。关闭查看器后详情的分镜仍展开。14 组截图内容区与旧版逐像素一致。Android 仍设置 200ms 进退场，录像中的关闭段较旧版长。 [Android 验收](/private/tmp/miaoxun-p6-comic-viewer-android.RwOnKDyi/candidate/qa.log) · [状态保留](/private/tmp/miaoxun-p6-comic-viewer-android.RwOnKDyi/retention/qa.log) · [截图对照](/private/tmp/miaoxun-p6-comic-viewer-android.RwOnKDyi/visual-compare.txt) · [动效记录](/private/tmp/miaoxun-p6-comic-viewer-android.RwOnKDyi/motion-summary.txt)
+- 定向 Jest 7 套、161 项通过，覆盖从消息卡片和详情进入、换页或重开时屏蔽旧保存回执、Android 返回优先级和聊天失焦。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,103 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-comic-viewer-check.IXtcqV6u/jest-final.log) · [整仓检查](/private/tmp/miaoxun-p6-comic-viewer-check.IXtcqV6u/check-repository.log)
+- 真机读屏、真实账号、系统相册权限和通话中的面板交互留到统一验收。用户已确认接受本组实测动效差异并本地提交。下一组为 `AgentWorkspaceScreen`。 [提交前整仓检查](/private/tmp/miaoxun-p6-comic-viewer-commit.68uUuZtU/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 相册助手结果预览
 
 - 相册助手的视频结果改用根 `Sheet`，沿用白底安全区和无进退动画，iOS 保留原生播放器所需的视图控制器。读取已上传状态后按匹配时间播放，网络失败可重试，素材失效后只移除对应结果。关闭回焦原视频卡片，切页后忽略旧请求。图片结果仍使用共享照片查看器。
 - iOS 26.5、27.2 各通过 4 项 XCUITest，覆盖回环鉴权视频在匹配 7.0 秒处起播和重试、失效关闭、返回草稿、照片翻页。两版各追加通过 1 项，验证原生播放、暂停、全屏和退出全屏后返回同一预览。12 组截图裁掉状态栏后与旧版逐像素一致。 [iOS 26.5](/private/tmp/miaoxun-p6-album-ios.cBb8NE44/ios26-album-results-candidate-seeded.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-album-ios.cBb8NE44/ios27-album-results-candidate-seeded.xcresult) · [26.5 原生控件](/private/tmp/miaoxun-p6-album-ios.cBb8NE44/ios26-album-results-candidate-controls-reveal.xcresult) · [27.2 原生控件](/private/tmp/miaoxun-p6-album-ios.cBb8NE44/ios27-album-results-candidate-controls-reveal.xcresult) · [截图对照](/private/tmp/miaoxun-p6-album-ios.cBb8NE44/visual-compare.txt)
 - Android Pixel 7 API 36 验证 4.0 秒匹配帧、失败重试、Escape 重开、照片翻页和单独选用。真实聊天入口的 ExoPlayer 全屏先返回素材预览，再返回原聊天，保留草稿。9 组截图中 8 组内容区逐像素一致，错误态差异限于标题栏返回图标和按钮边缘。 [Android 组件](/private/tmp/miaoxun-p6-album-results-android.yPy8la64/candidate/qa.log) · [真实聊天入口](/private/tmp/miaoxun-p6-album-results-android.yPy8la64/chat-candidate/qa.log) · [截图对照](/private/tmp/miaoxun-p6-album-results-android.yPy8la64/visual-compare.txt)
 - 定向 Jest 5 套、172 项通过，包含鉴权取图和视频 seek、Android 返回回焦、代际失效、切页不重新读取结果，以及原有照片浏览与选用回归。整仓 `./scripts/check-repository.sh` 复验通过，RN Jest 164 套、2,101 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-album-results-check.UqqC6WbC/jest-final.log) · [整仓检查](/private/tmp/miaoxun-p6-album-results-check.UqqC6WbC/check-repository-final.log)
-- 真机读屏、正式账号实际检索结果、系统相册及真实通话叠层留到统一设备验收。本组已获用户确认，单独本地提交。下一组为 `ComicFrameGrid`。 [提交前整仓检查](/private/tmp/miaoxun-p6-album-results-commit.wU1F5rV7/check-repository.log)
+- 真机读屏、正式账号实际检索结果、系统相册及真实通话叠层留到统一设备验收。按用户确认本地提交 `256da99`，提交前 164 套、2,101 项 RN Jest 复验通过。下一组为 `ComicFrameGrid`。 [提交前整仓检查](/private/tmp/miaoxun-p6-album-results-commit.wU1F5rV7/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P6 群消息置顶
 

@@ -2407,6 +2407,7 @@ export function ChatScreen({
           token={token}
           palette={messagePalette}
           language={language}
+          viewerActive={routeFocused}
           {...entry}
           busy={Boolean(entry?.busy) || isSending}
           loading={!entry || entry.loading}
@@ -4980,7 +4981,6 @@ export function ChatScreen({
         {comicPanel && token ? (
           <ChatFullScreenSheet
             id="chat-comic-workspace"
-            needsViewController
             backgroundColor={messagePalette.background}
             onRequestClose={closeComicPanel}
             onDismiss={comicPanel.restoreFocus}

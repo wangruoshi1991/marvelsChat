@@ -1,5 +1,5 @@
 import React, {
-  useEffect,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -9,21 +9,22 @@ import {
   AccessibilityInfo,
   FlatList,
   Image,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react-native';
 import { ComicRenderFrame, ComicRenderTaskDTO } from '../../models/comicRender';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { Palette } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Language } from '../session/sessionTypes';
+import { ChatPageVisibility } from './ChatPageModal';
 
 export function ComicFrameGrid({
   token,
@@ -39,7 +40,7 @@ export function ComicFrameGrid({
   task?: ComicRenderTaskDTO;
   palette: Palette;
   language: Language;
-  onOpen?: (index: number) => void;
+  onOpen?: (index: number, restoreFocus?: () => void) => void;
   large?: boolean;
 }) {
   return (
@@ -56,7 +57,11 @@ export function ComicFrameGrid({
             token={token}
             palette={palette}
             language={language}
-            onPress={onOpen ? () => onOpen(index + 1) : undefined}
+            onPress={
+              onOpen
+                ? restoreFocus => onOpen(index + 1, restoreFocus)
+                : undefined
+            }
             large={large}
             count={count}
           />
@@ -80,11 +85,12 @@ function Frame({
   token: string;
   palette: Palette;
   language: Language;
-  onPress?: () => void;
+  onPress?: (restoreFocus: () => void) => void;
   large: boolean;
   count: number;
 }) {
   const [failed, setFailed] = useState(false);
+  const button = useRef<View>(null);
   const mediaAssetId = frame?.mediaAssetId;
   const status = frame?.status;
   const source = useMemo(
@@ -184,10 +190,16 @@ function Frame({
   }`;
   return onPress ? (
     <Pressable
+      ref={button}
       testID={`comic-frame-${index}`}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
+      onPress={() =>
+        onPress(() => {
+          if (button.current)
+            AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+        })
+      }
       style={style}
     >
       {content}
@@ -203,17 +215,7 @@ function Frame({
   );
 }
 
-export function ComicImageViewer({
-  visible,
-  token,
-  count,
-  task,
-  initialIndex,
-  palette,
-  language,
-  onClose,
-  onSave,
-}: {
+type ComicImageViewerProps = {
   visible: boolean;
   token: string;
   count: number;
@@ -222,10 +224,37 @@ export function ComicImageViewer({
   palette: Palette;
   language: Language;
   onClose: () => void;
+  onDismiss?: () => void;
   onSave?: (frameIndex: number, mediaAssetId: string) => Promise<void> | void;
-}) {
+};
+
+export function ComicImageViewer({ visible, ...props }: ComicImageViewerProps) {
   const reduceMotion = useReduceMotion();
+  return visible ? (
+    <OpenComicImageViewer {...props} reduceMotion={reduceMotion} />
+  ) : null;
+}
+
+function OpenComicImageViewer({
+  token,
+  count,
+  task,
+  initialIndex,
+  palette,
+  language,
+  onClose,
+  onDismiss,
+  onSave,
+  reduceMotion,
+}: Omit<ComicImageViewerProps, 'visible'> & { reduceMotion: boolean }) {
+  const closeButton = useRef<View>(null);
   const listRef = useRef<FlatList<ComicRenderFrame>>(null);
+  const reportVisibility = useContext(ChatPageVisibility);
+  useLayoutEffect(() => {
+    if (!reportVisibility) return;
+    reportVisibility(1);
+    return () => reportVisibility(-1);
+  }, [reportVisibility]);
   const [viewport, setViewport] = useState<{ width: number; height: number }>();
   const [activeIndex, setActiveIndex] = useState(
     Math.max(0, Math.min(initialIndex - 1, count - 1)),
@@ -250,15 +279,16 @@ export function ComicImageViewer({
   );
   const t = (zh: string, en: string) => textFor(language, zh, en);
 
-  useEffect(() => {
-    if (!visible) return;
+  useLayoutEffect(() => {
     const next = Math.max(0, Math.min(initialIndex - 1, count - 1));
     setActiveIndex(next);
     setSaveMessage('');
-    requestAnimationFrame(() => {
+    if (!count) return;
+    const frame = requestAnimationFrame(() => {
       listRef.current?.scrollToIndex({ index: next, animated: false });
     });
-  }, [count, initialIndex, visible]);
+    return () => cancelAnimationFrame(frame);
+  }, [count, initialIndex]);
 
   const current = frames[activeIndex];
   const currentAsset =
@@ -269,231 +299,247 @@ export function ComicImageViewer({
     return () => {
       saveRequest.current = null;
     };
-  }, [current?.frameIndex, currentAsset, task?.id, token, visible]);
+  }, [current?.frameIndex, currentAsset, task?.id, token]);
+  const close = () => {
+    saveRequest.current = null;
+    onClose();
+  };
+  const enterDuration = reduceMotion
+    ? 0
+    : Platform.OS === 'android'
+    ? 200
+    : 400;
+  // Match the visible fade of the old UIKit transition as the image closes.
+  const exitDuration =
+    !reduceMotion && Platform.OS === 'ios' ? 520 : enterDuration;
   return (
-    <Modal
-      visible={visible}
-      transparent={false}
-      animationType={reduceMotion ? 'none' : 'fade'}
-      onRequestClose={onClose}
-      statusBarTranslucent
+    <Sheet
+      enterDuration={enterDuration}
+      exitDuration={exitDuration}
+      onRequestClose={close}
+      onDismiss={onDismiss}
+      onShow={() => {
+        if (closeButton.current)
+          AccessibilityInfo.sendAccessibilityEvent(
+            closeButton.current,
+            'focus',
+          );
+      }}
     >
-      <SafeAreaProvider>
-        <SafeAreaView
-          edges={['top', 'bottom']}
-          testID="comic-image-viewer"
-          style={[s.viewer, { backgroundColor: palette.background }]}
-        >
-          <View style={s.viewerHeader}>
-            <Pressable
-              testID="comic-image-viewer-close"
-              accessibilityRole="button"
-              accessibilityLabel={t('关闭图片查看器', 'Close image viewer')}
-              onPress={onClose}
-              style={s.viewerIcon}
-            >
-              <X size={22} color={palette.text} />
-            </Pressable>
-            <Text style={[s.viewerTitle, { color: palette.text }]}>
-              {activeIndex + 1}/{count}
-            </Text>
-            {currentAsset && onSave ? (
-              <Pressable
-                testID="comic-image-viewer-save"
-                accessibilityRole="button"
-                accessibilityLabel={t('保存图片', 'Save image')}
-                disabled={saving}
-                onPress={async () => {
-                  if (saveRequest.current) return;
-                  const request = Symbol();
-                  saveRequest.current = request;
-                  setSaving(true);
-                  setSaveMessage(t('正在保存到相册…', 'Saving to Photos…'));
-                  let message: string;
-                  try {
-                    await onSave(current.frameIndex, currentAsset);
-                    message = t('已保存到相册', 'Saved to Photos');
-                  } catch (error) {
-                    message =
-                      error instanceof Error
-                        ? error.message
-                        : t('保存失败，请重试。', 'Save failed. Try again.');
-                  }
-                  if (saveRequest.current !== request) return;
-                  saveRequest.current = null;
-                  setSaving(false);
-                  setSaveMessage(message);
-                  if (Platform.OS === 'ios') {
-                    AccessibilityInfo.announceForAccessibility(message);
-                  }
-                }}
-                style={s.viewerIcon}
-              >
-                <Download
-                  size={21}
-                  color={saving ? palette.secondaryText : palette.text}
-                />
-              </Pressable>
-            ) : currentAsset ? (
-              <Text
-                testID="comic-image-viewer-save-unavailable"
-                style={[s.viewerUnavailable, { color: palette.secondaryText }]}
-              >
-                {t('保存暂未开放', 'Save unavailable')}
-              </Text>
-            ) : (
-              <View style={s.viewerIcon} />
-            )}
-          </View>
-          {saveMessage ? (
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[s.viewerSaveMessage, { color: palette.secondaryText }]}
-            >
-              {saveMessage}
-            </Text>
-          ) : null}
-          <View
-            testID="comic-image-viewer-viewport"
-            style={s.viewerViewport}
-            onLayout={event => {
-              const { width, height } = event.nativeEvent.layout;
-              setViewport(previous =>
-                previous?.width === width && previous.height === height
-                  ? previous
-                  : { width, height },
-              );
-            }}
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        testID="comic-image-viewer"
+        style={[s.viewer, { backgroundColor: palette.background }]}
+      >
+        <View style={s.viewerHeader}>
+          <Pressable
+            ref={closeButton}
+            testID="comic-image-viewer-close"
+            accessibilityRole="button"
+            accessibilityLabel={t('关闭图片查看器', 'Close image viewer')}
+            onPress={close}
+            style={s.viewerIcon}
           >
-            {viewport &&
-            viewport.width > 0 &&
-            viewport.height > 0 &&
-            count > 0 ? (
-              <FlatList
-                key={viewport.width}
-                ref={listRef}
-                data={frames}
-                initialScrollIndex={Math.min(activeIndex, count - 1)}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                keyExtractor={item => String(item.frameIndex)}
-                getItemLayout={(_, index) => ({
-                  length: viewport.width,
-                  offset: viewport.width * index,
-                  index,
-                })}
-                onScrollToIndexFailed={info => {
-                  setTimeout(
-                    () =>
-                      listRef.current?.scrollToIndex({
-                        index: info.index,
-                        animated: false,
-                      }),
-                    0,
-                  );
-                }}
-                onMomentumScrollEnd={event => {
-                  const next = Math.max(
-                    0,
-                    Math.min(
-                      count - 1,
-                      Math.round(
-                        event.nativeEvent.contentOffset.x / viewport.width,
-                      ),
-                    ),
-                  );
-                  if (next !== activeIndex) setActiveIndex(next);
-                }}
-                renderItem={({ item }) => {
-                  const source = item.mediaAssetId
-                    ? {
-                        uri: buildStationMediaFileUrl(item.mediaAssetId),
-                        headers: { Authorization: `Bearer ${token}` },
-                      }
-                    : undefined;
-                  const readable =
-                    item.status === 'succeeded' && Boolean(source);
-                  return (
-                    <View style={[s.viewerPage, viewport]}>
-                      {readable ? (
-                        <Image
-                          accessibilityLabel={t(
-                            `第 ${item.frameIndex} 格漫画画面`,
-                            `Comic image for frame ${item.frameIndex}`,
-                          )}
-                          accessibilityIgnoresInvertColors
-                          source={source}
-                          resizeMode="contain"
-                          style={s.viewerImage}
-                        />
-                      ) : (
-                        <View
-                          style={[
-                            s.viewerPlaceholder,
-                            {
-                              backgroundColor: palette.soft,
-                              borderColor: palette.border,
-                            },
-                          ]}
-                        >
-                          <Text style={{ color: palette.secondaryText }}>
-                            {item.status === 'failed'
-                              ? t('这一格生成失败', 'This frame failed')
-                              : item.status === 'unknown'
-                              ? t('结果暂时无法确认', 'Result is unknown')
-                              : t('这一格尚未完成', 'This frame is not ready')}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-                  );
-                }}
-              />
-            ) : null}
-          </View>
-          <View style={s.viewerFooter}>
+            <X size={22} color={palette.text} />
+          </Pressable>
+          <Text style={[s.viewerTitle, { color: palette.text }]}>
+            {activeIndex + 1}/{count}
+          </Text>
+          {currentAsset && onSave ? (
             <Pressable
-              testID="comic-image-viewer-previous"
+              testID="comic-image-viewer-save"
               accessibilityRole="button"
-              accessibilityLabel={t('上一格', 'Previous frame')}
-              disabled={activeIndex <= 0}
-              onPress={() => {
-                const next = Math.max(0, activeIndex - 1);
-                setActiveIndex(next);
-                listRef.current?.scrollToIndex({ index: next, animated: true });
+              accessibilityLabel={t('保存图片', 'Save image')}
+              disabled={saving}
+              onPress={async () => {
+                if (saveRequest.current) return;
+                const request = Symbol();
+                saveRequest.current = request;
+                setSaving(true);
+                setSaveMessage(t('正在保存到相册…', 'Saving to Photos…'));
+                let message: string;
+                try {
+                  await onSave(current.frameIndex, currentAsset);
+                  message = t('已保存到相册', 'Saved to Photos');
+                } catch (error) {
+                  message =
+                    error instanceof Error
+                      ? error.message
+                      : t('保存失败，请重试。', 'Save failed. Try again.');
+                }
+                if (saveRequest.current !== request) return;
+                saveRequest.current = null;
+                setSaving(false);
+                setSaveMessage(message);
+                if (Platform.OS === 'ios') {
+                  AccessibilityInfo.announceForAccessibility(message);
+                }
               }}
               style={s.viewerIcon}
             >
-              <ChevronLeft
-                size={22}
-                color={activeIndex <= 0 ? palette.border : palette.text}
+              <Download
+                size={21}
+                color={saving ? palette.secondaryText : palette.text}
               />
             </Pressable>
-            <Text style={[s.viewerHint, { color: palette.secondaryText }]}>
-              {t('左右滑动查看画面', 'Swipe to browse frames')}
+          ) : currentAsset ? (
+            <Text
+              testID="comic-image-viewer-save-unavailable"
+              style={[s.viewerUnavailable, { color: palette.secondaryText }]}
+            >
+              {t('保存暂未开放', 'Save unavailable')}
             </Text>
-            <Pressable
-              testID="comic-image-viewer-next"
-              accessibilityRole="button"
-              accessibilityLabel={t('下一格', 'Next frame')}
-              disabled={activeIndex >= count - 1}
-              onPress={() => {
-                const next = Math.min(count - 1, activeIndex + 1);
-                setActiveIndex(next);
-                listRef.current?.scrollToIndex({ index: next, animated: true });
+          ) : (
+            <View style={s.viewerIcon} />
+          )}
+        </View>
+        {saveMessage ? (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[s.viewerSaveMessage, { color: palette.secondaryText }]}
+          >
+            {saveMessage}
+          </Text>
+        ) : null}
+        <View
+          testID="comic-image-viewer-viewport"
+          style={s.viewerViewport}
+          onLayout={event => {
+            const { width, height } = event.nativeEvent.layout;
+            setViewport(previous =>
+              previous?.width === width && previous.height === height
+                ? previous
+                : { width, height },
+            );
+          }}
+        >
+          {viewport &&
+          viewport.width > 0 &&
+          viewport.height > 0 &&
+          count > 0 ? (
+            <FlatList
+              key={viewport.width}
+              ref={listRef}
+              data={frames}
+              initialScrollIndex={Math.min(activeIndex, count - 1)}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              keyExtractor={item => String(item.frameIndex)}
+              getItemLayout={(_, index) => ({
+                length: viewport.width,
+                offset: viewport.width * index,
+                index,
+              })}
+              onScrollToIndexFailed={info => {
+                setTimeout(
+                  () =>
+                    listRef.current?.scrollToIndex({
+                      index: info.index,
+                      animated: false,
+                    }),
+                  0,
+                );
               }}
-              style={s.viewerIcon}
-            >
-              <ChevronRight
-                size={22}
-                color={activeIndex >= count - 1 ? palette.border : palette.text}
-              />
-            </Pressable>
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+              onMomentumScrollEnd={event => {
+                const next = Math.max(
+                  0,
+                  Math.min(
+                    count - 1,
+                    Math.round(
+                      event.nativeEvent.contentOffset.x / viewport.width,
+                    ),
+                  ),
+                );
+                if (next !== activeIndex) setActiveIndex(next);
+              }}
+              renderItem={({ item }) => {
+                const source = item.mediaAssetId
+                  ? {
+                      uri: buildStationMediaFileUrl(item.mediaAssetId),
+                      headers: { Authorization: `Bearer ${token}` },
+                    }
+                  : undefined;
+                const readable = item.status === 'succeeded' && Boolean(source);
+                return (
+                  <View style={[s.viewerPage, viewport]}>
+                    {readable ? (
+                      <Image
+                        accessibilityLabel={t(
+                          `第 ${item.frameIndex} 格漫画画面`,
+                          `Comic image for frame ${item.frameIndex}`,
+                        )}
+                        accessibilityIgnoresInvertColors
+                        source={source}
+                        resizeMode="contain"
+                        style={s.viewerImage}
+                      />
+                    ) : (
+                      <View
+                        style={[
+                          s.viewerPlaceholder,
+                          {
+                            backgroundColor: palette.soft,
+                            borderColor: palette.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ color: palette.secondaryText }}>
+                          {item.status === 'failed'
+                            ? t('这一格生成失败', 'This frame failed')
+                            : item.status === 'unknown'
+                            ? t('结果暂时无法确认', 'Result is unknown')
+                            : t('这一格尚未完成', 'This frame is not ready')}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                );
+              }}
+            />
+          ) : null}
+        </View>
+        <View style={s.viewerFooter}>
+          <Pressable
+            testID="comic-image-viewer-previous"
+            accessibilityRole="button"
+            accessibilityLabel={t('上一格', 'Previous frame')}
+            disabled={activeIndex <= 0}
+            onPress={() => {
+              const next = Math.max(0, activeIndex - 1);
+              setActiveIndex(next);
+              listRef.current?.scrollToIndex({ index: next, animated: true });
+            }}
+            style={s.viewerIcon}
+          >
+            <ChevronLeft
+              size={22}
+              color={activeIndex <= 0 ? palette.border : palette.text}
+            />
+          </Pressable>
+          <Text style={[s.viewerHint, { color: palette.secondaryText }]}>
+            {t('左右滑动查看画面', 'Swipe to browse frames')}
+          </Text>
+          <Pressable
+            testID="comic-image-viewer-next"
+            accessibilityRole="button"
+            accessibilityLabel={t('下一格', 'Next frame')}
+            disabled={activeIndex >= count - 1}
+            onPress={() => {
+              const next = Math.min(count - 1, activeIndex + 1);
+              setActiveIndex(next);
+              listRef.current?.scrollToIndex({ index: next, animated: true });
+            }}
+            style={s.viewerIcon}
+          >
+            <ChevronRight
+              size={22}
+              color={activeIndex >= count - 1 ? palette.border : palette.text}
+            />
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    </Sheet>
   );
 }
 function frameIssueMessage(frame: ComicRenderFrame, language: Language) {

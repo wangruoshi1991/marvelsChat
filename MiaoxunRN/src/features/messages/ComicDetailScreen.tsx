@@ -49,7 +49,11 @@ export function ComicDetailScreen({
   const [attempt, setAttempt] = useState(0);
   const [showStoryboard, setShowStoryboard] = useState(false);
   const [largeFrames, setLargeFrames] = useState(true);
-  const [viewerFrame, setViewerFrame] = useState<number | null>(null);
+  const [viewerFrame, setViewerFrame] = useState<{
+    scope: string;
+    index: number;
+    restoreFocus?: () => void;
+  }>();
   const lifecycle = useRef(0);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
@@ -65,12 +69,13 @@ export function ComicDetailScreen({
     return () => subscription.remove();
   }, []);
   const scope = `${token}:${comicId || preview?.id || ''}`;
+  const viewedFrame = viewerFrame?.scope === scope ? viewerFrame : undefined;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   useEffect(() => {
     setShowStoryboard(false);
     setLargeFrames(true);
-    setViewerFrame(null);
+    setViewerFrame(undefined);
   }, [scope]);
   const render = useComicRenderTasks(comicId ? token : '', comicId || '');
   useEffect(() => {
@@ -242,7 +247,9 @@ export function ComicDetailScreen({
                     palette={palette}
                     language={language}
                     large={largeFrames}
-                    onOpen={index => setViewerFrame(index)}
+                    onOpen={(index, restoreFocus) =>
+                      setViewerFrame({ scope, index, restoreFocus })
+                    }
                   />
                   {render.error ? (
                     <Text
@@ -394,14 +401,21 @@ export function ComicDetailScreen({
       ) : null}
       {frames.length ? (
         <ComicImageViewer
-          visible={viewerFrame !== null}
+          visible={Boolean(viewedFrame)}
           token={token}
           count={frames.length}
           task={task}
-          initialIndex={viewerFrame || 1}
+          initialIndex={viewedFrame?.index ?? 1}
           palette={palette}
           language={language}
-          onClose={() => setViewerFrame(null)}
+          onClose={() =>
+            setViewerFrame(current =>
+              current === viewedFrame ? undefined : current,
+            )
+          }
+          onDismiss={() => {
+            if (scopeRef.current === scope) viewedFrame?.restoreFocus?.();
+          }}
           onSave={onSave}
         />
       ) : null}

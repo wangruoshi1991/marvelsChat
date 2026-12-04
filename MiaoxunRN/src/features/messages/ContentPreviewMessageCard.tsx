@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Pressable,
@@ -10,6 +10,7 @@ import { ContentPreview } from '../../models/chatContentPreview';
 import { ComicRenderTaskDTO } from '../../models/comicRender';
 import { Palette } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language } from '../session/sessionTypes';
 import {
   ComicFrameGrid,
@@ -28,6 +29,7 @@ export function ContentPreviewMessageCard({
   error,
   loading,
   imageRevision,
+  viewerActive = true,
   onConfirm,
   onReject,
   onRefresh,
@@ -45,6 +47,7 @@ export function ContentPreviewMessageCard({
   error?: string;
   loading?: boolean;
   imageRevision?: number;
+  viewerActive?: boolean;
   onConfirm: () => void;
   onReject: () => void;
   onRefresh: () => void;
@@ -58,7 +61,14 @@ export function ContentPreviewMessageCard({
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const detailsButton = useRef<View>(null);
-  const [viewerFrame, setViewerFrame] = useState<number | null>(null);
+  const [viewerFrame, setViewerFrame] = useState<{
+    index: number;
+    restoreFocus?: () => void;
+  }>();
+  const isViewerCurrent = useCurrentScope(viewerActive);
+  useLayoutEffect(() => {
+    if (!viewerActive) setViewerFrame(undefined);
+  }, [viewerActive]);
   const statuses = {
     pending: t('待确认', 'Awaiting confirmation'),
     confirmed: t('已确认', 'Confirmed'),
@@ -139,7 +149,10 @@ export function ContentPreviewMessageCard({
                   task={task}
                   palette={palette}
                   language={language}
-                  onOpen={index => setViewerFrame(index)}
+                  onOpen={(index, restoreFocus) => {
+                    if (viewerActive && isViewerCurrent())
+                      setViewerFrame({ index, restoreFocus });
+                  }}
                 />
               </>
             ) : (
@@ -267,14 +280,21 @@ export function ContentPreviewMessageCard({
         ) : null}
         {preview?.kind === 'comic' ? (
           <ComicImageViewer
-            visible={viewerFrame !== null}
+            visible={viewerActive && Boolean(viewerFrame)}
             token={token}
             count={preview.snapshot.frameCount}
             task={task}
-            initialIndex={viewerFrame || 1}
+            initialIndex={viewerFrame?.index ?? 1}
             palette={palette}
             language={language}
-            onClose={() => setViewerFrame(null)}
+            onClose={() =>
+              setViewerFrame(current =>
+                current === viewerFrame ? undefined : current,
+              )
+            }
+            onDismiss={() => {
+              if (isViewerCurrent()) viewerFrame?.restoreFocus?.();
+            }}
             onSave={onSaveImage}
           />
         ) : null}
