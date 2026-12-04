@@ -21,6 +21,7 @@ jest.mock('react-native-screens', () => {
   const { View } = require('react-native');
   return {
     enableScreens: jest.fn(),
+    FullWindowOverlay: props => React.createElement(View, props),
     Screen: props => React.createElement(View, props),
     ScreenContainer: props => React.createElement(View, props),
     ScreenStack: props => React.createElement(View, props),

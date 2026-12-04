@@ -18,7 +18,6 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
@@ -85,6 +84,7 @@ import type { ComicPublishDraft } from './models/chatContentPreview';
 import { StationTab } from './features/station/stationTypes';
 import { AvatarConfigDTO } from './models/api';
 import { appErrorText, textFor } from './shared/i18n';
+import { OverlayHost, Toast } from './shared/overlay/OverlayHost';
 import { styles } from './shared/styles';
 import { useReduceMotion } from './shared/useReduceMotion';
 import { palettes } from './shared/theme';
@@ -1792,6 +1792,12 @@ function RootScreen(): React.JSX.Element {
       : taskModalOpen
       ? 'task'
       : 'screen';
+  // An Android Dialog is above the activity, including its root overlay.
+  const toastInDialog = Platform.OS === 'android' && callHost !== 'screen';
+  const toast =
+    toastMessage && !launchOverlayVisible ? (
+      <Toast message={toastMessage} palette={palette} />
+    ) : null;
   const endCall = async () => {
     const notice = await callController?.end();
     if (notice) showToast(notice);
@@ -1820,15 +1826,7 @@ function RootScreen(): React.JSX.Element {
         onToggleMute={() => callController?.mute()}
         onDismiss={() => callController?.dismiss()}
       />
-      {toastMessage ? (
-        <View style={[styles.toastWrap, styles.pointerEventsNone]}>
-          <View style={[styles.toast, { backgroundColor: palette.text }]}>
-            <Text style={[styles.toastText, { color: palette.background }]}>
-              {toastMessage}
-            </Text>
-          </View>
-        </View>
-      ) : null}
+      {toastInDialog ? toast : null}
     </>
   );
 
@@ -3332,6 +3330,7 @@ function RootScreen(): React.JSX.Element {
                 />
               </Stack.Navigator>
             </NavigationContainer>
+            <OverlayHost>{toastInDialog ? null : toast}</OverlayHost>
           </KeyboardProvider>
         </GestureHandlerRootView>
       </RouteElementsProvider>

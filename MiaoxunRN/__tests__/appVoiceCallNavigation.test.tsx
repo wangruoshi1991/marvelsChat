@@ -1,5 +1,12 @@
 import React from 'react';
-import { AccessibilityInfo, Modal, Text, TextInput } from 'react-native';
+import {
+  AccessibilityInfo,
+  Modal,
+  Platform,
+  Text,
+  TextInput,
+} from 'react-native';
+import { FullWindowOverlay } from 'react-native-screens';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { BottomBar } from '../src/shared/ui';
@@ -187,6 +194,19 @@ const openSearch = () =>
   );
 const searchPage = () =>
   renderer.root.findByProps({ testID: 'app-modal-search' });
+const rootOverlay = () =>
+  renderer.root.findByProps({ testID: 'app-overlay-host' });
+
+function expectToast(host: TestRenderer.ReactTestInstance, message: string) {
+  const toast = host.findByProps({ testID: 'app-toast' });
+  expect(toast.props.pointerEvents).toBe('none');
+  expect(toast.findByType(Text).props.children).toBe(message);
+  expect(
+    renderer.root
+      .findAllByType(Text)
+      .filter(node => node.props.children === message),
+  ).toHaveLength(1);
+}
 
 test('minimized calls retain the owner while chats, drafts and root navigation remain usable', async () => {
   await renderApp();
@@ -318,13 +338,10 @@ test.each(['ended', 'failed'] as const)(
     ).toHaveLength(0);
     expect(chat().props.thread.id).toBe(second.id);
     expect(input().props.value).toBe('保持当前输入');
-    expect(
-      renderer.root
-        .findAllByType(Text)
-        .some(node => node.props.children === message),
-    ).toBe(true);
+    expectToast(rootOverlay(), message);
     await act(async () => renderer.update(<App />));
     expect(mockCallController.dismiss).toHaveBeenCalledTimes(1);
+    expectToast(rootOverlay(), message);
 
     const incoming: VoiceCallDisplay = {
       peerName: 'Another caller',
@@ -367,14 +384,15 @@ test('search owns the only call controls and preserves its query on repeated res
     );
     await press('voice-call-minimize');
   }
-  const notice = '搜索操作反馈应显示在当前弹窗';
+  const notice = '搜索操作反馈';
   await act(async () =>
     renderer.root.findByType(SearchScreen).props.onError(notice),
   );
-  expect(
-    search.findAllByType(Text).some(node => node.props.children === notice),
-  ).toBe(true);
+  const overlay = rootOverlay();
+  expectToast(overlay, notice);
   await act(async () => renderer.root.findByType(SearchScreen).props.onBack());
+  expect(rootOverlay()).toBe(overlay);
+  expectToast(overlay, notice);
   expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
   expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(1);
   await press('voice-call-bar');
@@ -467,19 +485,58 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   expect(input().props.value).toBe('主页下方的聊天草稿');
 });
 
-test('a minimized call ending in search leaves its feedback inside that screen', async () => {
+test('a minimized call ending in search shows one passive root toast until it expires', async () => {
   await renderApp();
+  expect(
+    renderer.root.findAllByProps({ testID: 'app-overlay-host' }),
+  ).toHaveLength(0);
   await publish(connected);
   await press('voice-call-minimize');
   await openSearch();
-  const search = searchPage();
-  await publish({ ...connected, phase: 'ended', message: '对方已挂断' });
+  const message = '对方已挂断';
+  await publish({ ...connected, phase: 'ended', message });
+  const overlay = rootOverlay();
+  expect(overlay.props.pointerEvents).toBe('box-none');
   expect(
-    search
-      .findAllByType(Text)
-      .some(node => node.props.children === '对方已挂断'),
-  ).toBe(true);
+    renderer.root.findByType(FullWindowOverlay).props
+      .unstable_accessibilityContainerViewIsModal,
+  ).toBe(false);
+  expectToast(overlay, message);
   expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
   expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
   expect(mockCallController.dismiss).toHaveBeenCalledTimes(1);
+  act(() => jest.advanceTimersByTime(1599));
+  expectToast(overlay, message);
+  act(() => jest.advanceTimersByTime(1));
+  expect(
+    renderer.root.findAllByProps({ testID: 'app-overlay-host' }),
+  ).toHaveLength(0);
+  expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
+});
+
+test('call feedback inside an open Android post Dialog appears once and expires', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await renderApp();
+  await open(first);
+  await publish(connected);
+  await press('voice-call-minimize');
+  await act(async () =>
+    chat().props.onPublishComic({ body: '保留动态草稿', mediaAssetIds: [] }),
+  );
+  const editor = renderer.root.findByType(StationPostComposerScreen);
+  const dialog = editor.findByType(Modal);
+  await act(async () => dialog.props.onShow());
+  const message = '对方已挂断';
+  await publish({ ...connected, phase: 'ended', message });
+  expectToast(dialog, message);
+  expect(
+    renderer.root.findAllByProps({ testID: 'app-overlay-host' }),
+  ).toHaveLength(0);
+  expect(
+    editor.findByType(StationPostComposerContent).props.composer.body,
+  ).toBe('保留动态草稿');
+  act(() => jest.advanceTimersByTime(1600));
+  expect(dialog.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+  expect(renderer.root.findByType(StationPostComposerScreen)).toBe(editor);
 });

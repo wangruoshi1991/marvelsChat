@@ -4,13 +4,22 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 根提示层
+
+- `OverlayHost` 挂在导航容器的同级。iOS 用 `FullWindowOverlay`，设置为非模态无障碍容器。现有短提示通过 `Toast` 渲染，沿用样式、文案和 1,600ms 时限。提示不会拦截点击，表单页的提示以应用窗口为定位基准。Android 任务和发帖原生 Dialog 使用独立窗口，提示仍在当前 Dialog 内显示一次。
+- 初版尝试同时迁移通话浮条。Pixel 7 的试验宿主拦住页面点击，iOS 26.5 在普通 RN Modal 上能点浮条，恢复通话时却无法从底下页面弹出面板。首组因此只迁移短提示。`Sheet`、`Popover` 和通话呈现随相关原生窗口逐组迁移。 [Android 初版复现](/private/tmp/miaoxun-p6-overlay-android.l44xONO5/android-qa.log) · [iOS 浮条复现](/private/tmp/miaoxun-p6-call-overlay.q9HwsZMw/ios26-call-overlay-candidate-rn-unowned-real.log)
+- iOS 26.5 和 27.2 各通过 7 项 XCUITest，覆盖根页、普通 push、原生表单、透明弹层、全屏栈页面、RN Modal 和连续提示。截图显示一个提示，底层按钮继续可点，旧计时器不会清掉不同文字的新提示。XCTest 对同一位置的提示文字报告两条引用，实际读屏行为留待真机。 [iOS 26.5](/private/tmp/miaoxun-p6-call-overlay.q9HwsZMw/ios26-call-overlay-candidate-toast-visual.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-call-overlay.q9HwsZMw/ios27-call-overlay-candidate-toast-visual.xcresult)
+- Pixel 7 API 36 验证根页、普通 push、原生表单、透明弹层、全屏栈页面和 RN Dialog。每次只显示一个提示，页面按钮可继续操作。Android 返回只关闭 Dialog，根页保持原状态。APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p6-overlay-android.l44xONO5/android-toast-verified-final.log)
+- `./scripts/check-repository.sh` 全部通过。RN Jest 164 套、2,080 项，比上一组多 1 项。App 回归核对了提示只显示一次、1,600ms 自动消失和 Android 发帖草稿保留。 [整仓检查](/private/tmp/miaoxun-p6-overlay-android.l44xONO5/check-repository-toast.log)
+- 模拟器使用真实组件、原生导航和本地测试数据。真机读屏、真实账号触发的提示和通话全链路留到统一验收。首组按用户确认完成本地提交。下一组迁移会话操作面板，保留其确认、返回、焦点和动效行为。 [提交前整仓检查](/private/tmp/miaoxun-p6-toast-commit.mhKKkpq2/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 启动动画
 
 - `LaunchAnimation` 的三行文字与遮罩由 Reanimated 驱动。文字仍在 100／410／720ms 开始，每行淡入 440ms、上移 6pt，相邻淡入重叠 130ms。开场 1,800ms 和账号恢复都结束后，遮罩才淡出 240ms。系统偏好未读到时保持原等待状态，减弱动态效果时文字直显。恢复状态在淡出中重新开始会暂停淡出，恢复结束后从当前透明度继续。卸载会取消淡出和待执行的关闭回调。
 - iOS 26.5 和 27.2 的原版与候选各通过 3 项 XCUITest。逐帧确认相邻淡入重叠、慢恢复期间保留同步提示、恢复后只关闭一次，以及中文减动直显。两台模拟器的稳定标题和同步区域与原版逐像素一致。 [iOS 26.5](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/ios26-launch-animation-candidate-visual.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/ios27-launch-animation-candidate-visual.xcresult) · [截图对照](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/visual-crop-compare.txt)
 - Pixel 7 API 36 原版与候选均验证慢恢复、等待系统偏好和减动早恢复。候选录屏确认英文相邻两组都有淡入重叠、中文三行同帧直显，三种场景的关闭回调各一次，稳定文字纵向像素边界与原版一致。已恢复原 APK 和端口转发。 [Android 逐帧结果](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/android-launch-summary.log) · [录屏和回调验证](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/android-launch-compare.log)
 - 启动组件与 App 导航定向 Jest 共 40 项通过，包含实际透明度重叠、淡出暂停续接和卸载取消。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,079 项，比上一组多 2 项。 [整仓检查](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/check-repository-launch-final.log)
-- 模拟器使用真实启动组件、Debug 外壳和模拟恢复状态及系统偏好。真实账号冷启动、系统减动开关、读屏和掉帧留到真机统一验收。聊天边缘返回仍依赖 `useStablePanResponder`。本组按用户确认完成本地提交，下一阶段为 P6 遮罩层、面板与确认框。 [提交前整仓检查](/private/tmp/miaoxun-p5-launch-commit.hxUFtsCw/check-repository.log)
+- 模拟器使用真实启动组件、Debug 外壳和模拟恢复状态及系统偏好。真实账号冷启动、系统减动开关、读屏和掉帧留到真机统一验收。聊天边缘返回仍依赖 `useStablePanResponder`。按用户确认完成本地提交 `db73059`，下一阶段为 P6 遮罩层、面板与确认框。 [提交前整仓检查](/private/tmp/miaoxun-p5-launch-commit.hxUFtsCw/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 二楼进出
 
