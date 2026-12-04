@@ -94,10 +94,9 @@ describe('context reference presentation', () => {
     )[0];
     expect(button).toBeDefined();
     act(() => button.props.onPress());
-    expect(onPressReference).toHaveBeenCalledWith({
-      kind: 'station-photo',
-      id: 'photo-1',
-      title: '照片',
-    });
+    expect(onPressReference).toHaveBeenCalledWith(
+      { kind: 'station-photo', id: 'photo-1', title: '照片' },
+      expect.any(Function),
+    );
   });
 });

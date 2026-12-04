@@ -4,13 +4,21 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 聊天参考素材预览
+
+- 聊天输入栏、已发消息和漫画卡片的参考图共用根 `Sheet` 预览，沿用全屏安全区和无进退动画。仍须取得已上传图片的元数据后才打开，用当前账号鉴权读取文件。关闭后恢复入口焦点和草稿。连续点按只发一次元数据请求，离开聊天后忽略旧请求和回调。
+- iOS 26.5、27.2 各通过 3 项 XCUITest，覆盖鉴权加载、失败重试、素材失效关闭和返回草稿。8 组截图裁掉状态栏后与旧版逐像素一致。原生测试使用真实预览组件和离线样例。 [iOS 26.5](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/ios26-reference-preview-candidate-image.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/ios27-reference-preview-candidate-image.xcresult) · [截图对照](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/visual-compare.txt)
+- Android Pixel 7 API 36 在真实 `ChatScreen` 入口通过图片鉴权、失败重试、系统返回、Escape、顶栏返回和失效素材关闭。旧版在同一离线长流程中用 Escape 关闭后未能重开同一素材，候选两轮均通过。9 组静态截图裁掉状态栏后逐像素一致，加载截图差异限于旋转指示器。 [Android 候选](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/candidate-final/qa.log) · [旧版](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/baseline-final/qa.log) · [截图对照](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/visual-compare.txt)
+- 定向 Jest 7 套、188 项通过，覆盖同一次点按连发、打开和关闭焦点、切页后的过期查询、以及关闭后的旧回调。首轮整仓检查发现原缩略图回调断言缺少新增的焦点参数，更新断言后整仓复验通过，RN Jest 164 套、2,096 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-reference-check.KGjLdSjL/jest-final.log) · [整仓检查](/private/tmp/miaoxun-p6-reference-check.KGjLdSjL/check-repository-final.log)
+- 真机读屏、实际账号、系统相册权限和真实通话叠层留到统一设备验收。本组已获用户确认，单独本地提交。下一组为 `ChatDeleteSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p6-reference-commit.48mGfqm3/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 聊天内漫画面板
 
 - 漫画详情、「我的漫画」和素材选择移至根 `Sheet`，保留全屏安全区和无进退动画。消息直开详情后回到聊天，从历史打开详情后先回历史。返回和取消保留聊天草稿，确认素材只更新草稿引用。关闭时焦点回原入口，离开会话后的回调失效。
 - iOS 漫画面板保留在应用视图控制器层级，以便弹出原生图片查看器。窗口层和视图控制器层分别保持挂载，切换时保留底层面板状态。最上层面板接管无障碍退出。内层图片查看器沿用既有淡入淡出。
 - iOS 26.5、27.2 各通过 5 项 XCUITest。Pixel 7 API 36 通过翻图、查看器和详情逐层返回、历史重试及素材选择／取消，测后移除测试 APK 和端口转发。iOS 20 组和 Android 10 组截图裁掉顶部状态栏区域后，与旧面板逐像素一致。模拟器使用真实组件和离线样例。 [iOS 26.5](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/ios26-comic-sheet-candidate-stable-host.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/ios27-comic-sheet-candidate-stable-host.xcresult) · [Android](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/android-stable-host-qa.log) · [iOS 截图对照](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/stable-host-visual-compare.txt) · [Android 截图对照](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/android-stable-host-visual-compare.txt)
 - 定向 Jest 7 套、183 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,094 项，比上一组多 5 项。真实账号、真机读屏和实际通话中使用这些面板留到统一设备验收。 [定向 Jest](/private/tmp/miaoxun-p6-comic-jest.5HllEhzi/related-jest-stable-host.log) · [整仓检查](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/check-repository-stable-host.log)
-- 本组已获用户确认，单独本地提交。下一组处理 `MessagesScreen` 内剩余的参考素材预览面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-comic-commit.8E0yZywE/check-repository.log)
+- 按用户确认完成本地提交 `6c35ad7`。提交前复验仍为 RN Jest 164 套、2,094 项通过。下一组为聊天参考素材预览。 [提交前整仓检查](/private/tmp/miaoxun-p6-comic-commit.8E0yZywE/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P6 聊天内相册与照片选择
 

@@ -49,7 +49,7 @@ export function ContentPreviewMessageCard({
   onReject: () => void;
   onRefresh: () => void;
   onOpen: (restoreFocus?: () => void) => void;
-  onOpenSource?: (mediaAssetId: string) => void;
+  onOpenSource?: (mediaAssetId: string, restoreFocus: () => void) => void;
   onSelectContext: () => void;
   onSaveImage?: (
     frameIndex: number,
@@ -167,7 +167,8 @@ export function ContentPreviewMessageCard({
                         style={s.thumbnail}
                         onPress={
                           onOpenSource
-                            ? () => onOpenSource(source.mediaAssetId!)
+                            ? restoreFocus =>
+                                onOpenSource(source.mediaAssetId!, restoreFocus)
                             : undefined
                         }
                       />

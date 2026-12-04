@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Image,
   ImageStyle,
   Pressable,
@@ -30,12 +31,13 @@ export function PrivateReferenceImage({
   style: StyleProp<ImageStyle>;
   palette: Palette;
   language: Language;
-  onPress?: () => void;
+  onPress?: (restoreFocus: () => void) => void;
 } & (
   | { mediaAssetId: string; chatImageId?: never }
   | { chatImageId: string; mediaAssetId?: never }
 )) {
   const [failed, setFailed] = useState(false);
+  const button = useRef<View>(null);
   useEffect(() => {
     setFailed(false);
   }, [token, mediaAssetId, chatImageId]);
@@ -75,9 +77,15 @@ export function PrivateReferenceImage({
   );
   return onPress ? (
     <Pressable
+      ref={button}
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={onPress}
+      onPress={() =>
+        onPress(() => {
+          if (button.current)
+            AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+        })
+      }
       style={style as StyleProp<ViewStyle>}
     >
       {content}

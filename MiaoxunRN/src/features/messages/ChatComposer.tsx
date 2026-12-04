@@ -1,6 +1,9 @@
 import type { AIContextReference } from '../../models/aiTask';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
-import { ContextReference } from '../ai/AIInteraction';
+import {
+  ContextReference,
+  type OpenContextReference,
+} from '../ai/AIInteraction';
 import React from 'react';
 import {
   AccessibilityInfo,
@@ -279,7 +282,7 @@ export function ChatComposer({
   contextAccessWarning?: string;
   onOpenAgentAccess?: () => void;
   onRemoveContextReference?: (index: number) => void;
-  onOpenContextReference?: (reference: AIContextReference) => void;
+  onOpenContextReference?: OpenContextReference;
   onChangeDraft: (value: string, mentions?: GroupMentionInput[]) => void;
   mentionContext?: {
     groupId: string;

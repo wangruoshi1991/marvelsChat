@@ -236,5 +236,5 @@ test('opens a selected source image instead of leaving it as a passive thumbnail
   });
   expect(sourceImage.props.accessibilityRole).toBe('button');
   await act(async () => sourceImage.props.onPress());
-  expect(onOpenSource).toHaveBeenCalledWith(mediaAssetId);
+  expect(onOpenSource).toHaveBeenCalledWith(mediaAssetId, expect.any(Function));
 });

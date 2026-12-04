@@ -1,6 +1,9 @@
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { ChatMergedForward } from './ChatMergedForward';
-import { ContextReference } from '../ai/AIInteraction';
+import {
+  ContextReference,
+  type OpenContextReference,
+} from '../ai/AIInteraction';
 import type { AIContextReference } from '../../models/aiTask';
 import React, { useRef } from 'react';
 import {
@@ -148,7 +151,7 @@ export function ChatMessageItem({
   onRetrySend: (message: ChatMessage) => void;
   onEditFailedMention?: (message: ChatMessage) => void;
   onOpenAgentAccess?: () => void;
-  onOpenContextReference?: (reference: AIContextReference) => void;
+  onOpenContextReference?: OpenContextReference;
   onSelectAlbumResultPhoto?: (reference: AIContextReference) => void;
   onOpenWorkspace?: (
     workspace: AgentWorkspace,

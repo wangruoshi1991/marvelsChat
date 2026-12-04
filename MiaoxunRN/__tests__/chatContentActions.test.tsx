@@ -32,6 +32,7 @@ import { setAIContractSession } from '../src/services/aiContract';
 import { ComicDetailScreen } from '../src/features/messages/ComicDetailScreen';
 import { ComicSourcePickerSheet } from '../src/features/messages/ComicSourcePickerSheet';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
+import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
 import { ChatDeleteSheet } from '../src/features/messages/ChatDeleteSheet';
@@ -61,6 +62,7 @@ import { uiPreferencesApi } from '../src/services/api/uiPreferencesApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { messageApi } from '../src/services/api/messageApi';
 import { groupChatApi } from '../src/services/api/groupChatApi';
+import { stationContentApi } from '../src/services/api/stationContentApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import * as chatAttachmentApi from '../src/services/api/chatAttachmentApi';
 import * as chatMedia from '../src/services/chatMediaLibrary';
@@ -3023,6 +3025,147 @@ describe('Chat content actions', () => {
     expect(composer().props.draft).toBe(draft);
     expect(props.onBack).not.toHaveBeenCalled();
     expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('returns iOS accessibility focus to the opened reference and keeps the draft', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const reference = {
+      kind: 'station-photo' as const,
+      id: 'photo',
+      title: '纸船照片',
+    };
+    const asset = {
+      id: reference.id,
+      kind: 'image' as const,
+      status: 'uploaded' as const,
+    };
+    const load = jest
+      .spyOn(stationContentApi, 'stationMediaAsset')
+      .mockResolvedValue(asset);
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
+    const props = {
+      ...comicChatProps(),
+      initialContextRefs: [reference],
+      initialDraft: '草稿保留',
+    };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    const thumbnail = renderer.root
+      .findAllByProps({ accessibilityLabel: reference.title })
+      .find(node => typeof node.props.onPress === 'function')!;
+    await ReactTestRenderer.act(async () => {
+      thumbnail.props.onPress();
+      thumbnail.props.onPress();
+    });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(load).toHaveBeenCalledWith(props.token, reference.id);
+    expect(
+      renderer.root.findByType(StationMediaPreviewScreen).props.asset,
+    ).toEqual(asset);
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ children: '素材预览' }),
+      }),
+      'focus',
+    );
+    await ReactTestRenderer.act(async () => {
+      renderer.root
+        .findAllByProps({ testID: 'overlay-top-sheet' })
+        .find(node => typeof node.props.onAccessibilityEscape === 'function')!
+        .props.onAccessibilityEscape();
+    });
+    await ReactTestRenderer.act(async () => {
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(renderer.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+      0,
+    );
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ accessibilityLabel: reference.title }),
+      }),
+      'focus',
+    );
+    const composer = renderer.root.findByType(ChatComposer);
+    expect(composer.props.draft).toBe(props.initialDraft);
+    expect(composer.props.contextRefs).toEqual([reference]);
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
+  });
+
+  it('discards a late reference lookup after blur and ignores handlers from a closed preview', async () => {
+    const reference = {
+      kind: 'station-photo' as const,
+      id: 'photo',
+      title: '纸船照片',
+    };
+    const asset = {
+      id: reference.id,
+      kind: 'image' as const,
+      status: 'uploaded' as const,
+    };
+    let completeOld!: (result: typeof asset) => void;
+    const load = jest
+      .spyOn(stationContentApi, 'stationMediaAsset')
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            completeOld = resolve;
+          }),
+      )
+      .mockResolvedValue(asset);
+    const props = { ...comicChatProps(), initialContextRefs: [reference] };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    const openReference = () =>
+      renderer.root.findByType(ChatComposer).props.onOpenContextReference;
+    const oldOpen = openReference();
+    await ReactTestRenderer.act(async () => {
+      oldOpen(reference);
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.update(chatWithOverlays({ ...props, routeFocused: false }));
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.update(chatWithOverlays(props));
+      completeOld(asset);
+    });
+    await ReactTestRenderer.act(async () => oldOpen(reference));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+      0,
+    );
+    await ReactTestRenderer.act(async () => openReference()(reference));
+    const oldPreview = renderer.root.findByType(
+      StationMediaPreviewScreen,
+    ).props;
+    await ReactTestRenderer.act(async () => oldPreview.onBack());
+    await ReactTestRenderer.act(async () => openReference()(reference));
+    await ReactTestRenderer.act(async () => {
+      oldPreview.onUnavailable(reference.id);
+      oldPreview.onActionMessage('旧提示');
+    });
+    expect(
+      renderer.root.findByType(StationMediaPreviewScreen).props.asset,
+    ).toEqual(asset);
+    expect(props.onActionError).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => {
+      renderer.root
+        .findByType(StationMediaPreviewScreen)
+        .props.onUnavailable(reference.id);
+    });
+    expect(renderer.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+      0,
+    );
+    expect(props.onActionError).toHaveBeenCalledWith(
+      '这张素材已不可用，请重新选择。',
+    );
   });
 
   it.each([

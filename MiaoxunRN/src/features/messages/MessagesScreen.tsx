@@ -47,7 +47,6 @@ import {
   Easing,
   FlatList,
   Keyboard,
-  Modal,
   Platform,
   Pressable,
   Share,
@@ -57,11 +56,7 @@ import {
   View,
 } from 'react-native';
 import Reanimated from 'react-native-reanimated';
-import {
-  SafeAreaProvider,
-  SafeAreaView,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AgentDTO,
@@ -156,6 +151,7 @@ import { AlbumAssistantStatus } from './AlbumAssistantStatus';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
   iosBackEdge,
   useIOSBackGesture,
@@ -265,6 +261,12 @@ type ComicPanel = { scope: string; restoreFocus?: () => void } & (
       fromHistory?: boolean;
     }
 );
+
+type ReferencePreview = {
+  scope: string;
+  asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
+  restoreFocus?: () => void;
+};
 
 export function ChatScreen({
   token,
@@ -938,12 +940,38 @@ export function ChatScreen({
     messageId: string;
     action: ChatMessageAttachmentAction;
   } | null>(null);
-  const [referencePreview, setReferencePreview] = useState<Pick<
-    StationMediaAssetDTO,
-    'id' | 'kind' | 'status'
-  > | null>(null);
-  const [referencePreviewLoading, setReferencePreviewLoading] = useState(false);
-  const referencePreviewRequest = useRef(0);
+  const referencePreviewScope = routeFocused && token ? chatScope : undefined;
+  const isCurrentReferenceScope = useCurrentScope(referencePreviewScope);
+  const [requestedReferencePreview, setRequestedReferencePreview] =
+    useState<ReferencePreview>();
+  const referencePreview =
+    requestedReferencePreview?.scope === referencePreviewScope
+      ? requestedReferencePreview
+      : undefined;
+  const referencePreviewRef = useRef(referencePreview);
+  referencePreviewRef.current = referencePreview;
+  const referencePreviewTitle = useRef<Text>(null);
+  const referencePreviewRequest = useRef<symbol | null>(null);
+  useLayoutEffect(
+    () => () => {
+      referencePreviewRequest.current = null;
+    },
+    [referencePreviewScope],
+  );
+  useLayoutEffect(() => {
+    if (requestedReferencePreview && !referencePreview)
+      setRequestedReferencePreview(undefined);
+  }, [referencePreview, requestedReferencePreview]);
+  const hasCurrentReferencePreview = () =>
+    Boolean(referencePreview) &&
+    referencePreviewRef.current === referencePreview &&
+    isCurrentReferenceScope();
+  const closeReferencePreview = () => {
+    if (!hasCurrentReferencePreview()) return false;
+    referencePreviewRef.current = undefined;
+    setRequestedReferencePreview(undefined);
+    return true;
+  };
   const consumeAttachmentAction = useCallback(
     (consumed: ChatMessageAttachmentAction) => {
       setAttachmentAction(current =>
@@ -953,17 +981,27 @@ export function ChatScreen({
     [],
   );
   const openContextReference = useCallback(
-    async (reference: AIContextReference) => {
-      if (reference.kind !== 'station-photo' || !token) return;
-      if (referencePreviewLoading) return;
-      const requestId = ++referencePreviewRequest.current;
-      setReferencePreviewLoading(true);
+    async (reference: AIContextReference, restoreFocus?: () => void) => {
+      if (
+        reference.kind !== 'station-photo' ||
+        !token ||
+        !referencePreviewScope ||
+        !isCurrentReferenceScope() ||
+        referencePreviewRequest.current ||
+        referencePreviewRef.current
+      )
+        return;
+      const request = Symbol();
+      referencePreviewRequest.current = request;
+      const isCurrentRequest = () =>
+        referencePreviewRequest.current === request &&
+        isCurrentReferenceScope();
       try {
         const asset = await stationContentApi.stationMediaAsset(
           token,
           reference.id,
         );
-        if (referencePreviewRequest.current !== requestId) return;
+        if (!isCurrentRequest()) return;
         if (asset.kind !== 'image' || asset.status !== 'uploaded') {
           throw new Error(
             textFor(
@@ -973,13 +1011,16 @@ export function ChatScreen({
             ),
           );
         }
-        setReferencePreview({
-          id: asset.id,
-          kind: asset.kind,
-          status: asset.status,
-        });
+        const preview = {
+          scope: referencePreviewScope,
+          asset: { id: asset.id, kind: asset.kind, status: asset.status },
+          restoreFocus,
+        };
+        Keyboard.dismiss();
+        referencePreviewRef.current = preview;
+        setRequestedReferencePreview(preview);
       } catch (error) {
-        if (referencePreviewRequest.current !== requestId) return;
+        if (!isCurrentRequest()) return;
         onActionError(
           error instanceof Error
             ? error.message
@@ -990,17 +1031,17 @@ export function ChatScreen({
               ),
         );
       } finally {
-        if (referencePreviewRequest.current === requestId)
-          setReferencePreviewLoading(false);
+        if (referencePreviewRequest.current === request)
+          referencePreviewRequest.current = null;
       }
     },
-    [language, onActionError, referencePreviewLoading, token],
-  );
-  useEffect(
-    () => () => {
-      referencePreviewRequest.current += 1;
-    },
-    [],
+    [
+      isCurrentReferenceScope,
+      language,
+      onActionError,
+      referencePreviewScope,
+      token,
+    ],
   );
   const [messageMenuPosition, setMessageMenuPosition] = useState<ReturnType<
     typeof messageMenuGeometry
@@ -1983,6 +2024,7 @@ export function ChatScreen({
       routeFocused &&
       !albumPickerOpen &&
       !comicPanel &&
+      !referencePreview &&
       !isChatInteractionBlocked &&
       !finishingSwipe.current,
     reduceMotion,
@@ -2025,7 +2067,8 @@ export function ChatScreen({
     return true;
   }, [closeMessageMenu, closeSelection, selectedMessage, selection]);
   const backFromChat = () => {
-    if (comicPanel) closeComicPanel();
+    if (referencePreview) closeReferencePreview();
+    else if (comicPanel) closeComicPanel();
     else if (!closeMessageActionLayer()) closeChatRef.current();
   };
   useEffect(() => {
@@ -2033,7 +2076,8 @@ export function ChatScreen({
       Platform.OS !== 'android' ||
       !routeFocused ||
       albumPickerOpen ||
-      comicPanel
+      comicPanel ||
+      referencePreview
     )
       return;
     const subscription = BackHandler.addEventListener(
@@ -2054,6 +2098,7 @@ export function ChatScreen({
     assist.isActive,
     closeMessageActionLayer,
     comicPanel,
+    referencePreview,
     routeFocused,
   ]);
   const positionMessageMenu = () => {
@@ -2365,12 +2410,15 @@ export function ChatScreen({
                   : {}),
               });
           }}
-          onOpenSource={mediaAssetId => {
-            openContextReference({
-              kind: 'station-photo',
-              id: mediaAssetId,
-              title: textFor(language, '参考图片', 'Reference image'),
-            }).catch(() => undefined);
+          onOpenSource={(mediaAssetId, restoreFocus) => {
+            openContextReference(
+              {
+                kind: 'station-photo',
+                id: mediaAssetId,
+                title: textFor(language, '参考图片', 'Reference image'),
+              },
+              restoreFocus,
+            ).catch(() => undefined);
           }}
           onSelectContext={() => {
             if (submitting.current || !entry?.preview) return;
@@ -4971,42 +5019,46 @@ export function ChatScreen({
             )}
           </ChatFullScreenSheet>
         ) : null}
-        <Modal
-          visible={referencePreview !== null}
-          presentationStyle="fullScreen"
-          onRequestClose={() => setReferencePreview(null)}
-        >
-          {referencePreview ? (
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                <StationMediaPreviewScreen
-                  asset={referencePreview}
-                  token={token || ''}
-                  timestampMs={null}
-                  palette={messagePalette}
-                  language={language}
-                  onBack={() => setReferencePreview(null)}
-                  onUnavailable={() => {
-                    setReferencePreview(null);
-                    onActionError(
-                      textFor(
-                        language,
-                        '这张素材已不可用，请重新选择。',
-                        'This media is unavailable. Choose it again.',
-                      ),
-                    );
-                  }}
-                  onActionMessage={onActionError}
-                />
-              </SafeAreaView>
-            </SafeAreaProvider>
-          ) : null}
-        </Modal>
+        {referencePreview && token ? (
+          <ChatFullScreenSheet
+            id="chat-reference-preview"
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeReferencePreview}
+            onShow={() => {
+              if (hasCurrentReferencePreview() && referencePreviewTitle.current)
+                AccessibilityInfo.sendAccessibilityEvent(
+                  referencePreviewTitle.current,
+                  'focus',
+                );
+            }}
+            onDismiss={() => {
+              if (isCurrentReferenceScope()) referencePreview.restoreFocus?.();
+            }}
+          >
+            <StationMediaPreviewScreen
+              asset={referencePreview.asset}
+              token={token}
+              timestampMs={null}
+              palette={messagePalette}
+              language={language}
+              titleRef={referencePreviewTitle}
+              onBack={closeReferencePreview}
+              onUnavailable={() => {
+                if (closeReferencePreview())
+                  onActionError(
+                    textFor(
+                      language,
+                      '这张素材已不可用，请重新选择。',
+                      'This media is unavailable. Choose it again.',
+                    ),
+                  );
+              }}
+              onActionMessage={message => {
+                if (hasCurrentReferencePreview()) onActionError(message);
+              }}
+            />
+          </ChatFullScreenSheet>
+        ) : null}
         <ThreadSettingsSheet
           visible={isThreadSettingsOpen}
           threadId={thread.id}

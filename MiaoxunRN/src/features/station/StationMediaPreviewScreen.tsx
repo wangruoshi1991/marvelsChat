@@ -29,6 +29,7 @@ export function StationMediaPreviewScreen({
   timestampMs,
   palette,
   language,
+  titleRef,
   onBack,
   onUnavailable,
   onActionMessage,
@@ -38,6 +39,7 @@ export function StationMediaPreviewScreen({
   timestampMs: number | null;
   palette: Palette;
   language: Language;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   onUnavailable: (assetId: string) => void;
   onActionMessage?: (message: string) => void;
@@ -130,6 +132,7 @@ export function StationMediaPreviewScreen({
       <Header
         palette={palette}
         title={textFor(language, '素材预览', 'Media preview')}
+        titleRef={titleRef}
         onBack={onBack}
       />
       {asset.kind === 'image' ? (
