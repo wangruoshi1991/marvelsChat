@@ -20,6 +20,7 @@ class MainApplication : Application(), ReactApplication {
           add(MiaoxunDocumentPickerPackage())
           add(MiaoxunMediaLibraryPackage())
           add(MiaoxunCallAudioRoutePackage())
+          add(MiaoxunOverlayKeysPackage())
         },
     )
   }

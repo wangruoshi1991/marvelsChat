@@ -1,5 +1,6 @@
 package com.wangruoshi.miaoxun
 
+import android.view.KeyEvent
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -19,4 +20,12 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+    if (keyCode == KeyEvent.KEYCODE_ESCAPE &&
+      reactHost?.currentReactContext?.getNativeModule(MiaoxunOverlayKeysModule::class.java)
+        ?.dispatchEscape() == true
+    ) return true
+    return super.onKeyUp(keyCode, event)
+  }
 }

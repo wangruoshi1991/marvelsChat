@@ -7,7 +7,15 @@ import React, {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  BackHandler,
+  DeviceEventEmitter,
+  NativeModules,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -126,6 +134,7 @@ function createOverlayStore() {
 }
 
 type OverlayStore = ReturnType<typeof createOverlayStore>;
+let nextEscapeOwner = 0;
 
 const Context = createContext<{
   store: OverlayStore;
@@ -308,7 +317,22 @@ export function OverlayHost({ children }: { children?: React.ReactNode }) {
       'hardwareBackPress',
       store.requestClose,
     );
-    return () => subscription.remove();
+    const keys = NativeModules.MiaoxunOverlayKeys as {
+      setEscapeOwner: (value: string | null) => void;
+    };
+    const owner = String(++nextEscapeOwner);
+    const escape = DeviceEventEmitter.addListener(
+      'miaoxunOverlayEscape',
+      (currentOwner: string) => {
+        if (currentOwner === owner) store.requestClose();
+      },
+    );
+    keys.setEscapeOwner(owner);
+    return () => {
+      subscription.remove();
+      escape.remove();
+      keys.setEscapeOwner(null);
+    };
   }, [blocking, store]);
   if (!entries.length && !children) return null;
   const layer = (

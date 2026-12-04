@@ -13,6 +13,9 @@ ReactNative.NativeModules.QRCodeScannerModule = {
 ReactNative.NativeModules.MiaoxunHapticsModule = {
   trigger: jest.fn(),
 };
+ReactNative.NativeModules.MiaoxunOverlayKeys = {
+  setEscapeOwner: jest.fn(),
+};
 
 require('react-native-gesture-handler/jestSetup');
 

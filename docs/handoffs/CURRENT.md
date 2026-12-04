@@ -4,13 +4,21 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 聊天内相册与照片选择
+
+- 相册管理聊天的「选择小站相册／照片」从全屏 RN Modal 迁到根 `Sheet`。沿用全屏、无进退动画和四边安全区。选中项目只更新草稿引用，仍由用户决定何时发送。账号校验、带照片时只允许私密相册、分页、失败重试和取消均沿用现有行为。离开聊天会关闭面板，旧关闭和选择回调不能影响新面板。打开时把无障碍焦点交给标题，关闭后返回输入栏的「更多功能」。
+- Pixel 7 API 36 验证了系统返回和外接键盘 Escape。原生 Modal 会处理 Escape，初版根面板没有收到。Android 只在根面板开启时转发 Escape，由 TypeScript 决定如何关闭。最终版在同一会话重新打开面板后仍能关闭，面板外的 Escape 不改变聊天状态。新版 APK 编译通过，原 APK 与端口转发恢复。 [键盘基线与初版](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/android-escape-probe.log) · [最终验收](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/android-final-qa.log)
+- iOS 26.5 与 27.2 最终候选各通过 6 项，另各通过 1 项加载中禁用确认。iOS 20 组与 Android 8 组截图的状态栏下方均与旧版逐像素一致。测试使用真实选择器和离线合成目录、图片、聊天草稿。 [iOS 对照](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/escape-current-visual-compare.txt) · [Android 对照](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/android-final-visual-compare.log)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,089 项，比上一组多 4 项。通话定向 Jest 6 套、47 项通过。真实账号、真机读屏与原生改动后的真实通话留到统一设备验收。 [整仓检查](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/check-repository-album-picker-final.log) · [通话 Jest](/private/tmp/miaoxun-p6-album-picker.JfCaZXe3/jest-voice-call-regression.log)
+- 本组按用户确认完成本地提交。下一组为 `MessagesScreen` 的漫画详情、历史和素材选择面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-album-picker-commit.A7g8Tg7r/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 会话操作面板
 
 - 会话操作菜单迁到根宿主的 `Sheet`。会话列表仍持有菜单、确认和请求状态。取消、点遮罩、无障碍退出或 Android 返回，都沿用先退回菜单再关闭的顺序。提交期间拒绝关闭和重复提交，失败后保留原确认页供重试。关闭后焦点回到仍可用的原会话行。切页或换号会丢弃旧面板和回调。展开通话时暂停显示会话面板，收起通话后恢复原状态。
 - iOS 26.5 和 27.2 的最终候选各通过 3 项 XCUITest。首轮发现根宿主多加了 34pt 的底部安全区，修正后面板标题和按钮坐标与旧版一致，10 组截图对照无像素差异。普通模式淡出约 400ms，与旧版约 392ms 接近，淡出中段遮罩更快变浅。减弱动态效果下直显和直退。 [iOS 26.5](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/ios26-conversation-sheet-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/ios27-conversation-sheet-candidate-final.xcresult) · [截图比对](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/final-visual-compare.txt)
 - Pixel 7 API 36 的原版与候选均通过打开、关闭、硬件返回、忙碌拦截和单次提交。候选静态坐标一致，沿用原生系统短动画的 200ms 和加速曲线，普通模式只淡入、淡出各一次。原版在系统偏好加载后会重建窗口。原 APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/android-final-qa.log) · [坐标和录屏](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/android-panel-final-compare.log)
 - 定向 Jest 5 套、153 项通过。新增 5 项覆盖 Android 返回、忙碌关闭与重试、切页时清理旧请求、标题和原行焦点，以及通话和确认页的优先级。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,085 项，比上一组多 5 项。 [定向 Jest](/private/tmp/miaoxun-p6-conversation-jest.5ZLHzZ6f/targeted-jest.log) · [整仓检查](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/check-repository-conversation-sheet.log)
-- 模拟器使用真实面板、离线测试数据。VoiceOver、TalkBack、真实账号和真实通话留到统一真机验收。本组按用户确认完成本地提交。下一组为聊天内的相册与照片选择面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-conversation-commit.EsGm03dD/check-repository.log)
+- 模拟器使用真实面板、离线测试数据。VoiceOver、TalkBack、真实账号和真实通话留到统一真机验收。按用户确认完成本地提交 `dc4c72d`。下一组为聊天内的相册与照片选择面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-conversation-commit.EsGm03dD/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P6 根提示层
 

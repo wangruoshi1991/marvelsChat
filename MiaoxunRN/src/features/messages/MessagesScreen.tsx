@@ -33,11 +33,13 @@ import { useAITasks } from '../ai/useAITasks';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   Animated,
   AppState,
@@ -79,6 +81,7 @@ import { useChatContentPreviews } from './useChatContentPreviews';
 import { AlbumChangeMessageCard } from './AlbumChangeMessageCard';
 import { AlbumScopePickerSheet } from './AlbumScopePickerSheet';
 import { AlbumPhotoPickerSheet } from './AlbumPhotoPickerSheet';
+import { AlbumOperationPickerSheet } from './AlbumOperationPickerSheet';
 import {
   albumChangePreviewReference,
   albumChangeReferenceTitle,
@@ -491,13 +494,22 @@ export function ChatScreen({
     kind: 'station-album' | 'station-photo';
   }>();
   const albumPickerOpen =
-    canRequestAlbumChanges && albumPicker?.scope === chatScope;
+    routeFocused && canRequestAlbumChanges && albumPicker?.scope === chatScope;
   const albumPickerRef = useRef(albumPicker);
+  const albumPickerTitle = useRef<Text>(null);
   albumPickerRef.current = albumPicker;
   const closeAlbumOperationPicker = () => {
     albumPickerRef.current = undefined;
     setAlbumPicker(undefined);
   };
+  const closeCurrentAlbumPicker = () => {
+    if (albumPickerRef.current === albumPicker) closeAlbumOperationPicker();
+  };
+  useLayoutEffect(() => {
+    if (albumPickerOpen || !albumPickerRef.current) return;
+    albumPickerRef.current = undefined;
+    setAlbumPicker(undefined);
+  }, [albumPicker, albumPickerOpen]);
   const historyRevision = thread.historyRevision ?? 0;
   const historyRevisionRef = useRef(historyRevision);
   historyRevisionRef.current = historyRevision;
@@ -1916,7 +1928,10 @@ export function ChatScreen({
   }, [chatTranslateX, reduceMotion]);
   const backGesture = useIOSBackGesture({
     enabled:
-      routeFocused && !isChatInteractionBlocked && !finishingSwipe.current,
+      routeFocused &&
+      !albumPickerOpen &&
+      !isChatInteractionBlocked &&
+      !finishingSwipe.current,
     reduceMotion,
     translateX: chatTranslateX,
     width: windowSize.width,
@@ -1960,7 +1975,7 @@ export function ChatScreen({
     if (!closeMessageActionLayer()) closeChatRef.current();
   };
   useEffect(() => {
-    if (Platform.OS !== 'android' || !routeFocused) return;
+    if (Platform.OS !== 'android' || !routeFocused || albumPickerOpen) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
@@ -1974,7 +1989,7 @@ export function ChatScreen({
       },
     );
     return () => subscription.remove();
-  }, [assist.isActive, closeMessageActionLayer, routeFocused]);
+  }, [albumPickerOpen, assist.isActive, closeMessageActionLayer, routeFocused]);
   const positionMessageMenu = () => {
     const anchor = menuAnchor.current;
     const area = messageAreaRef.current;
@@ -2198,7 +2213,7 @@ export function ChatScreen({
   const openAlbumOperationPicker = (
     kind: 'station-album' | 'station-photo',
   ) => {
-    if (!canSelectAlbumOperationSource()) return;
+    if (!routeFocused || !canSelectAlbumOperationSource()) return;
     Keyboard.dismiss();
     setAlbumPicker({ scope: chatScope, kind });
   };
@@ -4733,75 +4748,78 @@ export function ChatScreen({
           photoAlbumElement
         )}
         {albumPickerOpen && albumPicker && token ? (
-          <Modal
-            visible
-            presentationStyle="fullScreen"
-            onRequestClose={closeAlbumOperationPicker}
+          <AlbumOperationPickerSheet
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeCurrentAlbumPicker}
+            onShow={() => {
+              if (albumPickerTitle.current)
+                AccessibilityInfo.sendAccessibilityEvent(
+                  albumPickerTitle.current,
+                  'focus',
+                );
+            }}
+            onDismiss={() => {
+              if (chatScopeActive.current && chatScopeRef.current === chatScope)
+                composerHandle.current?.focusToolsTrigger();
+            }}
           >
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                {albumPicker.kind === 'station-album' ? (
-                  <AlbumScopePickerSheet
-                    key={chatScope}
-                    token={token}
-                    userId={currentUserId}
-                    currentAlbumId={
-                      contextRefs.find(ref => ref.kind === 'station-album')?.id
-                    }
-                    palette={messagePalette}
-                    language={language}
-                    withPhoto={contextRefs.some(
-                      ref => ref.kind === 'station-photo',
-                    )}
-                    onClose={closeAlbumOperationPicker}
-                    onSelect={album => {
-                      if (
-                        albumPickerRef.current !== albumPicker ||
-                        album.userId !== currentUserId
-                      )
-                        return;
-                      selectAlbumOperationSource({
-                        kind: 'station-album',
-                        id: album.id,
-                        title: album.title,
-                      });
-                    }}
-                  />
-                ) : (
-                  <AlbumPhotoPickerSheet
-                    key={chatScope}
-                    token={token}
-                    userId={currentUserId}
-                    currentPhotoId={
-                      contextRefs.find(ref => ref.kind === 'station-photo')?.id
-                    }
-                    palette={messagePalette}
-                    language={language}
-                    onClose={closeAlbumOperationPicker}
-                    onSelect={photo => {
-                      if (
-                        albumPickerRef.current !== albumPicker ||
-                        photo.userId !== currentUserId
-                      )
-                        return;
-                      selectAlbumOperationSource({
-                        kind: 'station-photo',
-                        id: photo.id,
-                        title:
-                          photo.originalFilename ||
-                          textFor(language, '所选照片', 'Selected photo'),
-                      });
-                    }}
-                  />
+            {albumPicker.kind === 'station-album' ? (
+              <AlbumScopePickerSheet
+                key={chatScope}
+                titleRef={albumPickerTitle}
+                token={token}
+                userId={currentUserId}
+                currentAlbumId={
+                  contextRefs.find(ref => ref.kind === 'station-album')?.id
+                }
+                palette={messagePalette}
+                language={language}
+                withPhoto={contextRefs.some(
+                  ref => ref.kind === 'station-photo',
                 )}
-              </SafeAreaView>
-            </SafeAreaProvider>
-          </Modal>
+                onClose={closeCurrentAlbumPicker}
+                onSelect={album => {
+                  if (
+                    albumPickerRef.current !== albumPicker ||
+                    album.userId !== currentUserId
+                  )
+                    return;
+                  selectAlbumOperationSource({
+                    kind: 'station-album',
+                    id: album.id,
+                    title: album.title,
+                  });
+                }}
+              />
+            ) : (
+              <AlbumPhotoPickerSheet
+                key={chatScope}
+                titleRef={albumPickerTitle}
+                token={token}
+                userId={currentUserId}
+                currentPhotoId={
+                  contextRefs.find(ref => ref.kind === 'station-photo')?.id
+                }
+                palette={messagePalette}
+                language={language}
+                onClose={closeCurrentAlbumPicker}
+                onSelect={photo => {
+                  if (
+                    albumPickerRef.current !== albumPicker ||
+                    photo.userId !== currentUserId
+                  )
+                    return;
+                  selectAlbumOperationSource({
+                    kind: 'station-photo',
+                    id: photo.id,
+                    title:
+                      photo.originalFilename ||
+                      textFor(language, '所选照片', 'Selected photo'),
+                  });
+                }}
+              />
+            )}
+          </AlbumOperationPickerSheet>
         ) : null}
         {isComic && token && (comicDetail || libraryOpen || sourcesOpen) ? (
           <Modal

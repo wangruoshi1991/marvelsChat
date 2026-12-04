@@ -3,6 +3,7 @@ import type { AssistMessageSource } from '../assist/assistMessageSource';
 import { ContextReference } from '../ai/AIInteraction';
 import React from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   GestureResponderEvent,
   Keyboard,
@@ -53,6 +54,7 @@ const quickCommandLongPressMs = 450;
 
 export type ChatComposerHandle = {
   dismissPanel: () => boolean;
+  focusToolsTrigger: () => void;
 };
 
 function ChatQuickCommandRow({
@@ -312,6 +314,7 @@ export function ChatComposer({
   const [composerPanel, setComposerPanel] = React.useState<
     'tools' | 'emoji' | null
   >(null);
+  const toolsTrigger = React.useRef<View>(null);
   React.useImperativeHandle(
     ref,
     () => ({
@@ -319,6 +322,13 @@ export function ChatComposer({
         if (!composerPanel) return false;
         setComposerPanel(null);
         return true;
+      },
+      focusToolsTrigger: () => {
+        if (toolsTrigger.current)
+          AccessibilityInfo.sendAccessibilityEvent(
+            toolsTrigger.current,
+            'focus',
+          );
       },
     }),
     [composerPanel],
@@ -1008,6 +1018,7 @@ export function ChatComposer({
         )}
         {showVoiceInput ? emojiButton : null}
         <Pressable
+          ref={toolsTrigger}
           accessibilityRole="button"
           accessibilityLabel={textFor(language, '更多功能', 'More features')}
           accessibilityState={{

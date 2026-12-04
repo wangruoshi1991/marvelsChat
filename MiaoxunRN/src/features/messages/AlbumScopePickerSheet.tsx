@@ -26,6 +26,7 @@ export function AlbumScopePickerSheet({
   language,
   onSelect,
   onClose,
+  titleRef,
 }: {
   token: string;
   userId: string;
@@ -35,6 +36,7 @@ export function AlbumScopePickerSheet({
   language: Language;
   onSelect: (album: OwnedAlbumListItem) => void;
   onClose: () => void;
+  titleRef?: React.Ref<Text>;
 }) {
   const [requestPage, setRequestPage] = useState({
     after: null as string | null,
@@ -93,6 +95,7 @@ export function AlbumScopePickerSheet({
           onPress={onClose}
         />
         <Text
+          ref={titleRef}
           accessibilityRole="header"
           style={[s.title, { color: palette.text }]}
         >

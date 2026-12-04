@@ -18,6 +18,7 @@ export function AlbumPhotoPickerSheet({
   language,
   onSelect,
   onClose,
+  titleRef,
 }: {
   token: string;
   userId: string;
@@ -26,6 +27,7 @@ export function AlbumPhotoPickerSheet({
   language: Language;
   onSelect: (photo: OwnedPhoto) => void;
   onClose: () => void;
+  titleRef?: React.Ref<Text>;
 }) {
   const [photos, setPhotos] = useState<OwnedPhoto[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -60,6 +62,7 @@ export function AlbumPhotoPickerSheet({
           onPress={onClose}
         />
         <Text
+          ref={titleRef}
           accessibilityRole="header"
           style={[s.title, { color: palette.text }]}
         >
