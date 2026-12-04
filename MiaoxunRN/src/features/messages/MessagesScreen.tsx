@@ -1121,6 +1121,7 @@ export function ChatScreen({
     token:
       groupMessagePinEnabled &&
       receiptActive &&
+      routeFocused &&
       groupMembership === 'active' &&
       thread.groupId &&
       !thread.agentId
@@ -1132,6 +1133,7 @@ export function ChatScreen({
     isUnavailable: isPinTargetUnavailable,
     onError: onActionError,
   });
+  const pinClearButton = useRef<View>(null);
   const unavailableReplyId =
     selectedReply &&
     (isReplyDeleted(selectedReply.id, selectedReply.historyRevision) ||
@@ -2041,6 +2043,7 @@ export function ChatScreen({
       !comicPanel &&
       !referencePreview &&
       !deleteSelection &&
+      !groupPin.intent &&
       !isChatInteractionBlocked &&
       !finishingSwipe.current,
     reduceMotion,
@@ -3914,6 +3917,7 @@ export function ChatScreen({
                       readFailed={groupPin.readFailed}
                       busy={groupPin.busy}
                       compact={pairGroupBanners}
+                      clearButtonRef={pinClearButton}
                       onOpen={() => {
                         if (!groupPin.pin) return;
                         Keyboard.dismiss();
@@ -5146,11 +5150,23 @@ export function ChatScreen({
             palette={messagePalette}
             language={language}
             kind={groupPin.intent.kind}
+            reduceMotion={reduceMotion}
             replacing={
               groupPin.intent.kind === 'set' && groupPin.intent.replacing
             }
             onCancel={groupPin.cancel}
             onConfirm={groupPin.confirm}
+            onDismiss={confirmed => {
+              if (!groupPin.isCurrent()) return;
+              const target =
+                (!confirmed &&
+                  groupPin.intent?.kind === 'clear' &&
+                  groupPin.intent.source === 'banner' &&
+                  pinClearButton.current) ||
+                chatBackButton.current;
+              if (target)
+                AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+            }}
           />
         ) : null}
         {deleteSelection ? (

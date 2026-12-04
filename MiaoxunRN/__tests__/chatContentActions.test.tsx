@@ -36,6 +36,7 @@ import { StationMediaPreviewScreen } from '../src/features/station/StationMediaP
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
 import { ChatDeleteSheet } from '../src/features/messages/ChatDeleteSheet';
+import { ChatGroupPinSheet } from '../src/features/messages/ChatGroupMessagePin';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import { chatLayoutStyles } from '../src/features/messages/chatLayoutStyles';
@@ -62,6 +63,7 @@ import { uiPreferencesApi } from '../src/services/api/uiPreferencesApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { messageApi } from '../src/services/api/messageApi';
 import { groupChatApi } from '../src/services/api/groupChatApi';
+import { groupMessagePinApi } from '../src/services/api/groupMessagePinApi';
 import { stationContentApi } from '../src/services/api/stationContentApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import * as chatAttachmentApi from '../src/services/api/chatAttachmentApi';
@@ -2633,6 +2635,93 @@ describe('Chat content actions', () => {
     ]);
     expect(forward.mock.calls[2]).toEqual(forward.mock.calls[0]);
     expect(renderer.root.findByType(ChatComposer)).toBeDefined();
+  });
+
+  it('restores focus after canceling or confirming unpin from the group banner', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    jest.mocked(useReduceMotion).mockReturnValue(true);
+    jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+    const current = {
+      revision: 2,
+      serverTime: '2026-12-04T00:00:00Z',
+      pin: {
+        messageId: message.id,
+        senderName: '群主',
+        preview: message.content,
+        pinnedAt: '2026-12-03T00:00:00Z',
+        expiresAt: null,
+      },
+    };
+    const cleared = { ...current, revision: 3, pin: null };
+    jest
+      .spyOn(groupMessagePinApi, 'get')
+      .mockResolvedValueOnce(current)
+      .mockResolvedValue(cleared);
+    const clear = jest
+      .spyOn(groupMessagePinApi, 'clear')
+      .mockResolvedValue(cleared);
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
+    const props = {
+      ...comicChatProps(),
+      thread: {
+        ...thread,
+        kind: 'group' as const,
+        groupId: 'pin-group',
+        groupRole: 'owner' as const,
+      },
+      groupMessagePinEnabled: true,
+    };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    const press = (testID: string) =>
+      ReactTestRenderer.act(async () => {
+        renderer.root
+          .findAllByProps({ testID })
+          .find(node => typeof node.props.onPress === 'function')!
+          .props.onPress();
+      });
+    const waitForFocus = () =>
+      ReactTestRenderer.act(async () => {
+        await new Promise<void>(resolve =>
+          requestAnimationFrame(() => resolve()),
+        );
+      });
+    await press('chat-group-pin-clear');
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ children: '取消置顶' }),
+      }),
+      'focus',
+    );
+    await press('chat-group-pin-cancel');
+    await waitForFocus();
+    expect(clear).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ testID: 'chat-group-pin-clear' }),
+      }),
+      'focus',
+    );
+    await press('chat-group-pin-clear');
+    await press('chat-group-pin-confirm');
+    await waitForFocus();
+    expect(clear).toHaveBeenCalledTimes(1);
+    expect(clear).toHaveBeenCalledWith(
+      thread.id,
+      { baseRevision: 2 },
+      props.token,
+    );
+    expect(renderer.root.findAllByType(ChatGroupPinSheet)).toHaveLength(0);
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ accessibilityLabel: '返回' }),
+      }),
+      'focus',
+    );
+    expect(props.onBack).not.toHaveBeenCalled();
   });
 
   it('only retries deletions the server did not confirm', async () => {

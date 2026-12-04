@@ -15,7 +15,7 @@ type PinIntent = {
   revision: number;
 } & (
   | { kind: 'set'; messageId: string; replacing: boolean }
-  | { kind: 'clear' }
+  | { kind: 'clear'; source: 'banner' | 'message' }
 );
 
 export function useGroupMessagePin({
@@ -52,6 +52,11 @@ export function useGroupMessagePin({
     failed?: boolean;
   }>();
   const [prompt, setPrompt] = useState<PinIntent>();
+  const currentPrompt = useRef<PinIntent | undefined>(undefined);
+  const updatePrompt = (next?: PinIntent) => {
+    currentPrompt.current = next;
+    setPrompt(next);
+  };
   const manager = role === 'owner' || role === 'admin';
   const current = loaded?.scope === scope ? loaded : undefined;
   const state = current?.state;
@@ -126,17 +131,17 @@ export function useGroupMessagePin({
       ? 'set'
       : undefined;
   };
-  const confirmClear = () => {
+  const confirmClear = (source: 'banner' | 'message' = 'banner') => {
     if (!state || !canClear || !isCurrent() || writing.current === scope)
       return;
-    setPrompt({ scope, kind: 'clear', revision: state.revision });
+    updatePrompt({ scope, kind: 'clear', revision: state.revision, source });
   };
   const begin = (message: ChatMessage) => {
     if (!state || !isCurrent() || writing.current === scope) return;
     const operation = messageAction(message);
-    if (operation === 'clear') confirmClear();
+    if (operation === 'clear') confirmClear('message');
     if (operation === 'set')
-      setPrompt({
+      updatePrompt({
         scope,
         kind: 'set',
         messageId: message.id,
@@ -144,12 +149,22 @@ export function useGroupMessagePin({
         replacing: Boolean(pin || state.canClearHiddenPin),
       });
   };
+  const closeCurrentPrompt = () => {
+    if (
+      !intent ||
+      currentPrompt.current !== intent ||
+      !isCurrent() ||
+      writing.current === scope
+    )
+      return false;
+    updatePrompt(undefined);
+    return true;
+  };
   const cancel = () => {
-    if (writing.current !== scope) setPrompt(undefined);
+    closeCurrentPrompt();
   };
   const confirm = async (duration: GroupMessagePinDuration) => {
-    if (!intent || !token || !isCurrent() || writing.current === scope) return;
-    setPrompt(undefined);
+    if (!intent || !token || !closeCurrentPrompt()) return;
     if (
       !state ||
       state.revision !== intent.revision ||
@@ -225,6 +240,7 @@ export function useGroupMessagePin({
     readFailed: current?.failed === true,
     busy,
     intent,
+    isCurrent,
     canClear,
     refresh,
     messageAction,
