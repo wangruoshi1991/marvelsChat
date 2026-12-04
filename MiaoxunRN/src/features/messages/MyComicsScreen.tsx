@@ -16,12 +16,14 @@ export function MyComicsScreen({
   token,
   palette,
   language,
+  titleRef,
   onBack,
   onOpen,
 }: {
   token: string;
   palette: Palette;
   language: Language;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   onOpen: (id: string) => void;
 }) {
@@ -62,6 +64,7 @@ export function MyComicsScreen({
     >
       <Header
         title={t('我的漫画', 'My comics')}
+        titleRef={titleRef}
         palette={palette}
         onBack={onBack}
         backAccessibilityLabel={t('返回聊天', 'Back to chat')}

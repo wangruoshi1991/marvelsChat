@@ -1,5 +1,11 @@
-import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { ContentPreview } from '../../models/chatContentPreview';
 import { ComicRenderTaskDTO } from '../../models/comicRender';
 import { Palette } from '../../shared/theme';
@@ -42,7 +48,7 @@ export function ContentPreviewMessageCard({
   onConfirm: () => void;
   onReject: () => void;
   onRefresh: () => void;
-  onOpen: () => void;
+  onOpen: (restoreFocus?: () => void) => void;
   onOpenSource?: (mediaAssetId: string) => void;
   onSelectContext: () => void;
   onSaveImage?: (
@@ -51,6 +57,7 @@ export function ContentPreviewMessageCard({
   ) => Promise<void> | void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
+  const detailsButton = useRef<View>(null);
   const [viewerFrame, setViewerFrame] = useState<number | null>(null);
   const statuses = {
     pending: t('待确认', 'Awaiting confirmation'),
@@ -211,9 +218,18 @@ export function ContentPreviewMessageCard({
             ) : null}
             <View style={s.actions}>
               <Action
+                buttonRef={detailsButton}
                 label={t('查看详情', 'View details')}
                 palette={palette}
-                onPress={onOpen}
+                onPress={() =>
+                  onOpen(() => {
+                    if (detailsButton.current)
+                      AccessibilityInfo.sendAccessibilityEvent(
+                        detailsButton.current,
+                        'focus',
+                      );
+                  })
+                }
               />
               {preview.allowedActions.includes('reject') ? (
                 <Action
@@ -272,6 +288,7 @@ export function Action({
   disabled = false,
   primary = false,
   testID,
+  buttonRef,
 }: {
   label: string;
   palette: Palette;
@@ -279,9 +296,11 @@ export function Action({
   disabled?: boolean;
   primary?: boolean;
   testID?: string;
+  buttonRef?: React.Ref<View>;
 }) {
   return (
     <Pressable
+      ref={buttonRef}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}

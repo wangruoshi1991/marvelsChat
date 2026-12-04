@@ -1,11 +1,14 @@
 import React from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   Animated,
   BackHandler,
+  DeviceEventEmitter,
   FlatList,
   Keyboard,
   Modal,
+  NativeModules,
   Platform,
   Share,
   ScrollView,
@@ -26,6 +29,8 @@ import {
 import { parseContentPreview } from '../src/models/chatContentPreview';
 import { chatContentApi } from '../src/services/api/chatContentApi';
 import { setAIContractSession } from '../src/services/aiContract';
+import { ComicDetailScreen } from '../src/features/messages/ComicDetailScreen';
+import { ComicSourcePickerSheet } from '../src/features/messages/ComicSourcePickerSheet';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
@@ -39,6 +44,12 @@ import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsShee
 import { WorkspaceContributionCard } from '../src/features/messages/WorkspaceContributionCard';
 import { ChatMessage, ChatThread } from '../src/features/session/sessionTypes';
 import { emptyProfile } from '../src/features/session/sessionDefaults';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes, productColors } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import { MessageInlineAction } from '../src/shared/ui';
@@ -68,7 +79,11 @@ jest.mock('../src/shared/useReduceMotion', () => ({
   useReduceMotion: jest.fn(() => false),
 }));
 jest.mock('../src/services/api/chatContentApi', () => ({
-  chatContentApi: { comics: jest.fn(async () => []), get: jest.fn() },
+  chatContentApi: {
+    comics: jest.fn(async () => []),
+    comic: jest.fn(),
+    get: jest.fn(),
+  },
 }));
 jest.mock('../src/services/api/uiPreferencesApi', () => ({
   uiPreferencesApi: { getUIPreferencePreview: jest.fn() },
@@ -194,6 +209,38 @@ const chatKeyboardMargin = (renderer: ReactTestRenderer.ReactTestRenderer) => {
   return surfaces.at(-1)?.props.jestAnimatedStyle.value.marginBottom ?? 0;
 };
 
+function chatWithOverlays(props: React.ComponentProps<typeof ChatScreen>) {
+  return (
+    <OverlayProvider
+      scope={`${props.token}:${props.currentUserId}:${props.thread.id}`}
+    >
+      <OverlayContent>
+        <ChatScreen {...props} />
+      </OverlayContent>
+      <OverlayHost />
+    </OverlayProvider>
+  );
+}
+
+function comicChatProps() {
+  return {
+    token: 'owner',
+    palette: palettes.light,
+    language: 'zh' as const,
+    currentUserId: 'user-1',
+    currentUserName: 'Gary',
+    thread: { ...thread, kind: 'agent' as const, agentId: 'comic-diary' },
+    agents: [],
+    renderUserAvatar: () => <View />,
+    onBack: jest.fn(),
+    onSend: jest.fn(),
+    onDeleteMessage: jest.fn(),
+    onRecallMessage: jest.fn(),
+    onSetMuted: jest.fn(async () => undefined),
+    onActionError: jest.fn(),
+  };
+}
+
 describe('Chat content actions', () => {
   let renderer: ReactTestRenderer.ReactTestRenderer;
 
@@ -222,6 +269,62 @@ describe('Chat content actions', () => {
   afterEach(async () => {
     await ReactTestRenderer.act(() => renderer?.unmount());
     jest.restoreAllMocks();
+  });
+
+  it('keeps the window sheet mounted while iOS closes a controller sheet by accessibility escape', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const mountWindowContent = jest.fn();
+    const closeController = jest.fn();
+    const closeWindow = jest.fn();
+    function WindowContent() {
+      React.useEffect(() => {
+        mountWindowContent();
+      }, []);
+      return <Text>Window sheet</Text>;
+    }
+    const overlays = (controllerOpen: boolean) => (
+      <OverlayProvider>
+        <Sheet
+          id="window"
+          enterDuration={0}
+          exitDuration={0}
+          onRequestClose={closeWindow}
+        >
+          <WindowContent />
+        </Sheet>
+        {controllerOpen ? (
+          <Sheet
+            id="controller"
+            needsViewController
+            enterDuration={0}
+            exitDuration={0}
+            onRequestClose={closeController}
+          >
+            <Text>Controller sheet</Text>
+          </Sheet>
+        ) : null}
+        <OverlayHost />
+      </OverlayProvider>
+    );
+    const escapeTop = () =>
+      ReactTestRenderer.act(async () => {
+        renderer.root
+          .findAllByProps({ testID: 'overlay-top-sheet' })
+          .find(node => typeof node.props.onAccessibilityEscape === 'function')!
+          .props.onAccessibilityEscape();
+      });
+
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(overlays(false));
+    });
+    await ReactTestRenderer.act(async () => renderer.update(overlays(true)));
+    await escapeTop();
+    expect(closeController).toHaveBeenCalledTimes(1);
+    expect(closeWindow).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => renderer.update(overlays(false)));
+    await escapeTop();
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+    expect(mountWindowContent).toHaveBeenCalledTimes(1);
   });
 
   it('uses server availability for chat AI actions while keeping text Share', async () => {
@@ -2680,26 +2783,9 @@ describe('Chat content actions', () => {
   });
 
   it('opens read-only comic history and preserves the current editable draft on return', async () => {
-    const onSend = jest.fn();
-    const props = {
-      token: 'owner',
-      palette: palettes.light,
-      language: 'zh' as const,
-      currentUserId: 'user-1',
-      currentUserName: 'Gary',
-      thread: { ...thread, kind: 'agent' as const, agentId: 'comic-diary' },
-      agents: [],
-      renderUserAvatar: () => <View />,
-      onBack: jest.fn(),
-      onSend,
-      onDeleteMessage: jest.fn(),
-      onRecallMessage: jest.fn(),
-      onSetMuted: jest.fn(async () => undefined),
-      onActionError: jest.fn(),
-      agentGrantedScopes: [],
-    };
+    const props = { ...comicChatProps(), agentGrantedScopes: [] };
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<ChatScreen {...props} />);
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
     });
     const prompt = '海边的一天，想做成四格漫画';
     await ReactTestRenderer.act(async () =>
@@ -2714,22 +2800,229 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(async () => {
       renderer.root.findByType(MyComicsScreen).props.onBack();
     });
-    expect(onSend).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
     expect(renderer.root.findByType(ChatComposer).props.draft).toBe(prompt);
     await ReactTestRenderer.act(async () =>
-      renderer.update(<ChatScreen {...props} thread={thread} />),
+      renderer.update(chatWithOverlays({ ...props, thread })),
     );
     expect(
       renderer.root.findAllByProps({ accessibilityLabel: '我的漫画' }),
     ).toHaveLength(0);
     await ReactTestRenderer.act(async () =>
       renderer.update(
-        <ChatScreen {...props} thread={{ ...props.thread, kind: 'group' }} />,
+        chatWithOverlays({
+          ...props,
+          thread: { ...props.thread, kind: 'group' },
+        }),
       ),
     );
     expect(
       renderer.root.findAllByProps({ accessibilityLabel: '我的漫画' }),
     ).toHaveLength(0);
+  });
+
+  it.each(['Back', 'Escape'] as const)(
+    'Android %s unwinds comic detail to history, then returns to the same chat draft',
+    async key => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      const focus = jest
+        .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+        .mockImplementation(() => undefined);
+      const expectFocus = async (label: string, role: 'header' | 'button') => {
+        await ReactTestRenderer.act(async () => {
+          await new Promise<void>(resolve =>
+            requestAnimationFrame(() => resolve()),
+          );
+        });
+        const [target, event] = focus.mock.lastCall ?? [];
+        const props = (
+          target as unknown as
+            | {
+                props: {
+                  accessibilityLabel?: string;
+                  accessibilityRole?: string;
+                  children?: unknown;
+                };
+              }
+            | undefined
+        )?.props;
+        expect(event).toBe('focus');
+        expect(props?.accessibilityRole).toBe(role);
+        expect(props?.accessibilityLabel ?? props?.children).toBe(label);
+      };
+      const subscribers = new Set<
+        Parameters<typeof BackHandler.addEventListener>[1]
+      >();
+      jest
+        .spyOn(BackHandler, 'addEventListener')
+        .mockImplementation((_event, callback) => {
+          subscribers.add(callback);
+          return { remove: () => subscribers.delete(callback) };
+        });
+      const setEscapeOwner = jest.mocked(
+        NativeModules.MiaoxunOverlayKeys.setEscapeOwner as (
+          owner: string | null,
+        ) => void,
+      );
+      const escape = (owner: string | null | undefined) =>
+        ReactTestRenderer.act(async () => {
+          DeviceEventEmitter.emit('miaoxunOverlayEscape', owner);
+        });
+      const back = () =>
+        ReactTestRenderer.act(async () => {
+          expect(
+            [...subscribers]
+              .reverse()
+              .some(listener =>
+                listener({ type: 'hardwareBackPress', timeStamp: 0 }),
+              ),
+          ).toBe(true);
+        });
+      const press = (label: string) =>
+        ReactTestRenderer.act(async () => {
+          renderer.root
+            .findAllByProps({ accessibilityLabel: label })
+            .find(node => typeof node.props.onPress === 'function')!
+            .props.onPress();
+        });
+      const comic = {
+        id: 'comic-history-id',
+        title: '海边的一天',
+        prompt: '海边',
+        summary: '纸船',
+        style: 'manga',
+        frames: [{ title: '纸船' }],
+      };
+      jest
+        .mocked(chatContentApi.comics)
+        .mockResolvedValueOnce([comic])
+        .mockResolvedValueOnce([comic]);
+      jest.mocked(chatContentApi.comic).mockResolvedValueOnce({
+        comicDiary: comic,
+        tasks: [],
+      });
+      const reference = {
+        kind: 'station-diary' as const,
+        id: 'diary',
+        title: '旧日记',
+      };
+      const props = { ...comicChatProps(), initialContextRefs: [reference] };
+      const draft = '海边待编辑的草稿';
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(chatWithOverlays(props));
+      });
+      const composer = () => renderer.root.findByType(ChatComposer);
+      await ReactTestRenderer.act(async () =>
+        composer().props.onChangeDraft(draft),
+      );
+      await press('我的漫画');
+      await expectFocus('我的漫画', 'header');
+      const firstOwner = setEscapeOwner.mock.lastCall?.[0];
+      expect(typeof firstOwner).toBe('string');
+      await press(`查看作品：${comic.title}`);
+      expect(renderer.root.findByType(ComicDetailScreen).props.comicId).toBe(
+        comic.id,
+      );
+      expect(renderer.root.findAllByType(MyComicsScreen)).toHaveLength(0);
+      await expectFocus('漫画详情', 'header');
+
+      const dismiss = key === 'Back' ? back : () => escape(firstOwner);
+      await dismiss();
+      expect(renderer.root.findAllByType(ComicDetailScreen)).toHaveLength(0);
+      expect(renderer.root.findByType(MyComicsScreen)).toBeDefined();
+      await expectFocus('我的漫画', 'header');
+      expect(props.onBack).not.toHaveBeenCalled();
+      await dismiss();
+      expect(renderer.root.findAllByType(MyComicsScreen)).toHaveLength(0);
+      expect(setEscapeOwner).toHaveBeenLastCalledWith(null);
+      await expectFocus('我的漫画', 'button');
+      expect(composer().props.draft).toBe(draft);
+      expect(composer().props.contextRefs).toEqual([reference]);
+      expect(props.onSend).not.toHaveBeenCalled();
+      expect(props.onBack).not.toHaveBeenCalled();
+
+      if (key === 'Escape') {
+        await press('我的漫画');
+        const currentOwner = setEscapeOwner.mock.lastCall?.[0];
+        expect(typeof currentOwner).toBe('string');
+        expect(currentOwner).not.toBe(firstOwner);
+        await escape(firstOwner);
+        expect(renderer.root.findByType(MyComicsScreen)).toBeDefined();
+        await escape(currentOwner);
+        expect(renderer.root.findAllByType(MyComicsScreen)).toHaveLength(0);
+        expect(props.onBack).not.toHaveBeenCalled();
+      }
+      await back();
+      expect(props.onBack).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('backs out of detail opened from a message directly to the chat', async () => {
+    const previewId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const threadId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const outputId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    const preview = parseContentPreview({
+      id: previewId,
+      version: 1,
+      revision: 1,
+      snapshotHash: 'a'.repeat(64),
+      kind: 'diary',
+      status: 'pending',
+      threadId,
+      inputMessageId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+      outputMessageId: outputId,
+      snapshot: { title: '海边日记', body: '放纸船', mood: '' },
+      sources: [],
+      allowedActions: ['confirm', 'reject'],
+      expiresAt: '2099-01-01T00:00:00Z',
+      result: null,
+    });
+    setAIContractSession('owner', { chatContent: 1 });
+    jest.mocked(chatContentApi.get).mockResolvedValueOnce(preview);
+    const defaults = comicChatProps();
+    const props = {
+      ...defaults,
+      thread: {
+        ...defaults.thread,
+        id: threadId,
+        messages: [
+          {
+            id: outputId,
+            threadId,
+            senderType: 'agent',
+            senderName: '漫画',
+            content: '草稿已整理',
+            metadata: {
+              contentPreview: { version: 1 as const, id: previewId },
+            },
+          },
+        ] satisfies ChatMessage[],
+      },
+    };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    const draft = '保留聊天中的草稿';
+    const composer = () => renderer.root.findByType(ChatComposer);
+    await ReactTestRenderer.act(async () =>
+      composer().props.onChangeDraft(draft),
+    );
+    const list = renderer.root.findByType(FlatList);
+    const messageRow = list.props.renderItem({
+      item: list.props.data[0],
+      index: 0,
+    });
+    await ReactTestRenderer.act(async () =>
+      messageRow.props.contentPreviewCard.props.onOpen(),
+    );
+    const detail = renderer.root.findByType(ComicDetailScreen);
+    expect(detail.props.preview).toBe(preview);
+    await ReactTestRenderer.act(async () => detail.props.onBack());
+    expect(renderer.root.findAllByType(ComicDetailScreen)).toHaveLength(0);
+    expect(renderer.root.findAllByType(MyComicsScreen)).toHaveLength(0);
+    expect(composer().props.draft).toBe(draft);
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(props.onSend).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -2954,7 +3247,7 @@ describe('Chat content actions', () => {
       onPrepareComposerTool: prepare,
     };
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<ChatScreen {...props} />);
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
     });
     expect(
       renderer.root.findAllByProps({ accessibilityLabel: '选参考图' }),
@@ -2973,10 +3266,7 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(() =>
       composer().props.onSelectStationSources(),
     );
-    const picker = renderer.root.findByType(
-      require('../src/features/messages/ComicSourcePickerSheet')
-        .ComicSourcePickerSheet,
-    );
+    const picker = renderer.root.findByType(ComicSourcePickerSheet);
     await ReactTestRenderer.act(() => picker.props.onClose());
     expect(composer().props.draft).toContain('纸船');
     dismiss.mockClear();
@@ -3001,6 +3291,91 @@ describe('Chat content actions', () => {
       }),
     );
     expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancel preserves comic references and the next picker ignores stale selection and close callbacks', async () => {
+    const diary = {
+      kind: 'station-diary' as const,
+      id: 'diary',
+      title: '旧日记',
+    };
+    const photo = {
+      id: 'comic-photo',
+      userId: 'user-1',
+      kind: 'image' as const,
+      status: 'uploaded' as const,
+      storageProvider: 'local',
+      storageKey: 'image.png',
+      originalFilename: 'image.png',
+      mimeType: 'image/png',
+      caption: '纸船',
+    };
+    const props = {
+      ...comicChatProps(),
+      initialContextRefs: [diary],
+      mediaAssets: [photo],
+    };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    const composer = () => renderer.root.findByType(ChatComposer);
+    const draft = '纸船草稿';
+    await ReactTestRenderer.act(async () =>
+      composer().props.onChangeDraft(draft),
+    );
+    const openPicker = () =>
+      ReactTestRenderer.act(async () =>
+        composer().props.onSelectStationSources(),
+      );
+    const pickerPress = (label: string) =>
+      ReactTestRenderer.act(async () => {
+        renderer.root
+          .findByType(ComicSourcePickerSheet)
+          .findAllByProps({ accessibilityLabel: label })
+          .find(node => typeof node.props.onPress === 'function')!
+          .props.onPress();
+      });
+
+    await openPicker();
+    const { onSelect, onClose } = renderer.root.findByType(
+      ComicSourcePickerSheet,
+    ).props;
+    await pickerPress('选择 纸船');
+    await pickerPress('取消选择');
+    expect(renderer.root.findAllByType(ComicSourcePickerSheet)).toHaveLength(0);
+    expect(composer().props.contextRefs).toEqual([diary]);
+
+    await openPicker();
+    const current = renderer.root.findByType(ComicSourcePickerSheet);
+    await ReactTestRenderer.act(async () => {
+      onSelect([{ kind: 'station-photo', id: 'old-photo', title: '旧照片' }]);
+      onClose();
+    });
+    expect(renderer.root.findByType(ComicSourcePickerSheet)).toBe(current);
+    expect(composer().props.contextRefs).toEqual([diary]);
+    await pickerPress('选择 纸船');
+    await pickerPress('使用所选');
+    expect(renderer.root.findAllByType(ComicSourcePickerSheet)).toHaveLength(0);
+    expect(composer().props.contextRefs).toEqual([
+      diary,
+      { kind: 'station-photo', id: photo.id, title: photo.caption },
+    ]);
+    await openPicker();
+    await ReactTestRenderer.act(async () =>
+      renderer.update(chatWithOverlays({ ...props, routeFocused: false })),
+    );
+    expect(renderer.root.findAllByType(ComicSourcePickerSheet)).toHaveLength(0);
+    await ReactTestRenderer.act(async () =>
+      renderer.update(chatWithOverlays(props)),
+    );
+    expect(renderer.root.findAllByType(ComicSourcePickerSheet)).toHaveLength(0);
+    expect(composer().props.draft).toBe(draft);
+    expect(composer().props.contextRefs).toEqual([
+      diary,
+      { kind: 'station-photo', id: photo.id, title: photo.caption },
+    ]);
+    expect(props.onSend).not.toHaveBeenCalled();
+    expect(props.onBack).not.toHaveBeenCalled();
   });
 
   it('moves the chat with keyboard-controller frames and retains browsing position', async () => {

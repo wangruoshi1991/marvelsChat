@@ -29,6 +29,7 @@ export function ComicDetailScreen({
   preview,
   palette,
   language,
+  titleRef,
   onBack,
   onPublish,
   onSave,
@@ -38,6 +39,7 @@ export function ComicDetailScreen({
   preview?: ContentPreview;
   palette: Palette;
   language: Language;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   onPublish: (draft: ComicPublishDraft) => void;
   onSave?: (frameIndex: number, mediaAssetId: string) => Promise<void> | void;
@@ -130,6 +132,7 @@ export function ComicDetailScreen({
     <View style={[s.screen, { backgroundColor: palette.background }]}>
       <Header
         palette={palette}
+        titleRef={titleRef}
         title={
           isDiary
             ? t('日记详情', 'Diary details')

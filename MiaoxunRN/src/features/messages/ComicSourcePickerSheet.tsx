@@ -14,6 +14,7 @@ export function ComicSourcePickerSheet({
   references,
   palette,
   language,
+  titleRef,
   onSelect,
   onClose,
 }: {
@@ -23,6 +24,7 @@ export function ComicSourcePickerSheet({
   references: AIContextReference[];
   palette: Palette;
   language: Language;
+  titleRef?: React.Ref<Text>;
   onSelect: (refs: AIContextReference[]) => void;
   onClose: () => void;
 }) {
@@ -51,7 +53,11 @@ export function ComicSourcePickerSheet({
           palette={palette}
           onPress={onClose}
         />
-        <Text style={{ color: palette.text }}>
+        <Text
+          ref={titleRef}
+          accessibilityRole={titleRef ? 'header' : undefined}
+          style={{ color: palette.text }}
+        >
           {t('选择参考图片', 'Reference images')} ·{' '}
           {selected.length + existing.length}/6
         </Text>

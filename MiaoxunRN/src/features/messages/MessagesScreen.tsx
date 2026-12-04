@@ -81,7 +81,7 @@ import { useChatContentPreviews } from './useChatContentPreviews';
 import { AlbumChangeMessageCard } from './AlbumChangeMessageCard';
 import { AlbumScopePickerSheet } from './AlbumScopePickerSheet';
 import { AlbumPhotoPickerSheet } from './AlbumPhotoPickerSheet';
-import { AlbumOperationPickerSheet } from './AlbumOperationPickerSheet';
+import { ChatFullScreenSheet } from './ChatFullScreenSheet';
 import {
   albumChangePreviewReference,
   albumChangeReferenceTitle,
@@ -255,6 +255,16 @@ export function MessagesScreen(
 ) {
   return <ThreadListScreen {...props} />;
 }
+
+type ComicPanel = { scope: string; restoreFocus?: () => void } & (
+  | { kind: 'history' | 'sources' }
+  | {
+      kind: 'detail';
+      comicId?: string;
+      preview?: ContentPreview;
+      fromHistory?: boolean;
+    }
+);
 
 export function ChatScreen({
   token,
@@ -462,12 +472,7 @@ export function ChatScreen({
     isAlbumAssistant && supportsAlbumChanges(token || '');
   const canRequestAlbumChanges =
     isAlbumAssistant && supportsAlbumChangeAdmission(token || '');
-  const [comicDetail, setComicDetail] = useState<{
-    comicId?: string;
-    preview?: ContentPreview;
-  }>();
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [requestedComicPanel, setRequestedComicPanel] = useState<ComicPanel>();
   const [locallyLeftGroupScope, setLocallyLeftGroupScope] = useState<
     string | null
   >(null);
@@ -489,6 +494,52 @@ export function ChatScreen({
   const chatScope = `${token || ''}:${currentUserId}:${thread.id}`;
   const chatScopeRef = useRef(chatScope);
   chatScopeRef.current = chatScope;
+  const comicPanel =
+    routeFocused && isComic && token && requestedComicPanel?.scope === chatScope
+      ? requestedComicPanel
+      : undefined;
+  const comicPanelRef = useRef(comicPanel);
+  comicPanelRef.current = comicPanel;
+  const comicTitle = useRef<Text>(null);
+  const myComicsButton = useRef<View>(null);
+  const setComicPanel = (next?: ComicPanel) => {
+    comicPanelRef.current = next;
+    setRequestedComicPanel(next);
+  };
+  const openComicPanel = (next: ComicPanel) => {
+    if (
+      !routeFocused ||
+      !isComic ||
+      !token ||
+      chatScopeRef.current !== next.scope
+    )
+      return;
+    Keyboard.dismiss();
+    setComicPanel(next);
+  };
+  const closeComicPanel = () => {
+    if (!comicPanel || comicPanelRef.current !== comicPanel) return;
+    setComicPanel(
+      comicPanel.kind === 'detail' && comicPanel.fromHistory
+        ? {
+            scope: comicPanel.scope,
+            kind: 'history',
+            restoreFocus: comicPanel.restoreFocus,
+          }
+        : undefined,
+    );
+  };
+  useLayoutEffect(() => {
+    if (requestedComicPanel && !comicPanel) setRequestedComicPanel(undefined);
+  }, [comicPanel, requestedComicPanel]);
+  useEffect(() => {
+    if (!comicPanel || !receiptActive) return;
+    const frame = requestAnimationFrame(() => {
+      if (comicPanelRef.current === comicPanel && comicTitle.current)
+        AccessibilityInfo.sendAccessibilityEvent(comicTitle.current, 'focus');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [comicPanel, receiptActive]);
   const [albumPicker, setAlbumPicker] = useState<{
     scope: string;
     kind: 'station-album' | 'station-photo';
@@ -573,7 +624,7 @@ export function ChatScreen({
     agentId: thread.agentId,
     messages: thread.messages,
     visibleMessageIds: visibleMessages,
-    active: isComic && !comicDetail && !libraryOpen && !sourcesOpen,
+    active: isComic && !comicPanel,
   });
   const contributionAgentId =
     thread.kind !== 'group' &&
@@ -1558,8 +1609,9 @@ export function ChatScreen({
     !forwardSelection &&
     !deleteSelection &&
     !attachmentMessage &&
-    !libraryOpen &&
-    !sourcesOpen;
+    comicPanel?.kind !== 'history' &&
+    comicPanel?.kind !== 'sources' &&
+    !(comicPanel?.kind === 'detail' && comicPanel.fromHistory);
   reportVisibleRead.current = () => {
     const visible = visibleRead.current;
     if (
@@ -1930,6 +1982,7 @@ export function ChatScreen({
     enabled:
       routeFocused &&
       !albumPickerOpen &&
+      !comicPanel &&
       !isChatInteractionBlocked &&
       !finishingSwipe.current,
     reduceMotion,
@@ -1972,10 +2025,17 @@ export function ChatScreen({
     return true;
   }, [closeMessageMenu, closeSelection, selectedMessage, selection]);
   const backFromChat = () => {
-    if (!closeMessageActionLayer()) closeChatRef.current();
+    if (comicPanel) closeComicPanel();
+    else if (!closeMessageActionLayer()) closeChatRef.current();
   };
   useEffect(() => {
-    if (Platform.OS !== 'android' || !routeFocused || albumPickerOpen) return;
+    if (
+      Platform.OS !== 'android' ||
+      !routeFocused ||
+      albumPickerOpen ||
+      comicPanel
+    )
+      return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
@@ -1989,7 +2049,13 @@ export function ChatScreen({
       },
     );
     return () => subscription.remove();
-  }, [albumPickerOpen, assist.isActive, closeMessageActionLayer, routeFocused]);
+  }, [
+    albumPickerOpen,
+    assist.isActive,
+    closeMessageActionLayer,
+    comicPanel,
+    routeFocused,
+  ]);
   const positionMessageMenu = () => {
     const anchor = menuAnchor.current;
     const area = messageAreaRef.current;
@@ -2287,9 +2353,12 @@ export function ChatScreen({
           onRefresh={() => {
             previews.refresh(reference.id).catch(onActionError);
           }}
-          onOpen={() => {
+          onOpen={restoreFocus => {
             if (entry?.preview)
-              setComicDetail({
+              openComicPanel({
+                scope: chatScope,
+                kind: 'detail',
+                restoreFocus,
                 preview: entry.preview,
                 ...(entry.preview.kind === 'comic' && entry.preview.result
                   ? { comicId: entry.preview.result.comicDiaryId }
@@ -2652,9 +2721,7 @@ export function ChatScreen({
     setWorkspaceContext(undefined);
     setContentContext(undefined);
     setContentContextTitle(undefined);
-    setComicDetail(undefined);
-    setLibraryOpen(false);
-    setSourcesOpen(false);
+    setRequestedComicPanel(undefined);
     setReplyTarget(null);
     setMessageSelection(undefined);
     setForwardSelection(undefined);
@@ -3843,12 +3910,22 @@ export function ChatScreen({
               {isComic ? (
                 <View style={taskStyles.comicEntry}>
                   <Action
+                    buttonRef={myComicsButton}
                     label={textFor(language, '我的漫画', 'My comics')}
                     palette={messagePalette}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setLibraryOpen(true);
-                    }}
+                    onPress={() =>
+                      openComicPanel({
+                        scope: chatScope,
+                        kind: 'history',
+                        restoreFocus: () => {
+                          if (myComicsButton.current)
+                            AccessibilityInfo.sendAccessibilityEvent(
+                              myComicsButton.current,
+                              'focus',
+                            );
+                        },
+                      })
+                    }
                   />
                 </View>
               ) : null}
@@ -4593,10 +4670,13 @@ export function ChatScreen({
                 }}
                 onSelectStationSources={
                   isComic && token
-                    ? () => {
-                        Keyboard.dismiss();
-                        setSourcesOpen(true);
-                      }
+                    ? () =>
+                        openComicPanel({
+                          scope: chatScope,
+                          kind: 'sources',
+                          restoreFocus: () =>
+                            composerHandle.current?.focusToolsTrigger(),
+                        })
                     : undefined
                 }
                 onSelectStationAlbum={
@@ -4748,7 +4828,8 @@ export function ChatScreen({
           photoAlbumElement
         )}
         {albumPickerOpen && albumPicker && token ? (
-          <AlbumOperationPickerSheet
+          <ChatFullScreenSheet
+            id="chat-album-operation"
             backgroundColor={messagePalette.background}
             onRequestClose={closeCurrentAlbumPicker}
             onShow={() => {
@@ -4819,74 +4900,76 @@ export function ChatScreen({
                 }}
               />
             )}
-          </AlbumOperationPickerSheet>
+          </ChatFullScreenSheet>
         ) : null}
-        {isComic && token && (comicDetail || libraryOpen || sourcesOpen) ? (
-          <Modal
-            visible
-            presentationStyle="fullScreen"
-            onRequestClose={() => {
-              if (comicDetail) setComicDetail(undefined);
-              else {
-                setLibraryOpen(false);
-                setSourcesOpen(false);
-              }
-            }}
+        {comicPanel && token ? (
+          <ChatFullScreenSheet
+            id="chat-comic-workspace"
+            needsViewController
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeComicPanel}
+            onDismiss={comicPanel.restoreFocus}
           >
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                {comicDetail ? (
-                  <ComicDetailScreen
-                    key={`${chatScope}:${
-                      comicDetail.comicId || comicDetail.preview?.id
-                    }`}
-                    token={token}
-                    {...comicDetail}
-                    palette={messagePalette}
-                    language={language}
-                    onBack={() => setComicDetail(undefined)}
-                    onPublish={draftToPublish => {
-                      setComicDetail(undefined);
-                      setLibraryOpen(false);
-                      onPublishComic?.(draftToPublish);
-                    }}
-                    onSave={async (_frameIndex, mediaAssetId) => {
-                      await saveComicImageToLibrary({ token, mediaAssetId });
-                    }}
-                  />
-                ) : libraryOpen ? (
-                  <MyComicsScreen
-                    key={chatScope}
-                    token={token}
-                    palette={messagePalette}
-                    language={language}
-                    onBack={() => setLibraryOpen(false)}
-                    onOpen={comicId => setComicDetail({ comicId })}
-                  />
-                ) : (
-                  <ComicSourcePickerSheet
-                    key={chatScope}
-                    token={token}
-                    albums={albums}
-                    mediaAssets={mediaAssets}
-                    references={contextRefs}
-                    palette={messagePalette}
-                    language={language}
-                    onClose={() => setSourcesOpen(false)}
-                    onSelect={references => {
-                      setContextRefs(references);
-                      setSourcesOpen(false);
-                    }}
-                  />
-                )}
-              </SafeAreaView>
-            </SafeAreaProvider>
-          </Modal>
+            {comicPanel.kind === 'detail' ? (
+              <ComicDetailScreen
+                key={`${chatScope}:${
+                  comicPanel.comicId || comicPanel.preview?.id
+                }`}
+                token={token}
+                titleRef={comicTitle}
+                comicId={comicPanel.comicId}
+                preview={comicPanel.preview}
+                palette={messagePalette}
+                language={language}
+                onBack={closeComicPanel}
+                onPublish={draftToPublish => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setComicPanel(undefined);
+                  onPublishComic?.(draftToPublish);
+                }}
+                onSave={async (_frameIndex, mediaAssetId) => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  await saveComicImageToLibrary({ token, mediaAssetId });
+                }}
+              />
+            ) : comicPanel.kind === 'history' ? (
+              <MyComicsScreen
+                key={chatScope}
+                token={token}
+                titleRef={comicTitle}
+                palette={messagePalette}
+                language={language}
+                onBack={closeComicPanel}
+                onOpen={comicId => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setComicPanel({
+                    scope: chatScope,
+                    kind: 'detail',
+                    comicId,
+                    fromHistory: true,
+                    restoreFocus: comicPanel.restoreFocus,
+                  });
+                }}
+              />
+            ) : (
+              <ComicSourcePickerSheet
+                key={chatScope}
+                token={token}
+                titleRef={comicTitle}
+                albums={albums}
+                mediaAssets={mediaAssets}
+                references={contextRefs}
+                palette={messagePalette}
+                language={language}
+                onClose={closeComicPanel}
+                onSelect={references => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setContextRefs(references);
+                  setComicPanel(undefined);
+                }}
+              />
+            )}
+          </ChatFullScreenSheet>
         ) : null}
         <Modal
           visible={referencePreview !== null}

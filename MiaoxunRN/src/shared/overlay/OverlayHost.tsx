@@ -36,6 +36,7 @@ import type { Palette } from '../theme';
 type SheetProps = {
   children: React.ReactNode;
   id?: string;
+  needsViewController?: boolean;
   enterDuration: number;
   exitDuration: number;
   onRequestClose: () => void;
@@ -214,11 +215,13 @@ function SheetLayer({
   store,
   top,
   suspended,
+  covered,
 }: {
   entry: SheetEntry;
   store: OverlayStore;
   top: boolean;
   suspended: boolean;
+  covered: boolean;
 }) {
   const { id, owner, exiting, enterDuration, exitDuration } = entry;
   const opacity = useSharedValue(enterDuration > 0 ? 0 : 1);
@@ -289,12 +292,13 @@ function SheetLayer({
       pointerEvents={top && !suspended ? 'auto' : 'none'}
       style={[
         StyleSheet.absoluteFill,
-        suspended && overlayStyles.hidden,
+        (suspended || covered) && overlayStyles.hidden,
         animated,
       ]}
       accessibilityElementsHidden={!interactive}
       importantForAccessibility={interactive ? 'auto' : 'no-hide-descendants'}
       accessibilityViewIsModal={interactive}
+      onAccessibilityEscape={interactive ? store.requestClose : undefined}
     >
       <View
         pointerEvents={interactive ? 'auto' : 'none'}
@@ -335,47 +339,77 @@ export function OverlayHost({ children }: { children?: React.ReactNode }) {
     };
   }, [blocking, store]);
   if (!entries.length && !children) return null;
-  const layer = (
+  const ios = Platform.OS === 'ios';
+  const top = entries.at(-1);
+  const controllerEntries = ios
+    ? entries.filter(entry => entry.needsViewController)
+    : [];
+  const windowEntries = ios
+    ? entries.filter(entry => !entry.needsViewController)
+    : entries;
+  const lastController = controllerEntries.at(-1);
+  const controllerIndex = lastController ? entries.indexOf(lastController) : -1;
+  const renderSheets = (
+    layerEntries: readonly SheetEntry[],
+    inController: boolean,
+  ) => (
     <View
-      testID="app-overlay-host"
+      collapsable={false}
+      pointerEvents={suspendSheets ? 'none' : 'box-none'}
+      style={[StyleSheet.absoluteFill, suspendSheets && overlayStyles.hidden]}
+    >
+      <SafeAreaProvider
+        initialMetrics={initialWindowMetrics}
+        pointerEvents="box-none"
+        style={StyleSheet.absoluteFill}
+      >
+        {layerEntries.map(entry => (
+          <SheetLayer
+            key={entry.id}
+            entry={entry}
+            store={store}
+            top={entry === top}
+            suspended={suspendSheets}
+            covered={!inController && entries.indexOf(entry) < controllerIndex}
+          />
+        ))}
+      </SafeAreaProvider>
+    </View>
+  );
+  const topInController = ios && top?.needsViewController;
+  const windowLayer = (
+    <View
+      testID={topInController ? undefined : 'app-overlay-host'}
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
     >
-      {entries.length ? (
-        <View
-          collapsable={false}
-          pointerEvents={suspendSheets ? 'none' : 'box-none'}
-          style={[
-            StyleSheet.absoluteFill,
-            suspendSheets && overlayStyles.hidden,
-          ]}
-        >
-          <SafeAreaProvider
-            initialMetrics={initialWindowMetrics}
-            pointerEvents="box-none"
-            style={StyleSheet.absoluteFill}
-          >
-            {entries.map((entry, index) => (
-              <SheetLayer
-                key={entry.id}
-                entry={entry}
-                store={store}
-                top={index === entries.length - 1}
-                suspended={suspendSheets}
-              />
-            ))}
-          </SafeAreaProvider>
-        </View>
-      ) : null}
+      {windowEntries.length ? renderSheets(windowEntries, false) : null}
       {children}
     </View>
   );
-  return Platform.OS === 'ios' ? (
-    <FullWindowOverlay unstable_accessibilityContainerViewIsModal={blocking}>
-      {layer}
-    </FullWindowOverlay>
-  ) : (
-    layer
+  if (!ios) return windowLayer;
+  return (
+    <>
+      {/* A UIKit modal needs its presenting view controller in the responder chain. */}
+      {controllerEntries.length ? (
+        <View
+          testID={topInController ? 'app-overlay-host' : undefined}
+          pointerEvents="box-none"
+          style={StyleSheet.absoluteFill}
+        >
+          {renderSheets(controllerEntries, true)}
+        </View>
+      ) : null}
+      {windowEntries.length || children ? (
+        <FullWindowOverlay
+          unstable_accessibilityContainerViewIsModal={
+            blocking && !topInController
+          }
+        >
+          {windowLayer}
+        </FullWindowOverlay>
+      ) : null}
+    </>
   );
 }
 

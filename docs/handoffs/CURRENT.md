@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 聊天内漫画面板
+
+- 漫画详情、「我的漫画」和素材选择移至根 `Sheet`，保留全屏安全区和无进退动画。消息直开详情后回到聊天，从历史打开详情后先回历史。返回和取消保留聊天草稿，确认素材只更新草稿引用。关闭时焦点回原入口，离开会话后的回调失效。
+- iOS 漫画面板保留在应用视图控制器层级，以便弹出原生图片查看器。窗口层和视图控制器层分别保持挂载，切换时保留底层面板状态。最上层面板接管无障碍退出。内层图片查看器沿用既有淡入淡出。
+- iOS 26.5、27.2 各通过 5 项 XCUITest。Pixel 7 API 36 通过翻图、查看器和详情逐层返回、历史重试及素材选择／取消，测后移除测试 APK 和端口转发。iOS 20 组和 Android 10 组截图裁掉顶部状态栏区域后，与旧面板逐像素一致。模拟器使用真实组件和离线样例。 [iOS 26.5](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/ios26-comic-sheet-candidate-stable-host.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/ios27-comic-sheet-candidate-stable-host.xcresult) · [Android](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/android-stable-host-qa.log) · [iOS 截图对照](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/stable-host-visual-compare.txt) · [Android 截图对照](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/android-stable-host-visual-compare.txt)
+- 定向 Jest 7 套、183 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,094 项，比上一组多 5 项。真实账号、真机读屏和实际通话中使用这些面板留到统一设备验收。 [定向 Jest](/private/tmp/miaoxun-p6-comic-jest.5HllEhzi/related-jest-stable-host.log) · [整仓检查](/private/tmp/miaoxun-p6-comic-sheet.vCdtCqZh/check-repository-stable-host.log)
+- 本组已获用户确认，单独本地提交。下一组处理 `MessagesScreen` 内剩余的参考素材预览面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-comic-commit.8E0yZywE/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 聊天内相册与照片选择
 
 - 相册管理聊天的「选择小站相册／照片」从全屏 RN Modal 迁到根 `Sheet`。沿用全屏、无进退动画和四边安全区。选中项目只更新草稿引用，仍由用户决定何时发送。账号校验、带照片时只允许私密相册、分页、失败重试和取消均沿用现有行为。离开聊天会关闭面板，旧关闭和选择回调不能影响新面板。打开时把无障碍焦点交给标题，关闭后返回输入栏的「更多功能」。

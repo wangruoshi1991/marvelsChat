@@ -308,11 +308,13 @@ export function SheetHeader({
 export function Header({
   palette,
   title,
+  titleRef,
   onBack,
   backAccessibilityLabel,
 }: {
   palette: Palette;
   title: string;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   backAccessibilityLabel?: string;
 }) {
@@ -335,7 +337,13 @@ export function Header({
           <ChevronDown color={palette.mint} size={22} strokeWidth={3} />
         )}
       </Pressable>
-      <Text style={[styles.headerTitle, { color: palette.text }]}>{title}</Text>
+      <Text
+        ref={titleRef}
+        accessibilityRole={titleRef ? 'header' : undefined}
+        style={[styles.headerTitle, { color: palette.text }]}
+      >
+        {title}
+      </Text>
       <View style={styles.headerSpacer} />
     </View>
   );
