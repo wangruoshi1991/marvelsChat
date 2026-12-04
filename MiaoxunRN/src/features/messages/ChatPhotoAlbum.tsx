@@ -12,7 +12,6 @@ import {
   AppState,
   FlatList,
   Image,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +21,15 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  GestureStateManager,
+  type TouchData,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { ArrowLeft, Check, ChevronDown, ImageOff } from 'lucide-react-native';
 import {
   chatPhotoAccess,
@@ -42,6 +50,7 @@ import {
 } from '../../services/chatPhotoLibrary';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { isXunPalette } from '../../shared/xunPalette';
 import { ChatHeader } from '../../shared/ui';
 import type { Language } from '../session/sessionTypes';
@@ -50,6 +59,15 @@ import { ChatPhotoEditor } from './ChatPhotoEditor';
 
 const columns = 3;
 const gap = 3;
+const previewSwipeStart = 12;
+const previewSwipeDistance = 42;
+const previewSwipeAxisRatio = 1.4;
+type PreviewDrag = {
+  touches: TouchData[];
+  dx: number;
+  dy: number;
+  active: boolean;
+};
 type AlbumProps = {
   palette: Palette;
   language: Language;
@@ -479,13 +497,73 @@ export function ChatPhotoAlbum({
       selection: selection.includes(id) ? selection : selectedRef.current,
     });
   };
-  const previewSwipe = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dx, dy }) =>
-      !exportBusy.current &&
-      Math.abs(dx) > 12 &&
-      Math.abs(dx) > Math.abs(dy) * 1.4,
-    onPanResponderRelease: (_, { dx }) => {
-      if (Math.abs(dx) > 42) movePreview(dx < 0 ? 1 : -1);
+  const currentPreview = useCurrentScope(preview);
+  const movePreviewFromSwipe = (step: number) => {
+    if (currentPreview() && !editingRef.current) movePreview(step);
+  };
+  const previewDrag = useSharedValue<PreviewDrag | null>(null);
+  const previewSwipe = usePanGesture({
+    testID: 'chat-album-preview-swipe',
+    enabled: Boolean(displayed && !editing && !busy),
+    activeOffsetX: [-previewSwipeStart, previewSwipeStart],
+    manualActivation: true,
+    onTouchesDown: event => {
+      'worklet';
+      const previous = previewDrag.value;
+      previewDrag.value = {
+        touches: event.allTouches,
+        dx: previous?.dx ?? 0,
+        dy: previous?.dy ?? 0,
+        active: previous?.active ?? false,
+      };
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const previous = previewDrag.value;
+      if (!previous) return;
+      let deltaX = 0;
+      let deltaY = 0;
+      let moved = 0;
+      for (const touch of event.changedTouches) {
+        const before = previous.touches.find(point => point.id === touch.id);
+        if (!before) continue;
+        const x = touch.absoluteX - before.absoluteX;
+        const y = touch.absoluteY - before.absoluteY;
+        if (!x && !y) continue;
+        deltaX += x;
+        deltaY += y;
+        moved++;
+      }
+      // The old responder used the movement of changed touches. An unmoving
+      // finger or a finger joining or leaving cannot dilute or add travel.
+      const dx = previous.dx + (moved ? deltaX / moved : 0);
+      const dy = previous.dy + (moved ? deltaY / moved : 0);
+      const touches = event.allTouches;
+      if (
+        !previous.active &&
+        Math.abs(dx) > previewSwipeStart &&
+        Math.abs(dx) > Math.abs(dy) * previewSwipeAxisRatio
+      ) {
+        // PanResponder used to reset its measured distance on acquisition.
+        previewDrag.value = { touches, dx: 0, dy: 0, active: true };
+        GestureStateManager.activate(event.handlerTag);
+      } else {
+        previewDrag.value = { touches, dx, dy, active: previous.active };
+      }
+    },
+    onDeactivate: event => {
+      'worklet';
+      const drag = previewDrag.value;
+      if (
+        !event.canceled &&
+        drag?.active &&
+        Math.abs(drag.dx) > previewSwipeDistance
+      )
+        scheduleOnRN(movePreviewFromSwipe, drag.dx < 0 ? 1 : -1);
+    },
+    onFinalize: () => {
+      'worklet';
+      previewDrag.value = null;
     },
   });
   const darkChrome = Boolean(displayed || editing);
@@ -740,19 +818,21 @@ export function ChatPhotoAlbum({
         </View>
         {displayed ? (
           <View style={styles.preview}>
-            <View {...previewSwipe.panHandlers} style={styles.previewImage}>
-              <AlbumPhoto
-                key={displayed}
-                localUri={edits.current.get(displayed)?.photo.uri}
-                id={displayed}
-                preview
-                color="#FFFFFF"
-                retryLabel={t(
-                  '照片读取失败，点击重试',
-                  'Photo unavailable. Tap to retry.',
-                )}
-              />
-            </View>
+            <GestureDetector gesture={previewSwipe}>
+              <View style={styles.previewImage} collapsable={false}>
+                <AlbumPhoto
+                  key={displayed}
+                  localUri={edits.current.get(displayed)?.photo.uri}
+                  id={displayed}
+                  preview
+                  color="#FFFFFF"
+                  retryLabel={t(
+                    '照片读取失败，点击重试',
+                    'Photo unavailable. Tap to retry.',
+                  )}
+                />
+              </View>
+            </GestureDetector>
             <View style={styles.previewNavigation}>
               {supportsChatPhotoEditing() ? (
                 <AlbumTextButton
@@ -947,6 +1027,14 @@ export function ChatPhotoAlbum({
       )}
     </>
   );
+  const gestureContent =
+    Platform.OS === 'android' ? (
+      <GestureHandlerRootView style={styles.fill}>
+        {content}
+      </GestureHandlerRootView>
+    ) : (
+      content
+    );
   return embeddedBack ? (
     <View
       testID="chat-photo-album"
@@ -959,7 +1047,7 @@ export function ChatPhotoAlbum({
           : { backgroundColor: palette.background },
       ]}
     >
-      {content}
+      {gestureContent}
     </View>
   ) : (
     <ChatPageModal
@@ -969,7 +1057,7 @@ export function ChatPhotoAlbum({
       onBack={close}
       testID="chat-photo-album"
     >
-      {content}
+      {gestureContent}
     </ChatPageModal>
   );
 }

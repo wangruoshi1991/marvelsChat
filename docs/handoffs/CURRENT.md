@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 聊天相册预览翻页
+
+- `ChatPhotoAlbum` 预览图片区域改用 Gesture Handler 3 的 UI 线程手势。保留横向超过 12pt、横纵比大于 1.4、激活后横向超过 42pt 方可翻页。沿用上一张／下一张按钮、选中顺序和分页。第二根手指的静止或落下不会稀释或增加第一根手指的实际位移。Android 原生弹层增加局部手势根。
+- 两版 iOS 模拟器的候选均通过左右翻页、短滑与竖滑停留、首尾边界、选择保留以及按钮和左缘返回。旧版在同一脚本的长横滑未翻页，原有按钮可以翻页。iOS 验证使用真实独立相册宿主和合成图片。 [iOS 26.5](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios26-album-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios27-album-candidate-final.xcresult) · [iOS 基线](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios27-album-baseline-observe.log)
+- Pixel 7 API 36 的独立和内嵌原生弹层均通过左右翻页、短滑与竖滑停留、末页边界及选择。独立相册通过顶部按钮关闭，内嵌样例通过两次系统返回回到网格并关闭。单独点内嵌样例的顶部返回按钮时，原版和候选都未关闭，完整附件确认页待复测。Android 已恢复原 Metro 端口。 [Android 独立](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/android-album-candidate.log) · [内嵌系统返回](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/android-album-embedded-system-back.log)
+- `chatPhotoAlbum` 定向 Jest 18 项通过，新增 2 项覆盖阈值、取消、首尾以及静止第二指。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,063 项，包含同一工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/check-repository-release-final.log)
+- iOS 内嵌宿主、真实系统相册权限、实际发送及真机交互留待后续验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,063 项通过。下一组为聊天附件查看器手势。 [提交前整仓检查](/private/tmp/miaoxun-p5-chatalbum-commit.WX0PJGEp/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 「我」页固定头部拖动
 
 - `StationScreen` 的固定头部拖动从 PanResponder 切到 Gesture Handler 3 和 Reanimated。保留纵向超过 8pt 且纵横比大于 1.4、从识别点接续和滚动范围约束。拖动在 UI 线程沿用同一个原生 ScrollView 和折叠进度。点按、列表原生滚动与读屏滚动入口沿用现有路径。

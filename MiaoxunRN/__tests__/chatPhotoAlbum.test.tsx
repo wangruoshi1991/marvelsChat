@@ -1,5 +1,17 @@
 import React from 'react';
 import { Image, StyleSheet } from 'react-native';
+import {
+  GestureStateManager,
+  PointerType,
+  State,
+  type GestureTouchEvent,
+  type PanGesture,
+  type TouchData,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { ChatPhotoAlbum } from '../src/features/messages/ChatPhotoAlbum';
 import { ChatPhotoEditor } from '../src/features/messages/ChatPhotoEditor';
@@ -37,6 +49,75 @@ jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
   return { SafeAreaProvider: NativeView, SafeAreaView: NativeView };
 });
+
+const previewPoint = (dx: number, dy: number, id = 1): TouchData => ({
+  id,
+  x: 160 + dx,
+  y: 100 + dy,
+  absoluteX: 200 + dx,
+  absoluteY: 240 + dy,
+});
+
+const readPreviewIds = () =>
+  jest
+    .mocked(readChatPhoto)
+    .mock.calls.filter(([, preview]) => preview)
+    .map(([id]) => id);
+
+function previewDrag() {
+  const gesture = getByGestureTestId('chat-album-preview-swipe') as PanGesture;
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler) throw new Error('Album preview gesture is unavailable');
+  const controller = createGestureController(gesture);
+  let active = false;
+  let current = { ...previewPoint(0, 0), numberOfPointers: 1 };
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockClear()
+    .mockImplementation(() => {
+      active = true;
+      controller.activate(current);
+    });
+  const touch = (
+    eventType: GestureTouchEvent['eventType'],
+    allTouches: TouchData[],
+    changedTouches: TouchData[],
+  ) => {
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: allTouches.length,
+      state: active ? State.ACTIVE : State.BEGAN,
+      eventType,
+      pointerType: PointerType.TOUCH,
+      allTouches,
+      changedTouches,
+    });
+  };
+  return {
+    activation,
+    begin() {
+      const point = previewPoint(0, 0);
+      controller.begin(current);
+      touch(1, [point], [point]);
+    },
+    add(first: TouchData, second: TouchData) {
+      touch(1, [first, second], [second]);
+    },
+    move(point: TouchData, stationary?: TouchData) {
+      const allTouches = stationary ? [point, stationary] : [point];
+      current = { ...point, numberOfPointers: allTouches.length };
+      touch(2, allTouches, [point]);
+      if (active) controller.update(current);
+    },
+    end: (releaseX?: number) =>
+      controller.end(
+        releaseX === undefined
+          ? current
+          : { ...previewPoint(releaseX, 0), numberOfPointers: 1 },
+      ),
+    cancel: () => controller.cancel(current),
+  };
+}
 
 describe('chat photo album', () => {
   const access = jest.mocked(chatPhotoAccess);
@@ -340,6 +421,130 @@ describe('chat photo album', () => {
         .checked,
     ).toBe(false);
     expect(exported).not.toHaveBeenCalled();
+  });
+
+  it('turns one photo per completed horizontal swipe and retains the preview buttons', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    const swipe = async (
+      points: readonly (readonly [number, number])[],
+      {
+        cancel = false,
+        releaseX,
+      }: { cancel?: boolean; releaseX?: number } = {},
+    ) => {
+      const drag = previewDrag();
+      await act(async () => {
+        drag.begin();
+        for (const [dx, dy] of points) drag.move(previewPoint(dx, dy));
+        if (cancel) drag.cancel();
+        else drag.end(releaseX);
+      });
+      await act(async () => jest.advanceTimersByTime(17));
+      return drag.activation;
+    };
+
+    try {
+      await mount();
+      await press({ accessibilityLabel: 'Preview photo 2' });
+      expect(readPreviewIds()).toEqual(['b']);
+
+      expect(await swipe([[-12, 0]], { releaseX: -80 })).not.toHaveBeenCalled();
+      expect(await swipe([[-28, 20]])).not.toHaveBeenCalled();
+      expect(
+        await swipe(
+          [
+            [-13, 0],
+            [-55, 0],
+          ],
+          { releaseX: -80 },
+        ),
+      ).toHaveBeenCalledTimes(1);
+      expect(
+        await swipe(
+          [
+            [-13, 0],
+            [-80, 0],
+          ],
+          { cancel: true },
+        ),
+      ).toHaveBeenCalledTimes(1);
+      expect(readPreviewIds()).toEqual(['b']);
+
+      await swipe(
+        [
+          [-13, 0],
+          [-56, 0],
+        ],
+        { releaseX: -13 },
+      );
+      expect(readPreviewIds()).toEqual(['b', 'c']);
+      await swipe([
+        [-13, 0],
+        [-80, 0],
+      ]);
+      expect(button({ label: 'Next' }).props.disabled).toBe(true);
+      expect(readPreviewIds()).toEqual(['b', 'c']);
+
+      await press({ label: 'Previous' });
+      await swipe([
+        [13, 0],
+        [56, 0],
+      ]);
+      expect(readPreviewIds()).toEqual(['b', 'c', 'b', 'a']);
+      await swipe([
+        [13, 0],
+        [80, 0],
+      ]);
+      expect(button({ label: 'Previous' }).props.disabled).toBe(true);
+      expect(readPreviewIds()).toEqual(['b', 'c', 'b', 'a']);
+      await press({ label: 'Next' });
+      expect(readPreviewIds()).toEqual(['b', 'c', 'b', 'a', 'b']);
+      expect(props.onClose).not.toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
+  });
+
+  it('ignores a stationary second finger without adding or diluting swipe travel', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    try {
+      await mount();
+      await press({ accessibilityLabel: 'Preview photo 2' });
+      const activationPoint = previewPoint(-13, 0);
+      const stationary = previewPoint(-120, 0, 2);
+
+      const shortDrag = previewDrag();
+      await act(async () => {
+        shortDrag.begin();
+        shortDrag.move(activationPoint);
+        shortDrag.add(activationPoint, stationary);
+        shortDrag.move(previewPoint(-14, 0), stationary);
+        shortDrag.end();
+      });
+      await act(async () => jest.advanceTimersByTime(17));
+      expect(shortDrag.activation).toHaveBeenCalledTimes(1);
+      expect(readPreviewIds()).toEqual(['b']);
+
+      const longDrag = previewDrag();
+      await act(async () => {
+        longDrag.begin();
+        longDrag.add(previewPoint(0, 0), stationary);
+        longDrag.move(activationPoint, stationary);
+        longDrag.move(previewPoint(-56, 0), stationary);
+        longDrag.end();
+      });
+      await act(async () => jest.advanceTimersByTime(17));
+      expect(longDrag.activation).toHaveBeenCalledTimes(1);
+      expect(readPreviewIds()).toEqual(['b', 'c']);
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
   });
 
   it('renders a fixed-height rail of selected thumbnails and jumps to the chosen photo', async () => {
