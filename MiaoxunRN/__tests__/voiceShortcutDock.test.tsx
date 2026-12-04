@@ -1,15 +1,26 @@
 import React from 'react';
 import {
   AccessibilityInfo,
-  Animated,
   AppState,
   AppStateStatus,
   BackHandler,
   NativeModules,
-  PanResponder,
   StyleSheet,
   Text,
 } from 'react-native';
+import {
+  GestureStateManager,
+  PointerType,
+  State,
+  type GestureTouchEvent,
+  type ManualGesture,
+  type TouchData,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { withTiming } from 'react-native-reanimated';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
   VoiceShortcutDock,
@@ -21,6 +32,15 @@ import {
   SpeechRecognitionUpdate,
 } from '../src/services/speechToText';
 import { palettes } from '../src/shared/theme';
+
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    withTiming: jest.fn(reanimated.withTiming),
+  };
+});
 
 jest.mock('../src/services/speechToText', () => ({
   startSpeechRecognition: jest.fn(),
@@ -52,9 +72,9 @@ const props = {
   onExpandedChange: expanded,
 };
 const trigger = () =>
-  renderer.root.findAll(
-    node => typeof node.props.onPanResponderGrant === 'function',
-  )[0];
+  renderer.root.findByProps({ testID: 'voice-shortcut-trigger' });
+const triggerContainer = () =>
+  renderer.root.findByProps({ testID: 'voice-shortcut-trigger-frame' });
 const action = (label: string) =>
   renderer.root.findAll(
     node =>
@@ -71,49 +91,127 @@ const text = () =>
     .flat(Infinity)
     .join(' ');
 const triggerFrame = () => StyleSheet.flatten(trigger().props.style);
-const touchEvent = ({
-  dx = 0,
-  dy = 0,
-  locationX = triggerFrame().width / 2,
-  locationY = triggerFrame().height / 2,
-  release = false,
-  secondFinger = false,
-  identifier = '0',
-} = {}) => {
-  const touch = {
-    identifier,
-    locationX,
-    locationY,
-    pageX: 320 + dx,
-    pageY: 610 + dy,
+const gestureId = 'voice-shortcut-hold';
+const point = (x: number, y: number, dx = 0, dy = 0, id = 0): TouchData => ({
+  id,
+  x: x + dx,
+  y: y + dy,
+  absoluteX: 37 + x + dx,
+  absoluteY: 48 + y + dy,
+});
+
+function physicalHold(locationX: number, locationY: number) {
+  const gesture = getByGestureTestId(gestureId) as ManualGesture;
+  const controller = createGestureController(gestureId);
+  let state: GestureTouchEvent['state'] = State.BEGAN;
+  const touchPoint = (dx?: number, dy?: number) =>
+    point(locationX, locationY, dx, dy);
+  let first = touchPoint();
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockClear()
+    .mockImplementation(() => {
+      if (state !== State.BEGAN) return;
+      state = State.ACTIVE;
+      controller.activate();
+    });
+  const end = (next: typeof State.FAILED | typeof State.END) => {
+    if (state !== State.BEGAN && state !== State.ACTIVE) return;
+    state = next;
+    if (next === State.FAILED) controller.fail();
+    else controller.end();
   };
-  const second = { ...touch, identifier: '1', pageX: touch.pageX + 5 };
+  jest
+    .spyOn(GestureStateManager, 'fail')
+    .mockImplementation(() => end(State.FAILED));
+  jest
+    .spyOn(GestureStateManager, 'deactivate')
+    .mockImplementation(() => end(State.END));
+  const send = (
+    eventType: GestureTouchEvent['eventType'],
+    allTouches: TouchData[],
+    changedTouches = allTouches,
+  ) => {
+    const { jsEventHandler } = gesture.detectorCallbacks;
+    if (!jsEventHandler)
+      throw new Error('Voice shortcut gesture is unavailable');
+    jsEventHandler({
+      eventType,
+      handlerTag: gesture.handlerTag,
+      state,
+      numberOfTouches: allTouches.length,
+      pointerType: PointerType.TOUCH,
+      allTouches,
+      changedTouches,
+    });
+  };
   return {
-    nativeEvent: {
-      touches: release ? [] : secondFinger ? [touch, second] : [touch],
-      changedTouches: secondFinger ? [second] : [touch],
+    activation,
+    begin() {
+      controller.begin();
+      send(1, [first]);
+    },
+    move(dx: number, dy: number) {
+      first = touchPoint(dx, dy);
+      send(2, [first]);
+    },
+    stalePanUpdate(translationX: number, translationY: number) {
+      controller.update({ translationX, translationY });
+    },
+    addSecondFinger(dx = 5, dy = 0) {
+      const second = point(locationX, locationY, dx, dy, 1);
+      send(1, [first, second], [second]);
+    },
+    release(dx?: number, dy?: number) {
+      send(3, [], [touchPoint(dx, dy)]);
+      end(State.END);
+    },
+    interrupt() {
+      send(4, [], [first]);
+      if (state === State.BEGAN || state === State.ACTIVE) {
+        state = State.CANCELLED;
+        controller.cancel();
+      }
     },
   };
-};
+}
+
+let finger: ReturnType<typeof physicalHold>;
+const touchAct = (callback: () => void) =>
+  act(() => {
+    callback();
+    jest.runAllTicks();
+  });
+const advance = (ms: number) => touchAct(() => jest.advanceTimersByTime(ms));
 const beginHold = (
   locationX = triggerFrame().width / 2,
   locationY = triggerFrame().height / 2,
-) =>
-  act(() =>
-    trigger().props.onPanResponderGrant(touchEvent({ locationX, locationY })),
-  );
+) => {
+  // Worklets' Jest adapter runs queued UI dispatches on a zero-delay timer.
+  // Let a preceding route change or gesture finish before the next touch.
+  advance(0);
+  touchAct(() => {
+    const frame = triggerContainer();
+    const { right, bottom } = StyleSheet.flatten(frame.props.style);
+    const { width, height } = triggerFrame();
+    const layout = {
+      x: 390 - right - width,
+      y: 844 - bottom - height,
+      width,
+      height,
+    };
+    frame.props.onLayout({ nativeEvent: { layout } });
+    finger = physicalHold(layout.x + locationX, layout.y + locationY);
+    finger.begin();
+  });
+};
 const hold = (locationX?: number, locationY?: number) => {
   beginHold(locationX, locationY);
-  act(() => jest.advanceTimersByTime(480));
+  advance(480);
 };
-const move = (dx: number, dy: number) =>
-  act(() => trigger().props.onPanResponderMove(touchEvent({ dx, dy })));
+const move = (dx: number, dy: number) => touchAct(() => finger.move(dx, dy));
 const release = (dx?: number, dy?: number) =>
-  act(() =>
-    trigger().props.onPanResponderRelease(
-      touchEvent({ dx, dy, release: true }),
-    ),
-  );
+  touchAct(() => finger.release(dx, dy));
 const chooseButler = () => {
   hold();
   release(-64, 0);
@@ -126,14 +224,6 @@ const listening = () =>
 beforeEach(async () => {
   jest.useFakeTimers();
   jest.clearAllMocks();
-  jest
-    .spyOn(PanResponder, 'create')
-    .mockImplementation(
-      config =>
-        ({ panHandlers: config } as unknown as ReturnType<
-          typeof PanResponder.create
-        >),
-    );
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_, listener) => {
     stateChange = listener;
     return { remove: jest.fn() };
@@ -183,17 +273,33 @@ test('short tap does not expose the shortcuts or start speech', () => {
 });
 
 test('Miao expands the touch frame around the same button center and opens after 400ms', () => {
-  const { width, height, right, bottom } = triggerFrame();
+  const { width, height } = triggerFrame();
+  const { right, bottom } = StyleSheet.flatten(triggerContainer().props.style);
   expect(width).toBe(75);
   expect(height).toBe(75);
   expect(right + width / 2).toBe(20 + 55 / 2);
   expect(bottom + height / 2).toBe(88 + 55 / 2);
 
   beginHold();
-  act(() => jest.advanceTimersByTime(399));
+  advance(399);
   expect(action('切换到键盘')).toBeUndefined();
   expect(startSpeech).not.toHaveBeenCalled();
-  act(() => jest.advanceTimersByTime(1));
+  advance(1);
+  expect(action('切换到键盘')).toBeDefined();
+  expect(startSpeech).toHaveBeenCalledTimes(1);
+});
+
+test('a first touch outside the measured trigger cannot open the dock after sliding into it', () => {
+  beginHold(-5);
+  move(30, 0);
+  advance(600);
+  expect(finger.activation).not.toHaveBeenCalled();
+  expect(expanded).not.toHaveBeenCalledWith(true);
+  expect(startSpeech).not.toHaveBeenCalled();
+  expect(haptic()).not.toHaveBeenCalled();
+  release(30, 0);
+
+  hold();
   expect(action('切换到键盘')).toBeDefined();
   expect(startSpeech).toHaveBeenCalledTimes(1);
 });
@@ -203,9 +309,9 @@ test.each([
   [25, false],
 ])('a %spt drift during the Miao hold opens menu = %s', (dx, shouldOpen) => {
   beginHold();
-  act(() => jest.advanceTimersByTime(200));
+  advance(200);
   move(dx, 0);
-  act(() => jest.advanceTimersByTime(200));
+  advance(200);
   expect(Boolean(action('切换到键盘'))).toBe(shouldOpen);
   expect(startSpeech).toHaveBeenCalledTimes(shouldOpen ? 1 : 0);
 });
@@ -344,7 +450,7 @@ test('reentering Butler after exiting its tolerance ticks once without restartin
   ]);
   expect(startSpeech).toHaveBeenCalledTimes(1);
   expect(finish).toHaveBeenCalledTimes(1);
-  expect(PanResponder.create).toHaveBeenCalledTimes(1);
+  expect(finger.activation).toHaveBeenCalledTimes(1);
 });
 
 test('Xun voice selection emits its confirmation without a second activation', () => {
@@ -362,10 +468,8 @@ test('Xun voice selection emits its confirmation without a second activation', (
 
 test('a second finger before activation cancels the hold even if neither finger moves', () => {
   beginHold();
-  act(() => {
-    trigger().props.onPanResponderStart(touchEvent({ secondFinger: true }));
-    jest.advanceTimersByTime(480);
-  });
+  touchAct(() => finger.addSecondFinger());
+  advance(480);
   release(-64, 0);
   expect(haptic()).not.toHaveBeenCalled();
   expect(startSpeech).not.toHaveBeenCalled();
@@ -375,14 +479,39 @@ test('a second finger before activation cancels the hold even if neither finger 
 test('a second finger during speech cancels instead of confirming Butler', () => {
   hold();
   move(-64, 0);
-  act(() =>
-    trigger().props.onPanResponderStart(touchEvent({ secondFinger: true })),
-  );
+  touchAct(() => finger.addSecondFinger());
   release(-64, 0);
   expect(expanded).toHaveBeenLastCalledWith(false);
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(finish).not.toHaveBeenCalled();
   expect(haptic().mock.calls).toEqual([['activation'], ['hover']]);
+});
+
+test('a second finger on the Butler option outside the trigger also cancels the active hold', () => {
+  hold();
+  move(-64, 0);
+  expect(voiceCard()).toBeDefined();
+  touchAct(() => finger.addSecondFinger(-80, 0));
+  release(-64, 0);
+  expect(expanded).toHaveBeenLastCalledWith(false);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect(haptic().mock.calls).toEqual([['activation'], ['hover']]);
+});
+
+test('native touch cancellation discards the staged voice and does not affect the next hold', () => {
+  hold();
+  move(-64, 0);
+  touchAct(() => finger.interrupt());
+  expect(expanded).toHaveBeenLastCalledWith(false);
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(finish).not.toHaveBeenCalled();
+  expect(submitButlerVoice).not.toHaveBeenCalled();
+
+  hold();
+  release(-64, 0);
+  expect(startSpeech).toHaveBeenCalledTimes(2);
+  expect(finish).toHaveBeenCalledTimes(1);
 });
 
 test.each([
@@ -478,11 +607,10 @@ test('a natural result received during the hold waits for Butler release', async
   expect(voiceCard()).toBeUndefined();
   move(-64, 0);
   expect(submitButlerVoice).not.toHaveBeenCalled();
-  await act(async () =>
-    trigger().props.onPanResponderRelease(
-      touchEvent({ dx: -64, release: true }),
-    ),
-  );
+  await act(async () => {
+    finger.release(-64, 0);
+    jest.runAllTicks();
+  });
   expect(finish).not.toHaveBeenCalled();
   expect(submitButlerVoice).toHaveBeenCalledTimes(1);
   expect(submitButlerVoice).toHaveBeenCalledWith(
@@ -521,12 +649,13 @@ test('leaving Butler in neutral previews cancellation and returning keeps the sa
   listening();
   move(-64, 0);
   expect(text()).toContain('正在听');
-  const timing = jest.spyOn(Animated, 'timing');
+  const timing = jest.mocked(withTiming).mockClear();
   move(0, 0);
-  expect(timing).toHaveBeenCalledWith(
-    expect.anything(),
-    expect.objectContaining({ toValue: 1, useNativeDriver: true }),
-  );
+  expect(
+    timing.mock.calls.some(
+      ([target, config]) => target === 1 && config?.duration === 150,
+    ),
+  ).toBe(true);
   expect(voiceCard()).toBeDefined();
   expect(text()).toContain('松手取消');
   expect(text()).toContain('滑回妙管家继续');
@@ -541,11 +670,10 @@ test('leaving Butler in neutral previews cancellation and returning keeps the sa
   expect(text()).not.toContain('松手取消');
   expect(text()).toContain('完整的周末照片需求');
   expect(startSpeech).toHaveBeenCalledTimes(1);
-  await act(async () =>
-    trigger().props.onPanResponderRelease(
-      touchEvent({ dx: -64, release: true }),
-    ),
-  );
+  await act(async () => {
+    finger.release(-64, 0);
+    jest.runAllTicks();
+  });
   expect(submitButlerVoice).toHaveBeenCalledTimes(1);
   expect(submitButlerVoice).toHaveBeenCalledWith(
     '完整的周末照片需求',
@@ -725,21 +853,17 @@ test('small movement beyond the Butler edge keeps it selected until leaving its 
 
 test('hover and release follow the same native touch instead of stale pan geometry', () => {
   hold();
-  act(() => {
-    trigger().props.onPanResponderMove(touchEvent({ dx: -64 }), {
-      dx: 0,
-      dy: -64,
-    });
+  touchAct(() => {
+    finger.stalePanUpdate(0, -64);
+    finger.move(-64, 0);
   });
   expect(voiceCard()).toBeDefined();
   expect(haptic().mock.calls).toEqual([['activation'], ['hover']]);
 
-  act(() =>
-    trigger().props.onPanResponderRelease(touchEvent({ release: true }), {
-      dx: -64,
-      dy: 0,
-    }),
-  );
+  touchAct(() => {
+    finger.stalePanUpdate(-64, 0);
+    finger.release(0, 0);
+  });
   expect(cancel).toHaveBeenCalledTimes(1);
   expect(finish).not.toHaveBeenCalled();
   expect(submitButlerVoice).not.toHaveBeenCalled();
@@ -800,7 +924,7 @@ test('with reduce motion enabled the cancel cue stays usable after sliding out a
   hold();
   listening();
   move(-80, 0);
-  const timing = jest.spyOn(Animated, 'timing');
+  const timing = jest.mocked(withTiming).mockClear();
   move(0, 0);
   expect(timing).not.toHaveBeenCalled();
   expect(text()).toContain('松手取消');
@@ -816,7 +940,7 @@ test('with reduce motion enabled the cancel cue stays usable after sliding out a
 
 test('closing buttons stop accepting touches and a new hold survives the previous exit animation', () => {
   hold();
-  act(() => jest.advanceTimersByTime(300));
+  advance(300);
   release(40, 0);
   expect(action('切换到键盘')).toBeUndefined();
   const closingButtons = renderer.root.findAllByProps({
@@ -825,9 +949,9 @@ test('closing buttons stop accepting touches and a new hold survives the previou
   expect(
     closingButtons.every(button => button.props.accessibilityState.disabled),
   ).toBe(true);
-  act(() => jest.advanceTimersByTime(70));
+  advance(70);
   hold();
-  act(() => jest.advanceTimersByTime(300));
+  advance(300);
   expect(action('切换到键盘')).toBeDefined();
   expect(expanded).toHaveBeenLastCalledWith(true);
 });
@@ -839,9 +963,9 @@ test('xun shares the compact target geometry and opens tasks without starting au
   expect(triggerFrame().width).toBe(54);
   expect(triggerFrame().height).toBe(54);
   beginHold();
-  act(() => jest.advanceTimersByTime(479));
+  advance(479);
   expect(action('替我规划')).toBeUndefined();
-  act(() => jest.advanceTimersByTime(1));
+  advance(1);
   // The visible V15 labels are 语音 / 未读 / 规划; the action lookup keeps
   // the longer accessibility label so VoiceOver still explains each action.
   expect(action('替我规划')).toBeDefined();
@@ -1100,7 +1224,7 @@ test('leaving a route while the menu is open clears it before the dock returns',
 test('scroll movement before threshold never starts a microphone or opens menu', () => {
   beginHold();
   move(0, 30);
-  act(() => jest.advanceTimersByTime(480));
+  advance(480);
   release();
   expect(startSpeech).not.toHaveBeenCalled();
   expect(expanded).not.toHaveBeenCalledWith(true);

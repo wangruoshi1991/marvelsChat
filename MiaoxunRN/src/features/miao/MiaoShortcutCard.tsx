@@ -1,5 +1,6 @@
 import React from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
+import Animated from 'react-native-reanimated';
 import type { Palette } from '../../shared/theme';
 import { isV6Palette } from '../../shared/v6Palette';
 import { workspacePalette } from '../../shared/workspacePalette';

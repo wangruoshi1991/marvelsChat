@@ -4,13 +4,23 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 语音快捷菜单
+
+- `VoiceShortcutDock` 用同一个 Gesture Handler 3 手势处理长按、滑选和松手。妙页保留 400ms／24pt，讯页保留 480ms／14pt。选区、高亮和松手命中在 UI 线程计算，触感和原有录音／权限／提交回调通过 `scheduleOnRN` 调用。保持选区中心、进入和离开容差及短点只收起的行为。
+- 首轮 iOS 模拟中，第二指在按钮外但菜单内落下时，按钮上的原生识别器收不到它。识别器已移到整个菜单的共同父层，通过原按钮实测边界限制首指，追踪期间允许菜单接住第二指。iOS 26.5 用同一路径复测，多指立即取消，零确认和提交，下一次单指手势可用。 [首次复现](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios26-voice-shortcut-candidate-first.log) · [定向复验](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios26-voice-shortcut-candidate-scope-two-finger.xcresult)
+- 径向开合、状态提示、取消标记和听写脉冲迁至 Reanimated，沿用原曲线、时长、延时和减弱动态效果。读屏仍可无录音展开、选择独立动作。真机麦克风、系统授权、触感和可比的掉帧数据留到统一 TestFlight 验收。
+- iOS 26.5 与 27.2 各通过 8 项 XCUITest，另各通过 1 项触框边缘复测。含早到转写在松手前保持待确认、双指取消、三向快捷入口、权限准备，以及从按钮外起手拦截和按钮内偏心起手。验证使用真实触点和合成语音／触感回调。 [iOS 26.5](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios26-voice-shortcut-candidate-scope.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios27-voice-shortcut-candidate-scope.xcresult) · [触框边缘](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios27-voice-shortcut-candidate-geometry.xcresult)
+- Pixel 7 API 36 最终候选通过 23 个原生检查点，包含同一菜单连续长按、重新挂载后的长按、三向滑选和第二指在按钮外落下后的取消。早期复测遇到系统 Search 无响应弹窗，关闭弹窗后的事件追踪和无插桩复跑均通过。原 APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-voice-shortcut-verified.log) · [滑选画面](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-final/06-butler-held.png) · [帧统计](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-final/framestats.txt)
+- 语音快捷菜单 Jest 73 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,077 项，比上一组多 3 项，包含工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/check-repository-voice-final.log)
+- 按用户确认本地提交。下一组为二楼的下拉进入与上滑退出。 [提交前整仓检查](/private/tmp/miaoxun-p5-voice-shortcut-commit.WOMfhm0B/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 妙卡横滑
 
 - `useMiaoCardGesture` 与 `MiaoTaskCard` 的跟手、回弹和横向复位改用 Gesture Handler 3 与 Reanimated。保持 8pt、起手横纵比 1.25、松手横纵比 1.2、偏好内距离与速度、默认 230ms 过渡和 260ms 防误触窗口。横滑获准时从动画当前帧接手，多指或停用取消，偏好在下一次拖动生效。
 - 状态切换仍由现有妙卡及任务流持有。展开时的纵向布局、详情／参与者按钮、内容菜单、普通单任务打开路径和减弱动态效果沿用现有行为。
 - iOS 26.5 和 27.2 最终候选各通过 6 项 XCUITest，覆盖左右滑、短滑回弹、纵向列表滚动、详情离屏返回保留、长按内容菜单和现有按钮。Pixel 7 API 36 原版和候选通过共同交互序列，展开及收起时卡片位置一致。两版均保存帧统计。模拟器使用真实妙页任务列表和本地合成数据。 [iOS 26.5](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/ios26-miao-card-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/ios27-miao-card-candidate-final.xcresult) · [Android 对照](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/android-miao-card-summary.log)
 - 妙卡定向 Jest 3 套、69 项通过，包括回弹中接手、未获原生接管时继续回弹、偏好刷新、停用和速度边界。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,074 项，比上一组多 2 项，包含工作树上的日记／相册草稿测试。 [定向 Jest](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/jest-miao-card-final.log) · [整仓检查](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/check-repository-miao-card-final.log)
-- 两列瀑布流有 Jest 覆盖，原生模拟器本轮验证单列。真机妙卡手感、读屏及可比的掉帧数据留到统一 TestFlight 验收。按用户确认本地提交。下一组为 `VoiceShortcutDock`。 [提交前整仓检查](/private/tmp/miaoxun-p5-miao-card-commit.A0WuJf6y/check-repository.log)
+- 两列瀑布流有 Jest 覆盖，原生模拟器本轮验证单列。真机妙卡手感、读屏及可比的掉帧数据留到统一 TestFlight 验收。按用户确认完成本地提交 `46496e0`。下一组为 `VoiceShortcutDock`。 [提交前整仓检查](/private/tmp/miaoxun-p5-miao-card-commit.A0WuJf6y/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 聊天位置地图拖动
 
