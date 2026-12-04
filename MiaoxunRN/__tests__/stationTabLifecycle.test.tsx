@@ -1,5 +1,7 @@
 import React from 'react';
-import { Dimensions, Modal, View, StyleSheet } from 'react-native';
+import { Dimensions, Modal, ScrollView, View, StyleSheet } from 'react-native';
+import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
@@ -38,7 +40,7 @@ jest.mock('../src/features/station/StationHeader', () => {
       stage,
     }: {
       collapsed?: boolean;
-      collapseProgress?: { __getValue: () => number };
+      collapseProgress?: SharedValue<number>;
       stage?: unknown;
     }) =>
       ReactModule.createElement(
@@ -197,13 +199,34 @@ function responderEvent(
 
 describe('Station tab lifecycle', () => {
   let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  const panelScroll = () =>
+    renderer!.root
+      .findAllByType(ScrollView)
+      .find(node => node.props.testID === 'station-panel-scroll-posts')!;
+  const card = () => renderer!.root.findByProps({ testID: 'station-profile' });
+  const progress = () => card().props.collapseProgress.value as number;
+  const advanceFrame = () =>
+    ReactTestRenderer.act(async () => jest.advanceTimersByTime(17));
+  const onScroll = (y: number) =>
+    panelScroll().props.onScroll({ nativeEvent: { contentOffset: { y } } });
+  // Jest loads Reanimated's native helper while tsc sees the web stub.
+  const readAnimatedStyle =
+    getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+  const spacerHeight = () =>
+    readAnimatedStyle(
+      renderer!.root
+        .findAllByProps({ testID: 'station-collapse-spacer' })
+        .find(node => node.props.jestAnimatedStyle)!,
+    ).height;
   beforeEach(() => {
+    jest.useFakeTimers();
     jest.clearAllMocks();
   });
 
   afterEach(async () => {
     await ReactTestRenderer.act(async () => renderer?.unmount());
     renderer = undefined;
+    jest.useRealTimers();
   });
 
   it('keeps the profile card and 3D avatar above both tabs', async () => {
@@ -285,13 +308,7 @@ describe('Station tab lifecycle', () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
 
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
-    const collapseSpacer = () =>
-      renderer!.root.findByProps({ testID: 'station-collapse-spacer' });
-    const card = () =>
-      renderer!.root.findByProps({ testID: 'station-profile' });
+    const scroll = panelScroll();
     const measuredProfile = () =>
       renderer!.root.findByProps({ testID: 'station-profile-measure' });
     const header = renderer!.root.findByProps({ testID: 'station-top-header' });
@@ -324,31 +341,17 @@ describe('Station tab lifecycle', () => {
     ).toBe(758);
     scroll.props.onContentSizeChange(320, 758);
 
-    await ReactTestRenderer.act(async () => {
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 36 } } });
-    });
-    expect(card().props.collapseProgress.__getValue()).toBeCloseTo(0.5);
+    await ReactTestRenderer.act(async () => onScroll(36));
+    await advanceFrame();
+    expect(progress()).toBeCloseTo(0.5);
     expect(card().props.collapsed).toBe(false);
-    expect(
-      (
-        StyleSheet.flatten(collapseSpacer().props.style).height as unknown as {
-          __getValue: () => number;
-        }
-      ).__getValue(),
-    ).toBeCloseTo(36);
+    expect(spacerHeight()).toBeCloseTo(36);
 
-    await ReactTestRenderer.act(async () => {
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 72 } } });
-    });
-    expect(card().props.collapseProgress.__getValue()).toBe(1);
+    await ReactTestRenderer.act(async () => onScroll(72));
+    await advanceFrame();
+    expect(progress()).toBe(1);
     expect(card().props.collapsed).toBe(true);
-    expect(
-      (
-        StyleSheet.flatten(collapseSpacer().props.style).height as unknown as {
-          __getValue: () => number;
-        }
-      ).__getValue(),
-    ).toBeCloseTo(72);
+    expect(spacerHeight()).toBe(72);
 
     ReactTestRenderer.act(() => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 686 } } });
@@ -359,10 +362,13 @@ describe('Station tab lifecycle', () => {
       StyleSheet.flatten(scroll.props.contentContainerStyle).minHeight,
     ).toBe(758);
 
-    await ReactTestRenderer.act(async () => {
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 8 } } });
-    });
-    expect(card().props.collapseProgress.__getValue()).toBeCloseTo(8 / 72);
+    await ReactTestRenderer.act(async () => onScroll(17));
+    await advanceFrame();
+    expect(progress()).toBeCloseTo(17 / 72);
+    expect(card().props.collapsed).toBe(true);
+    await ReactTestRenderer.act(async () => onScroll(16));
+    await advanceFrame();
+    expect(progress()).toBeCloseTo(16 / 72);
     expect(card().props.collapsed).toBe(false);
   });
 
@@ -373,9 +379,7 @@ describe('Station tab lifecycle', () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
 
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
+    const scroll = panelScroll();
     const measuredProfile = () =>
       renderer!.root.findByProps({ testID: 'station-profile-measure' });
     ReactTestRenderer.act(() => {
@@ -417,9 +421,7 @@ describe('Station tab lifecycle', () => {
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
+    const scroll = panelScroll();
     const measuredProfile = () =>
       renderer!.root.findByProps({ testID: 'station-profile-measure' });
     const contentMinHeight = () =>
@@ -430,8 +432,9 @@ describe('Station tab lifecycle', () => {
       measuredProfile().props.onLayout({
         nativeEvent: { layout: { height: 250, width: 320, x: 0, y: 0 } },
       });
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 72 } } });
     });
+    await ReactTestRenderer.act(async () => onScroll(72));
+    await advanceFrame();
     ReactTestRenderer.act(() => {
       measuredProfile().props.onLayout({
         nativeEvent: { layout: { height: 64, width: 320, x: 0, y: 0 } },
@@ -454,7 +457,7 @@ describe('Station tab lifecycle', () => {
       expect(contentMinHeight()).toBe(958);
 
       ReactTestRenderer.act(() => {
-        scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 0 } } });
+        onScroll(0);
         measuredProfile().props.onLayout({
           nativeEvent: { layout: { height: 320, width: 320, x: 0, y: 0 } },
         });
@@ -474,11 +477,7 @@ describe('Station tab lifecycle', () => {
     });
 
     const header = renderer!.root.findByProps({ testID: 'station-top-header' });
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
-    const card = () =>
-      renderer!.root.findByProps({ testID: 'station-profile' });
+    const scroll = panelScroll();
 
     ReactTestRenderer.act(() => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
@@ -507,13 +506,13 @@ describe('Station tab lifecycle', () => {
       header.props.onResponderGrant(verticalMove);
       header.props.onResponderMove(responderEvent(24, -24, 24, -60, 5));
     });
-    expect(card().props.collapseProgress.__getValue()).toBeCloseTo(0.5);
+    expect(progress()).toBeCloseTo(0.5);
     expect(card().props.collapsed).toBe(false);
 
     await ReactTestRenderer.act(async () => {
       header.props.onResponderMove(responderEvent(24, -60, 24, -36, 6));
     });
-    expect(card().props.collapseProgress.__getValue()).toBeCloseTo(12 / 72);
+    expect(progress()).toBeCloseTo(12 / 72);
     expect(card().props.collapsed).toBe(false);
   });
 
@@ -523,11 +522,7 @@ describe('Station tab lifecycle', () => {
     });
 
     const header = renderer!.root.findByProps({ testID: 'station-top-header' });
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
-    const card = () =>
-      renderer!.root.findByProps({ testID: 'station-profile' });
+    const scroll = panelScroll();
 
     ReactTestRenderer.act(() => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
@@ -538,9 +533,8 @@ describe('Station tab lifecycle', () => {
         });
     });
     scroll.props.onContentSizeChange(320, 758);
-    await ReactTestRenderer.act(async () => {
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 72 } } });
-    });
+    await ReactTestRenderer.act(async () => onScroll(72));
+    await advanceFrame();
 
     // The collapsed viewport arrives before its matching content-size event.
     // The known 72pt gesture range must remain usable meanwhile.
@@ -557,7 +551,7 @@ describe('Station tab lifecycle', () => {
       header.props.onResponderGrant(reverseMove);
       header.props.onResponderMove(responderEvent(0, 20, 0, 40, 3));
     });
-    expect(card().props.collapseProgress.__getValue()).toBeCloseTo(52 / 72);
+    expect(progress()).toBeCloseTo(52 / 72);
   });
 
   it('preserves a deep offset for a short reverse drag while content size catches up', async () => {
@@ -566,9 +560,7 @@ describe('Station tab lifecycle', () => {
     });
 
     const header = renderer!.root.findByProps({ testID: 'station-top-header' });
-    const scroll = renderer!.root.findByProps({
-      testID: 'station-panel-scroll-posts',
-    });
+    const scroll = panelScroll();
     const scrollInstance = scroll.instance as unknown as {
       scrollTo: jest.Mock;
     };
@@ -581,9 +573,8 @@ describe('Station tab lifecycle', () => {
         });
     });
     scroll.props.onContentSizeChange(320, 1000);
-    await ReactTestRenderer.act(async () => {
-      scroll.props.onScroll({ nativeEvent: { contentOffset: { y: 300 } } });
-    });
+    await ReactTestRenderer.act(async () => onScroll(300));
+    await advanceFrame();
 
     ReactTestRenderer.act(() => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 686 } } });

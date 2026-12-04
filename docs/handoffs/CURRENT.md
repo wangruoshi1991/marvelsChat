@@ -4,12 +4,21 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 小站头部折叠
+
+- `StationHeader` 的折叠进度和样式插值由 Reanimated 在 UI 线程更新。沿用 72pt 折叠、16pt 展开、36pt 隐藏详情和空面板的滚动范围。头像区用真实宽高保留昵称换行和 3D 视口随布局变化，折叠期间保留同一个 WebView。固定头部拖动留在后续小站手势组。
+- 在 Android API 36 上，原版和迁移版打开 3D 舞台时都因 Fabric 把 `dataDetectorTypes="none"` 按数组解析而退出。将其改为 `['none']` 并更新原测试断言，沿用关闭数据识别的行为。 [原版崩溃日志](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-baseline/fabric-crash.log) · [迁移版修复前日志](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-candidate/fabric-crash.log)
+- iOS 26.5 和 27.2 的原版与最终候选各通过一条 XCUITest。展开、中间、完全折叠和恢复的布局坐标一致，卡片高度为 306 → 241 → 64 → 306pt。每次折叠往返中，WebView 文档、无缓存 GLB 请求及加载完成事件各出现一次。截图对照覆盖四个关键状态，连续动画逐帧和掉帧另验。 [iOS 26.5](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/ios26-station-candidate-data-detector.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/ios27-station-candidate-data-detector.xcresult)
+- Pixel 7 API 36 的原版对照包和最新候选都使用数组参数，均通过原生滑动的展开、部分折叠、完全折叠和恢复。两组展开、完全折叠和恢复时的卡片高度一致，WebView 文档、无缓存 GLB 请求和加载完成事件各一次。已收集 `gfxinfo framestats`，两轮为不同滑动过程，不能对比掉帧。已还原模拟器的原 Debug APK 和 Metro 端口。 [Android 验证](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-station-compare.log) · [帧数据](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-candidate/framestats.txt)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,050 项，比语音进度拖动多 2 项。 [整仓检查](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/check-repository-array.log)
+- 真实账号的 3D 手势、连续掉帧和读屏留待全部迁移结束后统一在最终 TestFlight 构建上验收。本组已获用户确认可本地提交，下一组为 `ThreadListScreen` 行左滑。
+
 #### 2026-12-04 移动端基础架构迁移 P5 语音进度拖动
 
 - 将 `VoiceSeekTrack` 的手势识别、拖动预览和波形进度迁到 Gesture Handler 3 与 Reanimated 的 UI 线程。单指点按或横拖在抬手时提交一次定位。沿用 8pt 长按移动容差、12pt 纵向取消判定、420ms 长按和触点菜单定位。保留读屏前后跳转 5 秒和工具菜单。
 - 5 套定向 Jest 共 141 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,048 项，比通话浮钮提交多 7 项。 [整仓检查](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/check-repository.log)
 - iOS 26.5、iOS 27.2 和 Pixel 7 API 36 的组件测试通过。用真实原生触摸验证点按定位、横拖单次提交、纵向滚动由父列表接管、长按只打开菜单、外层气泡没有重复触发。Android 保存了模拟器帧统计。 [iOS 26.5](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/ios26-voiceseek-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/ios27-voiceseek-final.xcresult) · [Android](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/android/smoke.log)
-- 设备测试使用组件样例。真实语音播放中的进度、读屏及掉帧仍待最终 TestFlight 构建的真机验收。本组已获用户确认可本地提交。下一组为 `StationHeader` 折叠。
+- 设备测试使用组件样例。真实语音播放中的进度、读屏及掉帧仍待最终 TestFlight 构建的真机验收。按用户确认完成本地提交 `042d25a`，下一组为 `StationHeader` 折叠。
 
 #### 2026-12-04 移动端基础架构迁移 P5 通话浮钮
 

@@ -7,17 +7,20 @@ import React, {
 } from 'react';
 import {
   Alert,
-  Animated,
   Modal,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
   PanResponder,
   Pressable,
-  ScrollView,
+  type ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { MoreHorizontal } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
@@ -348,11 +351,11 @@ export function StationScreen({
   // Keep profile geometry continuous while the panel scrolls. The header is a
   // sibling of the clipped panel viewport, so its changing height cannot
   // move a native sticky-header wrapper over the list.
-  const collapseProgress = useRef(new Animated.Value(0)).current;
-  const collapseProgressRef = useRef(0);
-  const collapsedRef = useRef(false);
+  const collapseProgress = useSharedValue(0);
+  const collapsed = useSharedValue(false);
+  const panelScrollOffset = useSharedValue(0);
+  const [profileCollapsed, setProfileCollapsed] = useState(false);
   const panelScrollRef = useRef<ScrollView>(null);
-  const panelScrollOffset = useRef(0);
   const panelContentHeight = useRef(0);
   const panelViewportHeightRef = useRef(windowHeight);
   const measuredPanelViewportHeight = useRef<number | null>(null);
@@ -372,7 +375,7 @@ export function StationScreen({
     if (
       measuredPanelViewportHeight.current === null ||
       profileHeaderHeight.current === null ||
-      (panelGeometryInitialized.current && collapseProgressRef.current > 0.001)
+      (panelGeometryInitialized.current && collapseProgress.value > 0.001)
     ) {
       return;
     }
@@ -384,7 +387,7 @@ export function StationScreen({
     if (Math.abs(nextHeight - stablePanelContentHeightRef.current) <= 1) return;
     stablePanelContentHeightRef.current = nextHeight;
     setStablePanelContentHeight(nextHeight);
-  }, []);
+  }, [collapseProgress]);
   const measuredWindowSize = useRef({
     height: windowHeight,
     width: windowWidth,
@@ -398,7 +401,7 @@ export function StationScreen({
     }
     const collapsedHeightOnlyResize =
       measuredWindowSize.current.width === windowWidth &&
-      collapseProgressRef.current === 1;
+      collapseProgress.value === 1;
     measuredWindowSize.current = { height: windowHeight, width: windowWidth };
     measuredPanelViewportHeight.current = null;
     // A collapsed card stays 64pt when only the window height changes. Its
@@ -408,36 +411,33 @@ export function StationScreen({
     const fallbackHeight = windowHeight + STATION_COLLAPSE_SCROLL_DISTANCE;
     stablePanelContentHeightRef.current = fallbackHeight;
     setStablePanelContentHeight(fallbackHeight);
-  }, [windowHeight, windowWidth]);
-  const [profileCollapsed, setProfileCollapsed] = useState(false);
-  const setCollapsed = useCallback((next: boolean) => {
-    if (collapsedRef.current === next) return;
-    collapsedRef.current = next;
-    setProfileCollapsed(next);
-  }, []);
+  }, [collapseProgress, windowHeight, windowWidth]);
   const applyPanelScrollPosition = useCallback(
     (position: number) => {
+      'worklet';
       const y = Number.isFinite(position) ? Math.max(position, 0) : 0;
-      panelScrollOffset.current = y;
-      collapseProgressRef.current = Math.min(
+      panelScrollOffset.value = y;
+      collapseProgress.value = Math.min(
         y / STATION_COLLAPSE_SCROLL_DISTANCE,
         1,
       );
-      // Drive the card continuously from the finger's scroll position. The old
-      // threshold-only timing animation started after the gesture and could
-      // visibly lag or jump, especially on short/empty panels.
-      collapseProgress.setValue(collapseProgressRef.current);
-      if (y >= STATION_COLLAPSE_SCROLL_DISTANCE) {
-        setCollapsed(true);
-      } else if (y <= STATION_EXPAND_SCROLL_DISTANCE) {
-        setCollapsed(false);
+      const isCollapsed = collapsed.value
+        ? y > STATION_EXPAND_SCROLL_DISTANCE
+        : y >= STATION_COLLAPSE_SCROLL_DISTANCE;
+      if (isCollapsed !== collapsed.value) {
+        collapsed.value = isCollapsed;
+        scheduleOnRN(setProfileCollapsed, isCollapsed);
       }
     },
-    [collapseProgress, setCollapsed],
+    [collapseProgress, collapsed, panelScrollOffset],
   );
-  const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    applyPanelScrollPosition(event.nativeEvent.contentOffset.y);
-  };
+  const handleScroll = useAnimatedScrollHandler(event => {
+    'worklet';
+    applyPanelScrollPosition(event.contentOffset.y);
+  });
+  const spacerStyle = useAnimatedStyle(() => ({
+    height: collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
+  }));
   const getPanelMaxOffset = useCallback(() => {
     // The content container always reserves this much room for the profile
     // gesture. Layout and content-size events can arrive in either order while
@@ -446,9 +446,9 @@ export function StationScreen({
     return Math.max(
       panelContentHeight.current - panelViewportHeightRef.current,
       STATION_COLLAPSE_SCROLL_DISTANCE,
-      panelScrollOffset.current,
+      panelScrollOffset.value,
     );
-  }, []);
+  }, [panelScrollOffset]);
   const headerScrollOrigin = useRef(0);
   const headerVerticalGesture = useMemo(
     () =>
@@ -462,12 +462,12 @@ export function StationScreen({
             active &&
             !isAssistActive &&
             Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.4 &&
-            ((gesture.dy < -8 && panelScrollOffset.current < maxOffset) ||
-              (gesture.dy > 8 && panelScrollOffset.current > 0))
+            ((gesture.dy < -8 && panelScrollOffset.value < maxOffset) ||
+              (gesture.dy > 8 && panelScrollOffset.value > 0))
           );
         },
         onPanResponderGrant: () => {
-          headerScrollOrigin.current = panelScrollOffset.current;
+          headerScrollOrigin.current = panelScrollOffset.value;
         },
         onPanResponderMove: (_event, gesture) => {
           const maxOffset = getPanelMaxOffset();
@@ -488,12 +488,18 @@ export function StationScreen({
         },
         onPanResponderTerminate: () => {
           panelScrollRef.current?.scrollTo({
-            y: panelScrollOffset.current,
+            y: panelScrollOffset.value,
             animated: false,
           });
         },
       }),
-    [active, applyPanelScrollPosition, getPanelMaxOffset, isAssistActive],
+    [
+      active,
+      applyPanelScrollPosition,
+      getPanelMaxOffset,
+      isAssistActive,
+      panelScrollOffset,
+    ],
   );
 
   const stationColors = resolveStationColors(palette);
@@ -603,7 +609,7 @@ export function StationScreen({
           onChange={onSelectStationTab}
         />
       </View>
-      <ScrollView
+      <Animated.ScrollView
         ref={panelScrollRef}
         // The screen already sits inside the app's safe-area view. Automatic
         // inset adjustment would add the status-bar inset a second time and
@@ -638,13 +644,7 @@ export function StationScreen({
           accessible={false}
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          style={{
-            height: collapseProgress.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, STATION_COLLAPSE_SCROLL_DISTANCE],
-              extrapolate: 'clamp',
-            }),
-          }}
+          style={spacerStyle}
           testID="station-collapse-spacer"
         />
         <View
@@ -675,7 +675,7 @@ export function StationScreen({
             onActionError={onActionError}
           />
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
       {isAvatar3dOpen ? (
         <Modal
           animationType="slide"

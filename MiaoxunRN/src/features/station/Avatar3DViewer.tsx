@@ -233,7 +233,7 @@ export function Avatar3DViewer({
         bounces={false}
         cacheEnabled
         containerStyle={localStyles.webView}
-        dataDetectorTypes="none"
+        dataDetectorTypes={['none']}
         domStorageEnabled={false}
         javaScriptCanOpenWindowsAutomatically={false}
         javaScriptEnabled
