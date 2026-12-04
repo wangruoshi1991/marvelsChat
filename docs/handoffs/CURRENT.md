@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 聊天位置地图拖动
+
+- `ChatLocationMapPicker` 的拖动和瓦片平移改用 Gesture Handler 3 与 Reanimated。中心瓦片加载后才可拖动，沿用起手和提交各严格大于 8pt。接管后图钉保持固定，松手才结算坐标。取消和多指中断恢复原位。缩放按钮、回原点、读屏四向 96pt 和地图加载失败重试沿用现有路径。
+- iOS 26.5 和 27.2 的最终候选各通过 5 条 XCUITest。覆盖瓦片门控、短拖、双指、重试、横竖拖、缩放、回原点、锁定和父级滚动。两版基线在原四项用例中各通过 2 项，长横拖未提交坐标。最终候选从结果列表起手时滚动 156pt 且没有坐标写入，从地图起手时父层保持在原位置。 [iOS 26.5](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/ios26-map-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/ios27-map-candidate-final.xcresult)
+- Android 位置确认页的手势根包住地图及父级 ScrollView。Pixel 7 API 36 的最终候选在 12 条结果撑满列表时，地图内纵拖提交一次坐标，列表内纵拖正常滚动。按住地图时共 300,093 个底图像素变化，1,730 个图钉像素位置一致，坐标和新瓦片请求均等到松手。瓦片未就绪、短拖、多指和锁定均通过，原 APK 和 Metro 转发已恢复。 [Android 溢出对照](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-map-overflow-comparison.log) · [最终结果](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-map-final-summary.log) · [帧统计](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-candidate-root-full/framestats.txt)
+- 地图、附件确认和地理计算相关 Jest 3 套、59 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,072 项，比上一组多 3 项，包含工作树上的日记／相册草稿测试。 [定向 Jest](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/jest-map-android-root.log) · [整仓检查](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/check-repository-map-android-root.log)
+- 真机地图手势、读屏和掉帧留到统一 TestFlight 验收。按用户确认本地提交。下一组为 `useMiaoCardGesture`／`MiaoTaskCard`。 [提交前整仓检查](/private/tmp/miaoxun-p5-map-commit.TpIu7YmY/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 跨消息图片查看器
 
 - `ChatConversationImageViewer` 复用已迁移的 `ChatAttachmentViewer` 手势。旧页在翻页中返回时，按选中图片 ID 重新对齐原生页，覆盖最终数字索引恰好相同的情况。旧页插入后，同一张放大的图片保留缩放和分页锁。单图没有横翻时，横向起手仍可转向下拉关闭。
@@ -12,7 +20,7 @@
 - Pixel 7 API 36 的最终候选通过 6 次冷启动和 13 个原生检查点。截图与无障碍节点核对了拖动期间回填、跨消息连续翻页、缩放后历史前插、恢复翻页、两种 503 重试和下拉关闭。模拟器恢复原应用和 Metro 转发，测试服务已停止。 [冷启动](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-final-run.log) · [截图对照](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-final-compare.log) · [帧统计](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/android-candidate-final/framestats.txt)
 - 整仓 `./scripts/check-repository.sh` 通过。RN Jest 164 套、2,069 项，比上一组多 4 项，包含同一工作树内的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-conversation-viewer.GOpfpKSP/check-repository-final-candidate.log)
 - 基线与候选的 Jest 注入均复现一处已有的宽度变化问题。无惯性滚动等待结算时改变窗口宽度，可能按旧宽度算到另一张图。iPad／Android 旋转或多窗口留待设备复测。 [基线复现](/private/tmp/miaoxun-viewer-audit.A67JwSww/baseline/__tests__/audit.test.tsx:134) · [候选复现](/private/tmp/miaoxun-viewer-audit.A67JwSww/current/__tests__/audit.test.tsx:213)
-- 真机图片手势、读屏和掉帧留到最终 TestFlight 验收。按用户确认本地提交。下一组件为 `ChatLocationMapPicker`。 [提交前整仓检查](/private/tmp/miaoxun-p5-conversation-commit.c2sXntMF/check-repository.log)
+- 真机图片手势、读屏和掉帧留到最终 TestFlight 验收。按用户确认完成本地提交 `6953a94`。下一组件为 `ChatLocationMapPicker`。 [提交前整仓检查](/private/tmp/miaoxun-p5-conversation-commit.c2sXntMF/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 聊天附件图片查看器
 

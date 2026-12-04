@@ -14,6 +14,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import {
   ArrowLeft,
@@ -269,7 +270,7 @@ export function ChatAttachmentReview({
               {...{ items, palette, t, locked, onRemove, onRetakePhoto }}
             />
           ) : location ? (
-            <ScrollView
+            <LocationReviewScroll
               contentContainerStyle={s.list}
               keyboardShouldPersistTaps="handled"
               scrollEnabled={!locationMoving}
@@ -364,7 +365,7 @@ export function ChatAttachmentReview({
                   )}
                 </Text>
               </View>
-            </ScrollView>
+            </LocationReviewScroll>
           ) : (
             <ScrollView contentContainerStyle={s.list}>
               {items.map(item => (
@@ -577,6 +578,16 @@ export function ChatAttachmentReview({
       </KeyboardAvoidingView>
       {children}
     </ChatPageModal>
+  );
+}
+
+function LocationReviewScroll(props: React.ComponentProps<typeof ScrollView>) {
+  const scroll = <ScrollView {...props} />;
+  // The Android modal needs a gesture root above the map and its parent scroll.
+  return Platform.OS === 'android' ? (
+    <GestureHandlerRootView style={s.screen}>{scroll}</GestureHandlerRootView>
+  ) : (
+    scroll
   );
 }
 
