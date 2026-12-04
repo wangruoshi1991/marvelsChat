@@ -1,6 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
-  Animated,
   LayoutAnimation,
   Pressable,
   StyleSheet,
@@ -8,6 +7,9 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import { ChevronDown, ChevronUp, MoreHorizontal } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
 import { Palette } from '../../shared/theme';
@@ -19,7 +21,7 @@ import {
   AIContextActionsHandle,
 } from '../assist/AIContextActions';
 import { MiaoTaskAgent } from './MiaoTaskAgent';
-import { MiaoCardViewState, nextMiaoCardState } from './miaoCardState';
+import type { MiaoCardViewState } from './miaoCardState';
 import { useMiaoCardGesture } from './useMiaoCardGesture';
 import type { UIPreferences } from '../ui/uiPreferenceTypes';
 import {
@@ -116,9 +118,7 @@ export function MiaoTaskCard({
     },
     [controlledViewState, onViewStateChange],
   );
-  const translateX = useRef(new Animated.Value(0)).current;
   const assistSurface = useRef<AIContextActionsHandle>(null);
-  const suppressPressUntil = useRef(0);
   const detailText = detail?.trim();
   const showDetail =
     detailText && detailText !== goal.trim() && detailText !== status.trim();
@@ -185,34 +185,13 @@ export function MiaoTaskCard({
       {status}
     </Text>
   );
-  const resetTranslation = useCallback(() => {
-    if (reduceMotion) {
-      translateX.stopAnimation();
-      translateX.setValue(0);
-      return;
-    }
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-      damping: 18,
-      stiffness: 220,
-      mass: 0.7,
-    }).start();
-  }, [reduceMotion, translateX]);
-  const animateState = useCallback(
-    (next: MiaoCardViewState, animationMs: number) => {
-      if (reduceMotion) {
-        setViewState(next);
-        resetTranslation();
-        return;
-      }
-      // The PDF keeps the current card in the feed: S1 replaces its body with
-      // the participant list and S2 grows it vertically for the current
-      // result. Only the gesture itself follows the finger; the card never
-      // flies out of the list and gets replaced by a second card.
-      // Start the vertical content transition immediately while the card
-      // settles back under the finger. Waiting for the spring to finish made
-      // the state change look like a static replacement on a real device.
+  const transitionState = (
+    next: MiaoCardViewState,
+    animationMs: number,
+    reduced: boolean,
+  ) => {
+    if (!reduced) {
+      // Resize in place while the content layer is settling under the finger.
       LayoutAnimation.configureNext({
         duration: animationMs,
         create: {
@@ -225,118 +204,33 @@ export function MiaoTaskCard({
           property: LayoutAnimation.Properties.opacity,
         },
       });
-      setViewState(next);
-      Animated.timing(translateX, {
-        toValue: 0,
-        duration: animationMs,
-        useNativeDriver: true,
-      }).start();
-    },
-    [reduceMotion, resetTranslation, setViewState, translateX],
-  );
-  const oppositeDirection = (direction: 'left' | 'right' | 'up' | 'down') =>
-    direction === 'left'
-      ? 'right'
-      : direction === 'right'
-      ? 'left'
-      : direction === 'up'
-      ? 'down'
-      : 'up';
-  const gestureMatches = (
-    preference: ReturnType<typeof gestureUIPreference>,
-    direction: 'left' | 'right',
-    dx: number,
-    dy: number,
-    vx: number,
-  ) => {
-    if (!preference.enabled) return false;
-    const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
-    const signedDistance = direction === 'right' ? dx : -dx;
-    const signedVelocity = direction === 'right' ? vx : -vx;
-    return (
-      horizontal &&
-      (signedDistance >= preference.distance ||
-        signedVelocity >= preference.velocityThreshold)
-    );
+    }
+    setViewState(next);
   };
-  const finishSwipe = useCallback(
-    (dx: number, dy: number, vx: number) => {
-      const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
-      if (!horizontal) {
-        resetTranslation();
-        return;
-      }
-      const direction = dx >= 0 ? 'right' : 'left';
-      const entryPreference =
-        viewState === 'summary'
-          ? direction === participantsGesture.direction
-            ? participantsGesture
-            : detailsGesture
-          : viewState === 'agents'
-          ? participantsGesture
-          : detailsGesture;
-      const expectedDirection =
-        viewState === 'summary'
-          ? direction
-          : oppositeDirection(entryPreference.direction);
-      const accepted =
-        viewState === 'summary'
-          ? (participantsGestureEnabled &&
-              direction === participantsGesture.direction &&
-              gestureMatches(participantsGesture, direction, dx, dy, vx)) ||
-            (direction === detailsGesture.direction &&
-              detailsGestureEnabled &&
-              gestureMatches(detailsGesture, direction, dx, dy, vx))
-          : direction === expectedDirection &&
-            gestureMatches(
-              entryPreference,
-              direction as 'left' | 'right',
-              dx,
-              dy,
-              vx,
-            );
-      if (!accepted) {
-        resetTranslation();
-        return;
-      }
-      const next = nextMiaoCardState(
-        viewState,
-        direction,
-        Math.max(Math.abs(dx), entryPreference.distance),
-        dy,
-        entryPreference.distance,
-        {
-          participants: participantsGesture.direction,
-          details: detailsGesture.direction,
-        },
-      );
-      if (next === viewState) {
-        resetTranslation();
-        return;
-      }
-      suppressPressUntil.current = Date.now() + 260;
-      animateState(next, entryPreference.animationMs);
-    },
-    [
-      animateState,
-      detailsGesture,
-      detailsGestureEnabled,
-      participantsGesture,
-      participantsGestureEnabled,
-      resetTranslation,
-      viewState,
-    ],
-  );
-  const panHandlers = useMiaoCardGesture({
+  const { pan, translation, suppressPressUntil, settle } = useMiaoCardGesture({
     enabled:
       active &&
       ((participantsGestureEnabled && participantsGesture.enabled) ||
         (detailsGestureEnabled && detailsGesture.enabled)),
+    cardId: `${object.kind}:${object.id}`,
     width,
-    translation: translateX,
-    finish: finishSwipe,
-    reset: resetTranslation,
+    reduceMotion,
+    settings: {
+      viewState,
+      participants: participantsGesture,
+      details: detailsGesture,
+      participantsVisible: participantsGestureEnabled,
+      detailsVisible: detailsGestureEnabled,
+    },
+    onCommit: transitionState,
   });
+  const contentTranslation = useAnimatedStyle(() => ({
+    transform: [{ translateX: translation.value }],
+  }));
+  const animateState = (next: MiaoCardViewState, duration: number) => {
+    transitionState(next, duration, reduceMotion);
+    scheduleOnUI(settle, reduceMotion, duration);
+  };
   const stateContent =
     viewState === 'summary' ? children : renderState?.(viewState);
   const participantAction =
@@ -358,7 +252,7 @@ export function MiaoTaskCard({
               LayoutAnimation.Presets.easeInEaseOut,
             );
           setViewState(viewState === 'agents' ? 'summary' : 'agents');
-          resetTranslation();
+          scheduleOnUI(settle, reduceMotion);
         }}
         style={[s.agentCount, controlStyle(participantsScale)]}
       >
@@ -440,7 +334,7 @@ export function MiaoTaskCard({
     </Pressable>
   ) : null;
   const pressCard = () => {
-    if (Date.now() < suppressPressUntil.current) return;
+    if (Date.now() < suppressPressUntil.value) return;
     if (!inlineStatesAvailable) {
       onOpen();
       return;
@@ -465,12 +359,8 @@ export function MiaoTaskCard({
       {highlightTaskNumbers(goal)}
     </Text>
   );
-  return (
-    <Animated.View
-      {...panHandlers}
-      testID="miao-card-gesture-surface"
-      style={grid ? s.grid : undefined}
-    >
+  const card = (
+    <View testID="miao-card-gesture-surface" style={grid ? s.grid : undefined}>
       <AIContextActions
         {...assistActions}
         ref={assistSurface}
@@ -514,7 +404,7 @@ export function MiaoTaskCard({
             }
             onPress={event => {
               event.stopPropagation();
-              if (Date.now() < suppressPressUntil.current) return;
+              if (Date.now() < suppressPressUntil.value) return;
               assistSurface.current?.openMenu();
             }}
             style={s.menuAction}
@@ -529,7 +419,7 @@ export function MiaoTaskCard({
         </View>
         <Animated.View
           testID="miao-card-animated-content"
-          style={{ transform: [{ translateX }] }}
+          style={contentTranslation}
         >
           {viewState !== 'agents' ? (
             inlineStatesAvailable ? (
@@ -591,8 +481,9 @@ export function MiaoTaskCard({
           </View>
         </View>
       </AIContextActions>
-    </Animated.View>
+    </View>
   );
+  return <GestureDetector gesture={pan}>{card}</GestureDetector>;
 }
 
 /**

@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
 import {
   AppState,
-  Animated,
   FlatList,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,6 +15,11 @@ import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { useAITasks } from '../src/features/ai/useAITasks';
 import { useAgentWorkspaces } from '../src/features/workspaces/useAgentWorkspaces';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import {
+  createMiaoCardDrag,
+  miaoCardPan,
+  swipeMiaoCard,
+} from '../__fixtures__/miaoCardPan';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { AITaskDTO } from '../src/models/aiTask';
 import { AgentDTO } from '../src/models/api';
@@ -256,7 +259,7 @@ test('hiding the task feed stops polling and shows the recovery path without tas
   expect(useWorkspaces).toHaveBeenCalledWith({ token: 'owner', active: false });
 });
 
-test('an inactive retained collaboration feed cannot capture a new horizontal touch', () => {
+test('an inactive retained collaboration feed cannot capture a new horizontal touch', async () => {
   useWorkspaces.mockReturnValue({
     workspaces: [agentWorkspace()],
     loaded: true,
@@ -264,55 +267,13 @@ test('an inactive retained collaboration feed cannot capture a new horizontal to
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const options = { onOpenWorkspace: jest.fn() };
-  act(() => {
+  await act(async () => {
     renderer = TestRenderer.create(feed(options));
   });
-  const surface = () =>
-    renderer!.root
-      .findByType(MiaoTaskCard)
-      .findAllByType(Animated.View)
-      .find(node => node.props.onResponderMove)!;
-  const first = {
-    nativeEvent: { touches: [{ identifier: 0, pageX: 100, pageY: 100 }] },
-    touchHistory: {
-      numberActiveTouches: 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: 1000,
-      touchBank: [
-        {
-          touchActive: true,
-          startTimeStamp: 1000,
-          startPageX: 100,
-          startPageY: 100,
-          previousTimeStamp: 1000,
-          previousPageX: 100,
-          previousPageY: 100,
-          currentTimeStamp: 1000,
-          currentPageX: 100,
-          currentPageY: 100,
-        },
-      ],
-    },
-  };
-  const moved = {
-    ...first,
-    touchHistory: {
-      ...first.touchHistory,
-      mostRecentTimeStamp: 1020,
-      touchBank: [
-        {
-          ...first.touchHistory.touchBank[0],
-          currentTimeStamp: 1020,
-          currentPageX: 140,
-        },
-      ],
-    },
-  };
-  surface().props.onStartShouldSetResponderCapture(first);
-  expect(surface().props.onMoveShouldSetResponderCapture(moved)).toBe(true);
-  act(() => renderer!.update(feed({ ...options, active: false })));
-  surface().props.onStartShouldSetResponderCapture(first);
-  expect(surface().props.onMoveShouldSetResponderCapture(moved)).toBe(false);
+  expect(await swipeMiaoCard(40)).toBe(true);
+  await act(async () => renderer!.update(feed({ ...options, active: false })));
+  expect(miaoCardPan().config.enabled).toBe(false);
+  expect(await swipeMiaoCard(40)).toBe(false);
 });
 
 test('the feed uses the V6 dark palette and dims its content while the voice menu is open', () => {
@@ -460,7 +421,7 @@ test('task actions preserve the page, real task state and input reference before
   expect(open).not.toHaveBeenCalled();
 });
 
-test('collaboration cards honor confirmed detail swipe distance from the feed', () => {
+test('collaboration cards honor confirmed detail swipe distance from the feed', async () => {
   useWorkspaces.mockReturnValue({
     workspaces: [agentWorkspace()],
     loaded: true,
@@ -472,39 +433,16 @@ test('collaboration cards honor confirmed detail swipe distance from the feed', 
     ...preferences.gestures['miao.taskCard.detailsSwipe']!,
     distance: 140,
   };
-  const pan = jest.spyOn(PanResponder, 'create');
-  act(() => {
+  await act(async () => {
     renderer = TestRenderer.create(
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
     );
   });
-  const config = pan.mock.calls.at(-1)?.[0];
-  expect(config).toBeDefined();
-  act(() => {
-    config!.onPanResponderRelease?.(
-      {} as never,
-      {
-        dx: -120,
-        dy: 0,
-        vx: 0,
-        vy: 0,
-      } as never,
-    );
-  });
+  expect(await swipeMiaoCard(-120)).toBe(true);
   expect(
     renderer!.root.findAllByProps({ testID: 'miao-workspace-detail' }),
   ).toHaveLength(0);
-  act(() => {
-    config!.onPanResponderRelease?.(
-      {} as never,
-      {
-        dx: -140,
-        dy: 0,
-        vx: 0,
-        vy: 0,
-      } as never,
-    );
-  });
+  expect(await swipeMiaoCard(-140)).toBe(true);
   expect(
     renderer!.root.findAllByProps({ testID: 'miao-workspace-detail' }).length,
   ).toBeGreaterThan(0);
@@ -1348,7 +1286,6 @@ test('S2 expands the same card for a long result while the outer feed owns verti
     title: '已保存的分镜',
     content: prose,
   });
-  const pan = jest.spyOn(PanResponder, 'create');
   await act(async () => {
     renderer = TestRenderer.create(
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
@@ -1366,11 +1303,16 @@ test('S2 expands the same card for a long result while the outer feed owns verti
   expect(reader.findAllByType(ChatMessageText)[0].props.children).toBe(prose);
   expect(reader.findAllByType(ScrollView)).toHaveLength(0);
   expect(StyleSheet.flatten(reader.props.style).maxHeight).toBeUndefined();
-  const responder = pan.mock.calls.at(-1)![0];
-  expect(
-    responder.onMoveShouldSetPanResponderCapture!(
-      {} as never,
-      { dx: 5, dy: -120 } as never,
-    ),
-  ).toBe(false);
+  const drag = createMiaoCardDrag();
+  try {
+    await act(async () => {
+      drag.begin();
+      drag.move(5, -120);
+      drag.move(160);
+      drag.release();
+    });
+    expect(drag.activated).toBe(false);
+  } finally {
+    drag.restore();
+  }
 });

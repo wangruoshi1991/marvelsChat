@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 妙卡横滑
+
+- `useMiaoCardGesture` 与 `MiaoTaskCard` 的跟手、回弹和横向复位改用 Gesture Handler 3 与 Reanimated。保持 8pt、起手横纵比 1.25、松手横纵比 1.2、偏好内距离与速度、默认 230ms 过渡和 260ms 防误触窗口。横滑获准时从动画当前帧接手，多指或停用取消，偏好在下一次拖动生效。
+- 状态切换仍由现有妙卡及任务流持有。展开时的纵向布局、详情／参与者按钮、内容菜单、普通单任务打开路径和减弱动态效果沿用现有行为。
+- iOS 26.5 和 27.2 最终候选各通过 6 项 XCUITest，覆盖左右滑、短滑回弹、纵向列表滚动、详情离屏返回保留、长按内容菜单和现有按钮。Pixel 7 API 36 原版和候选通过共同交互序列，展开及收起时卡片位置一致。两版均保存帧统计。模拟器使用真实妙页任务列表和本地合成数据。 [iOS 26.5](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/ios26-miao-card-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/ios27-miao-card-candidate-final.xcresult) · [Android 对照](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/android-miao-card-summary.log)
+- 妙卡定向 Jest 3 套、69 项通过，包括回弹中接手、未获原生接管时继续回弹、偏好刷新、停用和速度边界。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,074 项，比上一组多 2 项，包含工作树上的日记／相册草稿测试。 [定向 Jest](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/jest-miao-card-final.log) · [整仓检查](/private/tmp/miaoxun-p5-miao-card.drYZ2yAl/check-repository-miao-card-final.log)
+- 两列瀑布流有 Jest 覆盖，原生模拟器本轮验证单列。真机妙卡手感、读屏及可比的掉帧数据留到统一 TestFlight 验收。按用户确认本地提交。下一组为 `VoiceShortcutDock`。 [提交前整仓检查](/private/tmp/miaoxun-p5-miao-card-commit.A0WuJf6y/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 聊天位置地图拖动
 
 - `ChatLocationMapPicker` 的拖动和瓦片平移改用 Gesture Handler 3 与 Reanimated。中心瓦片加载后才可拖动，沿用起手和提交各严格大于 8pt。接管后图钉保持固定，松手才结算坐标。取消和多指中断恢复原位。缩放按钮、回原点、读屏四向 96pt 和地图加载失败重试沿用现有路径。

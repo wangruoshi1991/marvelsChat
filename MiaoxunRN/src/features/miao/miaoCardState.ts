@@ -1,5 +1,6 @@
 import { AgentWorkspace, WorkspaceStep } from '../../models/agentWorkspace';
 import { AgentDTO } from '../../models/api';
+import type { UIGesturePreference } from '../ui/uiPreferenceTypes';
 
 /** The three local visual states described by the Miao page interaction spec. */
 export type MiaoCardViewState = 'summary' | 'agents' | 'detail';
@@ -23,6 +24,7 @@ export function nextMiaoCardState(
     details: 'left' | 'right' | 'up' | 'down';
   } = { participants: 'right', details: 'left' },
 ): MiaoCardViewState {
+  'worklet';
   const distance = Math.abs(dx);
   const verticalDistance = Math.abs(dy);
   const safeThreshold = Number.isFinite(threshold)
@@ -55,6 +57,65 @@ export function nextMiaoCardState(
   )
     return 'summary';
   return state;
+}
+
+type SwipePreference = Pick<
+  UIGesturePreference,
+  'enabled' | 'direction' | 'distance' | 'velocityThreshold' | 'animationMs'
+>;
+
+export type MiaoCardSwipeSettings = {
+  viewState: MiaoCardViewState;
+  participants: SwipePreference;
+  details: SwipePreference;
+  participantsVisible: boolean;
+  detailsVisible: boolean;
+};
+
+export function resolveMiaoCardSwipe(
+  {
+    viewState,
+    participants,
+    details,
+    participantsVisible,
+    detailsVisible,
+  }: MiaoCardSwipeSettings,
+  dx: number,
+  dy: number,
+  vx: number,
+) {
+  'worklet';
+  if (Math.abs(dx) <= Math.abs(dy) * 1.2) return null;
+  const direction = dx >= 0 ? 'right' : 'left';
+  const matches = (preference: SwipePreference) =>
+    preference.enabled &&
+    (Math.abs(dx) >= preference.distance ||
+      (direction === 'right' ? vx : -vx) >= preference.velocityThreshold);
+  const entry =
+    viewState === 'agents' ||
+    (viewState === 'summary' && direction === participants.direction)
+      ? participants
+      : details;
+  const accepted =
+    viewState === 'summary'
+      ? (participantsVisible &&
+          direction === participants.direction &&
+          matches(participants)) ||
+        (detailsVisible && direction === details.direction && matches(details))
+      : (entry.direction === 'left' || entry.direction === 'right') &&
+        direction !== entry.direction &&
+        matches(entry);
+  if (!accepted) return null;
+
+  const next = nextMiaoCardState(
+    viewState,
+    direction,
+    Math.max(Math.abs(dx), entry.distance),
+    dy,
+    entry.distance,
+    { participants: participants.direction, details: details.direction },
+  );
+  return next === viewState ? null : { next, duration: entry.animationMs };
 }
 
 export type MiaoParticipantProjection = {
