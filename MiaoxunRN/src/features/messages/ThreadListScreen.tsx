@@ -18,6 +18,22 @@ import {
   View,
 } from 'react-native';
 import {
+  GestureDetector,
+  GestureStateManager,
+  type ManualGesture,
+  useManualGesture,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import Reanimated, {
+  cancelAnimation,
+  type SharedValue,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
+import {
   ArrowLeft,
   BellOff,
   ChevronDown,
@@ -82,14 +98,34 @@ const unreadBadgeInlineFontScale = 1.3;
 const swipeStartDistance = 16;
 const swipeCommitDistance = 48;
 const swipeFlingDistance = 30;
-const swipeFlingSpeed = 0.6;
+const swipeFlingSpeed = 600; // Gesture Handler reports points per second.
 const swipeAxisRatio = 1.5;
+const swipeVerticalSlop = swipeStartDistance / swipeAxisRatio;
+// The physical parameters of the previous RN spring (speed 22, bounciness 0).
+const swipeSpring = {
+  stiffness: 554.5094117647059,
+  damping: 46.640752949002646,
+  mass: 1,
+};
+
+type SwipePoint = { x: number; y: number };
+type ListTouchState = { generation: number; blocked: boolean };
+type RowDrag = SwipePoint & {
+  handlerTag: number;
+  offset: number;
+  dx: number;
+  dy: number;
+  velocityX: number;
+};
 
 function ThreadSwipeRow({
   active,
   managed,
   revealed,
   busy,
+  listScope,
+  listTouches,
+  touchObserver,
   thread,
   palette,
   language,
@@ -107,6 +143,9 @@ function ThreadSwipeRow({
   managed: boolean;
   revealed: boolean;
   busy: boolean;
+  listScope: object;
+  listTouches: SharedValue<ListTouchState>;
+  touchObserver: ManualGesture;
   thread: ChatThread;
   palette: Palette;
   language: Language;
@@ -169,7 +208,6 @@ function ThreadSwipeRow({
     if (revealed) onReveal(null);
     else onOpenGroupAnnouncement?.(thread);
   };
-  const translateX = useRef(new Animated.Value(0)).current;
   const { width, fontScale } = useWindowDimensions();
   const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
   const reduceMotion = useReduceMotion();
@@ -177,67 +215,168 @@ function ThreadSwipeRow({
   const revealWidth = actionWidth * 3;
   const rowRadius = uiPreferences?.surfaces.messages.cardRadius ?? 7;
   const settledOffset = active && managed && revealed ? -revealWidth : 0;
-  const latestSettledOffset = useRef(settledOffset);
-  latestSettledOffset.current = settledOffset;
-  const swipeInterrupted = useRef(false);
+  const gestureEnabled = active && managed && !busy;
+  const instantSnap = reduceMotion || !active;
+  const translateX = useSharedValue(settledOffset);
+  const targetOffset = useSharedValue(settledOffset);
+  const touchStart = useSharedValue<SwipePoint | null>(null);
+  const touchGeneration = useSharedValue(0);
+  const activationPoint = useSharedValue<SwipePoint | null>(null);
+  const drag = useSharedValue<RowDrag | null>(null);
+  const revealScope = useMemo(
+    () => ({ listScope, gestureEnabled, settledOffset, threadId: thread.id }),
+    [gestureEnabled, listScope, settledOffset, thread.id],
+  );
+  const isCurrentReveal = useCurrentScope(revealScope);
+  const reportReveal = useCallback(
+    (next: boolean) => {
+      if (gestureEnabled && isCurrentReveal())
+        onReveal(next ? thread.id : null);
+    },
+    [gestureEnabled, isCurrentReveal, onReveal, thread.id],
+  );
   const snap = useCallback(
-    (toValue: number) => {
-      translateX.stopAnimation();
-      if (reduceMotion || !active) {
-        translateX.setValue(toValue);
+    (offset: number) => {
+      'worklet';
+      targetOffset.value = offset;
+      translateX.value = instantSnap ? offset : withSpring(offset, swipeSpring);
+    },
+    [instantSnap, targetOffset, translateX],
+  );
+  const clearSwipe = useCallback(() => {
+    'worklet';
+    touchStart.value = null;
+    activationPoint.value = null;
+    drag.value = null;
+  }, [activationPoint, drag, touchStart]);
+  useAnimatedReaction(
+    () => listTouches.value.generation,
+    generation => {
+      const current = drag.value;
+      if (!current || touchGeneration.value === generation) return;
+      snap(settledOffset);
+      clearSwipe();
+      GestureStateManager.fail(current.handlerTag);
+    },
+  );
+  // Keep the local animation in sync when another row opens, a route changes,
+  // or the list closes the actions on scroll.
+  useLayoutEffect(() => {
+    scheduleOnUI(() => {
+      'worklet';
+      if (drag.value || targetOffset.value !== settledOffset || instantSnap)
+        snap(settledOffset);
+      clearSwipe();
+    });
+  }, [
+    clearSwipe,
+    drag,
+    instantSnap,
+    revealScope,
+    settledOffset,
+    snap,
+    targetOffset,
+  ]);
+  const rowSwipe = usePanGesture({
+    testID: `conversation-swipe-${thread.id}`,
+    enabled: gestureEnabled,
+    activeOffsetX: revealed ? swipeStartDistance : -swipeStartDistance,
+    failOffsetY: [-swipeVerticalSlop, swipeVerticalSlop],
+    manualActivation: true,
+    maxPointers: 1,
+    simultaneousWith: touchObserver,
+    onBegin: event => {
+      'worklet';
+      touchGeneration.value = listTouches.value.generation;
+      touchStart.value = { x: event.absoluteX, y: event.absoluteY };
+    },
+    onTouchesDown: event => {
+      'worklet';
+      if (event.numberOfTouches === 1) return;
+      if (drag.value) snap(settledOffset);
+      clearSwipe();
+      GestureStateManager.fail(event.handlerTag);
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const start = touchStart.value;
+      const touch = event.allTouches[0];
+      if (!start || !touch || event.numberOfTouches !== 1) return;
+      if (activationPoint.value) return;
+      if (
+        listTouches.value.blocked ||
+        touchGeneration.value !== listTouches.value.generation
+      ) {
+        clearSwipe();
+        GestureStateManager.fail(event.handlerTag);
         return;
       }
-      Animated.spring(translateX, {
-        toValue,
-        useNativeDriver: true,
-        speed: 22,
-        bounciness: 0,
-      }).start();
+      const dx = touch.absoluteX - start.x;
+      const dy = touch.absoluteY - start.y;
+      const distance = revealed ? dx : -dx;
+      if (
+        distance >= swipeStartDistance &&
+        distance >= Math.abs(dy) * swipeAxisRatio
+      ) {
+        // RN resets its drag distance when the responder is granted.
+        activationPoint.value = { x: touch.absoluteX, y: touch.absoluteY };
+        GestureStateManager.activate(event.handlerTag);
+      }
     },
-    [active, reduceMotion, translateX],
-  );
-  useEffect(() => {
-    snap(settledOffset);
-    return () => translateX.stopAnimation();
-  }, [settledOffset, snap, translateX]);
-  const panResponder = useStablePanResponder(
-    {
-      onMoveShouldSetPanResponder: (_event, { dx, dy, numberActiveTouches }) =>
-        numberActiveTouches === 1 &&
-        (revealed ? dx : -dx) >= swipeStartDistance &&
-        Math.abs(dx) >= Math.abs(dy) * swipeAxisRatio,
-      onPanResponderGrant: () => {
-        swipeInterrupted.current = false;
-        translateX.stopAnimation();
-      },
-      onPanResponderMove: (_event, { dx, numberActiveTouches }) => {
-        if (numberActiveTouches !== 1) {
-          swipeInterrupted.current = true;
-          snap(latestSettledOffset.current);
-        }
-        if (swipeInterrupted.current) return;
-        translateX.setValue(
-          Math.max(
-            -revealWidth,
-            Math.min(0, dx - (revealed ? revealWidth : 0)),
-          ),
-        );
-      },
-      onPanResponderRelease: (_event, { dx, dy, vx }) => {
-        const distance = revealed ? dx : -dx;
-        const speed = revealed ? vx : -vx;
-        const commit =
-          distance >= Math.abs(dy) * swipeAxisRatio &&
-          (distance >= swipeCommitDistance ||
-            (distance >= swipeFlingDistance && speed >= swipeFlingSpeed));
-        const next = commit && !swipeInterrupted.current ? !revealed : revealed;
-        if (next === revealed) snap(next ? -revealWidth : 0);
-        else onReveal(next ? thread.id : null);
-      },
-      onPanResponderTerminate: () => snap(latestSettledOffset.current),
+    onActivate: event => {
+      'worklet';
+      const point = activationPoint.value;
+      if (!point || touchGeneration.value !== listTouches.value.generation)
+        return;
+      cancelAnimation(translateX);
+      drag.value = {
+        ...point,
+        handlerTag: event.handlerTag,
+        offset: translateX.value,
+        dx: 0,
+        dy: 0,
+        velocityX: 0,
+      };
     },
-    active && managed && !busy,
-  );
+    onUpdate: event => {
+      'worklet';
+      const current = drag.value;
+      if (
+        !current ||
+        event.numberOfPointers !== 1 ||
+        touchGeneration.value !== listTouches.value.generation
+      )
+        return;
+      const dx = event.absoluteX - current.x;
+      const dy = event.absoluteY - current.y;
+      drag.value = { ...current, dx, dy, velocityX: event.velocityX };
+      translateX.value = Math.max(
+        -revealWidth,
+        Math.min(0, current.offset + dx),
+      );
+    },
+    onDeactivate: event => {
+      'worklet';
+      const current = drag.value;
+      if (!current) return;
+      const distance = revealed ? current.dx : -current.dx;
+      const speed = revealed ? current.velocityX : -current.velocityX;
+      const commit =
+        !event.canceled &&
+        touchGeneration.value === listTouches.value.generation &&
+        distance >= Math.abs(current.dy) * swipeAxisRatio &&
+        (distance >= swipeCommitDistance ||
+          (distance >= swipeFlingDistance && speed >= swipeFlingSpeed));
+      // The list owns which row is open. Fall back to its current target
+      // until it accepts the result, since another row may win the update.
+      snap(settledOffset);
+      if (commit) scheduleOnRN(reportReveal, !revealed);
+    },
+    onFinalize: clearSwipe,
+  });
+  const rowSwipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
   const isUnread = thread.unreadCount > 0 || thread.manualUnread === true;
   const previewLabel =
     displayText(language, preview) ||
@@ -347,257 +486,259 @@ function ThreadSwipeRow({
           })}
         </View>
       ) : null}
-      <Animated.View
-        {...panResponder.panHandlers}
-        testID={`conversation-gesture-${thread.id}`}
-        style={{ transform: [{ translateX }] }}
-      >
-        <Pressable
-          testID={`conversation-row-${thread.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={displayText(language, thread.title)}
-          accessibilityValue={{
-            text: [
-              thread.pinned && textFor(language, '已置顶', 'Pinned'),
-              thread.unreadCount > 0
-                ? textFor(
-                    language,
-                    `${thread.unreadCount} 条未读`,
-                    `${thread.unreadCount} unread`,
-                  )
-                : isUnread && textFor(language, '未读', 'Unread'),
-              mentionedMe && mentionLabel,
-              announcementAction && announcementLabel,
-              thread.muted && textFor(language, '消息免打扰', 'Muted'),
-            ]
-              .filter(Boolean)
-              .join('，'),
-          }}
-          accessibilityActions={[
-            ...(managed
-              ? [
-                  {
-                    name: 'manage',
-                    label: textFor(
-                      language,
-                      '会话操作',
-                      'Conversation actions',
-                    ),
-                  },
-                ]
-              : []),
-            ...(mentionAction
-              ? [{ name: 'unread-mention', label: mentionHint }]
-              : []),
-            ...(announcementAction
-              ? [{ name: 'group-announcement', label: announcementLabel }]
-              : []),
-          ]}
-          onAccessibilityAction={event => {
-            if (!active) return;
-            if (managed && event.nativeEvent.actionName === 'manage')
-              onMenu(thread.id);
-            if (event.nativeEvent.actionName === 'unread-mention')
-              openMention();
-            if (event.nativeEvent.actionName === 'group-announcement')
-              openAnnouncement();
-          }}
-          disabled={!active}
-          onLongPress={managed ? () => onMenu(thread.id) : undefined}
-          onPress={() => {
-            if (!active) return;
-            if (revealed) onReveal(null);
-            else onOpenThread(thread);
-          }}
-          style={({ pressed }) => [
-            s.thread,
-            v6Theme && s.v6Thread,
-            xunTheme && s.xunThread,
-            xunTheme && thread.pinned && s.xunPinned,
-            {
-              backgroundColor: pressed
-                ? palette.soft
-                : v6Theme
-                ? managed
-                  ? palette.background
-                  : 'transparent'
-                : xunTheme
-                ? thread.pinned
-                  ? '#e7ebf2'
-                  : managed
-                  ? palette.background
-                  : 'transparent'
-                : palette.surface,
-              borderColor: v6Theme || xunTheme ? 'transparent' : palette.border,
-              borderRadius: rowRadius,
-            },
-          ]}
+      <GestureDetector gesture={rowSwipe}>
+        <Reanimated.View
+          testID={`conversation-gesture-${thread.id}`}
+          style={rowSwipeStyle}
         >
-          {thread.agentId ? (
-            <View style={s.agentAvatar}>
-              <View style={xunTheme ? undefined : s.scaledAvatar}>
-                <AgentIconAvatar
-                  agentId={thread.agentId}
-                  identity={
-                    agent?.identity || {
-                      status: 'unavailable',
-                      code: 'AGENT_IDENTITY_CONTRACT_ERROR',
-                      message: 'Agent identity contract unavailable.',
+          <Pressable
+            testID={`conversation-row-${thread.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={displayText(language, thread.title)}
+            accessibilityValue={{
+              text: [
+                thread.pinned && textFor(language, '已置顶', 'Pinned'),
+                thread.unreadCount > 0
+                  ? textFor(
+                      language,
+                      `${thread.unreadCount} 条未读`,
+                      `${thread.unreadCount} unread`,
+                    )
+                  : isUnread && textFor(language, '未读', 'Unread'),
+                mentionedMe && mentionLabel,
+                announcementAction && announcementLabel,
+                thread.muted && textFor(language, '消息免打扰', 'Muted'),
+              ]
+                .filter(Boolean)
+                .join('，'),
+            }}
+            accessibilityActions={[
+              ...(managed
+                ? [
+                    {
+                      name: 'manage',
+                      label: textFor(
+                        language,
+                        '会话操作',
+                        'Conversation actions',
+                      ),
+                    },
+                  ]
+                : []),
+              ...(mentionAction
+                ? [{ name: 'unread-mention', label: mentionHint }]
+                : []),
+              ...(announcementAction
+                ? [{ name: 'group-announcement', label: announcementLabel }]
+                : []),
+            ]}
+            onAccessibilityAction={event => {
+              if (!active) return;
+              if (managed && event.nativeEvent.actionName === 'manage')
+                onMenu(thread.id);
+              if (event.nativeEvent.actionName === 'unread-mention')
+                openMention();
+              if (event.nativeEvent.actionName === 'group-announcement')
+                openAnnouncement();
+            }}
+            disabled={!active}
+            onLongPress={managed ? () => onMenu(thread.id) : undefined}
+            onPress={() => {
+              if (!active) return;
+              if (revealed) onReveal(null);
+              else onOpenThread(thread);
+            }}
+            style={({ pressed }) => [
+              s.thread,
+              v6Theme && s.v6Thread,
+              xunTheme && s.xunThread,
+              xunTheme && thread.pinned && s.xunPinned,
+              {
+                backgroundColor: pressed
+                  ? palette.soft
+                  : v6Theme
+                  ? managed
+                    ? palette.background
+                    : 'transparent'
+                  : xunTheme
+                  ? thread.pinned
+                    ? '#e7ebf2'
+                    : managed
+                    ? palette.background
+                    : 'transparent'
+                  : palette.surface,
+                borderColor:
+                  v6Theme || xunTheme ? 'transparent' : palette.border,
+                borderRadius: rowRadius,
+              },
+            ]}
+          >
+            {thread.agentId ? (
+              <View style={s.agentAvatar}>
+                <View style={xunTheme ? undefined : s.scaledAvatar}>
+                  <AgentIconAvatar
+                    agentId={thread.agentId}
+                    identity={
+                      agent?.identity || {
+                        status: 'unavailable',
+                        code: 'AGENT_IDENTITY_CONTRACT_ERROR',
+                        message: 'Agent identity contract unavailable.',
+                      }
                     }
-                  }
-                  palette={palette}
-                  size={xunTheme ? 44 : undefined}
-                  variant={xunTheme ? 'xun' : undefined}
-                />
+                    palette={palette}
+                    size={xunTheme ? 44 : undefined}
+                    variant={xunTheme ? 'xun' : undefined}
+                  />
+                </View>
+              </View>
+            ) : (
+              renderUserAvatar({
+                text: thread.avatarText,
+                config: thread.avatarConfig || undefined,
+                size: 44,
+              })
+            )}
+            <View style={[s.threadMain, xunTheme && s.xunThreadMain]}>
+              <View style={xunTheme ? s.xunThreadTitleRow : s.threadTitleRow}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    s.threadTitle,
+                    xunTheme && s.xunThreadTitle,
+                    {
+                      color: palette.text,
+                      fontSize: uiFontSize(uiPreferences, 15),
+                    },
+                  ]}
+                >
+                  {displayText(language, thread.title)}
+                </Text>
+                {thread.muted ? (
+                  <BellOff
+                    testID={`conversation-muted-${thread.id}`}
+                    size={13}
+                    color={palette.secondaryText}
+                  />
+                ) : null}
+                {xunTheme ? time : null}
+              </View>
+              <View
+                testID={`conversation-preview-${thread.id}`}
+                style={[
+                  s.previewLine,
+                  combinedPreviewActions && s.combinedPreviewLine,
+                  xunTheme &&
+                    (mentionAction || announcementAction) &&
+                    s.previewWithActions,
+                  xunTheme &&
+                    !inlineUnreadBadge &&
+                    isUnread &&
+                    s.xunUnreadPreview,
+                ]}
+              >
+                {mentionAction ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={mentionLabel}
+                    accessibilityHint={mentionHint}
+                    testID={`conversation-mention-${thread.id}`}
+                    disabled={!active}
+                    onPress={event => {
+                      event.stopPropagation();
+                      openMention();
+                    }}
+                    style={({ pressed }) => [
+                      s.previewAction,
+                      combinedPreviewActions && s.combinedPreviewAction,
+                      pressed && s.pressedPreviewAction,
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.mention,
+                        {
+                          color: palette.text,
+                          fontSize: uiFontSize(uiPreferences, 12),
+                        },
+                      ]}
+                    >
+                      {mentionLabel}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {announcementAction ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={announcementLabel}
+                    disabled={!active}
+                    testID={`conversation-announcement-${thread.id}`}
+                    onPress={event => {
+                      event.stopPropagation();
+                      openAnnouncement();
+                    }}
+                    style={({ pressed }) => [
+                      s.previewAction,
+                      combinedPreviewActions && s.combinedPreviewAction,
+                      s.announcementAction,
+                      pressed && s.pressedPreviewAction,
+                    ]}
+                  >
+                    <Megaphone
+                      accessible={false}
+                      size={13}
+                      color={palette.text}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        s.mention,
+                        s.announcementLabel,
+                        {
+                          color: palette.text,
+                          fontSize: uiFontSize(uiPreferences, 12),
+                        },
+                      ]}
+                    >
+                      {textFor(language, '群公告更新', 'Announcement')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    previewStyle,
+                    s.previewSummary,
+                    combinedPreviewActions && s.combinedPreviewSummary,
+                  ]}
+                >
+                  {mentionedMe && !mentionAction ? (
+                    <Text
+                      testID={`conversation-mention-${thread.id}`}
+                      style={[s.mention, { color: palette.text }]}
+                    >
+                      {mentionLabel}
+                      {' · '}
+                    </Text>
+                  ) : null}
+                  {previewLabel}
+                </Text>
+                {inlineUnreadBadge ? unreadBadge : null}
               </View>
             </View>
-          ) : (
-            renderUserAvatar({
-              text: thread.avatarText,
-              config: thread.avatarConfig || undefined,
-              size: 44,
-            })
-          )}
-          <View style={[s.threadMain, xunTheme && s.xunThreadMain]}>
-            <View style={xunTheme ? s.xunThreadTitleRow : s.threadTitleRow}>
-              <Text
-                numberOfLines={1}
-                style={[
-                  s.threadTitle,
-                  xunTheme && s.xunThreadTitle,
-                  {
-                    color: palette.text,
-                    fontSize: uiFontSize(uiPreferences, 15),
-                  },
-                ]}
-              >
-                {displayText(language, thread.title)}
-              </Text>
-              {thread.muted ? (
-                <BellOff
-                  testID={`conversation-muted-${thread.id}`}
-                  size={13}
-                  color={palette.secondaryText}
-                />
-              ) : null}
-              {xunTheme ? time : null}
-            </View>
-            <View
-              testID={`conversation-preview-${thread.id}`}
-              style={[
-                s.previewLine,
-                combinedPreviewActions && s.combinedPreviewLine,
-                xunTheme &&
-                  (mentionAction || announcementAction) &&
-                  s.previewWithActions,
-                xunTheme &&
-                  !inlineUnreadBadge &&
-                  isUnread &&
-                  s.xunUnreadPreview,
-              ]}
-            >
-              {mentionAction ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={mentionLabel}
-                  accessibilityHint={mentionHint}
-                  testID={`conversation-mention-${thread.id}`}
-                  disabled={!active}
-                  onPress={event => {
-                    event.stopPropagation();
-                    openMention();
-                  }}
-                  style={({ pressed }) => [
-                    s.previewAction,
-                    combinedPreviewActions && s.combinedPreviewAction,
-                    pressed && s.pressedPreviewAction,
-                  ]}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      s.mention,
-                      {
-                        color: palette.text,
-                        fontSize: uiFontSize(uiPreferences, 12),
-                      },
-                    ]}
-                  >
-                    {mentionLabel}
-                  </Text>
-                </Pressable>
-              ) : null}
-              {announcementAction ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={announcementLabel}
-                  disabled={!active}
-                  testID={`conversation-announcement-${thread.id}`}
-                  onPress={event => {
-                    event.stopPropagation();
-                    openAnnouncement();
-                  }}
-                  style={({ pressed }) => [
-                    s.previewAction,
-                    combinedPreviewActions && s.combinedPreviewAction,
-                    s.announcementAction,
-                    pressed && s.pressedPreviewAction,
-                  ]}
-                >
-                  <Megaphone
-                    accessible={false}
-                    size={13}
-                    color={palette.text}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      s.mention,
-                      s.announcementLabel,
-                      {
-                        color: palette.text,
-                        fontSize: uiFontSize(uiPreferences, 12),
-                      },
-                    ]}
-                  >
-                    {textFor(language, '群公告更新', 'Announcement')}
-                  </Text>
-                </Pressable>
-              ) : null}
-              <Text
-                numberOfLines={1}
-                style={[
-                  previewStyle,
-                  s.previewSummary,
-                  combinedPreviewActions && s.combinedPreviewSummary,
-                ]}
-              >
-                {mentionedMe && !mentionAction ? (
-                  <Text
-                    testID={`conversation-mention-${thread.id}`}
-                    style={[s.mention, { color: palette.text }]}
-                  >
-                    {mentionLabel}
-                    {' · '}
-                  </Text>
-                ) : null}
-                {previewLabel}
-              </Text>
-              {inlineUnreadBadge ? unreadBadge : null}
-            </View>
-          </View>
-          {xunTheme ? (
-            inlineUnreadBadge ? null : (
-              unreadBadge
-            )
-          ) : (
-            <View style={s.trailing}>
-              {time}
-              {unreadBadge}
-            </View>
-          )}
-        </Pressable>
-      </Animated.View>
+            {xunTheme ? (
+              inlineUnreadBadge ? null : (
+                unreadBadge
+              )
+            ) : (
+              <View style={s.trailing}>
+                {time}
+                {unreadBadge}
+              </View>
+            )}
+          </Pressable>
+        </Reanimated.View>
+      </GestureDetector>
     </View>
   );
 }
@@ -708,6 +849,47 @@ export function ThreadListScreen({
   const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
   const reduceMotion = useReduceMotion();
   const [revealedThread, setRevealedThread] = useState<string | null>(null);
+  const listTouches = useSharedValue<ListTouchState>({
+    generation: 0,
+    blocked: false,
+  });
+  // A row's native recognizer can only see fingers that land on that row.
+  // Observe the surface without taking the gesture away from its children.
+  const touchObserver = useManualGesture({
+    testID: 'conversation-list-touches',
+    enabled: active && selectedMessageTab === 'chat',
+    cancelsJSResponder: false,
+    cancelsTouchesInView: false,
+    shouldCancelWhenOutside: false,
+    onTouchesDown: event => {
+      'worklet';
+      if (event.numberOfTouches > 1 && !listTouches.value.blocked) {
+        listTouches.value = {
+          generation: listTouches.value.generation + 1,
+          blocked: true,
+        };
+      }
+    },
+    onTouchesUp: event => {
+      'worklet';
+      if (event.numberOfTouches !== 0) return;
+      if (listTouches.value.blocked)
+        listTouches.value = { ...listTouches.value, blocked: false };
+      GestureStateManager.fail(event.handlerTag);
+    },
+    onTouchesCancel: () => {
+      'worklet';
+      listTouches.value = {
+        generation: listTouches.value.generation + 1,
+        blocked: false,
+      };
+    },
+    onFinalize: () => {
+      'worklet';
+      if (listTouches.value.blocked)
+        listTouches.value = { ...listTouches.value, blocked: false };
+    },
+  });
   const [menuId, setMenuId] = useState<string>();
   const [confirmation, setConfirmation] = useState<'hide' | 'clear'>();
   const [actionError, setActionError] = useState('');
@@ -1057,7 +1239,7 @@ export function ThreadListScreen({
     0,
   );
   const noticeMode = selectedMessageTab === 'notice';
-  return (
+  const content = (
     <View
       {...pullResponder.panHandlers}
       testID="messages-pull-surface"
@@ -1449,6 +1631,9 @@ export function ThreadListScreen({
                 managed={canManage(item)}
                 revealed={revealedThread === item.id}
                 busy={Boolean(busyThread)}
+                listScope={scope}
+                listTouches={listTouches}
+                touchObserver={touchObserver}
                 thread={item}
                 palette={colors}
                 language={language}
@@ -1581,6 +1766,7 @@ export function ThreadListScreen({
       ) : null}
     </View>
   );
+  return <GestureDetector gesture={touchObserver}>{content}</GestureDetector>;
 }
 const s = StyleSheet.create({
   chatSyncRetry: {

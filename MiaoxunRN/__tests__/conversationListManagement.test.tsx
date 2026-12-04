@@ -1,6 +1,21 @@
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 import * as ReactNative from 'react-native';
+import {
+  GestureStateManager,
+  type GestureTouchEvent,
+  type ManualGesture,
+  type PanGesture,
+  PointerType,
+  State,
+  type TouchData,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
@@ -19,19 +34,11 @@ jest.mock('../src/features/assist/AIAssistProvider', () => ({
 jest.mock('../src/shared/gestures/useStablePanResponder', () => ({
   useStablePanResponder: (
     callbacks: {
-      onMoveShouldSetPanResponder?: () => boolean;
-      onPanResponderGrant?: () => void;
-      onPanResponderMove?: () => void;
       onPanResponderRelease?: () => void;
     },
     enabled: boolean,
   ) => ({
     panHandlers: {
-      onMoveShouldSetResponder: enabled
-        ? callbacks.onMoveShouldSetPanResponder
-        : undefined,
-      onResponderGrant: enabled ? callbacks.onPanResponderGrant : undefined,
-      onResponderMove: enabled ? callbacks.onPanResponderMove : undefined,
       onResponderRelease: enabled ? callbacks.onPanResponderRelease : undefined,
     },
   }),
@@ -106,20 +113,112 @@ const container = (testID: string) =>
   renderer.root
     .findAllByProps({ testID })
     .find(node => node.props.pointerEvents);
-const gestureRow = (id: string) =>
-  renderer.root
-    .findAllByProps({ testID: `conversation-gesture-${id}` })
-    .find(item => item.props.onResponderRelease)!;
-const swipe = (id: string, dx = -85, dy = 2, vx = -1) => {
-  const node = gestureRow(id);
-  act(() => {
-    node.props.onResponderGrant();
-    node.props.onResponderRelease({}, { dx, dy, vx });
+function rowGesture(id: string) {
+  const gesture = getByGestureTestId(`conversation-swipe-${id}`) as PanGesture;
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler)
+    throw new Error('Conversation gesture handler is unavailable');
+  const controller = createGestureController(gesture);
+  let activated = false;
+  let finished = false;
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockImplementation(() => {
+      activated = true;
+      controller.activate();
+    });
+  jest.spyOn(GestureStateManager, 'fail').mockImplementation(() => {
+    if (finished) return;
+    finished = true;
+    controller.fail();
   });
-};
+  const position = (
+    dx: number,
+    dy: number,
+    velocityX = 0,
+    numberOfPointers = 1,
+  ) => ({
+    absoluteX: 160 + dx,
+    absoluteY: 200 + dy,
+    translationX: dx,
+    translationY: dy,
+    velocityX,
+    numberOfPointers,
+  });
+  const touch = (dx: number, dy: number, pointerId: number): TouchData => ({
+    id: pointerId,
+    x: 130 + dx,
+    y: 30 + dy,
+    absoluteX: 160 + dx,
+    absoluteY: 200 + dy,
+  });
+  const emit = (
+    eventType: GestureTouchEvent['eventType'],
+    points: TouchData[],
+    changed = points,
+  ) =>
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: points.length,
+      state: activated ? State.ACTIVE : State.BEGAN,
+      eventType,
+      allTouches: points,
+      changedTouches: changed,
+      pointerType: PointerType.TOUCH,
+    });
+  return {
+    activation,
+    begin() {
+      controller.begin(position(0, 0));
+      emit(1, [touch(0, 0, 1)]);
+    },
+    move(dx: number, dy: number, fingers = 1, velocityX = 0) {
+      const points = Array.from({ length: fingers }, (_, index) =>
+        touch(dx, dy, index + 1),
+      );
+      emit(2, points);
+      if (activated && !finished)
+        controller.update(position(dx, dy, velocityX, fingers));
+    },
+    secondPointer(dx: number, dy: number) {
+      const extra = touch(dx + 5, dy + 5, 2);
+      emit(1, [touch(dx, dy, 1), extra], [extra]);
+    },
+    end(dx: number, dy: number, velocityX: number) {
+      if (!finished) controller.end(position(dx, dy, velocityX, 0));
+    },
+    cancel() {
+      if (!finished) controller.cancel();
+    },
+  };
+}
+const swipe = (id: string, dx = -85, dy = 2, vx = -1000) =>
+  act(async () => {
+    const row = rowGesture(id);
+    const startX = Math.sign(dx) * 16;
+    row.begin();
+    row.move(startX, 0);
+    row.move(startX + dx, dy, 1, vx);
+    row.end(startX + dx, dy, 0);
+  });
 const press = (id: string) => act(async () => button(id)!.props.onPress());
+const advanceFrame = () => act(async () => jest.advanceTimersByTime(17));
+const actionVisibility = (id: string) =>
+  container(`conversation-swipe-actions-${id}`)!.props.pointerEvents;
+// Jest loads Reanimated's native helper while tsc sees the web stub.
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+const rowTransform = (id: string) =>
+  readAnimatedStyle(
+    renderer.root
+      .findAllByProps({ testID: `conversation-gesture-${id}` })
+      .find(node => node.props.jestAnimatedStyle)!,
+  ).transform;
 
 beforeEach(async () => {
+  jest.useFakeTimers({
+    doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+  });
   open.mockClear();
   openUnreadMention.mockClear();
   openGroupAnnouncement.mockClear();
@@ -180,6 +279,7 @@ test('the announcement opens its own detail while the row and mention keep indep
 });
 afterEach(async () => {
   await act(async () => renderer.unmount());
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -221,11 +321,11 @@ test('large text keeps both unread badges in flow and reports the full count', a
 test('opens on tap, reveals just one row on swipe, and dismisses the reveal on a row tap', async () => {
   await press('conversation-row-first');
   expect(open).toHaveBeenCalledWith(first);
-  swipe('first');
+  await swipe('first');
   expect(
     container('conversation-swipe-actions-first')!.props.pointerEvents,
   ).toBe('auto');
-  swipe('second');
+  await swipe('second');
   expect(
     container('conversation-swipe-actions-first')!.props.pointerEvents,
   ).toBe('none');
@@ -239,38 +339,204 @@ test('opens on tap, reveals just one row on swipe, and dismisses the reveal on a
   ).toBe('none');
 });
 
-test('filters short and diagonal row flicks and only closes on a real reversing swipe', () => {
-  const start = (dx: number, dy: number, numberActiveTouches = 1) =>
-    gestureRow('first').props.onMoveShouldSetResponder(
-      {},
-      {
-        dx,
-        dy,
-        numberActiveTouches,
-      },
-    );
+test('filters short and diagonal row flicks and only closes on a real reversing swipe', async () => {
+  const accepted = async (dx: number, dy: number, fingers = 1) => {
+    const row = rowGesture('first');
+    row.activation.mockClear();
+    await act(async () => {
+      row.begin();
+      row.move(dx, dy, fingers);
+      row.cancel();
+    });
+    return row.activation.mock.calls.length > 0;
+  };
   const visible = () =>
     container('conversation-swipe-actions-first')!.props.pointerEvents;
-  expect(start(-20, 15)).toBe(false);
-  expect(start(-20, 1, 2)).toBe(false);
-  expect(start(20, 1)).toBe(false);
-  expect(start(-20, 1)).toBe(true);
-  swipe('first', -20, 1, -1.2);
+  expect(await accepted(-15, 0)).toBe(false);
+  expect(await accepted(-16, 0)).toBe(true);
+  expect(await accepted(-20, 15)).toBe(false);
+  expect(await accepted(-18, 12)).toBe(true);
+  expect(await accepted(-20, 1, 2)).toBe(false);
+  expect(await accepted(20, 1)).toBe(false);
+  expect(await accepted(-20, 1)).toBe(true);
+  await swipe('first', -20, 1, -1200);
   expect(visible()).toBe('none');
-  const closed = gestureRow('first');
-  act(() => {
-    closed.props.onResponderGrant();
-    closed.props.onResponderMove({}, { dx: -70, numberActiveTouches: 2 });
-    closed.props.onResponderRelease({}, { dx: -80, dy: 0, vx: -1 });
+  await act(async () => {
+    const row = rowGesture('first');
+    row.begin();
+    row.move(-16, 0);
+    row.move(-40, 1);
+    row.secondPointer(-42, 1);
+    row.move(-70, 1, 2);
+    row.end(-80, 0, -1000);
   });
   expect(visible()).toBe('none');
-  swipe('first', -34, 3, -0.8);
+  await swipe('first', -34, 3, -800);
   expect(visible()).toBe('auto');
-  expect(start(-20, 1)).toBe(false);
-  swipe('first', 24, 3, 1.1);
+  expect(await accepted(-20, 1)).toBe(false);
+  await swipe('first', 24, 3, 1100);
   expect(visible()).toBe('auto');
-  swipe('first', 54, 1, 0.1);
+  await swipe('first', 54, 1, 100);
   expect(visible()).toBe('none');
+});
+
+test('uses 48pt for a normal swipe and 30pt at 600pt/s for a same-direction fling on both sides', async () => {
+  const visible = () =>
+    container('conversation-swipe-actions-first')!.props.pointerEvents ===
+    'auto';
+  await swipe('first', -47, 0, -599);
+  expect(visible()).toBe(false);
+  await swipe('first', -29, 0, -1200);
+  expect(visible()).toBe(false);
+  await swipe('first', -30, 0, 900);
+  expect(visible()).toBe(false);
+  await swipe('first', -48, 0, 0);
+  expect(visible()).toBe(true);
+  await swipe('first', 30, 0, 599);
+  expect(visible()).toBe(true);
+  await swipe('first', 30, 0, 600);
+  expect(visible()).toBe(false);
+  await swipe('first', -30, 0, -600);
+  expect(visible()).toBe(true);
+  await swipe('first', 48, 0, 0);
+  expect(visible()).toBe(false);
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('cancellation, scrolling and Android Back leave exactly the expected row exposed', async () => {
+  jest.replaceProperty(ReactNative.Platform, 'OS', 'android');
+  const back = jest.spyOn(ReactNative.BackHandler, 'addEventListener');
+  await act(async () => {
+    const row = rowGesture('first');
+    row.begin();
+    row.move(-16, 0);
+    row.move(-80, 2);
+    row.cancel();
+  });
+  const actions = () => container('conversation-swipe-actions-first')!.props;
+  expect(actions()).toMatchObject({
+    pointerEvents: 'none',
+    accessibilityElementsHidden: true,
+  });
+  await swipe('first');
+  expect(actions()).toMatchObject({
+    pointerEvents: 'auto',
+    accessibilityElementsHidden: false,
+  });
+  await act(async () =>
+    renderer.root.findByType(FlatList).props.onScrollBeginDrag(),
+  );
+  expect(actions().pointerEvents).toBe('none');
+  await swipe('first');
+  await act(async () => {
+    expect(
+      back.mock.lastCall?.[1]({ type: 'hardwareBackPress', timeStamp: 0 }),
+    ).toBe(true);
+  });
+  expect(actions().pointerEvents).toBe('none');
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('a second finger on another row cancels the active swipe and the next gesture works', async () => {
+  const observer = getByGestureTestId(
+    'conversation-list-touches',
+  ) as ManualGesture;
+  const { jsEventHandler } = observer.detectorCallbacks;
+  if (!jsEventHandler)
+    throw new Error('Conversation touch observer is unavailable');
+  const observerController = createGestureController(observer);
+  const firstPointer = { id: 1, x: 130, y: 30, absoluteX: 160, absoluteY: 200 };
+  const secondPointer = { ...firstPointer, id: 2, y: 100, absoluteY: 270 };
+  const observe = (
+    eventType: GestureTouchEvent['eventType'],
+    points: TouchData[],
+    changed: TouchData,
+  ) =>
+    jsEventHandler({
+      handlerTag: observer.handlerTag,
+      numberOfTouches: points.length,
+      state: State.BEGAN,
+      eventType,
+      allTouches: points,
+      changedTouches: [changed],
+      pointerType: PointerType.TOUCH,
+    });
+
+  await advanceFrame();
+  const row = rowGesture('first');
+  await act(async () => {
+    observerController.begin();
+    observe(1, [firstPointer], firstPointer);
+    row.begin();
+    row.move(-16, 0);
+    row.move(-76, 0, 1, -900);
+  });
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
+  expect(actionVisibility('first')).toBe('none');
+
+  await act(async () => {
+    observe(1, [firstPointer, secondPointer], secondPointer);
+    row.end(-76, 0, 0);
+  });
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: 0 }]);
+  expect(actionVisibility('first')).toBe('none');
+  expect(actionVisibility('second')).toBe('none');
+
+  await act(async () => {
+    jest.spyOn(GestureStateManager, 'fail').mockImplementation(tag => {
+      expect(tag).toBe(observer.handlerTag);
+      observerController.fail();
+    });
+    observe(3, [firstPointer], secondPointer);
+    observe(3, [], firstPointer);
+  });
+  await swipe('first');
+  await advanceFrame();
+  expect(actionVisibility('first')).toBe('auto');
+  expect(actionVisibility('second')).toBe('none');
+});
+
+test('two completed swipes queued together leave only the selected row visually translated', async () => {
+  const dragRow = (id: string) => {
+    const row = rowGesture(id);
+    row.begin();
+    row.move(-16, 0);
+    row.move(-76, 0, 1, -800);
+    return row;
+  };
+  await advanceFrame();
+  let left!: ReturnType<typeof rowGesture>;
+  let right!: ReturnType<typeof rowGesture>;
+  await act(async () => {
+    left = dragRow('first');
+  });
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
+  await act(async () => {
+    right = dragRow('second');
+  });
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
+  expect(rowTransform('second')).toEqual([{ translateX: -60 }]);
+
+  await act(async () => {
+    left.end(-76, 0, 0);
+    right.end(-76, 0, 0);
+  });
+  await advanceFrame();
+  expect(actionVisibility('first')).toBe('none');
+  expect(actionVisibility('second')).toBe('auto');
+  expect(rowTransform('first')).toEqual([{ translateX: 0 }]);
+  expect(rowTransform('second')).toEqual([
+    {
+      translateX: -StyleSheet.flatten(
+        container('conversation-swipe-actions-second')!.props.style,
+      ).width,
+    },
+  ]);
+  expect(open).not.toHaveBeenCalled();
 });
 
 test('unread mention control and accessibility action enter targeted navigation while the row still opens normally', async () => {
@@ -282,7 +548,7 @@ test('unread mention control and accessibility action enter targeted navigation 
     button('conversation-mention-second')!.props.onPress(event);
     expect(event.stopPropagation).toHaveBeenCalled();
   };
-  swipe('second');
+  await swipe('second');
   await act(async () => pressMention());
   expect(openUnreadMention).not.toHaveBeenCalled();
   expect(
@@ -316,7 +582,7 @@ test('shows a manual unread dot and never invokes hide or clear when confirmatio
     renderer.update(screen([{ ...first, manualUnread: true }, second])),
   );
   expect(hasId('conversation-unread-indicator-first')).toBe(true);
-  swipe('first');
+  await swipe('first');
   expect(button('conversation-unread-first')!.props.accessibilityLabel).toBe(
     '标为已读',
   );
@@ -343,7 +609,7 @@ test('releases the second-floor gesture when a revealed row is hidden by another
       .findAllByProps({ testID: 'messages-pull-surface' })
       .some(node => node.props.onResponderRelease);
   expect(canHandlePull()).toBe(true);
-  swipe('first');
+  await swipe('first');
   expect(canHandlePull()).toBe(false);
   await act(async () =>
     renderer.update(screen([{ ...first, hidden: true }, second])),

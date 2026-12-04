@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 会话行左滑
+
+- 会话行改用 Gesture Handler 3 与 Reanimated。沿用单指、有方向的 16pt 起手和 1.5 倍横纵比，从激活点计算 48pt 提交或同向 30pt、600pt/s 快甩。松手沿用原弹簧参数和减弱动态效果设置，重新起手时从当前位移继续。维持操作栏、会话菜单、读屏动作和现有样式。
+- 列表纵滚可以接管触摸并收起操作栏，操作栏同时只展开一行。Pixel 7 原生对照发现，仅监听单行会漏掉落在另一行的第二根手指。加入列表范围的触点监听并主动结束被取消的行手势后，跨行多指与原版一样取消，同一次 App 运行中的下一次单指滑动可正常展开。 [Android 双指对照](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-multitouch.log) · [Android 取消与恢复](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-multitouch-cancel.log)
+- Pixel 7 API 36 通过短滑回位、横滑展开、反向收起、切换展开行、单次置顶、纵向滚动。已收集 Android 帧统计，手势脚本没有控制系统负载。 [Android 操作](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-compare-release-final.log) · [帧数据](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-candidate/framestats.txt)
+- Android 从页面头部下拉可进入二楼，原版与候选结果一致。从行内下拉时两版组件样例均未触发二楼，该入口留待完整 App 验收。 [二楼对照](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-floor-release-final.log)
+- iOS 26.5 和 27.2 的最终候选各通过 3 条 XCUITest，覆盖短滑、单行展开、置顶、纵滚、反向收起、点按进聊天、长按进菜单及原生双指后恢复单指。iOS 未覆盖跨行双指。 [iOS 26.5](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/ios26-candidate-release-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/ios27-candidate-release-final.xcresult)
+- 定向 Jest 4 套、62 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,054 项，比小站头部折叠多 4 项。 [整仓检查](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/check-repository-release-final.log)
+- 真机会话滑动手感、读屏、动画中途接手和可比的掉帧数据，留到最终 TestFlight 构建验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,054 项通过。下一组为 `StationContentListScreen` 的内容行左滑。 [提交前整仓检查](/private/tmp/miaoxun-p5-thread-commit.mzBYsyw1/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 小站头部折叠
 
 - `StationHeader` 的折叠进度和样式插值由 Reanimated 在 UI 线程更新。沿用 72pt 折叠、16pt 展开、36pt 隐藏详情和空面板的滚动范围。头像区用真实宽高保留昵称换行和 3D 视口随布局变化，折叠期间保留同一个 WebView。固定头部拖动留在后续小站手势组。
@@ -11,7 +21,7 @@
 - iOS 26.5 和 27.2 的原版与最终候选各通过一条 XCUITest。展开、中间、完全折叠和恢复的布局坐标一致，卡片高度为 306 → 241 → 64 → 306pt。每次折叠往返中，WebView 文档、无缓存 GLB 请求及加载完成事件各出现一次。截图对照覆盖四个关键状态，连续动画逐帧和掉帧另验。 [iOS 26.5](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/ios26-station-candidate-data-detector.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/ios27-station-candidate-data-detector.xcresult)
 - Pixel 7 API 36 的原版对照包和最新候选都使用数组参数，均通过原生滑动的展开、部分折叠、完全折叠和恢复。两组展开、完全折叠和恢复时的卡片高度一致，WebView 文档、无缓存 GLB 请求和加载完成事件各一次。已收集 `gfxinfo framestats`，两轮为不同滑动过程，不能对比掉帧。已还原模拟器的原 Debug APK 和 Metro 端口。 [Android 验证](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-station-compare.log) · [帧数据](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/android-candidate/framestats.txt)
 - `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,050 项，比语音进度拖动多 2 项。 [整仓检查](/private/tmp/miaoxun-p5-station-header.nmzs8nb9/check-repository-array.log)
-- 真实账号的 3D 手势、连续掉帧和读屏留待全部迁移结束后统一在最终 TestFlight 构建上验收。本组已获用户确认可本地提交，下一组为 `ThreadListScreen` 行左滑。
+- 真实账号的 3D 手势、连续掉帧和读屏留待全部迁移结束后统一在最终 TestFlight 构建上验收。按用户确认完成本地提交 `af8b7a4`，提交前复验仍为 RN Jest 164 套、2,050 项通过。下一组为 `ThreadListScreen` 行左滑。 [提交前整仓检查](/private/tmp/miaoxun-p5-station-commit.oN1OWdgT/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 语音进度拖动
 

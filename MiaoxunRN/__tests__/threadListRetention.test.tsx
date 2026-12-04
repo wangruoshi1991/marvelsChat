@@ -6,9 +6,20 @@ import {
   GestureResponderEvent,
   PanResponder,
   PanResponderGestureState,
-  StyleSheet,
   View,
 } from 'react-native';
+import {
+  GestureStateManager,
+  type PanGesture,
+  PointerType,
+  State,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ChatThread } from '../src/features/session/sessionTypes';
@@ -55,6 +66,14 @@ const gesture = (dx: number, dy: number): PanResponderGestureState => ({
 const openThread = jest.fn();
 const openFloor = jest.fn();
 let tree: Renderer.ReactTestRenderer | undefined;
+const gestureId = 'conversation-swipe-retained-thread';
+const swipeActions = () =>
+  tree!.root
+    .findAllByProps({ testID: 'conversation-swipe-actions-retained-thread' })
+    .find(node => node.props.pointerEvents)!.props.pointerEvents;
+// Jest loads Reanimated's native helper while tsc sees the web stub.
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
 
 function screen(
   active: boolean,
@@ -87,6 +106,7 @@ function screen(
 afterEach(async () => {
   if (tree) await act(async () => tree!.unmount());
   tree = undefined;
+  jest.useRealTimers();
   jest.restoreAllMocks();
   jest.clearAllMocks();
 });
@@ -129,74 +149,100 @@ test('a retained nonzero native scroll position cannot become a false top-edge p
 });
 
 test('a hidden retained row cannot capture a new swipe', async () => {
-  const create = jest.spyOn(PanResponder, 'create');
   await act(async () => {
     tree = Renderer.create(screen(false));
   });
-  const row = create.mock.calls.find(
-    ([config]) =>
-      config.onMoveShouldSetPanResponder &&
-      !config.onMoveShouldSetPanResponderCapture,
-  )![0];
-  row.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
-  expect(
-    row.onMoveShouldSetPanResponder?.(touch(20, 300), gesture(-100, 0)),
-  ).toBe(false);
+  const row = getByGestureTestId(gestureId) as PanGesture;
+  expect(row.config.enabled).toBe(false);
+  const controller = createGestureController(gestureId);
+  await act(async () => {
+    controller.begin({ absoluteX: 120, absoluteY: 300 });
+    controller.activate();
+    controller.update({ absoluteX: 20, absoluteY: 300, numberOfPointers: 1 });
+    controller.end({ absoluteX: 20, absoluteY: 300, velocityX: -1000 });
+  });
+  expect(swipeActions()).toBe('none');
+  expect(openThread).not.toHaveBeenCalled();
 });
 
 test('a swipe interrupted by the second floor cannot reopen a retained row', async () => {
+  jest.useFakeTimers();
   jest
     .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
     .mockResolvedValue(true);
-  const create = jest.spyOn(PanResponder, 'create');
   await act(async () => {
     tree = Renderer.create(screen(true));
   });
-  const row = create.mock.calls.find(
-    ([config]) =>
-      config.onMoveShouldSetPanResponder &&
-      !config.onMoveShouldSetPanResponderCapture,
-  )![0];
+  const controller = createGestureController(gestureId);
+  const position = (
+    absoluteX: number,
+    numberOfPointers = 1,
+    velocityX = 0,
+  ) => ({
+    absoluteX,
+    absoluteY: 300,
+    numberOfPointers,
+    translationX: absoluteX - 120,
+    translationY: 0,
+    velocityX,
+  });
   const startSwipe = (endX: number) => {
-    row.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
-    row.onPanResponderGrant?.(touch(120, 300), gesture(0, 0));
-    row.onPanResponderMove?.(touch(endX, 300), gesture(endX - 120, 0));
+    const row = getByGestureTestId(gestureId) as PanGesture;
+    const { jsEventHandler } = row.detectorCallbacks;
+    if (!jsEventHandler)
+      throw new Error('Conversation gesture handler is unavailable');
+    const activationX = 120 + Math.sign(endX - 120) * 16;
+    let activated = false;
+    jest.spyOn(GestureStateManager, 'activate').mockImplementation(() => {
+      controller.activate(position(activationX));
+      activated = true;
+    });
+    const raw = (eventType: 1 | 2, absoluteX: number) => {
+      const point = { id: 1, x: absoluteX, y: 30, absoluteX, absoluteY: 300 };
+      jsEventHandler({
+        handlerTag: row.handlerTag,
+        numberOfTouches: 1,
+        state: activated ? State.ACTIVE : State.BEGAN,
+        eventType,
+        allTouches: [point],
+        changedTouches: [point],
+        pointerType: PointerType.TOUCH,
+      });
+    };
+    controller.begin(position(120));
+    raw(1, 120);
+    raw(2, activationX);
+    expect(activated).toBe(true);
+    raw(2, endX);
+    controller.update(position(endX));
   };
   const endSwipe = (endX: number) =>
-    row.onPanResponderRelease?.(touch(endX, 300, true), gesture(endX - 120, 0));
-  const swipeActions = () =>
-    tree!.root
-      .findAllByProps({ testID: 'conversation-swipe-actions-retained-thread' })
-      .find(node => node.props.pointerEvents)!.props.pointerEvents;
-  act(() => {
+    controller.end(position(endX, 0, endX < 120 ? -1000 : 1000));
+  const finishFrame = () => act(async () => jest.advanceTimersByTime(17));
+  await act(async () => {
     startSwipe(20);
     endSwipe(20);
   });
+  await finishFrame();
   expect(swipeActions()).toBe('auto');
-  act(() => startSwipe(150));
+  await act(async () => startSwipe(190));
 
   await act(async () => tree!.update(screen(false)));
   await act(async () => tree!.update(screen(true)));
-  act(() => endSwipe(150));
+  await act(async () => endSwipe(190));
+  await finishFrame();
   expect(swipeActions()).toBe('none');
   expect(openThread).not.toHaveBeenCalled();
-  const rowContent = tree!.root.findAllByType(Animated.View).find(node => {
-    const transforms = StyleSheet.flatten(node.props.style)?.transform;
-    return (
-      transforms?.length === 1 &&
-      transforms.some((item: { translateX?: unknown }) => 'translateX' in item)
-    );
-  })!;
-  const transform = StyleSheet.flatten(rowContent.props.style)
-    .transform![0] as {
-    translateX: Animated.Value & { __getValue: () => number };
-  };
-  expect(transform.translateX.__getValue()).toBe(0);
+  const rowContent = tree!.root
+    .findAllByProps({ testID: 'conversation-gesture-retained-thread' })
+    .find(node => node.props.jestAnimatedStyle)!;
+  expect(readAnimatedStyle(rowContent).transform).toEqual([{ translateX: 0 }]);
 
-  act(() => {
+  await act(async () => {
     startSwipe(20);
     endSwipe(20);
   });
+  await finishFrame();
   expect(swipeActions()).toBe('auto');
   expect(openThread).not.toHaveBeenCalled();
 });
