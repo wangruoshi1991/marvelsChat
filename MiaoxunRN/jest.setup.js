@@ -14,14 +14,7 @@ ReactNative.NativeModules.MiaoxunHapticsModule = {
   trigger: jest.fn(),
 };
 
-jest.mock('react-native-gesture-handler', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  return {
-    GestureHandlerRootView: props =>
-      React.createElement(View, { ...props, testID: 'gesture-handler-root' }),
-  };
-});
+require('react-native-gesture-handler/jestSetup');
 
 jest.mock('react-native-screens', () => {
   const React = require('react');

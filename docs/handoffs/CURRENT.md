@@ -4,6 +4,18 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 通话浮钮
+
+- 将 `VoiceCallBar` 的拖动迁到 Gesture Handler 3 和 Reanimated。在 UI 线程识别单指严格超过 6pt 的移动、跟手更新位置，结束时保存归一化坐标。沿用 56pt 尺寸、安全区边界、点按恢复和既有样式。读屏可向四个方向移动。Android 原生弹层内的浮钮使用独立手势根。
+- 浮钮与通话导航定向 Jest 18 项通过，覆盖阈值、多指、取消、位置持久化和无障碍。iOS 26.5、iOS 27.2 组件 XCUITest 以及 Pixel 7 API 36 真实组件手势均通过，验证点击、拖动边界、重挂载、浮钮外控件。Android 额外通过原生 Modal 内拖动与点击。 [iOS 26.5](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/ios26-voicebar.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/ios27-voicebar.xcresult) · [Android](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/android/smoke.log)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,041 项，比 P3e 多 1 项。 [整仓检查](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/check-repository.log)
+- 真机在全部迁移结束后用统一 TestFlight 构建验证，待验包含浮钮手感、读屏与真实通话期间的跨页面操作。本组已获用户确认可本地提交，下一组为 `VoiceSeekTrack`。
+
+#### 2026-12-04 移动端基础架构迁移 P4 键盘复验
+
+- 在本地 P3e 提交 `346d596` 上复核 P4。原清单的 10 个 `KeyboardAvoidingView` 调用已由 `9c47ac3` 全部切到 keyboard-controller，聊天 `useChatKeyboard.ts` 与主线一致。本阶段没有新的键盘源码变更。
+- 6 套定向 Jest 共 214 项通过，覆盖键盘帧、交互收起、输入框和面板高度、分类切换、系统 Send 及历史保位。iOS 26.5、iOS 27.2 和 Pixel 7 API 36 模拟器验证登录表单弹出软键盘、输入框焦点切换及清空。聊天键盘的真机复测延到最终 TestFlight 构建。 [定向 Jest](/private/tmp/miaoxun-p3e-commit.O4Rmxla7/p4-keyboard-jest.log) · [iOS 26.5](/private/tmp/miaoxun-p4-keyboard.w6DhFYlA/ios26-keyboard-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p4-keyboard.w6DhFYlA/ios27-keyboard.xcresult) · [Android](/private/tmp/miaoxun-p3e-commit.O4Rmxla7/android-p4-smoke.log)
+
 #### 2026-12-03 移动端基础架构迁移 P3e 导航收尾
 
 - 基于 `origin/main` 的 `c94ad35` 建立本地分支 `codex/mobile-foundation-migration`。4.0 校验 Desktop 工作区干净、归档分支只有 `2906ffc` 超出本地 `main`、远端无同名分支。确认仓库外 bundle 包含完整历史后，Desktop 切到本地 `main` 的 `e07eef3` 分离检出，删除指定本地归档分支。 [可恢复备份](</Users/gary/Backups/miaoxun/archive-desktop-redesign-20261201.bundle>)
