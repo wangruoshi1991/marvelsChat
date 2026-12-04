@@ -123,6 +123,8 @@ const sessionDefaults = {
   searchHistory: [],
   unreadNoticeCount: 0,
   chatVoiceCalls: { enabled: true, iceServers: [] },
+  chatConversationManagementEnabled: false,
+  hideConversation: jest.fn(async () => undefined),
   setActiveThreadId: jest.fn(),
   markThreadRead: jest.fn(),
   refreshStationContent: jest.fn(async () => emptyStationContent),
@@ -421,6 +423,60 @@ test('the post editor keeps its body while it owns restored call controls', asyn
   await press('voice-call-minimize');
   expect(content().props.composer.body).toBe('通话期间继续编辑');
   expect(mockCallController.end).not.toHaveBeenCalled();
+});
+
+test('incoming and expanded call controls take precedence over an open conversation confirmation', async () => {
+  mockSession.chatConversationManagementEnabled = true;
+  await renderApp();
+  const row = renderer.root
+    .findAllByProps({ testID: `conversation-row-${first.id}` })
+    .find(node => typeof node.props.onLongPress === 'function');
+  expect(row).toBeDefined();
+  await act(async () => row!.props.onLongPress());
+  await press('conversation-menu-hide');
+
+  const activeOverlay = () =>
+    rootOverlay().findByProps({ testID: 'overlay-top-sheet' });
+  const confirmation = () =>
+    rootOverlay().findByProps({ testID: 'conversation-actions-panel' });
+  expect(activeOverlay().props.pointerEvents).toBe('auto');
+  expect(
+    confirmation().findByProps({ testID: 'conversation-actions-title' }),
+  ).toBeDefined();
+
+  const incoming: VoiceCallDisplay = {
+    peerName: 'Another caller',
+    phase: 'incoming',
+    muted: false,
+  };
+  await publish(incoming);
+  expect(sheet().props.display).toBe(incoming);
+  expect(activeOverlay().props.pointerEvents).toBe('none');
+  expect(activeOverlay().props.accessibilityElementsHidden).toBe(true);
+  await press('voice-call-accept');
+  expect(mockCallController.accept).toHaveBeenCalledTimes(1);
+
+  await publish(connected);
+  expect(sheet().props.display).toBe(connected);
+  expect(activeOverlay().props.pointerEvents).toBe('none');
+  await press('voice-call-minimize');
+  expect(sheet().props.display).toBeNull();
+  expect(activeOverlay().props.pointerEvents).toBe('auto');
+  expect(activeOverlay().props.accessibilityElementsHidden).toBe(false);
+  expect(
+    confirmation().findByProps({ testID: 'conversation-actions-title' }).props
+      .children,
+  ).toBe('删除会话');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
+  expect(mockSession.hideConversation).not.toHaveBeenCalled();
+  await press('conversation-confirm-submit');
+  expect(mockSession.hideConversation).toHaveBeenCalledWith(first.id);
+  expect(mockSession.threads).toEqual([first, second]);
+  await act(async () => jest.advanceTimersByTime(450));
+  expect(
+    renderer.root.findAllByProps({ testID: 'conversation-actions-panel' }),
+  ).toHaveLength(0);
+  expect(renderer.root.findByType(VoiceCallBar)).toBeDefined();
 });
 
 test('the handle position belongs to one call and clears before the next call', async () => {

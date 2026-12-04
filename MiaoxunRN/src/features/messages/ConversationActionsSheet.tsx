@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
-  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,8 +11,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { displayText, textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { Palette } from '../../shared/theme';
-import { useReduceMotion } from '../../shared/useReduceMotion';
 import type { ChatThread, Language } from '../session/sessionTypes';
 
 export type ConversationAction = 'pin' | 'unread' | 'mute' | 'hide' | 'clear';
@@ -52,9 +53,11 @@ export function ConversationActionsSheet({
   error,
   language,
   palette,
+  reduceMotion,
   onClose,
   onAction,
   onConfirm,
+  onDismiss,
 }: {
   thread: ChatThread;
   confirmation?: 'hide' | 'clear';
@@ -62,33 +65,49 @@ export function ConversationActionsSheet({
   error: string;
   language: Language;
   palette: Palette;
+  reduceMotion: boolean;
   onClose: () => void;
   onAction: (action: ConversationAction) => void;
   onConfirm: () => void;
+  onDismiss?: () => void;
 }) {
-  const reduceMotion = useReduceMotion();
+  const titleRef = useRef<Text>(null);
   const title = confirmation
     ? conversationActionLabel(thread, confirmation, language)
     : displayText(language, thread.title);
   return (
-    <Modal
-      transparent
-      animationType={reduceMotion ? 'none' : 'fade'}
-      presentationStyle="overFullScreen"
+    <Sheet
+      id="conversation-actions"
+      enterDuration={!reduceMotion && Platform.OS === 'android' ? 200 : 0}
+      // Match Android's short window fade and the measured UIKit cross dissolve.
+      exitDuration={reduceMotion ? 0 : Platform.OS === 'android' ? 200 : 400}
       onRequestClose={onClose}
+      onShow={() => {
+        if (titleRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+      }}
+      onDismiss={onDismiss}
     >
-      <SafeAreaView style={sheet.overlay} edges={['bottom']}>
+      <SafeAreaView
+        style={sheet.overlay}
+        // UIKit's overFullScreen Modal laid this panel out to the window edge.
+        edges={Platform.OS === 'ios' ? [] : ['bottom']}
+      >
         <Pressable
           accessible={false}
+          testID="conversation-actions-backdrop"
           style={StyleSheet.absoluteFill}
           onPress={onClose}
         />
         <View
           accessibilityViewIsModal
+          testID="conversation-actions-panel"
           onAccessibilityEscape={onClose}
           style={[sheet.panel, { backgroundColor: palette.surface }]}
         >
           <Text
+            ref={titleRef}
+            testID="conversation-actions-title"
             accessibilityRole="header"
             style={[sheet.title, { color: palette.text }]}
           >
@@ -143,7 +162,7 @@ export function ConversationActionsSheet({
           )}
         </View>
       </SafeAreaView>
-    </Modal>
+    </Sheet>
   );
 }
 

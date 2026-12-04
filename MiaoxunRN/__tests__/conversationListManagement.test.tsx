@@ -23,10 +23,16 @@ import {
 } from '../__fixtures__/secondFloorDrag';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 
 jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaProvider: require('react-native').View,
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('../src/shared/useReduceMotion', () => ({
@@ -68,31 +74,36 @@ function screen(
   palette = palettes.light,
 ) {
   return (
-    <ThreadListScreen
-      active={active}
-      token="test-session"
-      palette={palette}
-      language="zh"
-      threads={threads}
-      agents={[]}
-      notices={[]}
-      unreadNoticeCount={0}
-      selectedMessageTab="chat"
-      renderUserAvatar={() => <View />}
-      onOpenThread={open}
-      onOpenUnreadMention={mentionEnabled ? openUnreadMention : undefined}
-      onOpenGroupAnnouncement={
-        announcementEnabled ? openGroupAnnouncement : undefined
-      }
-      onManageConversation={manage}
-      onOpenMessageActions={jest.fn()}
-      onOpenSearch={jest.fn()}
-      onSelectMessageTab={jest.fn()}
-      onMarkNotificationRead={jest.fn()}
-      onAcceptFriendRequest={jest.fn()}
-      onRejectFriendRequest={jest.fn()}
-      onOpenSecondFloor={openFloor}
-    />
+    <OverlayProvider>
+      <OverlayContent>
+        <ThreadListScreen
+          active={active}
+          token="test-session"
+          palette={palette}
+          language="zh"
+          threads={threads}
+          agents={[]}
+          notices={[]}
+          unreadNoticeCount={0}
+          selectedMessageTab="chat"
+          renderUserAvatar={() => <View />}
+          onOpenThread={open}
+          onOpenUnreadMention={mentionEnabled ? openUnreadMention : undefined}
+          onOpenGroupAnnouncement={
+            announcementEnabled ? openGroupAnnouncement : undefined
+          }
+          onManageConversation={manage}
+          onOpenMessageActions={jest.fn()}
+          onOpenSearch={jest.fn()}
+          onSelectMessageTab={jest.fn()}
+          onMarkNotificationRead={jest.fn()}
+          onAcceptFriendRequest={jest.fn()}
+          onRejectFriendRequest={jest.fn()}
+          onOpenSecondFloor={openFloor}
+        />
+      </OverlayContent>
+      <OverlayHost />
+    </OverlayProvider>
   );
 }
 const button = (id: string) =>
@@ -194,6 +205,31 @@ const swipe = (id: string, dx = -85, dy = 2, vx = -1000) =>
     row.end(startX + dx, dy, 0);
   });
 const press = (id: string) => act(async () => button(id)!.props.onPress());
+const longPressConversation = () =>
+  act(async () => button('conversation-row-first')!.props.onLongPress());
+const conversationPanel = () =>
+  renderer.root.findByProps({ testID: 'conversation-actions-panel' });
+function androidBack() {
+  jest.replaceProperty(ReactNative.Platform, 'OS', 'android');
+  const listen = jest.spyOn(ReactNative.BackHandler, 'addEventListener');
+  return (handled = true) =>
+    act(async () => {
+      const callback = listen.mock.lastCall?.[1];
+      expect(callback).toBeDefined();
+      expect(callback!({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(
+        handled,
+      );
+    });
+}
+function deferManagementFailure() {
+  let reject!: (reason: Error) => void;
+  manage.mockReturnValueOnce(
+    new Promise<undefined>((_resolve, fail) => {
+      reject = fail;
+    }),
+  );
+  return () => act(async () => reject(new Error()));
+}
 const advanceFrame = () => act(async () => jest.advanceTimersByTime(17));
 const actionVisibility = (id: string) =>
   container(`conversation-swipe-actions-${id}`)!.props.pointerEvents;
@@ -593,6 +629,118 @@ test('shows a manual unread dot and never invokes hide or clear when confirmatio
     renderer.update(screen([{ ...first, hidden: true }, second])),
   );
   expect(button('conversation-row-first')).toBeUndefined();
+});
+
+test('Android Back leaves confirmation for the menu, then closes the root sheet', async () => {
+  const back = androidBack();
+  await longPressConversation();
+  expect(
+    renderer.root
+      .findByProps({ testID: 'app-overlay-host' })
+      .findByProps({ testID: 'conversation-actions-panel' }),
+  ).toBe(conversationPanel());
+  expect(
+    renderer.root.findByType(OverlayContent).findAllByType(View)[0].props,
+  ).toMatchObject({
+    accessibilityElementsHidden: true,
+    importantForAccessibility: 'no-hide-descendants',
+  });
+
+  await press('conversation-menu-hide');
+  await back();
+  expect(hasId('conversation-menu-hide')).toBe(true);
+  expect(hasId('conversation-confirm-submit')).toBe(false);
+  await back();
+  expect(hasId('conversation-actions-panel')).toBe(false);
+  expect(
+    renderer.root.findByType(OverlayContent).findAllByType(View)[0].props,
+  ).toMatchObject({
+    accessibilityElementsHidden: false,
+    importantForAccessibility: 'auto',
+  });
+  await back(false);
+  expect(manage).not.toHaveBeenCalled();
+  expect(open).not.toHaveBeenCalled();
+});
+
+test('a busy confirmation consumes Back and denies other closes or duplicate submits until the action can be retried', async () => {
+  const back = androidBack();
+  const rejectManagement = deferManagementFailure();
+  await longPressConversation();
+  await press('conversation-menu-clear');
+  const submit = button('conversation-confirm-submit')!.props.onPress;
+  await act(async () => {
+    submit();
+    submit();
+  });
+  expect(manage).toHaveBeenCalledTimes(1);
+  expect(button('conversation-confirm-submit')!.props.disabled).toBe(true);
+  expect(button('conversation-confirm-cancel')!.props.disabled).toBe(true);
+
+  await back();
+  await press('conversation-actions-backdrop');
+  await act(async () => conversationPanel().props.onAccessibilityEscape());
+  expect(hasId('conversation-confirm-submit')).toBe(true);
+  expect(manage).toHaveBeenCalledTimes(1);
+  await rejectManagement();
+  expect(
+    conversationPanel()
+      .findAllByType(Text)
+      .find(node => node.props.accessibilityRole === 'alert')?.props.children,
+  ).toBe('会话操作失败，请重试。');
+  expect(button('conversation-confirm-submit')!.props.disabled).toBe(false);
+
+  await press('conversation-confirm-submit');
+  expect(manage).toHaveBeenCalledTimes(2);
+  expect(manage).toHaveBeenLastCalledWith(first, 'clear');
+  expect(hasId('conversation-actions-panel')).toBe(false);
+});
+
+test('deactivating the list removes its sheet and an older request cannot reopen it', async () => {
+  const back = androidBack();
+  const rejectManagement = deferManagementFailure();
+  await longPressConversation();
+  await press('conversation-menu-hide');
+  await press('conversation-confirm-submit');
+  expect(hasId('conversation-confirm-submit')).toBe(true);
+
+  await act(async () => renderer.update(screen([first, second], false)));
+  expect(hasId('conversation-actions-panel')).toBe(false);
+  await back(false);
+  await act(async () => renderer.update(screen()));
+  await rejectManagement();
+  expect(hasId('conversation-actions-panel')).toBe(false);
+  expect(manage).toHaveBeenCalledTimes(1);
+  await longPressConversation();
+  expect(hasId('conversation-menu-hide')).toBe(true);
+});
+
+test('the sheet focuses its title and restores focus to the opening row on escape', async () => {
+  const focusedIds: string[] = [];
+  jest
+    .spyOn(ReactNative.AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation((target, event) => {
+      expect(event).toBe('focus');
+      focusedIds.push(
+        (target as unknown as { props: { testID: string } }).props.testID,
+      );
+    });
+  await act(async () =>
+    button('conversation-row-first')!.props.onAccessibilityAction({
+      nativeEvent: { actionName: 'manage' },
+    }),
+  );
+  await advanceFrame();
+  expect(focusedIds.at(-1)).toBe('conversation-actions-title');
+  expect(conversationPanel().props.accessibilityViewIsModal).toBe(true);
+  await press('conversation-menu-hide');
+  await act(async () => conversationPanel().props.onAccessibilityEscape());
+  expect(focusedIds).not.toContain('conversation-row-first');
+  await act(async () => conversationPanel().props.onAccessibilityEscape());
+  await advanceFrame();
+  expect(focusedIds.at(-1)).toBe('conversation-row-first');
+  expect(hasId('conversation-actions-panel')).toBe(false);
+  expect(manage).not.toHaveBeenCalled();
 });
 
 test('releases the second-floor gesture when a revealed row is hidden by another device', async () => {

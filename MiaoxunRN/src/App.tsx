@@ -84,7 +84,12 @@ import type { ComicPublishDraft } from './models/chatContentPreview';
 import { StationTab } from './features/station/stationTypes';
 import { AvatarConfigDTO } from './models/api';
 import { appErrorText, textFor } from './shared/i18n';
-import { OverlayHost, Toast } from './shared/overlay/OverlayHost';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Toast,
+} from './shared/overlay/OverlayHost';
 import { styles } from './shared/styles';
 import { useReduceMotion } from './shared/useReduceMotion';
 import { palettes } from './shared/theme';
@@ -3208,129 +3213,148 @@ function RootScreen(): React.JSX.Element {
                 }
               />
             ) : null}
-            <NavigationContainer
-              ref={navigationRef}
-              onReady={() => setStackState(navigationRef.getRootState())}
-              onStateChange={setStackState}
+            <OverlayProvider
+              scope={assistRouteKey}
+              suspendSheets={launchOverlayVisible || callExpanded}
             >
-              <Stack.Navigator
-                screenOptions={{
-                  headerShown: false,
-                  animation: 'slide_from_right',
-                  statusBarStyle: rootStatusBarStyle,
-                }}
-              >
-                <Stack.Screen
-                  name="Root"
-                  component={RootNavScreen}
-                  options={{ freezeOnBlur: false }}
-                />
-                {/* ChatScreen's edge gesture runs its draft and media guards. */}
-                <Stack.Screen
-                  name="Chat"
-                  component={ChatNavScreen}
-                  options={{
-                    gestureEnabled: false,
-                    statusBarStyle: chatStatusBarStyle,
-                  }}
-                />
-                <Stack.Screen
-                  name="Butler"
-                  component={ChatNavScreen}
-                  options={{
-                    gestureEnabled: false,
-                    statusBarStyle: chatStatusBarStyle,
-                  }}
-                />
-                <Stack.Screen
-                  name="Settings"
-                  component={SettingsNavScreen}
-                  options={{ presentation: 'formSheet', gestureEnabled: true }}
-                />
-                <Stack.Screen
-                  name="DeleteAccount"
-                  component={DeleteAccountNavScreen}
-                  options={{ presentation: 'formSheet', gestureEnabled: false }}
-                />
-                <Stack.Screen
-                  name="StationLocation"
-                  component={StationLocationNavScreen}
-                  options={{ presentation: 'formSheet', gestureEnabled: true }}
-                />
-                <Stack.Screen
-                  name="StationProfileEdit"
-                  component={StationProfileEditNavScreen}
-                  options={{ presentation: 'formSheet', gestureEnabled: false }}
-                />
-                <Stack.Screen
-                  name="QRCode"
-                  component={QRCodeNavScreen}
-                  options={{
-                    presentation: 'transparentModal',
-                    animation: 'slide_from_bottom',
-                  }}
-                />
-                <Stack.Screen
-                  name="CreateGroup"
-                  component={CreateGroupNavScreen}
-                  options={{ presentation: 'fullScreenModal' }}
-                />
-                <Stack.Screen
-                  name="Search"
-                  component={SearchNavScreen}
-                  options={{
-                    presentation: 'fullScreenModal',
-                    animation: fadeAnimation,
-                    gestureEnabled: false,
-                  }}
-                />
-                <Stack.Screen
-                  name="GroupJoin"
-                  component={GroupJoinNavScreen}
-                  options={{
-                    presentation: 'fullScreenModal',
-                    animation: fadeAnimation,
-                    gestureEnabled: false,
-                  }}
-                />
-                <Stack.Screen
-                  name="MessageActions"
-                  component={MessageActionsNavScreen}
-                  options={{
-                    presentation: 'transparentModal',
-                    animation: fadeAnimation,
-                    gestureEnabled: false,
-                  }}
-                />
-                <Stack.Screen
-                  name="Scan"
-                  component={ScanNavScreen}
-                  options={{
-                    presentation: 'transparentModal',
-                    animation: 'none',
-                    gestureEnabled: false,
-                  }}
-                  listeners={{
-                    transitionEnd: ({ data }) => {
-                      if (!data.closing) startPendingScan('Scan');
-                    },
-                  }}
-                />
-                <Stack.Screen
-                  name="PublicProfile"
-                  component={PublicProfileNavScreen}
-                  options={{
-                    presentation: 'transparentModal',
-                    animation: 'none',
-                    gestureEnabled: false,
-                    statusBarStyle: isChatRoute
-                      ? chatStatusBarStyle
-                      : rootStatusBarStyle,
-                  }}
-                />
-              </Stack.Navigator>
-            </NavigationContainer>
-            <OverlayHost>{toastInDialog ? null : toast}</OverlayHost>
+              <OverlayContent>
+                <NavigationContainer
+                  ref={navigationRef}
+                  onReady={() => setStackState(navigationRef.getRootState())}
+                  onStateChange={setStackState}
+                >
+                  <Stack.Navigator
+                    screenOptions={{
+                      headerShown: false,
+                      animation: 'slide_from_right',
+                      statusBarStyle: rootStatusBarStyle,
+                    }}
+                  >
+                    <Stack.Screen
+                      name="Root"
+                      component={RootNavScreen}
+                      options={{ freezeOnBlur: false }}
+                    />
+                    {/* ChatScreen's edge gesture runs its draft and media guards. */}
+                    <Stack.Screen
+                      name="Chat"
+                      component={ChatNavScreen}
+                      options={{
+                        gestureEnabled: false,
+                        statusBarStyle: chatStatusBarStyle,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="Butler"
+                      component={ChatNavScreen}
+                      options={{
+                        gestureEnabled: false,
+                        statusBarStyle: chatStatusBarStyle,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="Settings"
+                      component={SettingsNavScreen}
+                      options={{
+                        presentation: 'formSheet',
+                        gestureEnabled: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="DeleteAccount"
+                      component={DeleteAccountNavScreen}
+                      options={{
+                        presentation: 'formSheet',
+                        gestureEnabled: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="StationLocation"
+                      component={StationLocationNavScreen}
+                      options={{
+                        presentation: 'formSheet',
+                        gestureEnabled: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="StationProfileEdit"
+                      component={StationProfileEditNavScreen}
+                      options={{
+                        presentation: 'formSheet',
+                        gestureEnabled: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="QRCode"
+                      component={QRCodeNavScreen}
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'slide_from_bottom',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="CreateGroup"
+                      component={CreateGroupNavScreen}
+                      options={{ presentation: 'fullScreenModal' }}
+                    />
+                    <Stack.Screen
+                      name="Search"
+                      component={SearchNavScreen}
+                      options={{
+                        presentation: 'fullScreenModal',
+                        animation: fadeAnimation,
+                        gestureEnabled: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="GroupJoin"
+                      component={GroupJoinNavScreen}
+                      options={{
+                        presentation: 'fullScreenModal',
+                        animation: fadeAnimation,
+                        gestureEnabled: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="MessageActions"
+                      component={MessageActionsNavScreen}
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: fadeAnimation,
+                        gestureEnabled: false,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="Scan"
+                      component={ScanNavScreen}
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        gestureEnabled: false,
+                      }}
+                      listeners={{
+                        transitionEnd: ({ data }) => {
+                          if (!data.closing) startPendingScan('Scan');
+                        },
+                      }}
+                    />
+                    <Stack.Screen
+                      name="PublicProfile"
+                      component={PublicProfileNavScreen}
+                      options={{
+                        presentation: 'transparentModal',
+                        animation: 'none',
+                        gestureEnabled: false,
+                        statusBarStyle: isChatRoute
+                          ? chatStatusBarStyle
+                          : rootStatusBarStyle,
+                      }}
+                    />
+                  </Stack.Navigator>
+                </NavigationContainer>
+              </OverlayContent>
+              <OverlayHost>{toastInDialog ? null : toast}</OverlayHost>
+            </OverlayProvider>
           </KeyboardProvider>
         </GestureHandlerRootView>
       </RouteElementsProvider>

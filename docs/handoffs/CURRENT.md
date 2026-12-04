@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 会话操作面板
+
+- 会话操作菜单迁到根宿主的 `Sheet`。会话列表仍持有菜单、确认和请求状态。取消、点遮罩、无障碍退出或 Android 返回，都沿用先退回菜单再关闭的顺序。提交期间拒绝关闭和重复提交，失败后保留原确认页供重试。关闭后焦点回到仍可用的原会话行。切页或换号会丢弃旧面板和回调。展开通话时暂停显示会话面板，收起通话后恢复原状态。
+- iOS 26.5 和 27.2 的最终候选各通过 3 项 XCUITest。首轮发现根宿主多加了 34pt 的底部安全区，修正后面板标题和按钮坐标与旧版一致，10 组截图对照无像素差异。普通模式淡出约 400ms，与旧版约 392ms 接近，淡出中段遮罩更快变浅。减弱动态效果下直显和直退。 [iOS 26.5](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/ios26-conversation-sheet-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/ios27-conversation-sheet-candidate-final.xcresult) · [截图比对](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/final-visual-compare.txt)
+- Pixel 7 API 36 的原版与候选均通过打开、关闭、硬件返回、忙碌拦截和单次提交。候选静态坐标一致，沿用原生系统短动画的 200ms 和加速曲线，普通模式只淡入、淡出各一次。原版在系统偏好加载后会重建窗口。原 APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/android-final-qa.log) · [坐标和录屏](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/android-panel-final-compare.log)
+- 定向 Jest 5 套、153 项通过。新增 5 项覆盖 Android 返回、忙碌关闭与重试、切页时清理旧请求、标题和原行焦点，以及通话和确认页的优先级。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,085 项，比上一组多 5 项。 [定向 Jest](/private/tmp/miaoxun-p6-conversation-jest.5ZLHzZ6f/targeted-jest.log) · [整仓检查](/private/tmp/miaoxun-p6-conversation-sheet.rhmUKs7R/check-repository-conversation-sheet.log)
+- 模拟器使用真实面板、离线测试数据。VoiceOver、TalkBack、真实账号和真实通话留到统一真机验收。本组按用户确认完成本地提交。下一组为聊天内的相册与照片选择面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-conversation-commit.EsGm03dD/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 根提示层
 
 - `OverlayHost` 挂在导航容器的同级。iOS 用 `FullWindowOverlay`，设置为非模态无障碍容器。现有短提示通过 `Toast` 渲染，沿用样式、文案和 1,600ms 时限。提示不会拦截点击，表单页的提示以应用窗口为定位基准。Android 任务和发帖原生 Dialog 使用独立窗口，提示仍在当前 Dialog 内显示一次。

@@ -7,6 +7,7 @@ import React, {
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
   BackHandler,
   Platform,
   Pressable,
@@ -156,10 +157,17 @@ function ThreadSwipeRow({
   onOpenUnreadMention?: (thread: ChatThread) => void;
   onOpenGroupAnnouncement?: (thread: ChatThread) => void;
   onReveal: (id: string | null) => void;
-  onMenu: (id: string) => void;
+  onMenu: (id: string, restoreFocus: () => void) => void;
   onAction: (thread: ChatThread, action: ConversationAction) => void;
   uiPreferences?: UIPreferences;
 }) {
+  const row = useRef<View>(null);
+  const openMenu = () => {
+    onMenu(thread.id, () => {
+      if (row.current)
+        AccessibilityInfo.sendAccessibilityEvent(row.current, 'focus');
+    });
+  };
   const v6Theme = isV6Palette(palette);
   const xunTheme = isXunPalette(palette);
   const badgeText = v6Theme ? '#092f32' : palette.surface;
@@ -474,7 +482,7 @@ function ThreadSwipeRow({
                 }
                 style={[s.swipeAction, { borderColor: palette.border }]}
                 onPress={() => {
-                  if (action === 'more') onMenu(thread.id);
+                  if (action === 'more') openMenu();
                   else onAction(thread, action);
                 }}
               >
@@ -493,6 +501,7 @@ function ThreadSwipeRow({
           style={rowSwipeStyle}
         >
           <Pressable
+            ref={row}
             testID={`conversation-row-${thread.id}`}
             accessibilityRole="button"
             accessibilityLabel={displayText(language, thread.title)}
@@ -536,14 +545,14 @@ function ThreadSwipeRow({
             onAccessibilityAction={event => {
               if (!active) return;
               if (managed && event.nativeEvent.actionName === 'manage')
-                onMenu(thread.id);
+                openMenu();
               if (event.nativeEvent.actionName === 'unread-mention')
                 openMention();
               if (event.nativeEvent.actionName === 'group-announcement')
                 openAnnouncement();
             }}
             disabled={!active}
-            onLongPress={managed ? () => onMenu(thread.id) : undefined}
+            onLongPress={managed ? openMenu : undefined}
             onPress={() => {
               if (!active) return;
               if (revealed) onReveal(null);
@@ -895,6 +904,7 @@ export function ThreadListScreen({
   const [confirmation, setConfirmation] = useState<'hide' | 'clear'>();
   const [actionError, setActionError] = useState('');
   const [busyThread, setBusyThread] = useState<string>();
+  const menuFocus = useRef<(() => void) | null>(null);
   const running = useRef<object | null>(null);
   const scope = useMemo(
     () => ({ token, active, selectedMessageTab }),
@@ -918,8 +928,11 @@ export function ThreadListScreen({
     if (confirmation) setConfirmation(undefined);
     else setMenuId(undefined);
   };
-  const openMenu = (id: string) => {
+  const openMenu = (id: string, restoreFocus: () => void) => {
     if (!active || !isCurrent() || running.current) return;
+    menuFocus.current = () => {
+      if (isCurrent()) restoreFocus();
+    };
     setRevealedThread(null);
     setConfirmation(undefined);
     setActionError('');
@@ -963,6 +976,7 @@ export function ThreadListScreen({
     setBusyThread(undefined);
     setActionError('');
     running.current = null;
+    menuFocus.current = null;
   }, [scope]);
   const revealedThreadVisible = visibleThreads.some(
     thread => thread.id === revealedThread,
@@ -1572,7 +1586,9 @@ export function ThreadListScreen({
           error={actionError}
           language={language}
           palette={colors}
+          reduceMotion={reduceMotion}
           onClose={closeMenu}
+          onDismiss={menuFocus.current ?? undefined}
           onAction={action => {
             if (action === 'hide' || action === 'clear') {
               setActionError('');
