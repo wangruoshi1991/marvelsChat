@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 启动动画
+
+- `LaunchAnimation` 的三行文字与遮罩由 Reanimated 驱动。文字仍在 100／410／720ms 开始，每行淡入 440ms、上移 6pt，相邻淡入重叠 130ms。开场 1,800ms 和账号恢复都结束后，遮罩才淡出 240ms。系统偏好未读到时保持原等待状态，减弱动态效果时文字直显。恢复状态在淡出中重新开始会暂停淡出，恢复结束后从当前透明度继续。卸载会取消淡出和待执行的关闭回调。
+- iOS 26.5 和 27.2 的原版与候选各通过 3 项 XCUITest。逐帧确认相邻淡入重叠、慢恢复期间保留同步提示、恢复后只关闭一次，以及中文减动直显。两台模拟器的稳定标题和同步区域与原版逐像素一致。 [iOS 26.5](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/ios26-launch-animation-candidate-visual.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/ios27-launch-animation-candidate-visual.xcresult) · [截图对照](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/visual-crop-compare.txt)
+- Pixel 7 API 36 原版与候选均验证慢恢复、等待系统偏好和减动早恢复。候选录屏确认英文相邻两组都有淡入重叠、中文三行同帧直显，三种场景的关闭回调各一次，稳定文字纵向像素边界与原版一致。已恢复原 APK 和端口转发。 [Android 逐帧结果](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/android-launch-summary.log) · [录屏和回调验证](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/android-launch-compare.log)
+- 启动组件与 App 导航定向 Jest 共 40 项通过，包含实际透明度重叠、淡出暂停续接和卸载取消。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,079 项，比上一组多 2 项。 [整仓检查](/private/tmp/miaoxun-p5-launch-animation.y23cFUAY/check-repository-launch-final.log)
+- 模拟器使用真实启动组件、Debug 外壳和模拟恢复状态及系统偏好。真实账号冷启动、系统减动开关、读屏和掉帧留到真机统一验收。聊天边缘返回仍依赖 `useStablePanResponder`。本组按用户确认完成本地提交，下一阶段为 P6 遮罩层、面板与确认框。 [提交前整仓检查](/private/tmp/miaoxun-p5-launch-commit.hxUFtsCw/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 二楼进出
 
 - 讯页会话列表、二楼预览和正式二楼共用一份 Reanimated 进度。进入手势在 UI 线程核对起手和松手时的列表顶部，退出手势同样检查内容页的起手和松手滚动位置。保留当前的最短距离 168pt／128pt／160pt、原有方向和时长配置、减弱动态效果、触感与无障碍入口。退出时保留底下的讯页列表和当前位置。文件正文保持独立滚动。
