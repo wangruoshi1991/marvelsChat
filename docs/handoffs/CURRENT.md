@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 二楼进出
+
+- 讯页会话列表、二楼预览和正式二楼共用一份 Reanimated 进度。进入手势在 UI 线程核对起手和松手时的列表顶部，退出手势同样检查内容页的起手和松手滚动位置。保留当前的最短距离 168pt／128pt／160pt、原有方向和时长配置、减弱动态效果、触感与无障碍入口。退出时保留底下的讯页列表和当前位置。文件正文保持独立滚动。
+- Android 最初复测发现信息页随手指上移时，原生滚动仍会计算相对页面的位移，把内容短暂拉离底边。底边上滑满足起手条件时，现在先由返回手势接管，其他方向和位置继续原生滚动。已移除 `SecondFloorTouchSurface.kt`、`SecondFloorTouchPackage.kt` 和对应的 JS 回调。旧激活周期的事件无法改动当前滚动位置或取消当前手势。 [修正前复现](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-focus-uninstrumented.log)
+- iOS 26.5 和 27.2 均用最终源码通过 6 项 XCUITest。覆盖顶部进入、短拉和斜拉回位、从列表中途滑回顶部、固定返回区、信息页底边退出，以及通过按钮返回后保留会话列表位置。两台原版对照在 100pt 短拉后仍留有预览，最终候选的首行回到 y=205。 [iOS 26.5](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios26-second-floor-candidate-verified-current.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios27-second-floor-candidate-verified-current.xcresult) · [原版对照](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios26-second-floor-baseline-geometry.log)
+- Pixel 7 API 36 重编 Debug APK 后通过 17 个原生检查点。包括从会话行下拉、短拉回位、回到列表顶端后仍留在讯页、固定返回区、信息页先读到底再另起一指退出，以及第二指从其他区域落下时取消。额外复测通过底边短滑后向回滚动，再次到底后只在下一次长滑退出。已恢复原 APK 和端口转发。 [APK 构建](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-build-removed-touch-surface.log) · [Android 验证](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-competing-smoke.log) · [滚动复测](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-competing-recheck.log) · [帧统计](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-candidate-competing/framestats.txt)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,077 项，测试数与上一组相同。定向二楼和会话行回归共 145 项通过，通话相关 Jest 6 套、45 项通过。 [整仓检查](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/check-repository-second-floor-final.log) · [二楼 Jest](/private/tmp/miaoxun-second-floor-jest.PctabtvE/final.log) · [通话 Jest](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/jest-voice-call-regression.log)
+- 模拟器用 Debug 外壳、生产模式 JS bundle 和合成会话、通知验证手势与滚动。真机手感、读屏、Animation Hitches，以及 Android 原生包变更后的真实通话全链路，按用户安排留到统一设备验收。本组按用户确认完成本地提交。下一组为 `LaunchAnimation`。 [提交前整仓检查](/private/tmp/miaoxun-p5-second-floor-commit.ZdzEEiAz/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 语音快捷菜单
 
 - `VoiceShortcutDock` 用同一个 Gesture Handler 3 手势处理长按、滑选和松手。妙页保留 400ms／24pt，讯页保留 480ms／14pt。选区、高亮和松手命中在 UI 线程计算，触感和原有录音／权限／提交回调通过 `scheduleOnRN` 调用。保持选区中心、进入和离开容差及短点只收起的行为。
@@ -12,7 +21,7 @@
 - iOS 26.5 与 27.2 各通过 8 项 XCUITest，另各通过 1 项触框边缘复测。含早到转写在松手前保持待确认、双指取消、三向快捷入口、权限准备，以及从按钮外起手拦截和按钮内偏心起手。验证使用真实触点和合成语音／触感回调。 [iOS 26.5](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios26-voice-shortcut-candidate-scope.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios27-voice-shortcut-candidate-scope.xcresult) · [触框边缘](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/ios27-voice-shortcut-candidate-geometry.xcresult)
 - Pixel 7 API 36 最终候选通过 23 个原生检查点，包含同一菜单连续长按、重新挂载后的长按、三向滑选和第二指在按钮外落下后的取消。早期复测遇到系统 Search 无响应弹窗，关闭弹窗后的事件追踪和无插桩复跑均通过。原 APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-voice-shortcut-verified.log) · [滑选画面](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-final/06-butler-held.png) · [帧统计](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/android-final/framestats.txt)
 - 语音快捷菜单 Jest 73 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,077 项，比上一组多 3 项，包含工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-voice-shortcut.q2LF8wsY/check-repository-voice-final.log)
-- 按用户确认本地提交。下一组为二楼的下拉进入与上滑退出。 [提交前整仓检查](/private/tmp/miaoxun-p5-voice-shortcut-commit.WOMfhm0B/check-repository.log)
+- 按用户确认完成本地提交 `cc36e20`。下一组为二楼的下拉进入与上滑退出。 [提交前整仓检查](/private/tmp/miaoxun-p5-voice-shortcut-commit.WOMfhm0B/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 妙卡横滑
 

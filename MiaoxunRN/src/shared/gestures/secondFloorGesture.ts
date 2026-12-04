@@ -16,6 +16,7 @@ export function isDirectedDrag(
   dy: number,
   distance: number,
 ) {
+  'worklet';
   const horizontal = direction === 'left' || direction === 'right';
   const along = horizontal ? dx : dy;
   const across = horizontal ? dy : dx;

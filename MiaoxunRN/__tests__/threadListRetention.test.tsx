@@ -1,13 +1,5 @@
 import React from 'react';
-import {
-  AccessibilityInfo,
-  Animated,
-  FlatList,
-  GestureResponderEvent,
-  PanResponder,
-  PanResponderGestureState,
-  View,
-} from 'react-native';
+import { AccessibilityInfo, FlatList, View } from 'react-native';
 import {
   GestureStateManager,
   type PanGesture,
@@ -18,13 +10,26 @@ import {
   createGestureController,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
-import { getAnimatedStyle } from 'react-native-reanimated';
+import { getAnimatedStyle, withTiming } from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
+import {
+  floorGestureIds,
+  secondFloorGestureHarness,
+} from '../__fixtures__/secondFloorDrag';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ChatThread } from '../src/features/session/sessionTypes';
 import { palettes } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
+
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    withTiming: jest.fn(reanimated.withTiming),
+  };
+});
 
 jest.mock('../src/features/assist/AIAssistProvider', () => ({
   useAIAssist: () => ({ isActive: false }),
@@ -41,28 +46,6 @@ const thread: ChatThread = {
   lastContent: '已有消息',
   messages: [],
 };
-const touch = (pageX: number, pageY: number, release = false) => {
-  const point = { identifier: 0, pageX, pageY };
-  return {
-    nativeEvent: {
-      touches: release ? [] : [point],
-      changedTouches: release ? [point] : [],
-    },
-  } as unknown as GestureResponderEvent;
-};
-const gesture = (dx: number, dy: number): PanResponderGestureState => ({
-  stateID: 1,
-  moveX: dx,
-  moveY: dy,
-  x0: 0,
-  y0: 0,
-  dx,
-  dy,
-  vx: 0,
-  vy: 0,
-  numberActiveTouches: 1,
-  _accountsForMovesUpTo: 0,
-});
 const openThread = jest.fn();
 const openFloor = jest.fn();
 let tree: Renderer.ReactTestRenderer | undefined;
@@ -108,6 +91,11 @@ afterEach(async () => {
   tree = undefined;
   jest.useRealTimers();
   jest.restoreAllMocks();
+  jest
+    .mocked(withTiming)
+    .mockImplementation(
+      jest.requireActual('react-native-reanimated').withTiming,
+    );
   jest.clearAllMocks();
 });
 
@@ -123,29 +111,31 @@ test('hiding the conversation under a floor retains the native list instance', a
 });
 
 test('a retained nonzero native scroll position cannot become a false top-edge pull', async () => {
-  const create = jest.spyOn(PanResponder, 'create');
   await act(async () => {
     tree = Renderer.create(screen(true));
   });
-  tree!.root.findByType(FlatList).props.onScroll({
-    nativeEvent: { contentOffset: { y: 240 } },
-  });
+  const scroll = (y: number) =>
+    tree!.root.findByType(FlatList).props.onScroll({
+      nativeEvent: { contentOffset: { y } },
+    });
+  await act(async () => scroll(240));
   await act(async () => tree!.update(screen(false)));
   await act(async () => tree!.update(screen(true)));
-  const pull = create.mock.calls.find(
-    ([config]) => config.onMoveShouldSetPanResponderCapture,
-  )![0];
-  pull.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
-  expect(
-    pull.onMoveShouldSetPanResponderCapture?.(touch(120, 400), gesture(0, 100)),
-  ).toBe(false);
-  tree!.root.findByType(FlatList).props.onScroll({
-    nativeEvent: { contentOffset: { y: 0 } },
+  const harness = secondFloorGestureHarness();
+  const notAtTop = harness.prepare(floorGestureIds.entry, 120, 300);
+  await act(async () => {
+    notAtTop.begin();
+    notAtTop.move(120, 400);
+    notAtTop.release(120, 400);
   });
-  pull.onStartShouldSetPanResponderCapture?.(touch(120, 300), gesture(0, 0));
-  expect(
-    pull.onMoveShouldSetPanResponderCapture?.(touch(120, 400), gesture(0, 100)),
-  ).toBe(true);
+  expect(notAtTop.wasActivated()).toBe(false);
+  const fromTop = harness.prepare(floorGestureIds.entry, 120, 300);
+  await act(async () => {
+    scroll(0);
+    fromTop.begin();
+    fromTop.move(120, 400);
+  });
+  expect(fromTop.wasActivated()).toBe(true);
 });
 
 test('a hidden retained row cannot capture a new swipe', async () => {
@@ -250,76 +240,68 @@ test('a swipe interrupted by the second floor cannot reopen a retained row', asy
 test.each(['inactive', 'restored', 'unmounted'] as const)(
   'a late second-floor entrance completion after the list is %s cannot open a later route',
   async state => {
+    jest.useFakeTimers();
     jest
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
       .mockResolvedValue(false);
-    const create = jest.spyOn(PanResponder, 'create');
-    const completions: Array<(result: { finished: boolean }) => void> = [];
-    jest.spyOn(Animated, 'timing').mockImplementation(() => ({
-      start: callback => {
-        if (callback) completions.push(callback);
-      },
-      stop: jest.fn(),
-      reset: jest.fn(),
-    }));
+    const completions: Array<(finished: boolean) => void> = [];
+    const realTiming = jest.requireActual('react-native-reanimated')
+      .withTiming as typeof withTiming;
+    jest.mocked(withTiming).mockImplementation((target, config, callback) => {
+      if (target === 1 && callback) {
+        completions.push(callback);
+        return target;
+      }
+      return realTiming(target, config, callback);
+    });
     const mount = async () => {
       await act(async () => {
         tree = Renderer.create(screen(true));
       });
-      return create.mock.calls.find(
-        ([config]) => config.onMoveShouldSetPanResponderCapture,
-      )![0];
     };
-    const pull = await mount();
-    const startPull = (responder: typeof pull) => {
-      act(() => {
-        responder.onStartShouldSetPanResponderCapture?.(
-          touch(120, 300),
-          gesture(0, 0),
-        );
-        expect(
-          responder.onMoveShouldSetPanResponderCapture?.(
-            touch(120, 320),
-            gesture(0, 20),
-          ),
-        ).toBe(true);
-        responder.onPanResponderGrant?.(touch(120, 320), gesture(0, 0));
-        responder.onPanResponderMove?.(touch(120, 498), gesture(0, 178));
-        responder.onPanResponderRelease?.(
-          touch(120, 498, true),
-          gesture(0, 178),
-        );
+    await mount();
+    const harness = secondFloorGestureHarness();
+    const startPull = async () => {
+      const pull = harness.prepare(floorGestureIds.entry, 120, 300);
+      await act(async () => {
+        pull.begin();
+        pull.move(120, 320);
+        pull.move(120, 498);
+        pull.release(120, 498);
       });
+      expect(pull.wasActivated()).toBe(true);
     };
-    startPull(pull);
+    const flush = () => act(async () => jest.advanceTimersByTime(17));
+    const finish = (index: number) =>
+      act(async () => {
+        completions[index](true);
+        jest.runAllTicks();
+      });
+    await startPull();
     expect(completions).toHaveLength(1);
     if (state === 'unmounted') {
       await act(async () => tree!.unmount());
       tree = undefined;
     } else {
       await act(async () => tree!.update(screen(false)));
-      if (state === 'restored') {
+      if (state === 'restored')
         await act(async () => tree!.update(screen(true)));
-      }
     }
-    act(() => completions[0]({ finished: true }));
+    await flush();
+    await finish(0);
     expect(openFloor).not.toHaveBeenCalled();
 
-    // A cancelled native completion must not poison a fresh gesture either.
-    let nextPull = pull;
-    if (state === 'unmounted') {
-      create.mockClear();
-      nextPull = await mount();
-    } else if (state === 'inactive') {
+    if (state === 'unmounted') await mount();
+    else if (state === 'inactive')
       await act(async () => tree!.update(screen(true)));
-    }
-    startPull(nextPull);
+    await flush();
+    await startPull();
     expect(completions).toHaveLength(2);
-    act(() => completions[0]({ finished: true }));
+    await finish(0);
     expect(openFloor).not.toHaveBeenCalled();
-    act(() => completions[1]({ finished: true }));
+    await finish(1);
     expect(openFloor).toHaveBeenCalledTimes(1);
-    act(() => completions[1]({ finished: true }));
+    await finish(1);
     expect(openFloor).toHaveBeenCalledTimes(1);
   },
 );

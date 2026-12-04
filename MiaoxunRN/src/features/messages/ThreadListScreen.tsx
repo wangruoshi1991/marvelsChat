@@ -7,11 +7,11 @@ import React, {
   useState,
 } from 'react';
 import {
-  Animated,
   BackHandler,
-  FlatList,
   Platform,
   Pressable,
+  ScrollView,
+  type ScrollViewProps,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -21,13 +21,17 @@ import {
   GestureDetector,
   GestureStateManager,
   type ManualGesture,
+  type NativeGesture,
   useManualGesture,
+  useNativeGesture,
   usePanGesture,
+  useSimultaneousGestures,
 } from 'react-native-gesture-handler';
 import Reanimated, {
   cancelAnimation,
   type SharedValue,
   useAnimatedReaction,
+  useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -69,14 +73,11 @@ import { AgentWorkspace } from '../../models/agentWorkspace';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { messageTextPreview } from './messageTextPresentation';
 import type { UIPreferences } from '../ui/uiPreferenceTypes';
-import { singleTouch } from '../../shared/gestures/singleTouch';
 import {
-  isDirectedDrag,
   secondFloorGestureMinimum,
   type SecondFloorPullPreview,
 } from '../../shared/gestures/secondFloorGesture';
-import { useStablePanResponder } from '../../shared/gestures/useStablePanResponder';
-import { triggerHaptic } from '../../shared/haptics';
+import { useSecondFloorEntranceGesture } from '../second-floor/useSecondFloorEntranceGesture';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
@@ -767,7 +768,7 @@ export function ThreadListScreen({
   onAcceptFriendRequest,
   onRejectFriendRequest,
   onOpenSecondFloor,
-  secondFloorPullOffset,
+  secondFloorProgress,
   secondFloorViewport,
   onSecondFloorPreviewChange,
   onOpenTask,
@@ -799,7 +800,7 @@ export function ThreadListScreen({
   onAcceptFriendRequest: (id: string) => Promise<void>;
   onRejectFriendRequest: (id: string) => Promise<void>;
   onOpenSecondFloor?: () => void;
-  secondFloorPullOffset?: Animated.Value;
+  secondFloorProgress?: SharedValue<number>;
   secondFloorViewport?: { width: number; height: number };
   onSecondFloorPreviewChange?: (preview: SecondFloorPullPreview | null) => void;
   onOpenTask?: (task: AITaskDTO) => void;
@@ -1029,211 +1030,46 @@ export function ThreadListScreen({
     !menuThread &&
     !revealedThread &&
     selectedMessageTab === 'chat';
-  const [pullStatus, setPullStatus] = useState<'pulling' | 'ready' | null>(
-    null,
-  );
   const newButton = useRef<View>(null);
-  const scrollOffset = useRef(0);
-  const atListTop = () => scrollOffset.current <= 3;
-  const pullOrigin = useRef<ReturnType<typeof singleTouch>>(null);
-  const opening = useRef(false);
-  const entranceTransition = useRef<object | null>(null);
-  const localPullOffset = useRef(new Animated.Value(0)).current;
-  const pullOffset = secondFloorPullOffset ?? localPullOffset;
-  const pullDrag = useRef<{ base: number | null; movement: number } | null>(
-    null,
+  const scrollOffset = useSharedValue(0);
+  const localProgress = useSharedValue(0);
+  const progress = secondFloorProgress ?? localProgress;
+  const scrollGesture = useNativeGesture();
+  const onListScroll = useAnimatedScrollHandler(event => {
+    scrollOffset.value = event.contentOffset.y;
+  });
+  const renderScroll = useCallback(
+    (props: ScrollViewProps) => (
+      <ThreadListScrollView {...props} gesture={scrollGesture} />
+    ),
+    [scrollGesture],
   );
-  const entranceActive = useRef(entranceEnabled);
-  entranceActive.current = entranceEnabled;
-  const resetPullState = useCallback(() => {
-    opening.current = false;
-    entranceTransition.current = null;
-    pullDrag.current = null;
-    pullOrigin.current = null;
-    pullOffset.stopAnimation();
-    pullOffset.setValue(0);
-    onSecondFloorPreviewChange?.(null);
-  }, [onSecondFloorPreviewChange, pullOffset]);
-  const cancelPull = () => {
-    pullDrag.current = null;
-    pullOrigin.current = null;
-    setPullStatus(null);
-    if (reduceMotion) {
-      resetPullState();
-      return;
-    }
-    const transition = {};
-    entranceTransition.current = transition;
-    Animated.spring(pullOffset, {
-      toValue: 0,
-      useNativeDriver: true,
-      speed: 22,
-      bounciness: 0,
-    }).start(({ finished }) => {
-      if (finished && entranceTransition.current === transition) {
-        entranceTransition.current = null;
-        onSecondFloorPreviewChange?.(null);
-      }
+  const { pan, shifted, cue, pullStatus, openFromControl } =
+    useSecondFloorEntranceGesture({
+      active,
+      enabled: entranceEnabled,
+      scope,
+      direction: entranceDirection,
+      distance: entranceDistance,
+      duration: pullGesture.animationMs,
+      extent: Math.max(
+        1,
+        horizontalPull
+          ? secondFloorViewport?.width || width
+          : secondFloorViewport?.height || height,
+      ),
+      reduceMotion,
+      progress,
+      scrollOffset,
+      scrollGesture,
+      touchObserver,
+      onOpen: onOpenSecondFloor,
+      onPreview: onSecondFloorPreviewChange,
     });
-  };
-  const movePull = (touch: NonNullable<typeof pullDrag.current>) => {
-    if (touch.base === null) return;
-    pullOffset.setValue(
-      Math.max(0, Math.min(150, touch.base + touch.movement * 0.5)),
-    );
-  };
-  const openFromControl = () => {
-    if (!active || opening.current) return;
-    setPullStatus(null);
-    resetPullState();
-    onOpenSecondFloor?.();
-  };
-  const pullResponder = useStablePanResponder(
-    {
-      onStartShouldSetPanResponderCapture: event => {
-        pullOrigin.current = atListTop() ? singleTouch(event) : null;
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: event => {
-        const origin = pullOrigin.current;
-        const point = singleTouch(event);
-        if (
-          !entranceDirection ||
-          opening.current ||
-          !origin ||
-          !point ||
-          point.identifier !== origin.identifier ||
-          !atListTop()
-        )
-          return false;
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        if (Math.hypot(dx, dy) < 12) return false;
-        const directed = isDirectedDrag(entranceDirection, dx, dy, 10);
-        // A touch that began scrolling or swiping a row cannot open the floor,
-        // even if it later changes direction at the top of the list.
-        if (!directed) pullOrigin.current = null;
-        return directed;
-      },
-      onPanResponderGrant: event => {
-        const origin = pullOrigin.current;
-        const point = singleTouch(event);
-        if (!entranceDirection || !origin || !point) return;
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        const touch = {
-          base: null as number | null,
-          movement: horizontalPull ? dx : dy,
-        };
-        entranceTransition.current = null;
-        pullDrag.current = touch;
-        onSecondFloorPreviewChange?.({
-          direction: entranceDirection,
-          distance: entranceDistance,
-          reduceMotion,
-        });
-        setPullStatus(
-          isDirectedDrag(entranceDirection, dx, dy, entranceDistance)
-            ? 'ready'
-            : 'pulling',
-        );
-        pullOffset.stopAnimation(value => {
-          if (!entranceActive.current || pullDrag.current !== touch) return;
-          touch.base = value;
-          movePull(touch);
-        });
-      },
-      onPanResponderMove: event => {
-        const origin = pullOrigin.current;
-        const point = singleTouch(event);
-        const touch = pullDrag.current;
-        if (!entranceDirection || !touch || !origin) return;
-        if (!point || point.identifier !== origin.identifier || !atListTop()) {
-          cancelPull();
-          return;
-        }
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        const along = horizontalPull ? dx : dy;
-        const across = horizontalPull ? dy : dx;
-        if (
-          Math.abs(across) >= 12 &&
-          Math.abs(along) <= Math.abs(across) * 1.4
-        ) {
-          cancelPull();
-          return;
-        }
-        touch.movement = along;
-        movePull(touch);
-        setPullStatus(
-          isDirectedDrag(entranceDirection, dx, dy, entranceDistance)
-            ? 'ready'
-            : 'pulling',
-        );
-      },
-      onPanResponderRelease: event => {
-        const origin = pullOrigin.current;
-        const point = singleTouch(event, true);
-        const touch = pullDrag.current;
-        if (!touch || !entranceDirection || opening.current) return;
-        pullDrag.current = null;
-        pullOrigin.current = null;
-        setPullStatus(null);
-        if (
-          !origin ||
-          !point ||
-          point.identifier !== origin.identifier ||
-          !atListTop()
-        ) {
-          cancelPull();
-          return;
-        }
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        if (!isDirectedDrag(entranceDirection, dx, dy, entranceDistance)) {
-          cancelPull();
-          return;
-        }
-        triggerHaptic('hover');
-        if (reduceMotion) {
-          openFromControl();
-          return;
-        }
-        opening.current = true;
-        touch.movement = horizontalPull ? dx : dy;
-        movePull(touch);
-        const transition = {};
-        entranceTransition.current = transition;
-        Animated.timing(pullOffset, {
-          toValue: horizontalPull
-            ? secondFloorViewport?.width || width
-            : secondFloorViewport?.height || height,
-          duration: pullGesture.animationMs,
-          useNativeDriver: true,
-        }).start(({ finished }) => {
-          if (
-            entranceTransition.current !== transition ||
-            !entranceActive.current
-          )
-            return;
-          entranceTransition.current = null;
-          opening.current = false;
-          if (finished) onOpenSecondFloor?.();
-          else cancelPull();
-        });
-      },
-      onPanResponderTerminate: cancelPull,
-    },
-    entranceEnabled,
-  );
-  useLayoutEffect(() => {
-    setPullStatus(null);
-    resetPullState();
-    return resetPullState;
-  }, [entranceEnabled, resetPullState]);
-  React.useEffect(() => {
-    scrollOffset.current = 0;
-  }, [selectedMessageTab]);
+  const pageGesture = useSimultaneousGestures(touchObserver, pan);
+  useEffect(() => {
+    scrollOffset.value = 0;
+  }, [scrollOffset, selectedMessageTab]);
   const unread = visibleThreads.reduce(
     (total, thread) => total + thread.unreadCount,
     0,
@@ -1241,21 +1077,12 @@ export function ThreadListScreen({
   const noticeMode = selectedMessageTab === 'notice';
   const content = (
     <View
-      {...pullResponder.panHandlers}
       testID="messages-pull-surface"
       style={[s.screen, { backgroundColor: pageBackground }]}
     >
-      <Animated.View
-        style={[
-          s.screen,
-          {
-            backgroundColor: pageBackground,
-            transform: [
-              { translateX: horizontalPull && !reduceMotion ? pullOffset : 0 },
-              { translateY: horizontalPull || reduceMotion ? 0 : pullOffset },
-            ],
-          },
-        ]}
+      <Reanimated.View
+        testID="messages-pull-translation"
+        style={[s.screen, { backgroundColor: pageBackground }, shifted]}
       >
         <View
           style={[
@@ -1593,13 +1420,12 @@ export function ThreadListScreen({
         ) : null}
         {selectedMessageTab === 'chat' &&
         isUIModuleVisible(uiPreferences, 'messages', 'threadList') ? (
-          <FlatList
+          <Reanimated.FlatList
             // Visibility changes retain the native list and its scroll offset;
             // rows cancel their own gestures while this surface is inactive.
             key={`chat-list:${selectedMessageTab}`}
-            onScroll={event => {
-              scrollOffset.current = event.nativeEvent.contentOffset.y;
-            }}
+            onScroll={onListScroll}
+            renderScrollComponent={renderScroll}
             onScrollBeginDrag={() => setRevealedThread(null)}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
@@ -1699,21 +1525,15 @@ export function ThreadListScreen({
           </View>
         )}
         {pullStatus ? (
-          <Animated.View
+          <Reanimated.View
             pointerEvents="none"
             accessible={false}
             importantForAccessibility="no-hide-descendants"
             style={[
               s.pullCue,
               horizontalPull && s.pullCueLeft,
-              {
-                backgroundColor: colors.surface,
-                opacity: pullOffset.interpolate({
-                  inputRange: [0, 10, 26],
-                  outputRange: [0, 0.5, 1],
-                  extrapolate: 'clamp',
-                }),
-              },
+              { backgroundColor: colors.surface },
+              cue,
             ]}
           >
             <ChevronDown
@@ -1741,9 +1561,9 @@ export function ThreadListScreen({
                     )}
               </Text>
             ) : null}
-          </Animated.View>
+          </Reanimated.View>
         ) : null}
-      </Animated.View>
+      </Reanimated.View>
       {active && menuThread && canManage(menuThread) ? (
         <ConversationActionsSheet
           thread={menuThread}
@@ -1766,8 +1586,19 @@ export function ThreadListScreen({
       ) : null}
     </View>
   );
-  return <GestureDetector gesture={touchObserver}>{content}</GestureDetector>;
+  return <GestureDetector gesture={pageGesture}>{content}</GestureDetector>;
 }
+const ThreadListScrollView = React.forwardRef<
+  ScrollView,
+  ScrollViewProps & { gesture: NativeGesture }
+>(function ThreadListNativeScrollView({ gesture, ...props }, ref) {
+  return (
+    <GestureDetector gesture={gesture}>
+      <ScrollView {...props} ref={ref} />
+    </GestureDetector>
+  );
+});
+
 const s = StyleSheet.create({
   chatSyncRetry: {
     minHeight: 44,

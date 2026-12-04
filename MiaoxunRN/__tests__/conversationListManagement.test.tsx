@@ -17,6 +17,10 @@ import {
 import { getAnimatedStyle } from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
+import {
+  floorGestureIds,
+  secondFloorGestureHarness,
+} from '../__fixtures__/secondFloorDrag';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 import { palettes } from '../src/shared/theme';
@@ -31,19 +35,6 @@ jest.mock('../src/shared/useReduceMotion', () => ({
 jest.mock('../src/features/assist/AIAssistProvider', () => ({
   useAIAssist: () => ({ isActive: false }),
 }));
-jest.mock('../src/shared/gestures/useStablePanResponder', () => ({
-  useStablePanResponder: (
-    callbacks: {
-      onPanResponderRelease?: () => void;
-    },
-    enabled: boolean,
-  ) => ({
-    panHandlers: {
-      onResponderRelease: enabled ? callbacks.onPanResponderRelease : undefined,
-    },
-  }),
-}));
-
 const first: ChatThread = {
   id: 'first',
   title: '小鱼',
@@ -65,6 +56,7 @@ const second: ChatThread = {
 };
 let renderer: Renderer.ReactTestRenderer;
 const open = jest.fn();
+const openFloor = jest.fn();
 const openUnreadMention = jest.fn();
 const openGroupAnnouncement = jest.fn();
 const manage = jest.fn(async () => undefined);
@@ -99,7 +91,7 @@ function screen(
       onMarkNotificationRead={jest.fn()}
       onAcceptFriendRequest={jest.fn()}
       onRejectFriendRequest={jest.fn()}
-      onOpenSecondFloor={jest.fn()}
+      onOpenSecondFloor={openFloor}
     />
   );
 }
@@ -605,15 +597,28 @@ test('shows a manual unread dot and never invokes hide or clear when confirmatio
 
 test('releases the second-floor gesture when a revealed row is hidden by another device', async () => {
   const canHandlePull = () =>
-    renderer.root
-      .findAllByProps({ testID: 'messages-pull-surface' })
-      .some(node => node.props.onResponderRelease);
+    (getByGestureTestId(floorGestureIds.entry) as PanGesture).config.enabled;
   expect(canHandlePull()).toBe(true);
   await swipe('first');
   expect(canHandlePull()).toBe(false);
+  expect(openFloor).not.toHaveBeenCalled();
   await act(async () =>
     renderer.update(screen([{ ...first, hidden: true }, second])),
   );
   expect(button('conversation-row-first')).toBeUndefined();
   expect(canHandlePull()).toBe(true);
+  await advanceFrame();
+  const pull = secondFloorGestureHarness().prepare(
+    floorGestureIds.entry,
+    120,
+    300,
+  );
+  await act(async () => {
+    pull.begin();
+    pull.move(120, 320);
+    pull.move(120, 468);
+    pull.release(120, 468);
+  });
+  expect(pull.wasActivated()).toBe(true);
+  expect(openFloor).toHaveBeenCalledTimes(1);
 });

@@ -18,18 +18,20 @@ jest.mock('../src/features/assist/AIAssistProvider', () => ({
   }),
 }));
 import React from 'react';
-import {
-  AppState,
-  PanResponder,
-  ScrollView,
-  StyleSheet,
-  Text,
-} from 'react-native';
+import { AppState, ScrollView, StyleSheet, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import {
+  floorAnimatedStyle,
+  floorGestureIds,
+  floorLandingScroller,
+  secondFloorGestureHarness,
+  useFileListExitFixture,
+} from '../__fixtures__/secondFloorDrag';
 import { SecondFloorAlbums } from '../src/features/second-floor/SecondFloorAlbums';
 import { SecondFloorAlbumList } from '../src/features/second-floor/SecondFloorAlbumList';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorScrollView';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
 import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
 import {
@@ -54,16 +56,6 @@ const floorProps = (value = session()) => ({
   onOpenNotices: jest.fn(),
   onOpenPostComposer: jest.fn(),
 });
-const touch = (y: number, timestamp?: number, release = false) => ({
-  nativeEvent: {
-    pageX: 120,
-    pageY: y,
-    timestamp,
-    touches: release ? [] : [{ pageX: 120, pageY: y, timestamp }],
-    changedTouches: release ? [{ pageX: 120, pageY: y, timestamp }] : [],
-  },
-});
-
 const preferences = () => {
   const value = defaultUIPreferences();
   value.fontScale = 1.2;
@@ -243,26 +235,27 @@ test('file appearance applies to the saved row while detail keeps its own scroll
     content: '完整正文',
     reference: null,
   })) as typeof value.stationFileAsset;
-  const onTouchStart = jest.fn();
-  await act(async () => {
-    renderer = TestRenderer.create(
+  const Files = () => {
+    const floorExit = useFileListExitFixture();
+    return (
       <SecondFloorFiles
         palette={palette}
         language="zh"
         session={value}
-        scrollProps={{ onTouchStart }}
-      />,
+        scrollProps={{ floorExit }}
+      />
     );
+  };
+  await act(async () => {
+    renderer = TestRenderer.create(<Files />);
   });
   const row = button('查看资料.txt');
   expect(style(row).borderRadius).toBe(25);
-  expect(renderer.root.findByType(ScrollView).props.onTouchStart).toBe(
-    onTouchStart,
-  );
-  await act(async () => row.props.onPress());
   expect(
-    renderer.root.findByType(ScrollView).props.onTouchStart,
-  ).toBeUndefined();
+    renderer.root.findByType(SecondFloorScrollView).props.floorExit.enabled,
+  ).toBe(true);
+  await act(async () => row.props.onPress());
+  expect(renderer.root.findAllByType(SecondFloorScrollView)).toHaveLength(0);
   expect(
     renderer.root
       .findAllByType(Text)
@@ -306,20 +299,26 @@ test('page exit uses the deliberate default distance and does not treat downward
   await act(async () => {
     renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
   });
-  const landing = () =>
-    renderer.root.findByProps({ testID: 'floor-landing-scroll' }).props;
+  const landing = () => floorLandingScroller(renderer.root).props;
   act(() => landing().onContentSizeChange(320, 300));
   act(() => landing().onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => landing().onTouchStart(touch(500)));
-  act(() => landing().onTouchEnd(touch(340, undefined, true)));
+  const harness = secondFloorGestureHarness();
+  const upward = harness.prepare(floorGestureIds.content, 120, 500);
+  await act(async () => {
+    upward.begin();
+    upward.release(120, 340);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
   const next = session();
   next.uiPreferences.gestures['secondFloor.swipeToExit']!.direction = 'down';
   await act(async () =>
     renderer.update(<SecondFloorScreen {...props} session={next} />),
   );
-  act(() => landing().onTouchStart(touch(400)));
-  act(() => landing().onTouchEnd(touch(520, undefined, true)));
+  const downward = harness.prepare(floorGestureIds.content, 120, 400);
+  await act(async () => {
+    downward.begin();
+    downward.release(120, 520);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -333,33 +332,34 @@ test('a bottom upward swipe requires the configured distance even with high rele
   await act(async () => {
     renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
   });
-  const landing = renderer.root.findByProps({
-    testID: 'floor-landing-scroll',
-  }).props;
+  const landing = floorLandingScroller(renderer.root).props;
   act(() => landing.onContentSizeChange(320, 300));
   act(() => landing.onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => landing.onTouchStart(touch(500, 100)));
-  act(() => landing.onTouchEnd(touch(460, 300, true)));
+  const harness = secondFloorGestureHarness();
+  const swipe = async (endY: number, velocityY: number) => {
+    const drag = harness.prepare(floorGestureIds.content, 120, 500);
+    await act(async () => {
+      drag.begin();
+      drag.move(120, endY, velocityY);
+      drag.release(120, endY);
+    });
+  };
+  await swipe(460, -200);
   expect(props.onClose).not.toHaveBeenCalled();
-  act(() => landing.onTouchStart(touch(500, 400)));
-  act(() => landing.onTouchEnd(touch(420, 450, true)));
+  await swipe(420, -1600);
   expect(props.onClose).not.toHaveBeenCalled();
-  act(() => landing.onTouchStart(touch(500, 600)));
-  act(() => landing.onTouchEnd(touch(320, 1000, true)));
+  await swipe(320, -450);
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 test('horizontal handle exit animation uses the horizontal axis', async () => {
   const value = session();
   value.uiPreferences.gestures['secondFloor.swipeToExit']!.direction = 'left';
-  const pan = jest.spyOn(PanResponder, 'create');
   const props = floorProps(value);
   await act(async () => {
     renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
   });
-  expect(pan).toHaveBeenCalled();
-  const floor = renderer.root.findByProps({ testID: 'second-floor' });
-  const transform = StyleSheet.flatten(floor.props.style).transform;
+  const transform = floorAnimatedStyle(renderer.root, 'second-floor').transform;
   expect(transform).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ translateX: expect.anything() }),

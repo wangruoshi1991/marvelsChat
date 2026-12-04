@@ -13,7 +13,6 @@ import React, {
   useState,
 } from 'react';
 import {
-  Animated,
   AppState,
   Modal,
   Platform,
@@ -25,6 +24,7 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import {
   NavigationContainer,
@@ -346,8 +346,12 @@ function RootScreen(): React.JSX.Element {
     width: 0,
     height: 0,
   });
-  const secondFloorPullOffset = useRef(new Animated.Value(0)).current;
-  const openSecondFloor = useCallback(() => setSecondFloorOpen(true), []);
+  const secondFloorProgress = useSharedValue(0);
+  const openSecondFloor = useCallback(() => {
+    secondFloorProgress.value = 1;
+    setSecondFloorPreview(null);
+    setSecondFloorOpen(true);
+  }, [secondFloorProgress]);
   const basePalette = palettes[session.appearance];
   const conversationPalette = useMemo(
     () => xunV3Palette(basePalette),
@@ -368,10 +372,11 @@ function RootScreen(): React.JSX.Element {
   const [secondFloorTool, setSecondFloorTool] =
     useState<SecondFloorTool | null>(null);
   const closeSecondFloor = useCallback(() => {
+    secondFloorProgress.value = 0;
     setSecondFloorTool(null);
     setSecondFloorPreview(null);
     setSecondFloorOpen(false);
-  }, []);
+  }, [secondFloorProgress]);
   const [selectedStationTab, setSelectedStationTab] =
     useState<StationTab>('posts');
   const [isPostComposerOpen, setIsPostComposerOpen] = useState(false);
@@ -2034,7 +2039,7 @@ function RootScreen(): React.JSX.Element {
                           }}
                           onOpenAgentParticipant={openAgentWorkspaceParticipant}
                           onOpenSecondFloor={openSecondFloor}
-                          secondFloorPullOffset={secondFloorPullOffset}
+                          secondFloorProgress={secondFloorProgress}
                           secondFloorViewport={secondFloorViewport}
                           onSecondFloorPreviewChange={setSecondFloorPreview}
                           uiPreferences={session.uiPreferences}
@@ -2302,12 +2307,13 @@ function RootScreen(): React.JSX.Element {
                     {selectedTab === 'messages' &&
                     (secondFloorOpen || secondFloorPreview) ? (
                       <SecondFloorEntranceLayer
-                        offset={secondFloorPullOffset}
+                        progress={secondFloorProgress}
                         open={secondFloorOpen}
                         preview={secondFloorPreview}
                         viewport={secondFloorViewport}
                       >
                         <SecondFloorScreen
+                          progress={secondFloorProgress}
                           active={
                             secondFloorOpen &&
                             !isChatRoute &&

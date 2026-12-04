@@ -9,7 +9,6 @@ import {
   FlatList,
   Modal,
   NativeModules,
-  PanResponder,
   Platform,
   StyleSheet,
   Text,
@@ -19,6 +18,11 @@ import {
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { appNavigation } from '../__fixtures__/appNavigation';
+import {
+  floorAnimatedStyle,
+  floorGestureIds,
+  secondFloorGestureHarness,
+} from '../__fixtures__/secondFloorDrag';
 import { LaunchAnimation } from '../src/app/LaunchAnimation';
 import { RestoreErrorScreen } from '../src/app/RestoreErrorScreen';
 import { BottomBar } from '../src/shared/ui';
@@ -1338,7 +1342,6 @@ test('refreshes the session catalog when the app returns to the foreground', asy
 
 test('pull-down opens only from the top, and short or horizontal gestures preserve the conversation list', async () => {
   jest.useFakeTimers();
-  const create = jest.spyOn(PanResponder, 'create');
   const open = jest.fn();
   await act(async () => {
     renderer = TestRenderer.create(
@@ -1364,71 +1367,90 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
       </AIAssistProvider>,
     );
   });
-  const config = create.mock.calls[0][0];
-  const event = (dx: number, dy: number, release = false) => {
-    const point = { identifier: 0, pageX: dx, pageY: dy };
-    return {
-      nativeEvent: {
-        touches: release ? [] : [point],
-        changedTouches: release ? [point] : [],
-      },
-    } as never;
-  };
-  const gesture = { dx: 0, dy: 0, vx: 0, vy: 2 } as never;
   const haptic = NativeModules.MiaoxunHapticsModule.trigger as jest.Mock;
   haptic.mockClear();
-  const start = () =>
-    config.onStartShouldSetPanResponderCapture?.(event(0, 0), gesture);
-  const beginPull = () => {
-    start();
-    expect(
-      config.onMoveShouldSetPanResponderCapture?.(event(0, 20), gesture),
-    ).toBe(true);
-    act(() => config.onPanResponderGrant?.(event(0, 20), gesture));
+  const harness = secondFloorGestureHarness();
+  const scroll = (y: number) =>
+    renderer.root.findByType(FlatList).props.onScroll({
+      nativeEvent: { contentOffset: { y } },
+    });
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 0, 0);
+    await act(async () => {
+      pull.begin();
+      pull.move(0, 20);
+      jest.runAllTicks();
+    });
+    expect(pull.wasActivated()).toBe(true);
+    return pull;
   };
-  start();
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(100, 15), gesture),
-  ).toBe(false);
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(0, 130), gesture),
-  ).toBe(false);
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 45, true), gesture));
-  expect(open).not.toHaveBeenCalled();
-  expect(haptic).not.toHaveBeenCalled();
+  const wrongAxis = harness.prepare(floorGestureIds.entry, 0, 0);
+  await act(async () => {
+    wrongAxis.begin();
+    wrongAxis.move(100, 15);
+    wrongAxis.move(0, 130);
+    wrongAxis.release(0, 175);
+  });
+  expect(wrongAxis.wasActivated()).toBe(false);
+
+  for (const distance of [45, 96]) {
+    const short = await beginPull();
+    await act(async () => {
+      short.release(0, distance);
+      jest.runAllTicks();
+    });
+    expect(open).not.toHaveBeenCalled();
+    expect(haptic).not.toHaveBeenCalled();
+  }
   expect(
     renderer.root
       .findAllByType(Text)
       .some(node => String(node.props.children).includes('下拉进入二楼')),
   ).toBe(false);
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 96, true), gesture));
-  expect(open).not.toHaveBeenCalled();
-  expect(haptic).not.toHaveBeenCalled();
-  beginPull();
-  act(() => config.onPanResponderMove?.(event(0, 175), gesture));
+
+  const reverseBeforeRelease = await beginPull();
+  await act(async () => {
+    reverseBeforeRelease.move(0, 175);
+    jest.runAllTicks();
+  });
   expect(
     renderer.root
       .findAllByType(Text)
       .some(node => node.props.children === '松开进入二楼'),
   ).toBe(true);
-  act(() => config.onPanResponderRelease?.(event(0, 167, true), gesture));
+  await act(async () => {
+    reverseBeforeRelease.release(0, 167);
+    jest.runAllTicks();
+  });
   expect(open).not.toHaveBeenCalled();
   expect(haptic).not.toHaveBeenCalled();
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 168, true), gesture));
-  act(() => jest.runAllTimers());
+
+  const movedAwayFromTop = await beginPull();
+  await act(async () => {
+    scroll(4);
+    movedAwayFromTop.release(0, 175);
+    jest.runAllTicks();
+  });
+  expect(open).not.toHaveBeenCalled();
+  expect(haptic).not.toHaveBeenCalled();
+
+  const notAtTop = harness.prepare(floorGestureIds.entry, 0, 0);
+  await act(async () => {
+    scroll(240);
+    notAtTop.begin();
+    scroll(0);
+    notAtTop.move(0, 175);
+    notAtTop.release(0, 175);
+  });
+  expect(notAtTop.wasActivated()).toBe(false);
+  const valid = await beginPull();
+  await act(async () => {
+    valid.release(0, 168);
+    jest.runAllTimers();
+    jest.runAllTicks();
+  });
   expect(open).toHaveBeenCalledTimes(1);
-  expect(haptic).toHaveBeenCalledTimes(1);
-  expect(haptic).toHaveBeenCalledWith('hover');
-  renderer.root
-    .findByType(FlatList)
-    .props.onScroll({ nativeEvent: { contentOffset: { y: 240 } } });
-  config.onStartShouldSetPanResponderCapture?.(event(0, 0), gesture);
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(0, 140), gesture),
-  ).toBe(false);
+  expect(haptic.mock.calls).toEqual([['hover']]);
 });
 
 test('retained conversation surface clears an interrupted pull when leaving and returning', async () => {
@@ -1463,90 +1485,48 @@ test('retained conversation surface clears an interrupted pull when leaving and 
   await act(async () => {
     renderer = TestRenderer.create(screen(true));
   });
-  const surface = () =>
-    renderer.root.findByProps({ testID: 'messages-pull-surface' });
   const translationY = () => {
-    const content = surface()
-      .findAllByType(Animated.View)
-      .find(node =>
-        StyleSheet.flatten(node.props.style)?.transform?.some(
-          (transform: { translateY?: unknown }) => 'translateY' in transform,
-        ),
-      )!;
-    const translation = StyleSheet.flatten(content.props.style)
-      .transform![1] as { translateY: { __getValue: () => number } };
-    return translation.translateY.__getValue();
+    const [_, move] = floorAnimatedStyle(
+      renderer.root,
+      'messages-pull-translation',
+    ).transform!;
+    return (move as { translateY: number }).translateY;
   };
-  const touch = (
-    previousY: number,
-    currentY: number,
-    timestamp: number,
-    active = true,
-  ) => ({
-    nativeEvent: {
-      timestamp,
-      touches: active ? [{ identifier: 0, pageX: 100, pageY: currentY }] : [],
-      changedTouches: active
-        ? []
-        : [{ identifier: 0, pageX: 100, pageY: currentY }],
-    },
-    touchHistory: {
-      numberActiveTouches: active ? 1 : 0,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: timestamp,
-      touchBank: [
-        {
-          touchActive: active,
-          startTimeStamp: 1000,
-          startPageX: 100,
-          startPageY: 100,
-          previousTimeStamp: timestamp - 20,
-          previousPageX: 100,
-          previousPageY: previousY,
-          currentTimeStamp: timestamp,
-          currentPageX: 100,
-          currentPageY: currentY,
-        },
-      ],
-    },
-  });
-  // Exercise the rendered responder handlers, including RN's touch-history
-  // calculation and grant reset, rather than calling the PanResponder config.
-  expect(
-    surface().props.onStartShouldSetResponderCapture(touch(100, 100, 1000)),
-  ).toBe(false);
-  const captureMove = touch(100, 120, 1020);
-  expect(surface().props.onMoveShouldSetResponderCapture(captureMove)).toBe(
-    true,
-  );
-  act(() => {
-    surface().props.onResponderGrant(captureMove);
-    surface().props.onResponderMove(touch(120, 280, 1120));
-  });
+  const harness = secondFloorGestureHarness();
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 100, 100);
+    await act(async () => {
+      pull.begin();
+      pull.move(100, 120);
+      pull.move(100, 280);
+      jest.advanceTimersByTime(17);
+    });
+    return pull;
+  };
+  const pull = await beginPull();
+  expect(pull.wasActivated()).toBe(true);
   expect(translationY()).toBeGreaterThan(0);
-  act(() => surface().props.onResponderRelease(touch(280, 280, 1140, false)));
+  await act(async () => {
+    pull.release(100, 280);
+    jest.runAllTicks();
+  });
   expect(open).not.toHaveBeenCalled();
-  // Release has started the entrance animation: another pull is blocked until
-  // it finishes. Leaving must cancel that animation and clear its opening lock.
-  surface().props.onStartShouldSetResponderCapture(touch(100, 100, 1200));
-  expect(
-    surface().props.onMoveShouldSetResponderCapture(touch(100, 120, 1220)),
-  ).toBe(false);
+  // Release has started the entrance animation, so another pull is ignored.
+  const whileOpening = await beginPull();
+  expect(whileOpening.wasActivated()).toBe(false);
   await act(async () => renderer.update(screen(false)));
+  await act(async () => jest.runAllTimers());
   expect(translationY()).toBe(0);
-  act(() => jest.runAllTimers());
   expect(open).not.toHaveBeenCalled();
   await act(async () => renderer.update(screen(true)));
+  await act(async () => jest.advanceTimersByTime(17));
   expect(translationY()).toBe(0);
-  surface().props.onStartShouldSetResponderCapture(touch(100, 100, 2000));
-  expect(
-    surface().props.onMoveShouldSetResponderCapture(touch(100, 120, 2020)),
-  ).toBe(true);
-  act(() => {
-    surface().props.onResponderGrant(touch(100, 120, 2020));
-    surface().props.onResponderMove(touch(120, 280, 2120));
-    surface().props.onResponderRelease(touch(280, 280, 2140, false));
+  const next = await beginPull();
+  expect(next.wasActivated()).toBe(true);
+  await act(async () => {
+    next.release(100, 280);
     jest.runAllTimers();
+    jest.runAllTicks();
   });
   expect(open).toHaveBeenCalledTimes(1);
 });
@@ -1556,19 +1536,6 @@ test('a held pull shows the real floor and enables its controls only after relea
   jest
     .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
     .mockResolvedValue(false);
-  const completions: Array<(result: { finished: boolean }) => void> = [];
-  const timing = Animated.timing;
-  jest.spyOn(Animated, 'timing').mockImplementation((value, config) =>
-    config.toValue === 740
-      ? {
-          start: callback => {
-            if (callback) completions.push(callback);
-          },
-          stop: jest.fn(),
-          reset: jest.fn(),
-        }
-      : timing(value, config),
-  );
   await act(async () => {
     renderer = TestRenderer.create(<App />);
   });
@@ -1577,75 +1544,54 @@ test('a held pull shows the real floor and enables its controls only after relea
       nativeEvent: { layout: { width: 390, height: 740 } },
     }),
   );
-  const surface = () =>
-    renderer.root.findByProps({ testID: 'messages-pull-surface' });
-  const touch = (y: number, release = false) => ({
-    nativeEvent: {
-      touches: release ? [] : [{ identifier: 0, pageX: 100, pageY: y }],
-      changedTouches: release ? [{ identifier: 0, pageX: 100, pageY: y }] : [],
-    },
-    touchHistory: {
-      numberActiveTouches: release ? 0 : 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: y,
-      touchBank: [
-        {
-          touchActive: !release,
-          startTimeStamp: 200,
-          startPageX: 100,
-          startPageY: 200,
-          previousTimeStamp: y - 1,
-          previousPageX: 100,
-          previousPageY: 200,
-          currentTimeStamp: y,
-          currentPageX: 100,
-          currentPageY: y,
-        },
-      ],
-    },
-  });
-  const beginPull = () => {
-    surface().props.onStartShouldSetResponderCapture(touch(200));
-    expect(surface().props.onMoveShouldSetResponderCapture(touch(380))).toBe(
-      true,
-    );
-    act(() => surface().props.onResponderGrant(touch(380)));
+  const harness = secondFloorGestureHarness();
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 100, 200);
+    await act(async () => {
+      pull.begin();
+      pull.move(100, 380);
+      jest.runAllTicks();
+    });
+    await act(async () => jest.advanceTimersByTime(17));
+    expect(pull.wasActivated()).toBe(true);
+    return pull;
   };
-  beginPull();
+  const pull = await beginPull();
   const floor = () => renderer.root.findByType(SecondFloorScreen);
   const layer = () =>
     renderer.root.findByProps({ testID: 'second-floor-layer' });
-  const viewport = StyleSheet.flatten(
-    renderer.root.findByProps({ testID: 'second-floor-entrance-clip' }).props
-      .style,
+  const viewport = floorAnimatedStyle(
+    renderer.root,
+    'second-floor-entrance-clip',
   );
-  const slide = viewport.transform![0] as {
-    translateY: { __getValue: () => number };
-  };
   expect(viewport.overflow).toBe('hidden');
-  expect(slide.translateY.__getValue()).toBe(-650);
+  expect(viewport.transform).toEqual([{ translateY: -650 }]);
   expect(floor().props.active).toBe(false);
   expect(layer().props.pointerEvents).toBe('none');
   expect(layer().props.accessibilityElementsHidden).toBe(true);
   expect(
-    renderer.root.findByProps({ testID: 'floor-landing-scroll' }),
-  ).toBeTruthy();
+    renderer.root.findAllByProps({ testID: 'floor-landing-scroll' }).length,
+  ).toBeGreaterThan(0);
   expect(
     renderer.root.findByProps({ testID: 'messages-underlay' }).props
       .pointerEvents,
   ).toBe('auto');
-  act(() => surface().props.onResponderRelease(touch(335, true)));
-  act(() => jest.runAllTimers());
+  await act(async () => {
+    pull.release(100, 335);
+    jest.runAllTimers();
+    jest.runAllTicks();
+  });
   expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
-  expect(completions).toHaveLength(0);
 
-  beginPull();
+  const commit = await beginPull();
   const held = floor();
-  act(() => surface().props.onResponderRelease(touch(380, true)));
+  await act(async () => {
+    commit.release(100, 380);
+    jest.runAllTicks();
+  });
   expect(floor()).toBe(held);
   expect(floor().props.active).toBe(false);
-  expect(completions).toHaveLength(1);
-  act(() => completions[0]({ finished: true }));
+  await act(async () => jest.runAllTimers());
   expect(floor()).not.toBe(held);
   expect(floor().props.active).toBe(true);
   expect(layer().props.pointerEvents).toBe('auto');

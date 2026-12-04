@@ -1,49 +1,70 @@
 import React, { type ReactNode } from 'react';
-import { Animated, Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import Animated, {
+  interpolate,
+  type SharedValue,
+  useAnimatedStyle,
+} from 'react-native-reanimated';
 import type { SecondFloorPullPreview } from '../../shared/gestures/secondFloorGesture';
 
 export function SecondFloorEntranceLayer({
   children,
-  offset,
+  progress,
   open,
   preview,
   viewport,
 }: {
   children: ReactNode;
-  offset: Animated.Value;
+  progress: SharedValue<number>;
   open: boolean;
   preview: SecondFloorPullPreview | null;
   viewport: { width: number; height: number };
 }) {
+  const window = useWindowDimensions();
   const horizontal = preview?.direction === 'right';
-  const extent = horizontal ? viewport.width : viewport.height;
-  const previewSlide =
-    !open && preview && !preview.reduceMotion && extent > 0
-      ? offset.interpolate({
-          inputRange: [0, extent],
-          outputRange: [-extent, 0],
-          extrapolate: 'clamp',
-        })
-      : null;
-  // Move the clipping viewport while counter-translating the content. The
-  // incoming floor stays in its final position beneath the moving edge.
-  const slide = previewSlide ?? 0;
-  const rest = previewSlide ? Animated.multiply(previewSlide, -1) : 0;
-  const needsTransform = Platform.OS === 'ios' || Boolean(previewSlide);
-  const opacity =
-    open || previewSlide
-      ? 1
-      : preview?.reduceMotion
-      ? offset.interpolate({
-          inputRange: [0, preview.distance * 0.5],
-          outputRange: [0, 0.6],
-          extrapolate: 'clamp',
-        })
+  const extent = horizontal
+    ? viewport.width || window.width
+    : viewport.height || window.height;
+  const clipped = Boolean(
+    !open && preview && !preview.reduceMotion && extent > 0,
+  );
+  const needsTransform = Platform.OS === 'ios' || clipped;
+  // The clipping viewport moves while the floor stays in its final position.
+  const clip = useAnimatedStyle(() => {
+    const slide = clipped
+      ? (Math.min(1, Math.max(0, progress.value)) - 1) * extent
       : 0;
+    const opacity =
+      open || clipped
+        ? 1
+        : preview?.reduceMotion
+        ? interpolate(
+            progress.value * extent,
+            [0, preview.distance * 0.5],
+            [0, 0.6],
+            'clamp',
+          )
+        : 0;
+    return {
+      opacity,
+      ...(needsTransform && {
+        transform: [horizontal ? { translateX: slide } : { translateY: slide }],
+      }),
+    };
+  });
+  const content = useAnimatedStyle(() => {
+    const rest = clipped
+      ? (1 - Math.min(1, Math.max(0, progress.value))) * extent
+      : 0;
+    return needsTransform
+      ? {
+          transform: [horizontal ? { translateX: rest } : { translateY: rest }],
+        }
+      : {};
+  });
   return (
     <View
-      // Fabric can retain the preview's translated hit-test bounds. Mount the
-      // interactive surface at its final frame when the reveal completes.
+      // Recreate the hit-test viewport at its final frame after the preview.
       key={open ? 'active' : 'preview'}
       testID="second-floor-layer"
       pointerEvents={open ? 'auto' : 'none'}
@@ -53,27 +74,9 @@ export function SecondFloorEntranceLayer({
     >
       <Animated.View
         testID="second-floor-entrance-clip"
-        style={[
-          styles.content,
-          !open && previewSlide && styles.clipped,
-          needsTransform && {
-            transform: [
-              horizontal ? { translateX: slide } : { translateY: slide },
-            ],
-          },
-          { opacity },
-        ]}
+        style={[styles.content, clipped && styles.clipped, clip]}
       >
-        <Animated.View
-          style={[
-            styles.content,
-            needsTransform && {
-              transform: [
-                horizontal ? { translateX: rest } : { translateY: rest },
-              ],
-            },
-          ]}
-        >
+        <Animated.View style={[styles.content, content]}>
           {children}
         </Animated.View>
       </Animated.View>

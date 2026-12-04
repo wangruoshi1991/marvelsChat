@@ -7,6 +7,8 @@ import {
 } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
+import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorScrollView';
+import { useFileListExitFixture } from '../__fixtures__/secondFloorDrag';
 import { palettes } from '../src/shared/theme';
 import { emptyStationContent } from '../src/features/session/sessionDefaults';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
@@ -84,33 +86,36 @@ test('reads authenticated full text before exposing the Agent action and recheck
   expect(open).toHaveBeenCalledWith({ ...reference, version: 'v2' });
 });
 
-test('file detail scrolling does not inherit the floor exit touch handlers', async () => {
+test('file detail scrolling does not inherit the list floor exit gesture', async () => {
   const read = jest.fn().mockResolvedValue({ ...file, content: 'full text' });
-  const scrollProps = {
-    onTouchStart: jest.fn(),
-    onTouchEnd: jest.fn(),
-    onScrollBeginDrag: jest.fn(),
-  };
   const session = {
     token: 'owner',
     stationContent: { ...emptyStationContent, fileAssets: [file] },
     stationFileAsset: read,
   } as any;
-  await act(async () => {
-    renderer = TestRenderer.create(
+  const Files = () => {
+    const floorExit = useFileListExitFixture();
+    return (
       <SecondFloorFiles
         palette={palettes.light}
         language="zh"
         session={session}
-        scrollProps={scrollProps}
-      />,
+        scrollProps={{ floorExit }}
+      />
     );
+  };
+  await act(async () => {
+    renderer = TestRenderer.create(<Files />);
   });
+  expect(
+    renderer.root.findByType(SecondFloorScrollView).props.floorExit.enabled,
+  ).toBe(true);
   await act(async () => {
     renderer.root
       .findByProps({ accessibilityLabel: '查看notes.txt' })
       .props.onPress();
   });
+  expect(renderer.root.findAllByType(SecondFloorScrollView)).toHaveLength(0);
   const detailScroll = renderer.root.findByType(ScrollView);
   expect(detailScroll.props.onTouchStart).toBeUndefined();
   expect(detailScroll.props.onTouchEnd).toBeUndefined();
