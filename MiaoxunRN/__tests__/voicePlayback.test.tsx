@@ -1,4 +1,18 @@
 import React from 'react';
+import {
+  GestureStateManager,
+  type GestureTouchEvent,
+  type LongPressGesture,
+  type PanGesture,
+  PointerType,
+  State,
+  type TouchData,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  fireGestureHandler,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
 import Renderer, { act } from 'react-test-renderer';
 import { ChatVoiceMessage } from '../src/features/messages/ChatVoiceMessage';
 import type { ChatAttachmentDTO } from '../src/models/api';
@@ -27,6 +41,72 @@ const button = () =>
       item.props.testID === 'chat-attachment-audio' &&
       typeof item.props.onPress === 'function',
   );
+const track = () => tree.root.findByProps({ testID: 'chat-voice-seek' });
+const timeText = () =>
+  React.Children.toArray(
+    tree.root.findByProps({ testID: 'chat-voice-time' }).props.children,
+  )
+    .join('')
+    .replace(/\s+/g, ' ');
+const measureTrack = (width: number) =>
+  act(async () =>
+    track().props.onLayout({ nativeEvent: { layout: { width } } }),
+  );
+const touch = (x: number, y = 0, id = 1): TouchData => ({
+  id,
+  x,
+  y,
+  absoluteX: 100 + x,
+  absoluteY: 260 + y,
+});
+
+function seekGesture() {
+  const gesture = getByGestureTestId('voice-seek-drag') as PanGesture;
+  const controller = createGestureController(gesture);
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler) throw new Error('Voice seek handler is unavailable');
+  jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockImplementation(() => controller.activate());
+  jest
+    .spyOn(GestureStateManager, 'deactivate')
+    .mockImplementation(() => controller.end());
+  jest
+    .spyOn(GestureStateManager, 'fail')
+    .mockImplementation(() => controller.fail());
+
+  const emit = (
+    eventType: GestureTouchEvent['eventType'],
+    allTouches: TouchData[],
+    changedTouches: TouchData[],
+  ) =>
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: allTouches.length,
+      state: State.BEGAN,
+      eventType,
+      allTouches,
+      changedTouches,
+      pointerType: PointerType.TOUCH,
+    });
+
+  return {
+    down(point: TouchData) {
+      controller.begin();
+      emit(1, [point], [point]);
+    },
+    move(point: TouchData) {
+      emit(2, [point], [point]);
+    },
+    up(point: TouchData) {
+      emit(3, [], [point]);
+    },
+    secondPointer(first: TouchData, second: TouchData) {
+      emit(1, [first, second], [second]);
+    },
+    cancel: controller.cancel.bind(controller),
+  };
+}
 const render = (token = 'synthetic-owner') => (
   <ChatVoiceMessage
     attachment={attachment}
@@ -196,9 +276,8 @@ test('paused timing stays unchanged during a position or speed command and trust
   const rate = jest
     .spyOn(audio, 'setVoicePlaybackRate')
     .mockResolvedValue(true);
-  const track = tree.root.findByProps({ testID: 'chat-voice-seek' });
   await act(async () =>
-    track.props.onAccessibilityAction({
+    track().props.onAccessibilityAction({
       nativeEvent: { actionName: 'increment' },
     }),
   );
@@ -231,40 +310,34 @@ test('a waveform hold uses the same menu delay without seeking', async () => {
   await press();
   await tick(100);
   const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
-  const track = tree.root.findByProps({ testID: 'chat-voice-seek' });
-  const touch = { identifier: '1', pageX: 140, pageY: 260 };
-  const start = {
-    nativeEvent: {
-      ...touch,
-      locationX: 40,
-      touches: [touch],
-      changedTouches: [touch],
-    },
-    touchHistory: { touchBank: [], numberActiveTouches: 0 },
-  };
-  const end = {
-    ...start,
-    nativeEvent: { ...start.nativeEvent, touches: [] },
-  };
-  const holdDelay = button().props.delayLongPress;
-  expect(holdDelay).toBe(420);
-  await act(async () => {
-    track.props.onLayout({ nativeEvent: { layout: { width: 80 } } });
-    expect(track.props.onStartShouldSetResponder(start)).toBe(true);
-    track.props.onResponderGrant(start);
-    jest.advanceTimersByTime(holdDelay - 1);
-  });
+  const hold = getByGestureTestId('voice-seek-hold') as LongPressGesture;
+  expect(button().props.delayLongPress).toBe(420);
+  expect(hold.config).toMatchObject({ minDurationMs: 420, maxDist: 8 });
+  await measureTrack(80);
+  const scrub = seekGesture();
+  await act(async () => scrub.down(touch(40)));
+  await tick(419);
   expect(openTools).not.toHaveBeenCalled();
+  // RNGH recognizes the configured duration natively; Jest emits that state.
   await tick(1);
-  await act(async () => track.props.onResponderRelease(end));
+  await act(async () => {
+    fireGestureHandler(hold, [
+      { state: State.BEGAN, absoluteX: 140, absoluteY: 260 },
+      { state: State.ACTIVE, absoluteX: 142, absoluteY: 261, duration: 420 },
+      { state: State.END, absoluteX: 142, absoluteY: 261, duration: 420 },
+    ]);
+    scrub.up(touch(42, 1));
+  });
+  await tick(0);
   expect(openTools).toHaveBeenCalledWith(
-    start,
+    undefined,
     attachment.id,
     expect.any(Function),
+    { x: 140, y: 260 },
   );
   expect(seek).not.toHaveBeenCalled();
   await act(async () =>
-    track.props.onAccessibilityAction({
+    track().props.onAccessibilityAction({
       nativeEvent: { actionName: 'show-menu' },
     }),
   );
@@ -273,4 +346,100 @@ test('a waveform hold uses the same menu delay without seeking', async () => {
     attachment.id,
     expect.any(Function),
   );
+});
+
+test('scrubbing previews from the measured track and seeks exactly once on release', async () => {
+  await press();
+  await tick(100);
+  const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
+  await measureTrack(80);
+  const scrub = seekGesture();
+
+  await act(async () => scrub.down(touch(40)));
+  await tick(17);
+  expect(timeText()).toBe('0:02 / 0:05');
+  await act(async () => scrub.move(touch(65)));
+  await tick(17);
+  expect(timeText()).toBe('0:03 / 0:05');
+  expect(track().props.accessibilityValue.text).toBe('0:01 / 0:05');
+  expect(seek).not.toHaveBeenCalled();
+
+  // A relayout during a drag shouldn't change the target under the finger.
+  await measureTrack(160);
+  await act(async () => scrub.up(touch(70)));
+  await tick(17);
+  const [playbackId] = jest.mocked(audio.playVoiceAttachment).mock.calls[0];
+  expect(seek).toHaveBeenCalledTimes(1);
+  expect(seek).toHaveBeenCalledWith(playbackId, 3938);
+  expect(timeText()).toBe('0:01 / 0:05');
+});
+
+test.each([
+  ['tap', 0, 0, 2250],
+  ['exact vertical limit', 1, 12, 2306],
+  ['equal diagonal', 13, 13, 2981],
+  ['outside the right edge', 150, 0, 4500],
+] as const)(
+  'seeks after %s without changing the release geometry',
+  async (_label, dx, dy, target) => {
+    await press();
+    await tick(100);
+    const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
+    await measureTrack(80);
+    const scrub = seekGesture();
+    await act(async () => {
+      scrub.down(touch(40));
+      scrub.up(touch(40 + dx, dy));
+    });
+    await tick(0);
+    const [playbackId] = jest.mocked(audio.playVoiceAttachment).mock.calls[0];
+    expect(seek).toHaveBeenCalledTimes(1);
+    expect(seek).toHaveBeenCalledWith(playbackId, target);
+  },
+);
+
+test('vertical scroll and multitouch cancel the preview without seeking', async () => {
+  await press();
+  await tick(100);
+  const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
+  await measureTrack(80);
+  const scrub = seekGesture();
+  const first = touch(40);
+  await act(async () => {
+    scrub.down(first);
+    scrub.move(touch(41, 13));
+    scrub.up(touch(70));
+  });
+  await tick(17);
+  expect(timeText()).toBe('0:01 / 0:05');
+  await act(async () => {
+    scrub.down(first);
+    scrub.move(touch(70));
+    scrub.secondPointer(touch(70), touch(60, 0, 2));
+    scrub.up(touch(70));
+  });
+  await tick(17);
+  expect(timeText()).toBe('0:01 / 0:05');
+  expect(seek).not.toHaveBeenCalled();
+});
+
+test('cancellation and playback completion clear scrub previews without sending a stale seek', async () => {
+  await press();
+  await tick(100);
+  const seek = jest.spyOn(audio, 'seekVoicePlayback').mockResolvedValue(true);
+  await measureTrack(80);
+  const scrub = seekGesture();
+  await act(async () => {
+    scrub.down(touch(40));
+    scrub.move(touch(60));
+    scrub.cancel();
+  });
+  await tick(17);
+  expect(timeText()).toBe('0:01 / 0:05');
+  await act(async () => scrub.down(touch(70)));
+  await act(async () => complete());
+  await act(async () => scrub.up(touch(70)));
+  await tick(0);
+  expect(track().props.accessibilityState.disabled).toBe(true);
+  expect(seek).not.toHaveBeenCalled();
 });

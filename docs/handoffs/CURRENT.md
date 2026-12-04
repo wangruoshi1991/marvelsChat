@@ -4,12 +4,19 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 语音进度拖动
+
+- 将 `VoiceSeekTrack` 的手势识别、拖动预览和波形进度迁到 Gesture Handler 3 与 Reanimated 的 UI 线程。单指点按或横拖在抬手时提交一次定位。沿用 8pt 长按移动容差、12pt 纵向取消判定、420ms 长按和触点菜单定位。保留读屏前后跳转 5 秒和工具菜单。
+- 5 套定向 Jest 共 141 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,048 项，比通话浮钮提交多 7 项。 [整仓检查](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/check-repository.log)
+- iOS 26.5、iOS 27.2 和 Pixel 7 API 36 的组件测试通过。用真实原生触摸验证点按定位、横拖单次提交、纵向滚动由父列表接管、长按只打开菜单、外层气泡没有重复触发。Android 保存了模拟器帧统计。 [iOS 26.5](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/ios26-voiceseek-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/ios27-voiceseek-final.xcresult) · [Android](/private/tmp/miaoxun-p5-voiceseek.Hdt5cksl/android/smoke.log)
+- 设备测试使用组件样例。真实语音播放中的进度、读屏及掉帧仍待最终 TestFlight 构建的真机验收。本组已获用户确认可本地提交。下一组为 `StationHeader` 折叠。
+
 #### 2026-12-04 移动端基础架构迁移 P5 通话浮钮
 
 - 将 `VoiceCallBar` 的拖动迁到 Gesture Handler 3 和 Reanimated。在 UI 线程识别单指严格超过 6pt 的移动、跟手更新位置，结束时保存归一化坐标。沿用 56pt 尺寸、安全区边界、点按恢复和既有样式。读屏可向四个方向移动。Android 原生弹层内的浮钮使用独立手势根。
 - 浮钮与通话导航定向 Jest 18 项通过，覆盖阈值、多指、取消、位置持久化和无障碍。iOS 26.5、iOS 27.2 组件 XCUITest 以及 Pixel 7 API 36 真实组件手势均通过，验证点击、拖动边界、重挂载、浮钮外控件。Android 额外通过原生 Modal 内拖动与点击。 [iOS 26.5](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/ios26-voicebar.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/ios27-voicebar.xcresult) · [Android](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/android/smoke.log)
 - `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,041 项，比 P3e 多 1 项。 [整仓检查](/private/tmp/miaoxun-p5-voicebar.J7NaiOWi/check-repository.log)
-- 真机在全部迁移结束后用统一 TestFlight 构建验证，待验包含浮钮手感、读屏与真实通话期间的跨页面操作。本组已获用户确认可本地提交，下一组为 `VoiceSeekTrack`。
+- 真机在全部迁移结束后用统一 TestFlight 构建验证，待验包含浮钮手感、读屏与真实通话期间的跨页面操作。按用户确认完成本地提交 `e9c26ae`。
 
 #### 2026-12-04 移动端基础架构迁移 P4 键盘复验
 

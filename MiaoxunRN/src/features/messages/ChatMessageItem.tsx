@@ -505,6 +505,7 @@ export function ChatMessageItem({
     event?: GestureResponderEvent,
     attachmentId?: string,
     measureSource?: MeasureMessageMenuSource,
+    pressPoint?: AIAssistPoint,
   ) => {
     const selected = visibleAttachments.find(
       attachment => attachment.id === attachmentId,
@@ -549,11 +550,13 @@ export function ChatMessageItem({
             }
           : action,
       );
-    openTools(event, {
+    const target = {
       actions,
       object: imageObject,
       measureInWindow: measureSource,
-    });
+    };
+    if (pressPoint) assistSurface.current?.openAt(pressPoint, target);
+    else openTools(event, target);
   };
 
   const xunTheme = isXunPalette(palette);
