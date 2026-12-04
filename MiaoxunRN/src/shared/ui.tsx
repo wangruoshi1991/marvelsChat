@@ -158,6 +158,7 @@ export function ChatHeader({
   typingSubtitle,
   onBack,
   backTestID,
+  backRef,
   onStartVoiceCall,
   onOpenSettings,
 }: {
@@ -169,6 +170,7 @@ export function ChatHeader({
   typingSubtitle?: string;
   onBack: () => void;
   backTestID?: string;
+  backRef?: React.Ref<View>;
   onStartVoiceCall?: () => void;
   onOpenSettings?: () => void;
 }) {
@@ -185,6 +187,7 @@ export function ChatHeader({
       ]}
     >
       <Pressable
+        ref={backRef}
         testID={backTestID}
         accessibilityRole="button"
         accessibilityLabel={textFor(language, '返回', 'Back')}

@@ -1,19 +1,20 @@
 import React, { useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
-  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatBatchDeleteResult } from '../../services/api/messageApi';
 import { appErrorText, textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { Palette } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { useReduceMotion } from '../../shared/useReduceMotion';
 import type { ChatMessage, Language } from '../session/sessionTypes';
 import { forwardMessageLabel } from './chatMessageSelection';
 
@@ -22,7 +23,9 @@ export function ChatDeleteSheet({
   messages,
   palette,
   language,
+  reduceMotion,
   onClose,
+  onDismiss,
   onComplete,
   onDelete,
 }: {
@@ -30,13 +33,15 @@ export function ChatDeleteSheet({
   messages: ChatMessage[];
   palette: Palette;
   language: Language;
+  reduceMotion: boolean;
   onClose: () => void;
+  onDismiss?: () => void;
   onComplete: (messageIds: string[]) => void;
   onDelete: (messageIds: string[]) => Promise<ChatBatchDeleteResult[]>;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
-  const reduceMotion = useReduceMotion();
   const isCurrent = useCurrentScope(scope);
+  const titleRef = useRef<Text>(null);
   const locked = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<ChatMessage[]>();
@@ -44,7 +49,7 @@ export function ChatDeleteSheet({
   const [removed, setRemoved] = useState(0);
   const pending = failed ?? messages;
   const close = () => {
-    if (!locked.current) onClose();
+    if (!locked.current && isCurrent()) onClose();
   };
   const submit = async () => {
     if (locked.current || !pending.length || !isCurrent()) return;
@@ -97,114 +102,119 @@ export function ChatDeleteSheet({
     : t('删除', 'Delete');
   const localOnly = messages.every(message => message.id.startsWith('local-'));
   return (
-    <Modal
-      transparent
-      animationType={reduceMotion ? 'none' : 'fade'}
-      presentationStyle="overFullScreen"
+    <Sheet
+      id="chat-delete"
+      enterDuration={!reduceMotion && Platform.OS === 'android' ? 200 : 0}
+      exitDuration={reduceMotion ? 0 : Platform.OS === 'android' ? 200 : 400}
       onRequestClose={close}
+      onDismiss={onDismiss}
+      onShow={() => {
+        if (titleRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+      }}
     >
-      <SafeAreaProvider>
-        <SafeAreaView style={s.overlay} edges={['bottom']}>
-          <Pressable
-            accessible={false}
-            style={StyleSheet.absoluteFill}
-            onPress={close}
-          />
-          <View
-            accessibilityViewIsModal
-            onAccessibilityEscape={close}
-            testID="chat-delete-sheet"
-            style={[s.panel, { backgroundColor: palette.surface }]}
+      <SafeAreaView style={s.overlay} edges={['bottom']}>
+        <Pressable
+          accessible={false}
+          testID="chat-delete-backdrop"
+          style={StyleSheet.absoluteFill}
+          onPress={close}
+        />
+        <View
+          accessibilityViewIsModal
+          onAccessibilityEscape={close}
+          testID="chat-delete-sheet"
+          style={[s.panel, { backgroundColor: palette.surface }]}
+        >
+          <Text
+            ref={titleRef}
+            accessibilityRole="header"
+            style={[s.title, { color: palette.text }]}
           >
-            <Text
-              accessibilityRole="header"
-              style={[s.title, { color: palette.text }]}
-            >
-              {title}
-            </Text>
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[s.detail, { color: palette.secondaryText }]}
-            >
-              {failed
-                ? t(
-                    `已删除 ${removed} 条，${failed.length} 条未确认删除。`,
-                    `${removed} deleted, ${failed.length} not confirmed.`,
-                  )
-                : localOnly
-                ? t(
-                    '移除此设备上未发送的消息。',
-                    'Remove the unsent message from this device.',
-                  )
-                : t(
-                    '仅删除你自己的聊天记录。',
-                    'Only your chat history is affected.',
-                  )}
-            </Text>
-            {error ? (
-              <Text accessibilityRole="alert" style={{ color: palette.rose }}>
-                {error}
-              </Text>
-            ) : null}
-            {!failed && messages.length === 1 ? (
-              <Text
-                numberOfLines={3}
-                style={[
-                  s.preview,
-                  { color: palette.text, backgroundColor: palette.soft },
-                ]}
-                testID="chat-delete-preview"
-              >
-                {forwardMessageLabel(messages[0], language)}
-              </Text>
-            ) : failed?.length ? (
-              <ScrollView style={s.failed} contentContainerStyle={s.failedList}>
-                {failed.map(message => (
-                  <Text
-                    key={message.id}
-                    numberOfLines={2}
-                    style={{ color: palette.text }}
-                  >
-                    {forwardMessageLabel(message, language)}
-                  </Text>
-                ))}
-              </ScrollView>
-            ) : null}
-            <View style={s.actions}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy }}
-                testID="chat-delete-cancel"
-                disabled={busy}
-                onPress={close}
-                style={[s.action, { borderColor: palette.border }]}
-              >
-                <Text style={[s.buttonText, { color: palette.text }]}>
-                  {failed ? t('返回聊天', 'Back to chat') : t('取消', 'Cancel')}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={submitLabel}
-                accessibilityState={{ disabled: busy, busy }}
-                testID="chat-delete-confirm"
-                disabled={busy}
-                onPress={submit}
-                style={[s.action, { borderColor: palette.rose }]}
-              >
-                {busy ? (
-                  <ActivityIndicator color={palette.rose} />
-                ) : (
-                  <Text style={[s.buttonText, { color: palette.rose }]}>
-                    {submitLabel}
-                  </Text>
+            {title}
+          </Text>
+          <Text
+            accessibilityLiveRegion="polite"
+            style={[s.detail, { color: palette.secondaryText }]}
+          >
+            {failed
+              ? t(
+                  `已删除 ${removed} 条，${failed.length} 条未确认删除。`,
+                  `${removed} deleted, ${failed.length} not confirmed.`,
+                )
+              : localOnly
+              ? t(
+                  '移除此设备上未发送的消息。',
+                  'Remove the unsent message from this device.',
+                )
+              : t(
+                  '仅删除你自己的聊天记录。',
+                  'Only your chat history is affected.',
                 )}
-              </Pressable>
-            </View>
+          </Text>
+          {error ? (
+            <Text accessibilityRole="alert" style={{ color: palette.rose }}>
+              {error}
+            </Text>
+          ) : null}
+          {!failed && messages.length === 1 ? (
+            <Text
+              numberOfLines={3}
+              style={[
+                s.preview,
+                { color: palette.text, backgroundColor: palette.soft },
+              ]}
+              testID="chat-delete-preview"
+            >
+              {forwardMessageLabel(messages[0], language)}
+            </Text>
+          ) : failed?.length ? (
+            <ScrollView style={s.failed} contentContainerStyle={s.failedList}>
+              {failed.map(message => (
+                <Text
+                  key={message.id}
+                  numberOfLines={2}
+                  style={{ color: palette.text }}
+                >
+                  {forwardMessageLabel(message, language)}
+                </Text>
+              ))}
+            </ScrollView>
+          ) : null}
+          <View style={s.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              testID="chat-delete-cancel"
+              disabled={busy}
+              onPress={close}
+              style={[s.action, { borderColor: palette.border }]}
+            >
+              <Text style={[s.buttonText, { color: palette.text }]}>
+                {failed ? t('返回聊天', 'Back to chat') : t('取消', 'Cancel')}
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={submitLabel}
+              accessibilityState={{ disabled: busy, busy }}
+              testID="chat-delete-confirm"
+              disabled={busy}
+              onPress={submit}
+              style={[s.action, { borderColor: palette.rose }]}
+            >
+              {busy ? (
+                <ActivityIndicator color={palette.rose} />
+              ) : (
+                <Text style={[s.buttonText, { color: palette.rose }]}>
+                  {submitLabel}
+                </Text>
+              )}
+            </Pressable>
           </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+        </View>
+      </SafeAreaView>
+    </Sheet>
   );
 }
 

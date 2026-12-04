@@ -2446,6 +2446,11 @@ describe('Chat content actions', () => {
   });
 
   it('selects in the original timeline and shares delete confirmation with single-message actions', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    jest.mocked(useReduceMotion).mockReturnValue(true);
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
     jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
     jest
       .spyOn(View.prototype, 'measureInWindow')
@@ -2457,23 +2462,12 @@ describe('Chat content actions', () => {
     );
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <ChatScreen
-          token="owner"
-          thread={{ ...thread, messages: [message, second] }}
-          palette={palettes.light}
-          language="zh"
-          currentUserId="user-1"
-          currentUserName="Gary"
-          agents={[]}
-          renderUserAvatar={() => <View />}
-          onBack={jest.fn()}
-          onSend={jest.fn()}
-          onSetMuted={jest.fn(async () => undefined)}
-          onDeleteMessage={onDeleteMessage}
-          onBatchDeleteMessages={onBatchDeleteMessages}
-          onRecallMessage={jest.fn()}
-          onActionError={jest.fn()}
-        />,
+        chatWithOverlays({
+          ...comicChatProps(),
+          thread: { ...thread, messages: [message, second] },
+          onDeleteMessage,
+          onBatchDeleteMessages,
+        }),
       );
     });
     const press = (id: string) =>
@@ -2513,6 +2507,17 @@ describe('Chat content actions', () => {
     );
     await ReactTestRenderer.act(async () =>
       press('chat-delete-cancel').props.onPress(),
+    );
+    await ReactTestRenderer.act(async () => {
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ testID: 'chat-selection-delete' }),
+      }),
+      'focus',
     );
     expect(onBatchDeleteMessages).not.toHaveBeenCalled();
     expect(
@@ -2642,15 +2647,19 @@ describe('Chat content actions', () => {
     const onComplete = jest.fn();
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <ChatDeleteSheet
-          scope="test"
-          messages={[message, second]}
-          language="zh"
-          palette={palettes.light}
-          onDelete={onDelete}
-          onClose={onClose}
-          onComplete={onComplete}
-        />,
+        <OverlayProvider>
+          <ChatDeleteSheet
+            scope="test"
+            messages={[message, second]}
+            language="zh"
+            palette={palettes.light}
+            reduceMotion
+            onDelete={onDelete}
+            onClose={onClose}
+            onComplete={onComplete}
+          />
+          <OverlayHost />
+        </OverlayProvider>,
       );
     });
     const submit = () =>
@@ -2665,6 +2674,91 @@ describe('Chat content actions', () => {
     expect(onDelete).toHaveBeenNthCalledWith(2, [second.id]);
     expect(onComplete).toHaveBeenNthCalledWith(2, [second.id]);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Android Back and Escape in a busy delete sheet, then drops its response on blur', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    jest.mocked(useReduceMotion).mockReturnValue(true);
+    jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+    jest
+      .spyOn(View.prototype, 'measureInWindow')
+      .mockImplementation(callback => callback(0, 80, 390, 600));
+    const listeners = new Set<
+      Parameters<typeof BackHandler.addEventListener>[1]
+    >();
+    jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, handle) => {
+        listeners.add(handle);
+        return { remove: () => listeners.delete(handle) };
+      });
+    const onBack = jest.fn();
+    let complete!: () => void;
+    const onDeleteMessage = jest.fn(
+      () =>
+        new Promise<void>(resolve => {
+          complete = resolve;
+        }),
+    );
+    const props = {
+      ...comicChatProps(),
+      thread,
+      onBack,
+      onDeleteMessage,
+    };
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(chatWithOverlays(props));
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.root
+        .findByType(ChatMessageItem)
+        .props.onOpenMessageMenu(
+          message,
+          true,
+          { x: 100, y: 100 },
+          { x: 50, y: 50, width: 200, height: 120 },
+        );
+    });
+    const action = (title: string) =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(node => node.props.title === title);
+    if (!action('删除'))
+      await ReactTestRenderer.act(async () => action('其他')!.props.onPress());
+    await ReactTestRenderer.act(async () => action('删除')!.props.onPress());
+    const confirm = renderer.root
+      .findAllByProps({ testID: 'chat-delete-confirm' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    const setEscapeOwner = jest.mocked(
+      NativeModules.MiaoxunOverlayKeys.setEscapeOwner as (
+        owner: string | null,
+      ) => void,
+    );
+    const escapeOwner = setEscapeOwner.mock.lastCall?.[0];
+    expect(typeof escapeOwner).toBe('string');
+    await ReactTestRenderer.act(async () => {
+      confirm.props.onPress();
+      confirm.props.onPress();
+      expect(
+        [...listeners]
+          .reverse()
+          .some(handle => handle({ type: 'hardwareBackPress', timeStamp: 0 })),
+      ).toBe(true);
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner);
+    });
+    expect(onDeleteMessage).toHaveBeenCalledTimes(1);
+    expect(onBack).not.toHaveBeenCalled();
+    expect(confirm.props.disabled).toBe(true);
+    await ReactTestRenderer.act(async () => {
+      renderer.update(chatWithOverlays({ ...props, routeFocused: false }));
+    });
+    await ReactTestRenderer.act(async () => {
+      renderer.update(chatWithOverlays(props));
+      complete();
+    });
+    expect(renderer.root.findAllByType(ChatDeleteSheet)).toHaveLength(0);
+    expect(onBack).not.toHaveBeenCalled();
+    expect(props.onActionError).not.toHaveBeenCalled();
   });
 
   it('orders context actions and keeps media tools scoped to the selected attachment', async () => {

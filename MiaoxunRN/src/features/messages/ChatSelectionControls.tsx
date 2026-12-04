@@ -62,6 +62,7 @@ export function ChatSelectionBar({
   onForward,
   forwardBlocked,
   onDelete,
+  deleteButtonRef,
 }: {
   palette: Palette;
   language: Language;
@@ -69,6 +70,7 @@ export function ChatSelectionBar({
   onForward?: () => void;
   forwardBlocked: boolean;
   onDelete?: () => void;
+  deleteButtonRef?: React.Ref<View>;
 }) {
   const forwardLabel = textFor(language, '转发', 'Forward');
   const deleteLabel = textFor(language, '删除', 'Delete');
@@ -99,6 +101,7 @@ export function ChatSelectionBar({
         ) : null}
         {onDelete ? (
           <Pressable
+            ref={deleteButtonRef}
             testID="chat-selection-delete"
             accessibilityRole="button"
             accessibilityLabel={deleteLabel}

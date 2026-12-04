@@ -149,6 +149,10 @@ function useOverlayContext() {
   return value;
 }
 
+export function useRequestCloseSheet() {
+  return useContext(Context)?.store.requestClose;
+}
+
 export function OverlayProvider({
   children,
   scope,

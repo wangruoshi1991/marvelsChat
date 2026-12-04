@@ -4,13 +4,21 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P6 聊天删除确认
+
+- 单条与批量删除共用根 `Sheet`，沿用确认文案、按钮、遮罩和底部安全区。忙态拦截重复提交、遮罩、返回与 Escape。部分成功只移除已确认项，重试只发送未确认项。离开聊天后已发出的请求可完成，旧回执不会操作当前面板。打开时焦点到标题，取消批量时回到删除按钮，单删退出或批量完成时回到聊天返回按钮。
+- iOS 26.5、27.2 各 3 项 XCUITest 通过。8 组内容区截图与旧版逐像素一致。常规入场直显，旧版退场录屏约 390–403ms，候选退场设置 400ms，淡出中段更早接近背景色。减弱动态效果时直显直退。 [iOS 26.5](/private/tmp/miaoxun-p6-delete-ios.tKVwGzMI/ios26-chat-delete-candidate-stable.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-delete-ios.tKVwGzMI/ios27-chat-delete-candidate-stable.xcresult) · [截图对照](/private/tmp/miaoxun-p6-delete-ios.tKVwGzMI/visual-compare.txt)
+- Android Pixel 7 API 36 的真实面板离线样例通过系统返回、Escape、遮罩取消、忙碌拦截和部分失败重试。旧 Modal 的离线样例在忙碌时按 Escape 提前退出，候选保持确认面板。真实聊天的长按菜单能打开确认，退出中连续按两次返回仍留在聊天，草稿保留。静态面板坐标一致，圆角边缘最大色阶差 1。 [Android 候选](/private/tmp/miaoxun-p6-chat-delete-android.5Ku6cLZV/candidate/qa.log) · [真实入口](/private/tmp/miaoxun-p6-chat-delete-android.5Ku6cLZV/chat-candidate-reopen/qa.log) · [截图对照](/private/tmp/miaoxun-p6-chat-delete-android.5Ku6cLZV/visual-compare.txt)
+- 定向 Jest 5 套、194 项通过，覆盖真实聊天单条及批量入口、取消回焦、忙态返回优先级、仅重试未确认项和切页后旧回执失效。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,097 项，比上一组多 1 项。 [定向 Jest](/private/tmp/miaoxun-p6-delete-check.5PoFQ5vN/jest-final.log) · [整仓检查](/private/tmp/miaoxun-p6-delete-check.5PoFQ5vN/check-repository.log)
+- 真机读屏、真实账号、真实通话内叠层留到统一设备验收。本组已获用户确认，单独本地提交。下一组为 `ChatGroupMessagePin`。 [提交前整仓检查](/private/tmp/miaoxun-p6-delete-commit.Cv41aCcE/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P6 聊天参考素材预览
 
 - 聊天输入栏、已发消息和漫画卡片的参考图共用根 `Sheet` 预览，沿用全屏安全区和无进退动画。仍须取得已上传图片的元数据后才打开，用当前账号鉴权读取文件。关闭后恢复入口焦点和草稿。连续点按只发一次元数据请求，离开聊天后忽略旧请求和回调。
 - iOS 26.5、27.2 各通过 3 项 XCUITest，覆盖鉴权加载、失败重试、素材失效关闭和返回草稿。8 组截图裁掉状态栏后与旧版逐像素一致。原生测试使用真实预览组件和离线样例。 [iOS 26.5](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/ios26-reference-preview-candidate-image.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/ios27-reference-preview-candidate-image.xcresult) · [截图对照](/private/tmp/miaoxun-p6-reference-preview.P8bYP6AR/visual-compare.txt)
 - Android Pixel 7 API 36 在真实 `ChatScreen` 入口通过图片鉴权、失败重试、系统返回、Escape、顶栏返回和失效素材关闭。旧版在同一离线长流程中用 Escape 关闭后未能重开同一素材，候选两轮均通过。9 组静态截图裁掉状态栏后逐像素一致，加载截图差异限于旋转指示器。 [Android 候选](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/candidate-final/qa.log) · [旧版](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/baseline-final/qa.log) · [截图对照](/private/tmp/miaoxun-p6-reference-android.DGERv6wR/visual-compare.txt)
 - 定向 Jest 7 套、188 项通过，覆盖同一次点按连发、打开和关闭焦点、切页后的过期查询、以及关闭后的旧回调。首轮整仓检查发现原缩略图回调断言缺少新增的焦点参数，更新断言后整仓复验通过，RN Jest 164 套、2,096 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-reference-check.KGjLdSjL/jest-final.log) · [整仓检查](/private/tmp/miaoxun-p6-reference-check.KGjLdSjL/check-repository-final.log)
-- 真机读屏、实际账号、系统相册权限和真实通话叠层留到统一设备验收。本组已获用户确认，单独本地提交。下一组为 `ChatDeleteSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p6-reference-commit.48mGfqm3/check-repository.log)
+- 真机读屏、实际账号、系统相册权限和真实通话叠层留到统一设备验收。按用户确认本地提交 `0d13511`。提交前复验仍为 RN Jest 164 套、2,096 项通过。下一组为 `ChatDeleteSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p6-reference-commit.48mGfqm3/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P6 聊天内漫画面板
 

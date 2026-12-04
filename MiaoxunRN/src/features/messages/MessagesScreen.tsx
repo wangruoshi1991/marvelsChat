@@ -152,6 +152,7 @@ import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen'
 import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useRequestCloseSheet } from '../../shared/overlay/OverlayHost';
 import {
   iosBackEdge,
   useIOSBackGesture,
@@ -1409,11 +1410,28 @@ export function ChatScreen({
     messages: ChatMessage[];
     fromSelection: boolean;
   }>();
-  const [deleteSelection, setDeleteSelection] = useState<{
+  const canSearchHistory =
+    Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
+  const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
+  const [requestedDeleteSelection, setDeleteSelection] = useState<{
     scope: string;
     messages: ChatMessage[];
     batch: boolean;
   }>();
+  const deleteScope = routeFocused ? historyScope : undefined;
+  const isCurrentDeleteScope = useCurrentScope(deleteScope);
+  const deleteSelection =
+    requestedDeleteSelection?.scope === deleteScope &&
+    (!requestedDeleteSelection?.batch || batchDelete)
+      ? requestedDeleteSelection
+      : undefined;
+  useLayoutEffect(() => {
+    if (requestedDeleteSelection && !deleteSelection)
+      setDeleteSelection(undefined);
+  }, [deleteSelection, requestedDeleteSelection]);
+  const deleteButton = useRef<View>(null);
+  const chatBackButton = useRef<View>(null);
+  const requestCloseSheet = useRequestCloseSheet();
   const selection =
     messageSelection?.scope === historyScope ? messageSelection : undefined;
   const closeSelection = useCallback(() => setMessageSelection(undefined), []);
@@ -1723,8 +1741,6 @@ export function ChatScreen({
   const isDarkPalette = !isLightPalette(messagePalette);
   const canConfigureThread =
     Boolean(thread.peerUserId) || thread.kind === 'group';
-  const canSearchHistory =
-    Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
   const canBrowseConversationImages =
     chatImageHistoryEnabled &&
     canSearchHistory &&
@@ -1746,7 +1762,6 @@ export function ChatScreen({
     canSearchHistory &&
     source.threadId === thread.id &&
     canSelectForwardMessage(source);
-  const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
   const forwardingAvailable = canSearchHistory && Boolean(onForwardComplete);
   const canSelectMessage = batchDelete
     ? canSelectDeleteMessage
@@ -2025,6 +2040,7 @@ export function ChatScreen({
       !albumPickerOpen &&
       !comicPanel &&
       !referencePreview &&
+      !deleteSelection &&
       !isChatInteractionBlocked &&
       !finishingSwipe.current,
     reduceMotion,
@@ -2067,6 +2083,7 @@ export function ChatScreen({
     return true;
   }, [closeMessageMenu, closeSelection, selectedMessage, selection]);
   const backFromChat = () => {
+    if (requestCloseSheet?.() || deleteSelection) return;
     if (referencePreview) closeReferencePreview();
     else if (comicPanel) closeComicPanel();
     else if (!closeMessageActionLayer()) closeChatRef.current();
@@ -2083,6 +2100,7 @@ export function ChatScreen({
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (requestCloseSheet?.()) return true;
         if (assist.isActive) return false;
         if (
           !closeMessageActionLayer() &&
@@ -2099,6 +2117,7 @@ export function ChatScreen({
     closeMessageActionLayer,
     comicPanel,
     referencePreview,
+    requestCloseSheet,
     routeFocused,
   ]);
   const positionMessageMenu = () => {
@@ -3802,6 +3821,7 @@ export function ChatScreen({
                     : undefined
                 }
                 onBack={backFromChat}
+                backRef={chatBackButton}
                 onStartVoiceCall={
                   !selection && onStartVoiceCall
                     ? () => {
@@ -4460,6 +4480,7 @@ export function ChatScreen({
                         })
                     : undefined
                 }
+                deleteButtonRef={deleteButton}
               />
             ) : searchWindow || openUnreadMention ? null : hasLeftGroup ? (
               <View
@@ -5132,14 +5153,27 @@ export function ChatScreen({
             onConfirm={groupPin.confirm}
           />
         ) : null}
-        {deleteSelection?.scope === historyScope ? (
+        {deleteSelection ? (
           <ChatDeleteSheet
             key={historyScope}
             scope={historyScope}
             messages={deleteSelection.messages}
             palette={messagePalette}
             language={language}
-            onClose={() => setDeleteSelection(undefined)}
+            reduceMotion={reduceMotion}
+            onClose={() =>
+              setDeleteSelection(current =>
+                current === deleteSelection ? undefined : current,
+              )
+            }
+            onDismiss={() => {
+              if (!isCurrentDeleteScope()) return;
+              const target =
+                (deleteSelection.batch && deleteButton.current) ||
+                chatBackButton.current;
+              if (target)
+                AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+            }}
             onComplete={deletedIds => {
               if (!deleteSelection.batch) return;
               setMessageSelection(current => {
@@ -5150,7 +5184,7 @@ export function ChatScreen({
               });
             }}
             onDelete={async ids => {
-              if (deleteSelection.batch && batchDelete) return batchDelete(ids);
+              if (deleteSelection.batch) return batchDelete?.(ids) ?? [];
               await onDeleteMessage(ids[0]);
               return [{ messageId: ids[0], status: 'deleted' }];
             }}
