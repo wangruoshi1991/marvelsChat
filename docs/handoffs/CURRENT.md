@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 聊天附件图片查看器
+
+- `ChatAttachmentViewer` 的捏合、放大后平移和下拉改为 Gesture Handler 3 与 Reanimated。保留原生横向分页、1–4 倍缩放、220ms 单双击窗口、双击切换 2.5 倍、下拉关闭的原阈值及 170ms 回弹。手势可从动画当前位移接手。读屏前后翻页、缩放以及图片操作沿用现有入口。
+- 第一版 iOS 原生横翻被查看器手势抢占。手势现在在原尺寸、明确横拖时交还给已有 ScrollView。缩放后的横拖移动图片，恢复原尺寸后可再翻页。
+- iOS 26.5 原版和候选均通过双向分页、两次双击缩放和还原、放大后平移、捏合缩放及下拉回弹和关闭。iOS 27.2 候选通过分页、捏合、放大平移和下拉。同台同节奏的原版与候选在翻页后双击均曾关闭查看器。诊断包收到两次点击时正确缩放 2.5 倍，出现关页的那次只收到一次触摸序列，按单击关闭。iOS 27.2 双击留待真机复验。 [iOS 26.5 候选](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios26-viewer-candidate-strict.xcresult) · [iOS 27.2 原版](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-baseline-spaced.xcresult) · [iOS 27.2 候选](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-candidate-spaced.xcresult) · [触摸诊断](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/ios27-viewer-candidate-event-trace.log)
+- Pixel 7 API 36 用原生双指和双击事件验证正常双向分页、捏合放大和缩回、放大后平移与分页互斥、双击放大和还原、短下拉回弹、长下拉关闭及长按打开图片操作。使用真实查看器弹层与本地合成图案，按实际图案位置和页码核对。 [Android 对照](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-compare-horizontal.log) · [长按对照](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-menu-compare.log) · [帧统计](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/android-candidate/framestats.txt)
+- 图片查看定向 Jest 4 套、55 项通过，覆盖放大时禁止翻页、取消回位、精确关闭阈值、减弱动态效果和现有无障碍操作。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,065 项，包含同一工作树内的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-attachment-viewer.Lll7ECaz/check-repository-final.log)
+- 真机手感、读屏和可比的掉帧测量留到最终 TestFlight 验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,065 项通过。下一组为 `ChatConversationImageViewer` 的跨消息图片查看流程。 [提交前整仓检查](/private/tmp/miaoxun-p5-attachment-commit.ChsSiZ7S/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 聊天相册预览翻页
 
 - `ChatPhotoAlbum` 预览图片区域改用 Gesture Handler 3 的 UI 线程手势。保留横向超过 12pt、横纵比大于 1.4、激活后横向超过 42pt 方可翻页。沿用上一张／下一张按钮、选中顺序和分页。第二根手指的静止或落下不会稀释或增加第一根手指的实际位移。Android 原生弹层增加局部手势根。

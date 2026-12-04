@@ -8,10 +8,8 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Image,
   ImageSourcePropType,
-  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -21,8 +19,24 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  GestureStateManager,
+  type TouchData,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { Ellipsis, RotateCcw, X } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { ChatPageModal } from './ChatPageModal';
 
@@ -46,8 +60,10 @@ type ViewerProps<Photo extends ViewerPhotoItem> = {
 };
 
 const white = '#FFFFFF';
-const clamp = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(value, max));
+const clamp = (value: number, min: number, max: number) => {
+  'worklet';
+  return Math.max(min, Math.min(value, max));
+};
 const noZoom = { scale: 1, x: 0, y: 0 };
 
 export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
@@ -77,20 +93,23 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
   const laidOutWidth = useRef<number | null>(null);
   const deferredReposition = useRef<number | null>(null);
   const [pagingLocked, setPagingLocked] = useState(false);
-  const scrolling = useRef(false);
+  const scrolling = useSharedValue(false);
   const dragEnd = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearDragEnd = useCallback(() => {
     if (dragEnd.current !== null) clearTimeout(dragEnd.current);
     dragEnd.current = null;
   }, []);
   useEffect(() => clearDragEnd, [clearDragEnd]);
-  const offset = useRef(index * width);
+  const offset = useSharedValue(index * width);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const count = hasMorePhotos ? '' : `${index + 1}/${images.length}`;
   const firstRendered = Math.max(0, index - 4);
   const endRendered = Math.min(images.length, index + 5);
-  const isSettled = () =>
-    !scrolling.current && Math.abs(offset.current - index * width) < 2;
+  const pageOffset = index * width;
+  const isSettled = () => {
+    'worklet';
+    return !scrolling.value && Math.abs(offset.value - pageOffset) < 2;
+  };
   const openActions = () => {
     if (isSettled()) onActions();
   };
@@ -108,19 +127,20 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
     )
       deferredReposition.current = index * width;
     else deferredReposition.current = null;
-    offset.current = index * width;
-    pager.current?.scrollTo({ x: offset.current, animated: false });
-  }, [index, width]);
+    offset.value = pageOffset;
+    pager.current?.scrollTo({ x: pageOffset, animated: false });
+  }, [index, offset, pageOffset, width]);
   const selectVisiblePage = (x: number) => {
     clearDragEnd();
     const nextIndex = clamp(Math.round(x / width), 0, images.length - 1);
-    offset.current = x;
+    offset.value = x;
     settledIndex.current = nextIndex;
-    scrolling.current = false;
+    scrolling.value = false;
     if (nextIndex !== index) onSelect(nextIndex);
     onPagingChange?.(false);
   };
 
+  const Viewport = Platform.OS === 'android' ? GestureHandlerRootView : View;
   return (
     <ChatPageModal
       backgroundColor="#000000"
@@ -133,7 +153,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
       {Platform.OS === 'android' ? (
         <StatusBar barStyle="light-content" />
       ) : null}
-      <View
+      <Viewport
         style={s.viewport}
         onLayout={({ nativeEvent: { layout: next } }) =>
           setLayout(current =>
@@ -170,18 +190,18 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
             }
           }}
           onScroll={event => {
-            offset.current = event.nativeEvent.contentOffset.x;
+            offset.value = event.nativeEvent.contentOffset.x;
           }}
           onScrollBeginDrag={() => {
             clearDragEnd();
-            scrolling.current = true;
+            scrolling.value = true;
             onPagingChange?.(true);
           }}
           onScrollEndDrag={({ nativeEvent }) => {
             const { contentOffset, targetContentOffset, velocity } =
               nativeEvent;
             const x = contentOffset.x;
-            offset.current = x;
+            offset.value = x;
             if (
               Math.abs((targetContentOffset?.x ?? x) - x) < 2 &&
               Math.abs(velocity?.x ?? 0) < 0.03 &&
@@ -191,13 +211,13 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
             // Momentum takes ownership when it begins. Without it, settle using the last native offset.
             else
               dragEnd.current = setTimeout(
-                () => selectVisiblePage(offset.current),
+                () => selectVisiblePage(offset.value),
                 180,
               );
           }}
           onMomentumScrollBegin={() => {
             clearDragEnd();
-            scrolling.current = true;
+            scrolling.value = true;
             onPagingChange?.(true);
           }}
           onMomentumScrollEnd={event =>
@@ -292,7 +312,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
             )}
           </Pressable>
         </View>
-      </View>
+      </Viewport>
     </ChatPageModal>
   );
 }
@@ -301,22 +321,22 @@ type PhotoTransform = typeof noZoom;
 type Point = { x: number; y: number };
 type Pinch = Point & { distance: number };
 type PhotoDrag =
-  | { kind: 'dismiss' }
-  | { kind: 'pan'; start: PhotoTransform }
+  | { kind: 'dismiss' | 'pan'; start: PhotoTransform; origin: Point }
   | { kind: 'pinch'; start: PhotoTransform; pinch: Pinch };
 
-function getPinch(touches: readonly { pageX: number; pageY: number }[]) {
+function getPinch(touches: readonly TouchData[]) {
+  'worklet';
   if (touches.length !== 2) return null;
   const [first, second] = touches;
   const distance = Math.hypot(
-    second.pageX - first.pageX,
-    second.pageY - first.pageY,
+    second.absoluteX - first.absoluteX,
+    second.absoluteY - first.absoluteY,
   );
   if (distance <= 0) return null;
   return {
     distance,
-    x: (first.pageX + second.pageX) / 2,
-    y: (first.pageY + second.pageY) / 2,
+    x: (first.absoluteX + second.absoluteX) / 2,
+    y: (first.absoluteY + second.absoluteY) / 2,
   };
 }
 
@@ -365,158 +385,195 @@ function ViewerPhoto({
       : 1;
   const imageWidth = load.status === 'ready' ? load.width * fit : width;
   const imageHeight = load.status === 'ready' ? load.height * fit : height;
-  const transform = useRef(noZoom);
-  const drag = useRef<PhotoDrag | null>(null);
   const tap = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const x = useRef(new Animated.Value(0)).current;
-  const y = useRef(new Animated.Value(0)).current;
-  const scale = useRef(new Animated.Value(1)).current;
-  const dismissY = useRef(new Animated.Value(0)).current;
+  const transform = useSharedValue<PhotoTransform>(noZoom);
+  const drag = useSharedValue<PhotoDrag | null>(null);
+  const tracking = useSharedValue(false);
+  const touchStart = useSharedValue<Point | null>(null);
+  const dismissY = useSharedValue(0);
+  const dismissStart = useSharedValue(0);
+  const displacement = useSharedValue<Point>({ x: 0, y: 0 });
+  const releaseSpeed = useSharedValue(0);
   const clearTap = useCallback(() => {
     if (tap.current) clearTimeout(tap.current);
     tap.current = null;
   }, []);
-  const reset = useCallback(() => {
-    clearTap();
-    drag.current = null;
-    transform.current = noZoom;
-    x.setValue(0);
-    y.setValue(0);
-    scale.setValue(1);
-    dismissY.setValue(0);
-  }, [clearTap, dismissY, scale, x, y]);
+  const scope = useMemo(
+    () => ({ active, width, height }),
+    [active, width, height],
+  );
+  const isCurrent = useCurrentScope(scope);
   useLayoutEffect(() => {
-    reset();
-  }, [active, height, reset, width]);
+    clearTap();
+    drag.value = null;
+    tracking.value = false;
+    touchStart.value = null;
+    transform.value = noZoom;
+    dismissY.value = 0;
+  }, [clearTap, dismissY, drag, scope, touchStart, tracking, transform]);
   useEffect(() => clearTap, [clearTap]);
 
-  const gestureContext = {
-    active,
-    ready,
-    imageWidth,
-    imageHeight,
-    reduceMotion,
-    canInteract,
-    onPagingLock,
-    onClose,
+  const latest = useRef({ active, canInteract, onClose });
+  latest.current = { active, canInteract, onClose };
+  const reportPagingLock = (locked: boolean) => {
+    if (active && isCurrent()) onPagingLock(locked);
   };
-  const latest = useRef(gestureContext);
-  latest.current = gestureContext;
-  const applyZoom = useCallback(
-    (next: PhotoTransform) => {
-      const frame = latest.current;
-      const maxX = Math.max(0, (frame.imageWidth * next.scale - width) / 2);
-      const maxY = Math.max(0, (frame.imageHeight * next.scale - height) / 2);
-      transform.current = {
-        scale: next.scale,
-        x: clamp(next.x, -maxX, maxX),
-        y: clamp(next.y, -maxY, maxY),
-      };
-      x.setValue(transform.current.x);
-      y.setValue(transform.current.y);
-      scale.setValue(next.scale);
-    },
-    [height, scale, width, x, y],
-  );
-  const responder = useMemo(() => {
-    const settle = () => {
-      const config = latest.current;
-      drag.current = null;
-      if (transform.current.scale < 1.04) applyZoom(noZoom);
-      config.onPagingLock(transform.current.scale > 1);
-      if (config.reduceMotion) dismissY.setValue(0);
-      else
-        Animated.timing(dismissY, {
-          toValue: 0,
-          duration: 170,
-          useNativeDriver: true,
-        }).start();
+  const reportDismiss = () => {
+    if (active && isCurrent() && latest.current.canInteract())
+      latest.current.onClose();
+  };
+  const applyZoom = (next: PhotoTransform) => {
+    'worklet';
+    const maxX = Math.max(0, (imageWidth * next.scale - width) / 2);
+    const maxY = Math.max(0, (imageHeight * next.scale - height) / 2);
+    transform.value = {
+      scale: next.scale,
+      x: clamp(next.x, -maxX, maxX),
+      y: clamp(next.y, -maxY, maxY),
     };
-    return PanResponder.create({
-      onStartShouldSetPanResponderCapture: event => {
-        const config = latest.current;
-        return (
-          config.active &&
-          config.ready &&
-          config.canInteract() &&
-          event.nativeEvent.touches.length === 2
-        );
-      },
-      onMoveShouldSetPanResponderCapture: (event, gesture) => {
-        const config = latest.current;
-        if (!config.active || !config.canInteract()) return false;
-        if (config.ready && event.nativeEvent.touches.length === 2) return true;
-        if (event.nativeEvent.touches.length !== 1) return false;
-        return transform.current.scale > 1
-          ? Math.hypot(gesture.dx, gesture.dy) > 8
-          : gesture.dy > 10 && gesture.dy > Math.abs(gesture.dx) * 1.3;
-      },
-      onPanResponderGrant: event => {
-        clearTap();
-        dismissY.stopAnimation();
-        const config = latest.current;
-        config.onPagingLock(true);
-        const pinch = config.ready ? getPinch(event.nativeEvent.touches) : null;
-        const start = transform.current;
-        drag.current = pinch
-          ? { kind: 'pinch', pinch, start }
-          : start.scale > 1
-          ? { kind: 'pan', start }
-          : { kind: 'dismiss' };
-      },
-      onPanResponderMove: (event, gesture) => {
-        const config = latest.current;
-        const current = drag.current;
-        if (!current) return;
-        const touches = event.nativeEvent.touches;
-        const pinch = config.ready ? getPinch(touches) : null;
-        if (pinch && current.kind !== 'pinch') {
-          dismissY.setValue(0);
-          drag.current = { kind: 'pinch', pinch, start: transform.current };
+  };
+  const activatePinch = (pinch: Pinch, tag: number) => {
+    'worklet';
+    dismissY.value = 0;
+    drag.value = { kind: 'pinch', pinch, start: transform.value };
+    if (!tracking.value) GestureStateManager.activate(tag);
+  };
+  const gesture = usePanGesture({
+    testID: active ? 'chat-attachment-viewer-gesture' : undefined,
+    enabled: active,
+    manualActivation: true,
+    activeOffsetY: 10,
+    onTouchesDown: event => {
+      'worklet';
+      if (!canInteract() && !tracking.value) {
+        GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      if (event.numberOfTouches === 1) {
+        const touch = event.allTouches[0];
+        if (touch)
+          touchStart.value = { x: touch.absoluteX, y: touch.absoluteY };
+      }
+      const pinch = ready ? getPinch(event.allTouches) : null;
+      if (pinch && !drag.value) activatePinch(pinch, event.handlerTag);
+    },
+    onTouchesMove: event => {
+      'worklet';
+      if (!tracking.value && !canInteract()) {
+        GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      const current = drag.value;
+      const pinch = ready ? getPinch(event.allTouches) : null;
+      if (pinch) {
+        if (current?.kind !== 'pinch') activatePinch(pinch, event.handlerTag);
+        else if (tracking.value)
+          applyZoom({
+            scale: clamp(
+              current.start.scale * (pinch.distance / current.pinch.distance),
+              1,
+              4,
+            ),
+            x: current.start.x + pinch.x - current.pinch.x,
+            y: current.start.y + pinch.y - current.pinch.y,
+          });
+        return;
+      }
+      const touch = event.allTouches[0];
+      if (!touch || event.numberOfTouches !== 1 || current?.kind === 'pinch')
+        return;
+      const point = { x: touch.absoluteX, y: touch.absoluteY };
+      if (!current) {
+        const origin = touchStart.value;
+        if (!origin) return;
+        const dx = point.x - origin.x;
+        const dy = point.y - origin.y;
+        const zoomed = transform.value.scale > 1;
+        // At original size the native pager owns a horizontal pull.
+        if (!zoomed && Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) {
+          GestureStateManager.fail(event.handlerTag);
           return;
         }
-        if (current.kind === 'pinch') {
-          if (pinch) {
-            applyZoom({
-              scale: clamp(
-                current.start.scale * (pinch.distance / current.pinch.distance),
-                1,
-                4,
-              ),
-              x: current.start.x + pinch.x - current.pinch.x,
-              y: current.start.y + pinch.y - current.pinch.y,
-            });
-          }
-        } else if (touches.length === 1) {
-          if (current.kind === 'pan') {
-            applyZoom({
-              scale: current.start.scale,
-              x: current.start.x + gesture.dx,
-              y: current.start.y + gesture.dy,
-            });
-          } else if (!config.reduceMotion) {
-            dismissY.setValue(Math.max(0, gesture.dy));
-          }
+        const canStart = zoomed
+          ? Math.hypot(dx, dy) > 8
+          : dy > 10 && dy > Math.abs(dx) * 1.3;
+        if (canStart) {
+          drag.value = {
+            kind: zoomed ? 'pan' : 'dismiss',
+            origin: point,
+            start: transform.value,
+          };
+          GestureStateManager.activate(event.handlerTag);
         }
-      },
-      onPanResponderRelease: (_event, { dy, dx, vy }) => {
-        const config = latest.current;
-        const dismiss =
-          drag.current?.kind === 'dismiss' &&
-          dy > Math.abs(dx) * 1.2 &&
-          (dy > 96 || (dy > 44 && vy > 0.65));
-        settle();
-        if (dismiss) config.onClose();
-      },
-      onPanResponderTerminate: settle,
-      onPanResponderTerminationRequest: () => false,
-    });
-  }, [applyZoom, clearTap, dismissY]);
+        return;
+      }
+      if (!tracking.value) return;
+      const dx = point.x - current.origin.x;
+      const dy = point.y - current.origin.y;
+      displacement.value = { x: dx, y: dy };
+      if (current.kind === 'pan')
+        applyZoom({
+          ...current.start,
+          x: current.start.x + dx,
+          y: current.start.y + dy,
+        });
+      else if (!reduceMotion)
+        dismissY.value = Math.max(0, dismissStart.value + dy);
+    },
+    onActivate: () => {
+      'worklet';
+      if (!drag.value) return;
+      tracking.value = true;
+      cancelAnimation(dismissY);
+      dismissStart.value = dismissY.value;
+      displacement.value = { x: 0, y: 0 };
+      releaseSpeed.value = 0;
+      scheduleOnRN(clearTap);
+      scheduleOnRN(reportPagingLock, true);
+    },
+    onUpdate: event => {
+      'worklet';
+      releaseSpeed.value = event.velocityY;
+    },
+    onDeactivate: event => {
+      'worklet';
+      if (!tracking.value) return;
+      const { x, y } = displacement.value;
+      const dismiss =
+        !event.canceled &&
+        drag.value?.kind === 'dismiss' &&
+        y > Math.abs(x) * 1.2 &&
+        (y > 96 || (y > 44 && releaseSpeed.value > 650));
+      if (transform.value.scale < 1.04) applyZoom(noZoom);
+      scheduleOnRN(reportPagingLock, transform.value.scale > 1);
+      dismissY.value = reduceMotion
+        ? 0
+        : withTiming(0, { duration: 170, easing: Easing.inOut(Easing.ease) });
+      if (dismiss) scheduleOnRN(reportDismiss);
+    },
+    onFinalize: () => {
+      'worklet';
+      drag.value = null;
+      tracking.value = false;
+      touchStart.value = null;
+    },
+  });
 
   const toggleZoom = () => {
-    applyZoom(transform.current.scale > 1 ? noZoom : { ...noZoom, scale: 2.5 });
-    onPagingLock(transform.current.scale > 1);
+    'worklet';
+    applyZoom(transform.value.scale > 1 ? noZoom : { ...noZoom, scale: 2.5 });
+    scheduleOnRN(reportPagingLock, transform.value.scale > 1);
   };
+  const imageTransform = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: transform.value.x },
+      { translateY: transform.value.y },
+      { scale: transform.value.scale },
+    ],
+  }));
+  const dismissTransform = useAnimatedStyle(() => ({
+    transform: [{ translateY: dismissY.value }],
+  }));
   const openActions = () => {
     clearTap();
     onActions();
@@ -525,17 +582,17 @@ function ViewerPhoto({
     '图片读取失败，请重试。',
     'Image unavailable. Try again.',
   );
-  return (
-    <View {...responder.panHandlers} style={s.viewport}>
+  const content = (
+    <View style={s.viewport} collapsable={false}>
       <Animated.View
+        testID={active ? 'chat-attachment-viewer-dismiss-transform' : undefined}
         pointerEvents="none"
-        style={[s.visual, { transform: [{ translateY: dismissY }] }]}
+        style={[s.visual, dismissTransform]}
       >
         {load.status !== 'error' ? (
           <Animated.View
-            style={{
-              transform: [{ translateX: x }, { translateY: y }, { scale }],
-            }}
+            testID={active ? 'chat-attachment-viewer-transform' : undefined}
+            style={imageTransform}
           >
             <Image
               accessibilityIgnoresInvertColors
@@ -594,7 +651,7 @@ function ViewerPhoto({
               openActions();
               break;
             case 'zoom':
-              if (ready) toggleZoom();
+              if (ready) scheduleOnUI(toggleZoom);
               break;
             case 'previous':
               onPrevious?.();
@@ -608,7 +665,7 @@ function ViewerPhoto({
           if (!active || !canInteract()) return;
           if (tap.current) {
             clearTap();
-            toggleZoom();
+            scheduleOnUI(toggleZoom);
           } else if (!ready) {
             onClose();
           } else {
@@ -650,6 +707,7 @@ function ViewerPhoto({
       ) : null}
     </View>
   );
+  return <GestureDetector gesture={gesture}>{content}</GestureDetector>;
 }
 
 const s = StyleSheet.create({
