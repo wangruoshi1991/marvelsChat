@@ -1,21 +1,21 @@
-import React, {
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   Alert,
   Modal,
-  PanResponder,
   Pressable,
   type ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureStateManager,
+  usePanGesture,
+} from 'react-native-gesture-handler';
 import Animated, {
+  scrollTo,
+  useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
@@ -61,6 +61,8 @@ import type {
   StationTab,
 } from './stationTypes';
 import { useAvatar3d } from './useAvatar3d';
+
+type HeaderPoint = { x: number; y: number };
 
 export function StationScreen({
   active = true,
@@ -355,9 +357,9 @@ export function StationScreen({
   const collapsed = useSharedValue(false);
   const panelScrollOffset = useSharedValue(0);
   const [profileCollapsed, setProfileCollapsed] = useState(false);
-  const panelScrollRef = useRef<ScrollView>(null);
-  const panelContentHeight = useRef(0);
-  const panelViewportHeightRef = useRef(windowHeight);
+  const panelScrollRef = useAnimatedRef<ScrollView>();
+  const panelContentHeight = useSharedValue(0);
+  const panelViewportHeight = useSharedValue(windowHeight);
   const measuredPanelViewportHeight = useRef<number | null>(null);
   const profileHeaderHeight = useRef<number | null>(null);
   const panelGeometryInitialized = useRef(false);
@@ -439,68 +441,92 @@ export function StationScreen({
     height: collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
   }));
   const getPanelMaxOffset = useCallback(() => {
+    'worklet';
     // The content container always reserves this much room for the profile
     // gesture. Layout and content-size events can arrive in either order while
     // the header changes the viewport, so preserve the minimum range and the
     // current native offset until its next scroll event reconciles the value.
     return Math.max(
-      panelContentHeight.current - panelViewportHeightRef.current,
+      panelContentHeight.value - panelViewportHeight.value,
       STATION_COLLAPSE_SCROLL_DISTANCE,
       panelScrollOffset.value,
     );
-  }, [panelScrollOffset]);
-  const headerScrollOrigin = useRef(0);
-  const headerVerticalGesture = useMemo(
-    () =>
-      PanResponder.create({
-        // The profile and tabs are fixed siblings of the panel ScrollView.
-        // Capture only a clear vertical drag, after child taps have had a
-        // chance to start, then drive the same native offset as panel scrolling.
-        onMoveShouldSetPanResponder: (_event, gesture) => {
-          const maxOffset = getPanelMaxOffset();
-          return (
-            active &&
-            !isAssistActive &&
-            Math.abs(gesture.dy) > Math.abs(gesture.dx) * 1.4 &&
-            ((gesture.dy < -8 && panelScrollOffset.value < maxOffset) ||
-              (gesture.dy > 8 && panelScrollOffset.value > 0))
-          );
-        },
-        onPanResponderGrant: () => {
-          headerScrollOrigin.current = panelScrollOffset.value;
-        },
-        onPanResponderMove: (_event, gesture) => {
-          const maxOffset = getPanelMaxOffset();
-          const nextOffset = Math.min(
-            maxOffset,
-            Math.max(0, headerScrollOrigin.current - gesture.dy),
-          );
-          applyPanelScrollPosition(nextOffset);
-          panelScrollRef.current?.scrollTo({ y: nextOffset, animated: false });
-        },
-        onPanResponderRelease: (_event, gesture) => {
-          const maxOffset = getPanelMaxOffset();
-          const nextOffset = Math.min(
-            maxOffset,
-            Math.max(0, headerScrollOrigin.current - gesture.dy),
-          );
-          panelScrollRef.current?.scrollTo({ y: nextOffset, animated: true });
-        },
-        onPanResponderTerminate: () => {
-          panelScrollRef.current?.scrollTo({
-            y: panelScrollOffset.value,
-            animated: false,
-          });
-        },
-      }),
-    [
-      active,
-      applyPanelScrollPosition,
-      getPanelMaxOffset,
-      isAssistActive,
-      panelScrollOffset,
-    ],
-  );
+  }, [panelContentHeight, panelScrollOffset, panelViewportHeight]);
+  const headerTouchStart = useSharedValue<HeaderPoint | null>(null);
+  const headerActivationY = useSharedValue<number | null>(null);
+  const headerDrag = useSharedValue<{
+    activationY: number;
+    offset: number;
+    dy: number;
+  } | null>(null);
+  const headerDragOffset = (origin: number, dy: number) => {
+    'worklet';
+    return Math.min(getPanelMaxOffset(), Math.max(0, origin - dy));
+  };
+  const headerVerticalGesture = usePanGesture({
+    testID: 'station-header-vertical-drag',
+    enabled: active && !isAssistActive,
+    manualActivation: true,
+    activeOffsetY: [-8, 8],
+    averageTouches: true,
+    onBegin: event => {
+      'worklet';
+      headerTouchStart.value = { x: event.absoluteX, y: event.absoluteY };
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const start = headerTouchStart.value;
+      const touch = event.allTouches[0];
+      if (!start || !touch || headerActivationY.value !== null) return;
+      const dx = touch.absoluteX - start.x;
+      const dy = touch.absoluteY - start.y;
+      // The fixed header drives the panel's native offset when the move is
+      // clearly vertical and the panel has room to move in that direction.
+      if (
+        Math.abs(dy) > Math.abs(dx) * 1.4 &&
+        ((dy < -8 && panelScrollOffset.value < getPanelMaxOffset()) ||
+          (dy > 8 && panelScrollOffset.value > 0))
+      ) {
+        headerActivationY.value = touch.absoluteY;
+        GestureStateManager.activate(event.handlerTag);
+      }
+    },
+    onActivate: () => {
+      'worklet';
+      const activationY = headerActivationY.value;
+      if (activationY === null) return;
+      headerDrag.value = {
+        activationY,
+        offset: panelScrollOffset.value,
+        dy: 0,
+      };
+    },
+    onUpdate: event => {
+      'worklet';
+      const drag = headerDrag.value;
+      if (!drag) return;
+      const dy = event.absoluteY - drag.activationY;
+      headerDrag.value = { ...drag, dy };
+      const offset = headerDragOffset(drag.offset, dy);
+      applyPanelScrollPosition(offset);
+      scrollTo(panelScrollRef, 0, offset, false);
+    },
+    onDeactivate: event => {
+      'worklet';
+      const drag = headerDrag.value;
+      if (!drag) return;
+      const offset = event.canceled
+        ? panelScrollOffset.value
+        : headerDragOffset(drag.offset, drag.dy);
+      scrollTo(panelScrollRef, 0, offset, !event.canceled);
+    },
+    onFinalize: () => {
+      'worklet';
+      headerTouchStart.value = null;
+      headerActivationY.value = null;
+      headerDrag.value = null;
+    },
+  });
 
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
@@ -525,90 +551,91 @@ export function StationScreen({
 
   return (
     <View style={[styles.screen, { backgroundColor: stationBackground }]}>
-      <View
-        {...headerVerticalGesture.panHandlers}
-        testID="station-top-header"
-        style={[
-          styles.stationTopContent,
-          { backgroundColor: stationTopBackground },
-        ]}
-      >
-        {showPageGradient ? (
-          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-            <PageGradient verticalFade={false} />
-          </View>
-        ) : null}
-        <View style={styles.stationOverflowRow}>
-          <Pressable
-            accessibilityLabel={textFor(language, '更多', 'More')}
-            accessibilityRole="button"
-            hitSlop={10}
-            onPress={openStationOverflow}
-            testID="station-overflow"
-          >
-            <MoreHorizontal
-              color={stationColors.secondaryText}
-              size={24}
-              strokeWidth={2.6}
-            />
-          </Pressable>
-        </View>
+      <GestureDetector gesture={headerVerticalGesture}>
         <View
-          onLayout={event => {
-            const height = event.nativeEvent.layout.height;
-            if (Number.isFinite(height) && height > 0) {
-              profileHeaderHeight.current = height;
-              updateStablePanelContentHeight();
-            }
-          }}
-          testID="station-profile-measure"
+          testID="station-top-header"
+          style={[
+            styles.stationTopContent,
+            { backgroundColor: stationTopBackground },
+          ]}
         >
-          <StationProfileHeader
-            collapsed={profileCollapsed}
-            collapseProgress={collapseProgress}
-            stage={
-              <StationAvatarSpace
-                active={isPanelActive}
-                embedded
-                palette={palette}
-                language={language}
-                token={session.token}
-                avatar3d={avatar3d.bootstrap}
-                avatar3dStatus={avatar3d.status}
-                avatar3dError={avatar3d.errorMessage}
-                selectedModelId={selectedAvatar3dModelId}
-                onOpenGenerator={openAvatar3d}
-                onOpenCoreAgent={() => onOpenAgentThread('model-3d')}
-                onOpenOotd={() => openStationCreate('outfit')}
-                onOpenDiary={() => openStationCreate('diary')}
-                onOpenAgents={() => onSelectStationTab('agents')}
-                onOpenCallable={() => onSelectStationTab('agents')}
+          {showPageGradient ? (
+            <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+              <PageGradient verticalFade={false} />
+            </View>
+          ) : null}
+          <View style={styles.stationOverflowRow}>
+            <Pressable
+              accessibilityLabel={textFor(language, '更多', 'More')}
+              accessibilityRole="button"
+              hitSlop={10}
+              onPress={openStationOverflow}
+              testID="station-overflow"
+            >
+              <MoreHorizontal
+                color={stationColors.secondaryText}
+                size={24}
+                strokeWidth={2.6}
               />
-            }
+            </Pressable>
+          </View>
+          <View
+            onLayout={event => {
+              const height = event.nativeEvent.layout.height;
+              if (Number.isFinite(height) && height > 0) {
+                profileHeaderHeight.current = height;
+                updateStablePanelContentHeight();
+              }
+            }}
+            testID="station-profile-measure"
+          >
+            <StationProfileHeader
+              collapsed={profileCollapsed}
+              collapseProgress={collapseProgress}
+              stage={
+                <StationAvatarSpace
+                  active={isPanelActive}
+                  embedded
+                  palette={palette}
+                  language={language}
+                  token={session.token}
+                  avatar3d={avatar3d.bootstrap}
+                  avatar3dStatus={avatar3d.status}
+                  avatar3dError={avatar3d.errorMessage}
+                  selectedModelId={selectedAvatar3dModelId}
+                  onOpenGenerator={openAvatar3d}
+                  onOpenCoreAgent={() => onOpenAgentThread('model-3d')}
+                  onOpenOotd={() => openStationCreate('outfit')}
+                  onOpenDiary={() => openStationCreate('diary')}
+                  onOpenAgents={() => onSelectStationTab('agents')}
+                  onOpenCallable={() => onSelectStationTab('agents')}
+                />
+              }
+              palette={palette}
+              language={language}
+              nickname={displayText(language, session.profile.nickname)}
+              aiId={session.user?.aiId || '--'}
+              avatarText={session.profile.avatarText}
+              avatarConfig={session.profile.avatarConfig}
+              bio={displayText(language, session.profile.bio)}
+              identityTags={profileIdentityTags(session.profile, language)}
+              presenceStatus={
+                session.user?.presenceMode === 'online' ? 'online' : 'offline'
+              }
+              locationLabel={stationDisplayRegionLabel(session.profile)}
+              renderUserAvatar={renderUserAvatar}
+              onCopyAIID={onCopyAIID}
+              onOpenLocation={onOpenLocation}
+            />
+          </View>
+          <StationTabs
             palette={palette}
             language={language}
-            nickname={displayText(language, session.profile.nickname)}
-            aiId={session.user?.aiId || '--'}
-            avatarText={session.profile.avatarText}
-            avatarConfig={session.profile.avatarConfig}
-            bio={displayText(language, session.profile.bio)}
-            identityTags={profileIdentityTags(session.profile, language)}
-            presenceStatus={
-              session.user?.presenceMode === 'online' ? 'online' : 'offline'
-            }
-            locationLabel={stationDisplayRegionLabel(session.profile)}
-            renderUserAvatar={renderUserAvatar}
-            onCopyAIID={onCopyAIID}
-            onOpenLocation={onOpenLocation}
+            value={selectedStationTab}
+            onChange={onSelectStationTab}
           />
         </View>
-        <StationTabs
-          palette={palette}
-          language={language}
-          value={selectedStationTab}
-          onChange={onSelectStationTab}
-        />
-      </View>
+      </GestureDetector>
       <Animated.ScrollView
         ref={panelScrollRef}
         // The screen already sits inside the app's safe-area view. Automatic
@@ -625,13 +652,13 @@ export function StationScreen({
         onLayout={event => {
           const height = event.nativeEvent.layout.height;
           if (Number.isFinite(height) && height > 0) {
-            panelViewportHeightRef.current = height;
+            panelViewportHeight.value = height;
             measuredPanelViewportHeight.current = height;
             updateStablePanelContentHeight();
           }
         }}
         onContentSizeChange={(_width, height) => {
-          panelContentHeight.current = height;
+          panelContentHeight.value = height;
         }}
         onScroll={handleScroll}
         scrollEventThrottle={16}

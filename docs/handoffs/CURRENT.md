@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-04 移动端基础架构迁移 P5 「我」页固定头部拖动
+
+- `StationScreen` 的固定头部拖动从 PanResponder 切到 Gesture Handler 3 和 Reanimated。保留纵向超过 8pt 且纵横比大于 1.4、从识别点接续和滚动范围约束。拖动在 UI 线程沿用同一个原生 ScrollView 和折叠进度。点按、列表原生滚动与读屏滚动入口沿用现有路径。
+- iOS 26.5 和 27.2 上原版与候选四轮均通过，八个关键状态的布局坐标一致。WebView 仍接收横向、纵向触摸，纵拖可带动头部折叠，约 420ms 长按仍显示原有操作菜单。每轮 WebView 文档和 GLB 模型各加载一次。 [iOS 26.5](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/ios26-station-drag-candidate-first.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/ios27-station-drag-candidate-first.xcresult)
+- Pixel 7 API 36 通过固定头部和列表折叠往返、舞台长按菜单及单次加载。前后截图验证横拖可改变模型投影。两版部分折叠的停点略有差异；不同原生运动采样只用于验证行为。已保存模拟器帧统计。 [Android 对照](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-compare-first.log) · [横拖复验](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-orbit-compare.log) · [帧统计](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-candidate/framestats.txt)
+- `stationTabLifecycle` 通过 13 项，增加垂直判定、取消续接和不可用状态验证。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,061 项，包含同一工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/check-repository-final.log)
+- 真机 3D 手感、读屏和掉帧留到最终 TestFlight 构建验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,061 项通过。下一组为聊天相册预览翻页。 [提交前整仓检查](/private/tmp/miaoxun-p5-stationscreen-commit.mVtoPwMB/check-repository.log)
+
 #### 2026-12-04 移动端基础架构迁移 P5 会话行左滑
 
 - 会话行改用 Gesture Handler 3 与 Reanimated。沿用单指、有方向的 16pt 起手和 1.5 倍横纵比，从激活点计算 48pt 提交或同向 30pt、600pt/s 快甩。松手沿用原弹簧参数和减弱动态效果设置，重新起手时从当前位移继续。维持操作栏、会话菜单、读屏动作和现有样式。

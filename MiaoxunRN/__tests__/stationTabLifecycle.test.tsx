@@ -1,10 +1,25 @@
 import React from 'react';
 import { Dimensions, Modal, ScrollView, View, StyleSheet } from 'react-native';
-import { getAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import {
+  GestureStateManager,
+  PointerType,
+  State,
+  type GestureTouchEvent,
+  type PanGesture,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import {
+  getAnimatedStyle,
+  type AnimatedRef,
+  type SharedValue,
+} from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import ReactTestRenderer from 'react-test-renderer';
 
-import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
+import * as AIAssist from '../src/features/assist/AIAssistProvider';
 import {
   emptyProfile,
   emptyStationContent,
@@ -16,6 +31,19 @@ import { palettes } from '../src/shared/theme';
 
 const mockPanelMounted = jest.fn();
 const mockPanelUnmounted = jest.fn();
+
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  ...jest.requireActual('react-native-reanimated'),
+  // Native scrollTo is unavailable in Jest. Forward its call to the mounted
+  // ScrollView so we can assert the worklet targets the panel's own ref.
+  scrollTo: (
+    ref: AnimatedRef<ScrollView>,
+    x: number,
+    y: number,
+    animated: boolean,
+  ) => ref.current?.scrollTo({ x, y, animated }),
+}));
 
 jest.mock('../src/features/station/useAvatar3d', () => ({
   useAvatar3d: () => ({
@@ -149,7 +177,7 @@ const session = {
 
 function stationScreen(tab: StationTab, active = true) {
   return (
-    <AIAssistProvider onAskButler={action} routeKey="station">
+    <AIAssist.AIAssistProvider onAskButler={action} routeKey="station">
       <StationScreen
         active={active}
         language="zh"
@@ -165,35 +193,64 @@ function stationScreen(tab: StationTab, active = true) {
         selectedStationTab={tab}
         session={session}
       />
-    </AIAssistProvider>
+    </AIAssist.AIAssistProvider>
   );
 }
 
-function responderEvent(
-  previousX: number,
-  previousY: number,
-  currentX: number,
-  currentY: number,
-  timeStamp: number,
-) {
-  const touch = {
-    touchActive: true,
-    currentTimeStamp: timeStamp,
-    previousPageX: previousX,
-    previousPageY: previousY,
-    currentPageX: currentX,
-    currentPageY: currentY,
+const headerGestureId = 'station-header-vertical-drag';
+const fixedHeaderGesture = () =>
+  getByGestureTestId(headerGestureId) as PanGesture;
+
+function headerDrag() {
+  const gesture = fixedHeaderGesture();
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler) throw new Error('Station header gesture is unavailable');
+  const controller = createGestureController(gesture);
+  const position = (dx: number, dy: number) => ({
+    // The header itself moves during the drag. Keep the local coordinates
+    // fixed to exercise the absolute touch coordinates used for tracking.
+    x: 20,
+    y: 20,
+    absoluteX: 100 + dx,
+    absoluteY: 250 + dy,
+    numberOfPointers: 1,
+  });
+  let current = position(0, 0);
+  let active = false;
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockImplementation(() => {
+      active = true;
+      controller.activate(current);
+    });
+  const touch = (eventType: GestureTouchEvent['eventType']) => {
+    const point = { ...current, id: 1 };
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: 1,
+      state: active ? State.ACTIVE : State.BEGAN,
+      eventType,
+      allTouches: [point],
+      changedTouches: [point],
+      pointerType: PointerType.TOUCH,
+    });
   };
   return {
-    nativeEvent: {
-      touches: [{ pageX: currentX, pageY: currentY }],
+    activation,
+    begin() {
+      active = false;
+      current = position(0, 0);
+      activation.mockClear();
+      controller.begin(current);
+      touch(1);
     },
-    touchHistory: {
-      numberActiveTouches: 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: timeStamp,
-      touchBank: [touch],
+    move(dx: number, dy: number) {
+      current = position(dx, dy);
+      touch(2);
+      if (active) controller.update(current);
     },
+    releaseAt: (dx: number, dy: number) => controller.end(position(dx, dy)),
+    cancel: () => controller.cancel(current),
   };
 }
 
@@ -209,6 +266,20 @@ describe('Station tab lifecycle', () => {
     ReactTestRenderer.act(async () => jest.advanceTimersByTime(17));
   const onScroll = (y: number) =>
     panelScroll().props.onScroll({ nativeEvent: { contentOffset: { y } } });
+  const measurePanel = (contentHeight = 758) => {
+    ReactTestRenderer.act(() => {
+      const scroll = panelScroll();
+      scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
+      renderer!.root
+        .findByProps({ testID: 'station-profile-measure' })
+        .props.onLayout({
+          nativeEvent: { layout: { height: 250, width: 320, x: 0, y: 0 } },
+        });
+      scroll.props.onContentSizeChange(320, contentHeight);
+    });
+  };
+  const scrollTo = () =>
+    (panelScroll().instance as unknown as { scrollTo: jest.Mock }).scrollTo;
   // Jest loads Reanimated's native helper while tsc sees the web stub.
   const readAnimatedStyle =
     getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
@@ -227,6 +298,7 @@ describe('Station tab lifecycle', () => {
     await ReactTestRenderer.act(async () => renderer?.unmount());
     renderer = undefined;
     jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 
   it('keeps the profile card and 3D avatar above both tabs', async () => {
@@ -475,45 +547,51 @@ describe('Station tab lifecycle', () => {
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
+    measurePanel();
 
-    const header = renderer!.root.findByProps({ testID: 'station-top-header' });
-    const scroll = panelScroll();
-
-    ReactTestRenderer.act(() => {
-      scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
-      renderer!.root
-        .findByProps({ testID: 'station-profile-measure' })
-        .props.onLayout({
-          nativeEvent: { layout: { height: 250, width: 320, x: 0, y: 0 } },
-        });
-    });
-    scroll.props.onContentSizeChange(320, 758);
-
-    const firstTouch = responderEvent(0, 0, 0, 0, 1);
-    const horizontalMove = responderEvent(0, 0, 24, -4, 2);
-    header.props.onStartShouldSetResponderCapture(firstTouch);
-    header.props.onMoveShouldSetResponderCapture(horizontalMove);
-    expect(header.props.onMoveShouldSetResponder(horizontalMove)).toBe(false);
-
-    header.props.onResponderRelease(horizontalMove);
-    const secondTouch = responderEvent(24, -4, 24, -4, 3);
-    const verticalMove = responderEvent(24, -4, 24, -24, 4);
-    header.props.onStartShouldSetResponderCapture(secondTouch);
-    header.props.onMoveShouldSetResponderCapture(verticalMove);
-    expect(header.props.onMoveShouldSetResponder(verticalMove)).toBe(true);
+    const drag = headerDrag();
+    for (const [dx, dy] of [
+      [24, -4],
+      [0, -8],
+      [10, -14],
+      [0, 20],
+    ]) {
+      await ReactTestRenderer.act(async () => {
+        drag.begin();
+        drag.move(dx, dy);
+        drag.releaseAt(dx, dy);
+      });
+      expect(drag.activation).not.toHaveBeenCalled();
+      expect(progress()).toBe(0);
+    }
 
     await ReactTestRenderer.act(async () => {
-      header.props.onResponderGrant(verticalMove);
-      header.props.onResponderMove(responderEvent(24, -24, 24, -60, 5));
+      drag.begin();
+      drag.move(0, -9);
+      drag.move(0, -45);
     });
+    expect(drag.activation).toHaveBeenCalledTimes(1);
     expect(progress()).toBeCloseTo(0.5);
     expect(card().props.collapsed).toBe(false);
 
     await ReactTestRenderer.act(async () => {
-      header.props.onResponderMove(responderEvent(24, -60, 24, -36, 6));
+      drag.move(0, -21);
     });
     expect(progress()).toBeCloseTo(12 / 72);
     expect(card().props.collapsed).toBe(false);
+    expect(scrollTo()).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 12,
+      animated: false,
+    });
+
+    await ReactTestRenderer.act(async () => drag.releaseAt(0, -100));
+    expect(progress()).toBeCloseTo(12 / 72);
+    expect(scrollTo()).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 12,
+      animated: true,
+    });
   });
 
   it('keeps the reverse gesture available while viewport and content size reports are out of sync', async () => {
@@ -521,18 +599,8 @@ describe('Station tab lifecycle', () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
 
-    const header = renderer!.root.findByProps({ testID: 'station-top-header' });
     const scroll = panelScroll();
-
-    ReactTestRenderer.act(() => {
-      scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
-      renderer!.root
-        .findByProps({ testID: 'station-profile-measure' })
-        .props.onLayout({
-          nativeEvent: { layout: { height: 250, width: 320, x: 0, y: 0 } },
-        });
-    });
-    scroll.props.onContentSizeChange(320, 758);
+    measurePanel();
     await ReactTestRenderer.act(async () => onScroll(72));
     await advanceFrame();
 
@@ -541,16 +609,13 @@ describe('Station tab lifecycle', () => {
     ReactTestRenderer.act(() => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 686 } } });
     });
-    const touchStart = responderEvent(0, 0, 0, 0, 1);
-    const reverseMove = responderEvent(0, 0, 0, 20, 2);
-    header.props.onStartShouldSetResponderCapture(touchStart);
-    header.props.onMoveShouldSetResponderCapture(reverseMove);
-    expect(header.props.onMoveShouldSetResponder(reverseMove)).toBe(true);
-
+    const drag = headerDrag();
     await ReactTestRenderer.act(async () => {
-      header.props.onResponderGrant(reverseMove);
-      header.props.onResponderMove(responderEvent(0, 20, 0, 40, 3));
+      drag.begin();
+      drag.move(0, 20);
+      drag.move(0, 40);
     });
+    expect(drag.activation).toHaveBeenCalledTimes(1);
     expect(progress()).toBeCloseTo(52 / 72);
   });
 
@@ -559,20 +624,8 @@ describe('Station tab lifecycle', () => {
       renderer = ReactTestRenderer.create(stationScreen('posts'));
     });
 
-    const header = renderer!.root.findByProps({ testID: 'station-top-header' });
     const scroll = panelScroll();
-    const scrollInstance = scroll.instance as unknown as {
-      scrollTo: jest.Mock;
-    };
-    ReactTestRenderer.act(() => {
-      scroll.props.onLayout({ nativeEvent: { layout: { height: 500 } } });
-      renderer!.root
-        .findByProps({ testID: 'station-profile-measure' })
-        .props.onLayout({
-          nativeEvent: { layout: { height: 250, width: 320, x: 0, y: 0 } },
-        });
-    });
-    scroll.props.onContentSizeChange(320, 1000);
+    measurePanel(1000);
     await ReactTestRenderer.act(async () => onScroll(300));
     await advanceFrame();
 
@@ -580,22 +633,114 @@ describe('Station tab lifecycle', () => {
       scroll.props.onLayout({ nativeEvent: { layout: { height: 686 } } });
     });
     scroll.props.onContentSizeChange(320, 200);
-    scrollInstance.scrollTo.mockClear();
+    scrollTo().mockClear();
 
-    const touchStart = responderEvent(0, 0, 0, 0, 1);
-    const reverseMove = responderEvent(0, 0, 0, 12, 2);
-    header.props.onStartShouldSetResponderCapture(touchStart);
-    header.props.onMoveShouldSetResponderCapture(reverseMove);
-    expect(header.props.onMoveShouldSetResponder(reverseMove)).toBe(true);
-
+    const drag = headerDrag();
     await ReactTestRenderer.act(async () => {
-      header.props.onResponderGrant(reverseMove);
-      header.props.onResponderMove(responderEvent(0, 12, 0, 24, 3));
+      drag.begin();
+      drag.move(0, 12);
+      drag.move(0, 24);
     });
-    expect(scrollInstance.scrollTo).toHaveBeenCalledWith({
+    expect(drag.activation).toHaveBeenCalledTimes(1);
+    expect(scrollTo()).toHaveBeenCalledWith({
+      x: 0,
       y: 288,
       animated: false,
     });
+  });
+
+  it('continues from the panel offset after direct scrolling and cancelled header drags', async () => {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(stationScreen('posts'));
+    });
+    measurePanel();
+    await ReactTestRenderer.act(async () => onScroll(32));
+    await advanceFrame();
+
+    const drag = headerDrag();
+    await ReactTestRenderer.act(async () => {
+      drag.begin();
+      drag.move(0, -12);
+      drag.move(0, -52);
+    });
+    scrollTo().mockClear();
+    await ReactTestRenderer.act(async () => drag.cancel());
+    await advanceFrame();
+    expect(drag.activation).toHaveBeenCalledTimes(1);
+    expect(progress()).toBe(1);
+    expect(card().props.collapsed).toBe(true);
+    expect(scrollTo()).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 72,
+      animated: false,
+    });
+
+    const reverse = headerDrag();
+    await ReactTestRenderer.act(async () => {
+      reverse.begin();
+      reverse.move(0, 9);
+      reverse.move(0, 70);
+      reverse.releaseAt(0, 70);
+    });
+    await advanceFrame();
+    expect(reverse.activation).toHaveBeenCalledTimes(1);
+    expect(progress()).toBeCloseTo(11 / 72);
+    expect(card().props.collapsed).toBe(false);
+    expect(scrollTo()).toHaveBeenLastCalledWith({
+      x: 0,
+      y: 11,
+      animated: true,
+    });
+
+    await ReactTestRenderer.act(async () => onScroll(72));
+    await advanceFrame();
+    expect(progress()).toBe(1);
+  });
+
+  it('does not capture an upward drag when the fixed header is already at the panel limit', async () => {
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(stationScreen('posts'));
+    });
+    measurePanel(572);
+    await ReactTestRenderer.act(async () => onScroll(72));
+    await advanceFrame();
+
+    const drag = headerDrag();
+    await ReactTestRenderer.act(async () => {
+      drag.begin();
+      drag.move(0, -20);
+      drag.releaseAt(0, -20);
+    });
+    expect(drag.activation).not.toHaveBeenCalled();
+    expect(progress()).toBe(1);
+  });
+
+  it('does not enable header capture while the retained station is inactive or assist is active', async () => {
+    const useAssist = AIAssist.useAIAssist;
+    let assistActive = false;
+    jest.spyOn(AIAssist, 'useAIAssist').mockImplementation(() => ({
+      ...useAssist(),
+      isActive: assistActive,
+    }));
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(stationScreen('posts', false));
+    });
+    measurePanel();
+    expect(fixedHeaderGesture().config.enabled).toBe(false);
+
+    assistActive = true;
+    await ReactTestRenderer.act(async () => {
+      renderer!.update(stationScreen('posts'));
+    });
+    expect(fixedHeaderGesture().config.enabled).toBe(false);
+    expect(panelScroll().props.scrollEnabled).toBe(false);
+
+    assistActive = false;
+    await ReactTestRenderer.act(async () => {
+      renderer!.update(stationScreen('posts'));
+    });
+    expect(fixedHeaderGesture().config.enabled).toBe(true);
+    expect(panelScroll().props.scrollEnabled).toBe(true);
   });
 
   it('opens the 3D agent conversation without creating a content page', async () => {
@@ -612,6 +757,16 @@ describe('Station tab lifecycle', () => {
             modal.props.presentationStyle === 'fullScreen',
         );
     expect(contentModal()?.props.visible).toBe(false);
+
+    measurePanel();
+    const drag = headerDrag();
+    await ReactTestRenderer.act(async () => {
+      drag.begin();
+      drag.move(0, -4);
+      drag.releaseAt(0, -4);
+    });
+    expect(drag.activation).not.toHaveBeenCalled();
+    expect(progress()).toBe(0);
 
     ReactTestRenderer.act(() => {
       renderer!.root
