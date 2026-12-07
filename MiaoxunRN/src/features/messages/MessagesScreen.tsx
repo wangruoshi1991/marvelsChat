@@ -131,7 +131,6 @@ import {
 import { ChatConversationImageViewer } from './ChatConversationImageViewer';
 import { ChatMessageMenu } from './ChatMessageMenu';
 import { ChatGroupPinBanner, ChatGroupPinSheet } from './ChatGroupMessagePin';
-import { ChatGroupAnnouncementSheet } from './ChatGroupAnnouncementSheet';
 import type { GroupAnnouncementState } from '../../services/api/groupAnnouncementApi';
 import { ChevronRight, Megaphone } from 'lucide-react-native';
 import { useGroupMessagePin } from './useGroupMessagePin';
@@ -297,6 +296,7 @@ export function ChatScreen({
   groupMessagePinSyncVersion,
   groupAnnouncementReadEnabled = false,
   groupAnnouncementSyncVersion,
+  onOpenGroupAnnouncement,
   onGroupAnnouncementChanged,
   openUnreadMention = false,
   onUnreadMentionRead,
@@ -384,6 +384,7 @@ export function ChatScreen({
   groupMessagePinSyncVersion?: number;
   groupAnnouncementReadEnabled?: boolean;
   groupAnnouncementSyncVersion?: number;
+  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
   onGroupAnnouncementChanged?: (state: GroupAnnouncementState) => void;
   openUnreadMention?: boolean;
   onUnreadMentionRead?: (readThrough: number) => Promise<void>;
@@ -707,11 +708,6 @@ export function ChatScreen({
     !thread.agentId
       ? thread.groupId
       : undefined;
-  const [announcementScope, setAnnouncementScope] = useState<string>();
-  const showAnnouncement =
-    Boolean(announcementGroupId) &&
-    receiptActive &&
-    announcementScope === chatScope;
   const groupDepartureLabel =
     groupMembership === 'removed'
       ? textFor(language, '你已被移出群聊', 'You were removed from this group')
@@ -1693,7 +1689,6 @@ export function ChatScreen({
     !(historyFocus?.scope === historyScope) &&
     !historyRequest?.request.around &&
     !openUnreadMention &&
-    !showAnnouncement &&
     openChatPages === 0 &&
     !groupPin.intent &&
     !isChatInteractionBlocked &&
@@ -2238,6 +2233,7 @@ export function ChatScreen({
   };
   const showAnnouncementBanner = Boolean(
     announcementGroupId &&
+      onOpenGroupAnnouncement &&
       thread.groupAnnouncementUnread &&
       !selection &&
       !openUnreadMention,
@@ -3912,10 +3908,7 @@ export function ChatScreen({
                         'View and confirm the group announcement',
                       )}
                       testID="chat-group-announcement-banner"
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setAnnouncementScope(chatScope);
-                      }}
+                      onPress={() => onOpenGroupAnnouncement?.(thread)}
                       style={({ pressed }) => [
                         taskStyles.announcementBanner,
                         pairGroupBanners && taskStyles.pairedAnnouncement,
@@ -5167,19 +5160,6 @@ export function ChatScreen({
           onOpenMessage={canSearchHistory ? openHistoryMessage : undefined}
           onActionError={onActionError}
         />
-        {showAnnouncement && announcementGroupId && token ? (
-          <ChatGroupAnnouncementSheet
-            scope={chatScope}
-            groupId={announcementGroupId}
-            token={token}
-            palette={messagePalette}
-            language={language}
-            minimumVersion={thread.groupAnnouncementVersion}
-            syncVersion={groupAnnouncementSyncVersion}
-            onClose={() => setAnnouncementScope(undefined)}
-            onChanged={onGroupAnnouncementChanged}
-          />
-        ) : null}
         {groupPin.intent ? (
           <ChatGroupPinSheet
             palette={messagePalette}

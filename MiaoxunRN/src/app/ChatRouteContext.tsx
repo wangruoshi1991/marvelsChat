@@ -12,6 +12,13 @@ import type { Language } from '../features/session/sessionTypes';
 import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
 import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
+import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGroupAnnouncementSheet';
+
+export type GroupAnnouncementEntry = {
+  ownerId: string;
+  threadId: string;
+  groupId: string;
+};
 
 type RouteElementsContextValue = {
   /** The fully-wired tab shell (previous RootScreen JSX). */
@@ -26,6 +33,14 @@ type RouteElementsContextValue = {
     reduceMotion: boolean;
     callOwnsBack: boolean;
     allowRemoval: () => boolean;
+  };
+  groupAnnouncement: {
+    token: string;
+    screenFor: (
+      entry: GroupAnnouncementEntry,
+      source: string | undefined,
+      scope: string,
+    ) => Omit<GroupAnnouncementScreenProps, 'token'> | null;
   };
   settings: React.ReactNode;
   deleteAccount: React.ReactNode;

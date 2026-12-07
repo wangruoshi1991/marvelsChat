@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 群公告窗口
+
+- 「讯」会话列表的公告提示与群聊公告横幅共用原生 `GroupAnnouncement` 页面。列表入口只打开公告，保留普通消息未读。群聊返回原聊天及草稿。群聊资料里的公告继续使用相同内容组件，发布仍在原管理流程。
+- 继续按群权限和版本读取、确认已读和刷新投影。请求失败可重试，版本冲突先重读并显示新公告，成员再次点确认才会发出新版确认。换号、重登或失去成员权限清掉原详情，迟到结果不改变新页面。
+- 通话可覆盖公告，收起后保留当前公告。顶栏、iOS 左缘、Android Back/Escape 统一走关闭入口，通话退场期间的连续返回由通话层接管。
+- iOS 26.5 和 27.2 各通过 9 项 XCUITest。覆盖两个入口、失败重试、无权限、慢响应、版本变更后再次确认、管理员确认人数、左缘返回、减动和来电。群聊打开公告时收起键盘，返回保留编辑中的草稿。40 对截图中 38 对逐像素一致，其余两对是候选新增的可见通话浮条。默认入场近单帧，退场标题同段约 182–188ms，旧版约 183–187ms。开启减动后进出近单帧。 [iOS 26.5](/private/tmp/miaoxun-p6-announcement-ios.9PRGfV/ios26-announcement-candidate-verified.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-announcement-ios.9PRGfV/ios27-announcement-candidate-verified.xcresult) · [截图](/private/tmp/miaoxun-p6-announcement-ios.9PRGfV/static-compared.txt) · [逐帧](/private/tmp/miaoxun-p6-announcement-ios.9PRGfV/motion-summary.txt)
+- Pixel 7 API 36 实测返回及重开、加载和确认失败、连点仅确认一次、版本冲突、关闭时迟到回执、通话与快速 Back/Escape。15 对相同状态的截图在状态栏下逐像素一致。APK 淡入淡出继续使用 200ms 和加速曲线，开启减动后两版均无中间帧。旧版 Escape 退出后复现卡片无法重开，候选通过同一操作。 [Android 验证](/private/tmp/miaoxun-p6-announcement-android.4XbG6Kdd/evidence-summary.txt) · [动效](/private/tmp/miaoxun-p6-announcement-android.4XbG6Kdd/motion-summary.log)
+- 公告与相关会话、群管理定向 Jest 共 158 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,151 项，比上一组多 3 项，覆盖列表普通未读独立、聊天通话及返回、成员移除后丢弃迟到回执。 [定向 Jest](/tmp/miaoxun-p6-announcement-jest.QwAYXj/announcement-related-final.log) · [整仓检查](/private/tmp/miaoxun-p6-announcement-check.Z6pG2C/check-repository-final.log)
+- 模拟器使用离线通话、回环鉴权及合成公告。真实群成员同步、真机读屏和实际通话留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对会话设置窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-announcement-commit.15szrR/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 合并转发详情
 
 - 聊天记录卡片打开原生 `MergedForward` 页面。路由只传会话、卡片、条数和用户标识。详情在打开后用当前会话鉴权读取，保留不可用提示和失败重试。卡片撤回、删除、换号或同账号重登时关闭旧详情并丢弃迟到结果。

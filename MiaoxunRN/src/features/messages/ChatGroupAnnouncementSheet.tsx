@@ -15,17 +15,24 @@ import {
   View,
 } from 'react-native';
 import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import {
   groupAnnouncementApi,
   type GroupAnnouncementState,
 } from '../../services/api/groupAnnouncementApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { Palette } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { messageTimeText } from './messageUtils';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageModal';
 
 type Props = {
   scope: string;
@@ -72,8 +79,56 @@ function announcementTime(
     : `${month}/${day}/${year} ${time}`;
 }
 
-export function ChatGroupAnnouncementSheet(props: Props) {
-  return <ChatGroupAnnouncementPanel {...props} fullscreen />;
+export type GroupAnnouncementScreenProps = Omit<Props, 'onClose'> & {
+  voiceCallOverlay?: React.ReactNode;
+  callOwnsBack: boolean;
+  reduceMotion: boolean;
+  allowRemoval: () => boolean;
+};
+
+export function GroupAnnouncementScreen({
+  voiceCallOverlay,
+  callOwnsBack,
+  reduceMotion,
+  allowRemoval,
+  ...props
+}: GroupAnnouncementScreenProps) {
+  const navigation = useNavigation();
+  const focused = useIsFocused();
+  const closing = useRef(false);
+  const dismissPanel = useRef<(() => void) | undefined>(undefined);
+  const registerDismiss = useCallback((dismiss?: () => void) => {
+    dismissPanel.current = dismiss;
+  }, []);
+  const canDismiss = focused && !callOwnsBack;
+  const closeRoute = useCallback(() => {
+    if (!navigation.isFocused()) return;
+    closing.current = true;
+    try {
+      navigation.goBack();
+    } finally {
+      closing.current = false;
+    }
+  }, [navigation]);
+  usePreventRemove(true, ({ data }) => {
+    if (closing.current || allowRemoval() || data.action.type === 'RESET') {
+      navigation.dispatch(data.action);
+    } else if (canDismiss && navigation.isFocused()) {
+      dismissPanel.current?.();
+    }
+  });
+  useAndroidEscape(canDismiss, () => dismissPanel.current?.());
+  return (
+    <SafeAreaProvider>
+      <ChatGroupAnnouncementPanel
+        {...props}
+        onClose={closeRoute}
+        onBackActionChange={registerDismiss}
+        fullscreen={{ canDismiss, reduceMotion }}
+      />
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
 }
 
 export function ChatGroupAnnouncementPanel({
@@ -86,10 +141,10 @@ export function ChatGroupAnnouncementPanel({
   syncVersion,
   onClose,
   onChanged,
-  fullscreen = false,
+  fullscreen,
   onBackActionChange,
 }: Props & {
-  fullscreen?: boolean;
+  fullscreen?: { canDismiss: boolean; reduceMotion: boolean };
   onBackActionChange?: (close?: () => void) => void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
@@ -103,10 +158,12 @@ export function ChatGroupAnnouncementPanel({
     () => closed.current !== owner && isCurrent(),
     [isCurrent, owner],
   );
+  const canDismiss = fullscreen?.canDismiss ?? true;
   const dismiss = useCallback(() => {
+    if (!canDismiss || !isOpen()) return;
     closed.current = owner;
     onClose();
-  }, [onClose, owner]);
+  }, [canDismiss, isOpen, onClose, owner]);
   useLayoutEffect(() => {
     onBackActionChange?.(dismiss);
     return () => onBackActionChange?.();
@@ -396,9 +453,14 @@ export function ChatGroupAnnouncementPanel({
     </View>
   );
   return fullscreen ? (
-    <ChatPageModal backgroundColor={palette.background} onBack={dismiss}>
+    <ChatPageSurface
+      backgroundColor={palette.background}
+      onBack={dismiss}
+      backGestureEnabled={canDismiss}
+      reduceMotion={fullscreen.reduceMotion}
+    >
       {panel}
-    </ChatPageModal>
+    </ChatPageSurface>
   ) : (
     panel
   );

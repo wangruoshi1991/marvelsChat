@@ -36,10 +36,12 @@ import {
 } from '@react-navigation/native';
 import {
   createNativeStackNavigator,
+  type NativeStackNavigationOptions,
   type NativeStackScreenProps,
 } from '@react-navigation/native-stack';
 import {
   RouteElementsProvider,
+  type GroupAnnouncementEntry,
   useRouteElements,
 } from './app/ChatRouteContext';
 import {
@@ -76,7 +78,7 @@ import {
   MessagesScreen,
 } from './features/messages/MessagesScreen';
 import type { ComposerPreparationResult } from './features/messages/MessagesScreen';
-import { ChatGroupAnnouncementSheet } from './features/messages/ChatGroupAnnouncementSheet';
+import { GroupAnnouncementScreen } from './features/messages/ChatGroupAnnouncementSheet';
 import {
   ChatMergedForwardDetail,
   type MergedForwardEntry,
@@ -188,6 +190,7 @@ type RootStackParamList = {
   Chat: undefined;
   Butler: undefined;
   MergedForward: MergedForwardEntry & { ownerId: string };
+  GroupAnnouncement: GroupAnnouncementEntry;
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -308,6 +311,25 @@ function MergedForwardNavScreen({
       {focused && !openPreviews ? callOverlay : null}
     </SafeAreaProvider>
   );
+}
+function GroupAnnouncementNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'GroupAnnouncement'>) {
+  const { groupAnnouncement } = useRouteElements();
+  const { token, screenFor } = groupAnnouncement;
+  const openedWithToken = useRef(token).current;
+  const { routes } = navigation.getState();
+  const routeIndex = routes.findIndex(item => item.key === route.key);
+  const source = useRef(routes[routeIndex - 1]?.name).current;
+  const screen =
+    openedWithToken === token
+      ? screenFor(route.params, source, route.key)
+      : null;
+  useEffect(() => {
+    if (!screen && navigation.isFocused()) navigation.goBack();
+  }, [navigation, screen]);
+  return screen ? <GroupAnnouncementScreen {...screen} token={token} /> : null;
 }
 function SettingsNavScreen() {
   const { settings, callOverlay } = useRouteElements();
@@ -512,10 +534,14 @@ function RootScreen(): React.JSX.Element {
   const isPostComposerOpen = routeName === 'StationPostComposer';
   const mergedForwardRoute =
     routeName === 'MergedForward' ? focusedRoute : undefined;
-  const [presentedMergedForwardKey, setPresentedMergedForwardKey] =
-    useState<string>();
+  const groupAnnouncementRoute =
+    routeName === 'GroupAnnouncement' ? focusedRoute : undefined;
+  const [presentedChatPageKey, setPresentedChatPageKey] = useState<string>();
   const taskSourceRoute =
-    (routeName === 'Task' || isPostComposerOpen || mergedForwardRoute) &&
+    (routeName === 'Task' ||
+      isPostComposerOpen ||
+      mergedForwardRoute ||
+      groupAnnouncementRoute) &&
     stackState
       ? stackState.routes[stackState.index - 1]
       : focusedRoute;
@@ -537,11 +563,6 @@ function RootScreen(): React.JSX.Element {
   const [unreadMentionEntry, setUnreadMentionEntry] = useState<{
     owner: string;
     threadId: string;
-  } | null>(null);
-  const [announcementEntry, setAnnouncementEntry] = useState<{
-    owner: string;
-    threadId: string;
-    groupId: string;
   } | null>(null);
   const [workspaceContribution, setWorkspaceContribution] = useState<{
     owner: string;
@@ -723,7 +744,6 @@ function RootScreen(): React.JSX.Element {
     setRequestDraftState({ owner: workspaceOwner, text });
   useEffect(() => {
     setUnreadMentionEntry(null);
-    setAnnouncementEntry(null);
     setAccessDrafts({ owner: '', threads: {} });
     setRequestComposer(null);
     setMiaoVoiceRequest(null);
@@ -1070,17 +1090,6 @@ function RootScreen(): React.JSX.Element {
   });
 
   const openedGroupId = openedThread?.groupId;
-  const announcementThread =
-    announcementEntry?.owner === workspaceOwner &&
-    session.chatGroupAnnouncementReadEnabled
-      ? session.threads.find(
-          thread =>
-            thread.id === announcementEntry.threadId &&
-            thread.groupId === announcementEntry.groupId &&
-            thread.groupMembershipStatus === 'active' &&
-            !thread.hidden,
-        )
-      : undefined;
   const { refreshGroupChat, language } = session;
   const refreshOpenedGroup = useCallback(
     async (receipt?: GroupChatDetailsDTO | GroupChatLeaveResult) => {
@@ -1989,6 +1998,36 @@ function RootScreen(): React.JSX.Element {
     if (taskOpen && !taskRouteInStack) navigationRef.navigate('Task');
     else if (!taskOpen && routeName === 'Task') goBackFrom('Task');
   }, [routeName, stackState, taskOpen, taskRouteInStack]);
+  const openGroupAnnouncement = (thread: ChatThread) => {
+    if (
+      !session.token ||
+      !session.user ||
+      !session.chatGroupAnnouncementReadEnabled ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      !thread.groupId ||
+      callExpanded ||
+      appCallLayerBlocking ||
+      !navigationRef.isReady()
+    )
+      return;
+    const source = navigationRef.getCurrentRoute();
+    if (
+      !source ||
+      source.key !== focusedRoute?.key ||
+      (source.name === 'Root'
+        ? thread.groupMembershipStatus !== 'active' || thread.hidden
+        : source.name !== 'Chat' ||
+          thread.id !== openedThread?.id ||
+          groupMembershipForThread(thread) !== 'active')
+    )
+      return;
+    if (source.name === 'Chat') Keyboard.dismiss();
+    navigationRef.navigate('GroupAnnouncement', {
+      ownerId: session.user.id,
+      threadId: thread.id,
+      groupId: thread.groupId,
+    });
+  };
   const toast =
     toastMessage && !launchOverlayVisible ? (
       <Toast message={toastMessage} palette={palette} />
@@ -2453,14 +2492,7 @@ function RootScreen(): React.JSX.Element {
                           onOpenThread={openThread}
                           onOpenGroupAnnouncement={
                             session.chatGroupAnnouncementReadEnabled
-                              ? thread => {
-                                  if (!thread.groupId) return;
-                                  setAnnouncementEntry({
-                                    owner: workspaceOwner,
-                                    threadId: thread.id,
-                                    groupId: thread.groupId,
-                                  });
-                                }
+                              ? openGroupAnnouncement
                               : undefined
                           }
                           onOpenUnreadMention={
@@ -2816,27 +2848,6 @@ function RootScreen(): React.JSX.Element {
                   }}
                 />
               )}
-
-              {announcementThread?.groupId && session.token ? (
-                <ChatGroupAnnouncementSheet
-                  scope={`${workspaceOwner}:${announcementThread.id}`}
-                  groupId={announcementThread.groupId}
-                  token={session.token}
-                  palette={conversationPalette}
-                  language={session.language}
-                  minimumVersion={announcementThread.groupAnnouncementVersion}
-                  syncVersion={session.groupAnnouncementSyncVersion}
-                  onClose={() => setAnnouncementEntry(null)}
-                  onChanged={state => {
-                    if (announcementThread.groupId)
-                      session.applyGroupAnnouncementState(
-                        announcementThread.groupId,
-                        state.version,
-                        state.needsConfirmation,
-                      );
-                  }}
-                />
-              ) : null}
             </SafeAreaView>
           </SafeAreaView>
           {!taskOpen && rootFocused ? callOverlay : null}
@@ -2927,6 +2938,7 @@ function RootScreen(): React.JSX.Element {
         groupMessagePinSyncVersion={session.groupMessagePinSyncVersion}
         groupAnnouncementReadEnabled={session.chatGroupAnnouncementReadEnabled}
         groupAnnouncementSyncVersion={session.groupAnnouncementSyncVersion}
+        onOpenGroupAnnouncement={openGroupAnnouncement}
         onGroupAnnouncementChanged={state => {
           if (openedGroupId)
             session.applyGroupAnnouncementState(
@@ -3422,6 +3434,31 @@ function RootScreen(): React.JSX.Element {
       : 'dark';
   const chatStatusBarStyle = isXunPalette(chatPalette) ? 'dark' : 'light';
   const fadeAnimation = reduceMotion ? 'none' : 'fade';
+  const chatPageOptions = (
+    routeKey: string,
+    statusBarStyle: 'light' | 'dark',
+  ): NativeStackNavigationOptions => ({
+    presentation: Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
+    // The former iOS Modal opened before its motion preference resolved.
+    animation:
+      Platform.OS === 'ios' && presentedChatPageKey !== routeKey
+        ? 'none'
+        : fadeAnimation,
+    gestureEnabled: false,
+    statusBarStyle,
+  });
+  const chatPageListeners = {
+    transitionEnd: ({
+      data,
+      target,
+    }: {
+      data: { closing: boolean };
+      target?: string;
+    }) => {
+      if (Platform.OS === 'ios' && !data.closing)
+        setPresentedChatPageKey(target);
+    },
+  };
 
   return (
     <AIAssistProvider
@@ -3503,6 +3540,50 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
+        groupAnnouncement={{
+          token: session.token,
+          screenFor: ({ ownerId, threadId, groupId }, source, scope) => {
+            if (
+              !session.token ||
+              ownerId !== session.user?.id ||
+              !session.chatGroupAnnouncementReadEnabled
+            )
+              return null;
+            const thread = session.threads.find(item => item.id === threadId);
+            if (
+              thread?.groupId !== groupId ||
+              (source === 'Root'
+                ? thread.groupMembershipStatus !== 'active' || thread.hidden
+                : source !== 'Chat' ||
+                  openedThread?.id !== threadId ||
+                  groupMembershipForThread(thread) !== 'active')
+            )
+              return null;
+            return {
+              scope,
+              groupId,
+              palette:
+                source === 'Root'
+                  ? conversationPalette
+                  : resolveMessagePalette(chatPalette),
+              language: session.language,
+              minimumVersion: thread.groupAnnouncementVersion,
+              syncVersion: session.groupAnnouncementSyncVersion,
+              voiceCallOverlay: screenCallOverlay,
+              reduceMotion,
+              callOwnsBack: callExpanded || appCallLayerBlocking,
+              allowRemoval: () => allowChatRemoval.current,
+              onChanged: state => {
+                if (workspaceOwnerRef.current !== workspaceOwner) return;
+                session.applyGroupAnnouncementState(
+                  groupId,
+                  state.version,
+                  state.needsConfirmation,
+                );
+              },
+            };
+          },
+        }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3564,24 +3645,21 @@ function RootScreen(): React.JSX.Element {
                     <Stack.Screen
                       name="MergedForward"
                       component={MergedForwardNavScreen}
-                      options={({ route }) => ({
-                        presentation:
-                          Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
-                        // The former iOS Modal opened before its motion preference resolved.
-                        animation:
-                          Platform.OS === 'ios' &&
-                          presentedMergedForwardKey !== route.key
-                            ? 'none'
-                            : fadeAnimation,
-                        gestureEnabled: false,
-                        statusBarStyle: chatStatusBarStyle,
-                      })}
-                      listeners={{
-                        transitionEnd: ({ data, target }) => {
-                          if (Platform.OS === 'ios' && !data.closing)
-                            setPresentedMergedForwardKey(target);
-                        },
-                      }}
+                      options={({ route }) =>
+                        chatPageOptions(route.key, chatStatusBarStyle)
+                      }
+                      listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="GroupAnnouncement"
+                      component={GroupAnnouncementNavScreen}
+                      options={({ route }) =>
+                        chatPageOptions(
+                          route.key,
+                          isChatRoute ? chatStatusBarStyle : rootStatusBarStyle,
+                        )
+                      }
+                      listeners={chatPageListeners}
                     />
                     <Stack.Screen
                       name="Settings"

@@ -63,6 +63,10 @@ import type {
   StationPostDTO,
 } from '../src/models/api';
 import { apiClient, MiaoxunApiError } from '../src/services/apiClient';
+import {
+  groupAnnouncementApi,
+  type GroupAnnouncementState,
+} from '../src/services/api/groupAnnouncementApi';
 import { messageApi } from '../src/services/api/messageApi';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -155,6 +159,31 @@ const mergedForwardThread = {
   id: mergedForwardMessage.threadId,
   messages: [mergedForwardMessage],
 };
+const announcementThread: ChatThread = {
+  ...first,
+  id: 'group-announcement-thread',
+  title: 'Announcement group',
+  kind: 'group',
+  peerUserId: undefined,
+  peerAiId: undefined,
+  groupId: 'announcement-group',
+  groupMembershipStatus: 'active',
+  groupAnnouncementVersion: 2,
+  groupAnnouncementUnread: true,
+  unreadCount: 3,
+};
+const announcement: GroupAnnouncementState = {
+  version: 2,
+  content: '周末的合成群公告',
+  updatedAt: '2026-12-07T01:00:00.000Z',
+  needsConfirmation: true,
+  confirmed: false,
+};
+const confirmedAnnouncement: GroupAnnouncementState = {
+  ...announcement,
+  needsConfirmation: false,
+  confirmed: true,
+};
 const connected: VoiceCallDisplay = {
   peerName: first.title,
   phase: 'connected',
@@ -214,6 +243,9 @@ const sessionDefaults = {
   chatVoiceCalls: { enabled: true, iceServers: [] },
   chatConversationManagementEnabled: false,
   chatHistoryPaginationEnabled: false,
+  chatGroupAnnouncementReadEnabled: false,
+  groupAnnouncementSyncVersion: 0,
+  applyGroupAnnouncementState: jest.fn(),
   loadConversationHistory: jest.fn<
     Promise<ChatHistoryPage>,
     [string, ChatHistoryRequest?]
@@ -816,6 +848,172 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   });
   expect(chat().props.thread.id).toBe(first.id);
   expect(input().props.value).toBe('主页下方的聊天草稿');
+});
+
+test('the conversation-list announcement reads directly from the root and only confirms on request', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  mockSession.threads = [announcementThread];
+  mockSession.chatGroupAnnouncementReadEnabled = true;
+  const read = jest
+    .spyOn(groupAnnouncementApi, 'get')
+    .mockResolvedValue(announcement);
+  const confirm = jest
+    .spyOn(groupAnnouncementApi, 'confirmRead')
+    .mockResolvedValue(confirmedAnnouncement);
+
+  await renderApp();
+  const navigation = appNavigation(renderer);
+  const rootRoute = navigation.getCurrentRoute();
+  const list = renderer.root.findByType(ThreadListScreen);
+  const event = { stopPropagation: jest.fn() };
+  const openAnnouncement = list
+    .findAllByProps({
+      testID: `conversation-announcement-${announcementThread.id}`,
+    })
+    .find(node => typeof node.props.onPress === 'function');
+  expect(openAnnouncement).toBeDefined();
+  expect(read).not.toHaveBeenCalled();
+  await act(async () => openAnnouncement!.props.onPress(event));
+
+  expect(event.stopPropagation).toHaveBeenCalled();
+  expect(navigation.getCurrentRoute()).toMatchObject({
+    name: 'GroupAnnouncement',
+    params: {
+      ownerId: mockSession.user.id,
+      groupId: announcementThread.groupId,
+      threadId: announcementThread.id,
+    },
+  });
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+    'GroupAnnouncement',
+  ]);
+  expect(JSON.stringify(navigation.getCurrentRoute()?.params)).not.toContain(
+    mockSession.token,
+  );
+  expect(read).toHaveBeenCalledWith(
+    announcementThread.groupId,
+    mockSession.token,
+  );
+  expect(confirm).not.toHaveBeenCalled();
+  expect(mockSession.markThreadRead).not.toHaveBeenCalled();
+  expect(mockSession.setActiveThreadId).not.toHaveBeenCalledWith(
+    announcementThread.id,
+  );
+
+  const detail = () =>
+    renderer.root.findByProps({ testID: 'stack-screen-GroupAnnouncement' });
+  expect(detail().findAllByType(Modal)).toHaveLength(0);
+  await press('group-announcement-confirm');
+  expect(confirm).toHaveBeenCalledTimes(1);
+  expect(confirm).toHaveBeenCalledWith(
+    announcementThread.groupId,
+    { version: announcement.version },
+    mockSession.token,
+  );
+  expect(mockSession.applyGroupAnnouncementState).toHaveBeenLastCalledWith(
+    announcementThread.groupId,
+    announcement.version,
+    false,
+  );
+  await act(async () =>
+    detail()
+      .findAllByProps({ accessibilityLabel: '返回' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(rootRoute?.key);
+  expect(renderer.root.findByType(ThreadListScreen)).toBe(list);
+  expect(
+    list.findAllByProps({
+      testID: `conversation-unread-indicator-${announcementThread.id}`,
+    }).length,
+  ).toBeGreaterThan(0);
+});
+
+test('the in-chat announcement stays open through a call and preserves the original draft on Android Escape', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  mockSession.threads = [announcementThread];
+  mockSession.chatGroupAnnouncementReadEnabled = true;
+  const read = jest
+    .spyOn(groupAnnouncementApi, 'get')
+    .mockResolvedValue(announcement);
+  const confirm = jest.spyOn(groupAnnouncementApi, 'confirmRead');
+
+  await renderApp();
+  await open(announcementThread);
+  const navigation = appNavigation(renderer);
+  const chatRoute = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('群聊尚未发送的草稿'));
+  await press('chat-group-announcement-banner');
+  const detailRoute = navigation.getCurrentRoute();
+  expect(detailRoute?.name).toBe('GroupAnnouncement');
+  expect(chat().props.receiptActive).toBe(false);
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(detailRoute?.key);
+  await press('voice-call-minimize');
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(detailRoute?.key);
+  act(() => jest.advanceTimersByTime(300));
+
+  const detail = renderer.root.findByProps({
+    testID: 'stack-screen-GroupAnnouncement',
+  });
+  expect(detail.findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(confirm).not.toHaveBeenCalled();
+  const escapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+  ).mock.lastCall?.[0];
+  expect(escapeOwner).toEqual(expect.any(String));
+  await act(async () =>
+    DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(chatRoute?.key);
+  expect(input().props.value).toBe('群聊尚未发送的草稿');
+});
+
+test('loss of group membership closes the announcement and drops its pending confirmation', async () => {
+  mockSession.threads = [announcementThread];
+  mockSession.chatGroupAnnouncementReadEnabled = true;
+  jest.spyOn(groupAnnouncementApi, 'get').mockResolvedValue(announcement);
+  let finish!: (state: GroupAnnouncementState) => void;
+  const confirm = jest
+    .spyOn(groupAnnouncementApi, 'confirmRead')
+    .mockImplementation(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+
+  await renderApp();
+  await open(announcementThread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await press('chat-group-announcement-banner');
+  await act(async () => {
+    renderer.root
+      .findAllByProps({ testID: 'group-announcement-confirm' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress();
+  });
+  expect(confirm).toHaveBeenCalledTimes(1);
+  mockSession.applyGroupAnnouncementState.mockClear();
+  mockSession = {
+    ...mockSession,
+    threads: [{ ...announcementThread, groupMembershipStatus: 'removed' }],
+  };
+  await act(async () => renderer.update(<App />));
+  await act(async () => finish(confirmedAnnouncement));
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(mockSession.applyGroupAnnouncementState).not.toHaveBeenCalled();
 });
 
 test('a merged-forward card opens an authenticated route, keeps the chat draft through a call, and closes when recalled', async () => {
