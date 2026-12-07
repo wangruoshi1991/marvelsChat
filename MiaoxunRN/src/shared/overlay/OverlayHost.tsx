@@ -28,6 +28,8 @@ import { useAndroidEscape } from './useAndroidEscape';
 
 type SheetProps = {
   children: React.ReactNode;
+  /** Override what stays visible while the sheet is closing. */
+  exitContent?: React.ReactNode;
   id?: string;
   needsViewController?: boolean;
   transition?: 'slide';
@@ -312,7 +314,9 @@ function SheetLayer({
         pointerEvents={interactive ? 'auto' : 'none'}
         style={overlayStyles.content}
       >
-        {entry.children}
+        {exiting && entry.exitContent !== undefined
+          ? entry.exitContent
+          : entry.children}
       </View>
     </Animated.View>
   );

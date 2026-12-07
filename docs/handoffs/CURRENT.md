@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 任务卡参与 Agent 详情
+
+- 「妙 → 任务卡 → 参与 Agent → 详情」接入根 `Sheet`。保留原遮罩、长文独立滚动、固定底部按钮和对应的 Agent 对话／协作详情入口。关闭后回焦打开面板的行内按钮。离开列表、切换账号或轮次后的旧面板回调无法关闭新面板或打开对话。
+- iOS 26.5、27.2 的最终候选均通过遮罩与顶栏关闭、长文滚动、固定底部按钮，以及通过离线导航夹具打开对应 Agent 对话或协作详情。16 组同场景截图逐像素一致。保留 500ms 进退配置，iOS 关闭时沿用旧版先收起内容再滑出边框。相同位移区间内，候选进退比旧录像慢约 10–28ms；两台模拟器切换系统减弱动态效果后，旧版和候选均直显。 [iOS 26.5](/private/tmp/miaoxun-p6-participants-ios.jAt0lVeY/ios26-participant-candidate-exitframe.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-participants-ios.jAt0lVeY/ios27-participant-candidate-exitframe.xcresult) · [截图](/private/tmp/miaoxun-p6-participants-ios.jAt0lVeY/screenshot-final-pairs.txt) · [逐帧](/private/tmp/miaoxun-p6-participants-ios.jAt0lVeY/final-motion-summary.txt)
+- Pixel 7 API 36 验证长文滚动、固定底部按钮、顶栏和遮罩关闭、Back、Escape，以及回到同一展开卡片。旧版 Escape 后同一面板无法重开，候选可重开。10 组状态栏以下的截图中，8 组逐像素一致，另 2 组最大通道差 2，阅读区和底部按钮坐标一致。正常进退配置为 200ms，非等间隔录屏采到的退场位移段为候选 148–209ms、旧版 77–96ms。两版减动时均无中间位移帧。 [Android 验收](/private/tmp/miaoxun-p6-workspace-participants-android.bG3hnk/candidate/qa.log) · [截图对照](/private/tmp/miaoxun-p6-workspace-participants-android.bG3hnk/visual-compare.txt) · [默认动效](/private/tmp/miaoxun-p6-workspace-participants-android.bG3hnk/motion-default.txt) · [减动](/private/tmp/miaoxun-p6-workspace-participants-android.bG3hnk/motion-reduced.txt)
+- `workspaceParticipantModal` 保留原有 6 项，新增 Android Back／Escape、读屏焦点恢复和旧回调失效 3 项。相关 Jest 6 套、114 项通过。`./scripts/check-repository.sh` 全部通过，含 RN Jest 164 套、2,113 项，比上一组多 3 项。 [定向 Jest](/private/tmp/miaoxun-p6-participant-check.yDL3lR/jest-exit-final.log) · [整仓检查](/private/tmp/miaoxun-p6-participant-check.yDL3lR/check-repository-final.log)
+- 用户确认接受模拟器录屏中的动效差异并授权本地提交。真机读屏、长文手感、通话中操作和真实账号跳转留到统一 TestFlight 验收。下一组先核对 `StationOutcomesPanel` 在当前 App 的实际入口。 [提交前整仓检查](/private/tmp/miaoxun-p6-participant-check.yDL3lR/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 任务页与工作区视频预览
 
 - Android 用一个全屏原生栈页面承载需求编辑器、Agent 工作区和妙任务详情。返回与 Escape 优先关闭视频预览，再处理输入法和任务页。首页、聊天和管家入口沿用原会话；切换任务内容时保留同一路由，换账号回讯页。任务退场只保留本账号的页面内容，通话控件跟随当前宿主。
