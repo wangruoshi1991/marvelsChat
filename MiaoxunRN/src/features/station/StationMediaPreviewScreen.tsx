@@ -29,9 +29,11 @@ export function StationMediaPreviewScreen({
   timestampMs,
   palette,
   language,
+  mountVideo = true,
   titleRef,
   onBack,
   onUnavailable,
+  onFullscreenPlayerDidDismiss,
   onActionMessage,
 }: {
   asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
@@ -39,9 +41,11 @@ export function StationMediaPreviewScreen({
   timestampMs: number | null;
   palette: Palette;
   language: Language;
+  mountVideo?: boolean;
   titleRef?: React.Ref<Text>;
   onBack: () => void;
   onUnavailable: (assetId: string) => void;
+  onFullscreenPlayerDidDismiss?: () => void;
   onActionMessage?: (message: string) => void;
 }) {
   const callActive = useVoiceCallActivity();
@@ -207,26 +211,29 @@ export function StationMediaPreviewScreen({
             </Pressable>
           </View>
         ) : asset.kind === 'video' ? (
-          <Video
-            key={`${asset.id}-${attempt}`}
-            ref={videoRef}
-            source={source}
-            style={local.media}
-            controls
-            resizeMode="contain"
-            paused={!active}
-            playInBackground={false}
-            playWhenInactive={false}
-            onLoad={({ duration }) => {
-              if (timestampMs !== null && timestampMs > 0) {
-                videoRef.current?.seek(
-                  Math.min(timestampMs / 1000, Math.max(0, duration - 0.1)),
-                );
-              }
-              setLoading(false);
-            }}
-            onError={handleError}
-          />
+          mountVideo && (
+            <Video
+              key={`${asset.id}-${attempt}`}
+              ref={videoRef}
+              source={source}
+              style={local.media}
+              controls
+              resizeMode="contain"
+              paused={!active}
+              playInBackground={false}
+              playWhenInactive={false}
+              onFullscreenPlayerDidDismiss={onFullscreenPlayerDidDismiss}
+              onLoad={({ duration }) => {
+                if (timestampMs !== null && timestampMs > 0) {
+                  videoRef.current?.seek(
+                    Math.min(timestampMs / 1000, Math.max(0, duration - 0.1)),
+                  );
+                }
+                setLoading(false);
+              }}
+              onError={handleError}
+            />
+          )
         ) : (
           <Image
             key={`${asset.id}-${attempt}`}

@@ -24,6 +24,7 @@ type RouteElementsContextValue = {
   groupJoin: React.ReactNode;
   messageActions: React.ReactNode;
   publicProfile: React.ReactNode;
+  task: React.ReactNode;
   callOverlay: React.ReactNode;
   palette: Palette;
 };

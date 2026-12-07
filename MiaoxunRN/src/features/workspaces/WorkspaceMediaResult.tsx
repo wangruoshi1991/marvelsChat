@@ -1,5 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Play } from 'lucide-react-native';
 import { StationMediaAssetDTO } from '../../models/api';
 import { WorkspaceArtifact } from '../../models/agentWorkspace';
@@ -20,7 +27,11 @@ type Props = {
   disabled: boolean;
   palette: Palette;
   language: Language;
-  onOpen: (artifact: MediaSelection, index: number) => void;
+  onOpen: (
+    artifact: MediaSelection,
+    index: number,
+    restoreFocus: () => void,
+  ) => void;
 };
 
 export function WorkspaceMediaResult(props: Props) {
@@ -54,6 +65,7 @@ function MediaResult({
   const [error, setError] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const button = useRef<View>(null);
   useEffect(() => {
     setAsset(null);
     setError('');
@@ -114,6 +126,7 @@ function MediaResult({
     );
   return (
     <Pressable
+      ref={button}
       testID={`workspace-media-${asset.id}`}
       accessibilityRole="button"
       accessibilityLabel={t(
@@ -121,7 +134,12 @@ function MediaResult({
         `Open ${asset.kind}: ${label}`,
       )}
       disabled={disabled}
-      onPress={() => onOpen(artifact, index)}
+      onPress={() =>
+        onOpen(artifact, index, () => {
+          if (button.current)
+            AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+        })
+      }
       style={[
         s.row,
         { borderBottomColor: palette.border },

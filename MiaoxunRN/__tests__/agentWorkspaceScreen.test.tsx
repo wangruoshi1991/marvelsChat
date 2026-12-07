@@ -1,6 +1,7 @@
 import { fileWorkspaceUnavailable } from '../__fixtures__/fileWorkspaceUnavailable';
 import { assertAgentWorkspace } from '../src/models/agentWorkspace';
 jest.mock('react-native-safe-area-context', () => ({
+  SafeAreaProvider: require('react-native').View,
   SafeAreaView: require('react-native').View,
 }));
 jest.mock('../src/features/station/StationPhotoViewer', () => ({
@@ -28,16 +29,28 @@ jest.mock('../src/features/site-document/SiteDocumentPreview', () => ({
 import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 import {
+  AccessibilityInfo,
   AppState,
   AppStateStatus,
+  DeviceEventEmitter,
   Image,
   Linking,
+  Modal,
+  NativeModules,
+  Platform,
   Text,
   TextInput,
 } from 'react-native';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+} from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
+import { AndroidTaskScreen, TaskModal } from '../src/app/TaskModal';
 import { SiteDocumentPreview } from '../src/features/site-document/SiteDocumentPreview';
 import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
+import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
 import { ChatMessageText } from '../src/features/messages/ChatMessageText';
 import { MiaoTaskAgent } from '../src/features/miao/MiaoTaskAgent';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
@@ -644,6 +657,159 @@ test('media result loads an authorized real image preview then rechecks before o
     token: 'token',
   });
 });
+
+test.each(['android', 'ios'] as const)(
+  'the %s task window closes the video before the workspace and restores result focus',
+  async platform => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const focus = jest
+      .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+      .mockImplementation(() => undefined);
+    const workspace = agentWorkspace({
+      result: {
+        kind: 'media_selection',
+        title: '视频成果',
+        assets: [
+          {
+            id: 'video',
+            version: '1',
+            kind: 'video',
+            matchedFrameTimestampMs: 4200,
+          },
+        ],
+        retrievalRunIds: ['run'],
+      },
+    });
+    api.get.mockResolvedValue(workspace);
+    api.media.mockResolvedValue({
+      id: 'video',
+      kind: 'video',
+      status: 'uploaded',
+      caption: '视频成果',
+    } as never);
+    const closeTask = jest.fn();
+    const content = <AgentWorkspaceScreen {...props} workspace={workspace} />;
+    const backgroundColor = palettes.light.background;
+    const stack = createNativeStackNavigator();
+    const navigation = createNavigationContainerRef();
+    await act(async () => {
+      tree = TestRenderer.create(
+        platform === 'android' ? (
+          <NavigationContainer
+            ref={navigation}
+            initialState={{ routes: [{ name: 'Root' }, { name: 'Task' }] }}
+          >
+            <stack.Navigator>
+              <stack.Screen name="Root">{() => null}</stack.Screen>
+              <stack.Screen name="Task">
+                {() => (
+                  <AndroidTaskScreen
+                    backgroundColor={backgroundColor}
+                    open
+                    owner={props.userId}
+                    allowRemoval={() => false}
+                    onRequestClose={closeTask}
+                  >
+                    {content}
+                  </AndroidTaskScreen>
+                )}
+              </stack.Screen>
+            </stack.Navigator>
+          </NavigationContainer>
+        ) : (
+          <TaskModal
+            backgroundColor={backgroundColor}
+            onRequestClose={closeTask}
+          >
+            {content}
+          </TaskModal>
+        ),
+      );
+    });
+    const changeWorkspaceState = state;
+    const openVideo = () =>
+      act(async () => {
+        tree.root
+          .findAllByProps({ testID: 'workspace-media-video' })
+          .find(node => typeof node.props.onPress === 'function')!
+          .props.onPress();
+      });
+    const back = () =>
+      act(async () => {
+        if (platform === 'android') navigation.goBack();
+        else tree.root.findByType(Modal).props.onRequestClose();
+      });
+    const settle = () =>
+      act(async () => {
+        jest.advanceTimersByTime(600);
+      });
+    await openVideo();
+    if (platform === 'ios') {
+      expect(tree.root.findAllByProps({ testID: 'native-video' })).toHaveLength(
+        0,
+      );
+    }
+    await settle();
+    expect(api.media).toHaveBeenCalledTimes(2);
+    expect(api.media).toHaveBeenLastCalledWith(
+      props.token,
+      workspace.id,
+      'video',
+    );
+    expect(tree.root.findAllByType(Modal)).toHaveLength(
+      platform === 'ios' ? 1 : 0,
+    );
+    const video = tree.root.findByProps({ testID: 'native-video' });
+    await act(async () => video.props.onLoad({ duration: 10 }));
+    expect(video.props.seek).toHaveBeenCalledWith(4.2);
+    const usesZeroInsets = () =>
+      tree.root.findAll(node => node.props.edges?.length === 0).length > 0;
+    const dismissFullscreen = video.props.onFullscreenPlayerDidDismiss;
+    expect(usesZeroInsets()).toBe(platform === 'ios');
+    if (platform === 'ios') {
+      await act(async () => dismissFullscreen());
+      expect(usesZeroInsets()).toBe(false);
+    }
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ children: '素材预览' }),
+      }),
+      'focus',
+    );
+    const oldPreview = tree.root.findByType(StationMediaPreviewScreen).props;
+    if (platform === 'android') {
+      const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+        .mock.lastCall?.[0];
+      expect(owner).toEqual(expect.any(String));
+      await act(async () =>
+        DeviceEventEmitter.emit('miaoxunOverlayEscape', owner),
+      );
+    } else await back();
+    await back();
+    expect(closeTask).not.toHaveBeenCalled();
+    await settle();
+    expect(tree.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(0);
+    expect(focus).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        props: expect.objectContaining({ testID: 'workspace-media-video' }),
+      }),
+      'focus',
+    );
+    await openVideo();
+    await settle();
+    if (platform === 'ios') {
+      await act(async () => dismissFullscreen());
+      expect(usesZeroInsets()).toBe(true);
+    }
+    await act(async () => oldPreview.onUnavailable('video'));
+    expect(tree.root.findByType(StationMediaPreviewScreen)).toBeTruthy();
+    await act(async () => changeWorkspaceState('background'));
+    await settle();
+    expect(tree.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(0);
+    await back();
+    expect(closeTask).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('media permission failure remains visible and can be retried', async () => {
   const result = {

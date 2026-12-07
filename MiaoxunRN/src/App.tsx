@@ -12,14 +12,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import {
-  AppState,
-  Modal,
-  Platform,
-  StatusBar,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { AppState, Platform, StatusBar, StyleSheet, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -52,6 +45,11 @@ import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
 import { StationLocationScreen } from './features/station/StationLocationScreen';
 import { StationProfileEditScreen } from './features/station/StationProfileEditScreen';
 import { SessionProvider } from './app/SessionContext';
+import {
+  AndroidTaskScreen,
+  TaskModal,
+  androidTaskScreenOptions,
+} from './app/TaskModal';
 import { LaunchAnimation } from './app/LaunchAnimation';
 import { RestoreErrorScreen } from './app/RestoreErrorScreen';
 import {
@@ -171,6 +169,7 @@ type RootStackParamList = {
   MessageActions: undefined;
   Scan: undefined;
   PublicProfile: undefined;
+  Task: undefined;
 };
 type RootStackRoute = keyof RootStackParamList;
 type PendingScan = {
@@ -312,6 +311,11 @@ function PublicProfileNavScreen() {
   return <>{publicProfile}</>;
 }
 
+function TaskNavScreen() {
+  const { task } = useRouteElements();
+  return <>{task}</>;
+}
+
 function App(): React.JSX.Element {
   return <RootScreen />;
 }
@@ -388,6 +392,10 @@ function RootScreen(): React.JSX.Element {
   const [stackState, setStackState] = useState<NavigationState>();
   const focusedRoute = stackState?.routes[stackState.index];
   const routeName = focusedRoute?.name ?? 'Root';
+  const taskSourceRoute =
+    routeName === 'Task' && stackState
+      ? stackState.routes[stackState.index - 1]
+      : focusedRoute;
   const rootFocused = routeName === 'Root';
   const chatFocused = routeName === 'Chat' || routeName === 'Butler';
   const chatInStack = Boolean(
@@ -673,7 +681,7 @@ function RootScreen(): React.JSX.Element {
     ? `:${openedContribution.workspace.id}:${openedContribution.step.id}`
     : '';
   const workspaceChatScope = `${workspaceOwner}:${
-    focusedRoute?.key || 'Root'
+    taskSourceRoute?.key || 'Root'
   }:${openedThread?.id || ''}:${
     agentWorkspace?.id || ''
   }:${requestComposerOpen}${contributionScope}`;
@@ -714,9 +722,10 @@ function RootScreen(): React.JSX.Element {
       !accessDraft);
   const currentScene = useMemo<AIAssistScene>(() => {
     const t = (zh: string, en: string) => textFor(session.language, zh, en);
-    if (routeName === 'Butler' || routeName === 'Chat')
+    const source = taskSourceRoute?.name;
+    if (source === 'Butler' || source === 'Chat')
       return {
-        page: routeName === 'Butler' ? 'messages.butler' : 'messages.chat',
+        page: source === 'Butler' ? 'messages.butler' : 'messages.chat',
         label: t('讯 · 对话', 'Xun · Conversation'),
         module: {
           key: 'conversation',
@@ -766,7 +775,7 @@ function RootScreen(): React.JSX.Element {
     return { page: `messages.${selectedMessageTab}`, label: t('讯', 'Xun') };
   }, [
     session.language,
-    routeName,
+    taskSourceRoute?.name,
     openedThread?.title,
     secondFloorOpen,
     secondFloorTool,
@@ -821,7 +830,7 @@ function RootScreen(): React.JSX.Element {
         return;
       }
 
-      // Search, completed joins, and profiles do not remain under a new chat.
+      // Transient pages, including tasks, do not remain under a new chat.
       allowChatRemoval.current = true;
       try {
         if (state.index === 1) {
@@ -1786,9 +1795,17 @@ function RootScreen(): React.JSX.Element {
       (requestComposerOpen || miaoTask || agentWorkspace),
   );
   const [taskCallHostReady, setTaskCallHostReady] = useState(false);
+  const taskRouteInStack = stackState?.routes.some(
+    route => route.name === 'Task',
+  );
   useEffect(() => {
     if (!taskModalOpen) setTaskCallHostReady(false);
   }, [taskModalOpen]);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !stackState) return;
+    if (taskModalOpen && !taskRouteInStack) navigationRef.navigate('Task');
+    else if (!taskModalOpen && routeName === 'Task') goBackFrom('Task');
+  }, [routeName, stackState, taskModalOpen, taskRouteInStack]);
   // A native Modal must present its own child call controls on iOS. Keep one
   // host so restoring a call never dismisses the current page or its draft.
   const callHost =
@@ -1798,7 +1815,7 @@ function RootScreen(): React.JSX.Element {
       ? 'task'
       : 'screen';
   // An Android Dialog is above the activity, including its root overlay.
-  const toastInDialog = Platform.OS === 'android' && callHost !== 'screen';
+  const toastInDialog = Platform.OS === 'android' && callHost === 'post';
   const toast =
     toastMessage && !launchOverlayVisible ? (
       <Toast message={toastMessage} palette={palette} />
@@ -1886,6 +1903,224 @@ function RootScreen(): React.JSX.Element {
         onClose={closeRequestComposer}
         onContinue={continueRequestWithButler}
       />
+    ) : null;
+
+  const requestCloseTask = () => {
+    if (
+      requestComposerOpen &&
+      requestComposerHandle.current?.dismissAndroidKeyboard()
+    )
+      return;
+    setRequestComposer(null);
+    setSelectedMiaoTask(null);
+    if (agentWorkspace) closeWorkspace();
+  };
+  const taskBackgroundColor = workspacePalette(palette).background;
+  const taskContent =
+    session.token && taskModalOpen ? (
+      <>
+        {requestComposerOpen ? (
+          requestComposerContent
+        ) : agentWorkspace ? (
+          <AgentWorkspaceScreen
+            token={session.token}
+            userId={session.user?.id || ''}
+            workspace={agentWorkspace}
+            initialContinuationDraft={
+              selectedWorkspace?.owner === workspaceOwner
+                ? selectedWorkspace.continuationDraft
+                : undefined
+            }
+            onContinuationDraftConsumed={() =>
+              setSelectedWorkspace(current =>
+                current?.owner === workspaceOwner &&
+                current.workspace.id === agentWorkspace.id
+                  ? {
+                      owner: current.owner,
+                      workspace: current.workspace,
+                    }
+                  : current,
+              )
+            }
+            agents={session.agents}
+            palette={palette}
+            language={session.language}
+            onClose={closeWorkspace}
+            onManageAgents={openAgentManagement}
+            onOpenSource={async workspace => {
+              if (
+                workspaceOwnerRef.current !== workspaceOwner ||
+                workspaceChatScopeRef.current !== workspaceChatScope ||
+                !workspace.origin
+              )
+                return;
+              const origin = workspace.origin;
+              const thread = session.threads.find(
+                item =>
+                  item.id === origin.threadId &&
+                  item.agentId === origin.agentId,
+              );
+              if (!thread) {
+                showToast(
+                  textFor(
+                    session.language,
+                    '原会话已不可用，请刷新后重试。',
+                    'The original conversation is unavailable. Refresh and try again.',
+                  ),
+                );
+                return;
+              }
+              try {
+                await session.refreshThreadMessages(thread.id);
+                if (
+                  workspaceOwnerRef.current !== workspaceOwner ||
+                  workspaceChatScopeRef.current !== workspaceChatScope
+                )
+                  return;
+                setSelectedWorkspace(null);
+                openThread(thread);
+              } catch (issue) {
+                if (workspaceOwnerRef.current === workspaceOwner)
+                  showToast(
+                    appErrorText(
+                      session.language,
+                      issue,
+                      '无法读取原会话，请重试。',
+                      'Unable to load the original conversation. Try again.',
+                    ),
+                  );
+              }
+            }}
+            onNewTask={workspace => {
+              if (workspaceOwnerRef.current !== workspaceOwner) return;
+              if (workspace.executionMode === 'direct' && workspace.origin) {
+                const origin = workspace.origin;
+                const thread = session.threads.find(
+                  item =>
+                    item.id === origin.threadId &&
+                    item.agentId === origin.agentId,
+                );
+                if (!thread) {
+                  showToast(
+                    textFor(
+                      session.language,
+                      '原专业 Agent 会话已不可用，请刷新后重试。',
+                      'The original Agent conversation is unavailable. Refresh and try again.',
+                    ),
+                  );
+                  return;
+                }
+                setAccessDrafts(current => ({
+                  owner: workspaceOwner,
+                  threads: {
+                    ...(current.owner === workspaceOwner
+                      ? current.threads
+                      : {}),
+                    [thread.id]: {
+                      text: [
+                        ...new Set(
+                          [
+                            workspace.goal,
+                            ...workspace.followups,
+                            ...workspace.rounds
+                              .slice(1)
+                              .map(round => round.instruction),
+                          ].filter(Boolean),
+                        ),
+                      ].join('\n\n'),
+                      references: workspace.contextRefs.map(reference => ({
+                        ...reference,
+                      })),
+                      agentContextReset: true,
+                    },
+                  },
+                }));
+                setSelectedWorkspace(null);
+                openThread(thread);
+                return;
+              }
+              setRequestContext({
+                owner: workspaceOwner,
+                scene: {
+                  page: 'miao.workspace',
+                  label: textFor(
+                    session.language,
+                    '妙 · 协作详情',
+                    'Miao · Workspace',
+                  ),
+                  module: {
+                    key: 'workspace-details',
+                    label: textFor(
+                      session.language,
+                      '重新发起任务',
+                      'Restart a task',
+                    ),
+                  },
+                },
+                references: workspace.contextRefs.map(ref => ({
+                  ...ref,
+                })),
+              });
+              updateRequestDraft(
+                [
+                  workspace.goal,
+                  ...workspace.followups.map(
+                    text =>
+                      `${textFor(
+                        session.language,
+                        '已补充要求',
+                        'Additional requirements',
+                      )}：${text}`,
+                  ),
+                ].join('\n\n'),
+              );
+              setSelectedWorkspace(null);
+              setRequestComposer({ owner: workspaceOwner });
+            }}
+          />
+        ) : miaoTask ? (
+          <MiaoTaskWorkspace
+            token={session.token}
+            task={miaoTask}
+            agents={session.agents}
+            palette={palette}
+            language={session.language}
+            onClose={() => setSelectedMiaoTask(null)}
+            onOpenSource={task => {
+              setSelectedMiaoTask(null);
+              openTask(task);
+            }}
+          />
+        ) : null}
+      </>
+    ) : null;
+  const iosTaskModal =
+    Platform.OS === 'ios' && taskContent ? (
+      <TaskModal
+        backgroundColor={taskBackgroundColor}
+        onShow={() => setTaskCallHostReady(true)}
+        onRequestClose={requestCloseTask}
+      >
+        {taskContent}
+        {callHost === 'task' && taskCallHostReady ? callOverlay : null}
+      </TaskModal>
+    ) : null;
+  const androidTask =
+    Platform.OS === 'android' ? (
+      <SessionProvider session={session}>
+        <AndroidTaskScreen
+          open={taskModalOpen}
+          owner={workspaceOwner}
+          backgroundColor={taskBackgroundColor}
+          allowRemoval={() => allowChatRemoval.current}
+          onRequestClose={requestCloseTask}
+          callOverlay={
+            callHost === 'task' && taskCallHostReady ? callOverlay : null
+          }
+        >
+          {taskContent}
+        </AndroidTaskScreen>
+      </SessionProvider>
     ) : null;
 
   const shellElement = (
@@ -2397,218 +2632,7 @@ function RootScreen(): React.JSX.Element {
                 />
               )}
 
-              {session.token && taskModalOpen ? (
-                <Modal
-                  visible
-                  onShow={() => setTaskCallHostReady(true)}
-                  animationType="slide"
-                  presentationStyle="fullScreen"
-                  onRequestClose={() => {
-                    if (
-                      requestComposerOpen &&
-                      requestComposerHandle.current?.dismissAndroidKeyboard()
-                    )
-                      return;
-                    setRequestComposer(null);
-                    setSelectedMiaoTask(null);
-                    if (agentWorkspace) closeWorkspace();
-                  }}
-                >
-                  <SafeAreaProvider>
-                    <SafeAreaView
-                      style={[
-                        appStyles.retained,
-                        {
-                          backgroundColor: workspacePalette(palette).background,
-                        },
-                      ]}
-                    >
-                      {requestComposerOpen ? (
-                        requestComposerContent
-                      ) : agentWorkspace ? (
-                        <AgentWorkspaceScreen
-                          token={session.token}
-                          userId={session.user?.id || ''}
-                          workspace={agentWorkspace}
-                          initialContinuationDraft={
-                            selectedWorkspace?.owner === workspaceOwner
-                              ? selectedWorkspace.continuationDraft
-                              : undefined
-                          }
-                          onContinuationDraftConsumed={() =>
-                            setSelectedWorkspace(current =>
-                              current?.owner === workspaceOwner &&
-                              current.workspace.id === agentWorkspace.id
-                                ? {
-                                    owner: current.owner,
-                                    workspace: current.workspace,
-                                  }
-                                : current,
-                            )
-                          }
-                          agents={session.agents}
-                          palette={palette}
-                          language={session.language}
-                          onClose={closeWorkspace}
-                          onManageAgents={openAgentManagement}
-                          onOpenSource={async workspace => {
-                            if (
-                              workspaceOwnerRef.current !== workspaceOwner ||
-                              workspaceChatScopeRef.current !==
-                                workspaceChatScope ||
-                              !workspace.origin
-                            )
-                              return;
-                            const origin = workspace.origin;
-                            const thread = session.threads.find(
-                              item =>
-                                item.id === origin.threadId &&
-                                item.agentId === origin.agentId,
-                            );
-                            if (!thread) {
-                              showToast(
-                                textFor(
-                                  session.language,
-                                  '原会话已不可用，请刷新后重试。',
-                                  'The original conversation is unavailable. Refresh and try again.',
-                                ),
-                              );
-                              return;
-                            }
-                            try {
-                              await session.refreshThreadMessages(thread.id);
-                              if (
-                                workspaceOwnerRef.current !== workspaceOwner ||
-                                workspaceChatScopeRef.current !==
-                                  workspaceChatScope
-                              )
-                                return;
-                              setSelectedWorkspace(null);
-                              openThread(thread);
-                            } catch (issue) {
-                              if (workspaceOwnerRef.current === workspaceOwner)
-                                showToast(
-                                  appErrorText(
-                                    session.language,
-                                    issue,
-                                    '无法读取原会话，请重试。',
-                                    'Unable to load the original conversation. Try again.',
-                                  ),
-                                );
-                            }
-                          }}
-                          onNewTask={workspace => {
-                            if (workspaceOwnerRef.current !== workspaceOwner)
-                              return;
-                            if (
-                              workspace.executionMode === 'direct' &&
-                              workspace.origin
-                            ) {
-                              const origin = workspace.origin;
-                              const thread = session.threads.find(
-                                item =>
-                                  item.id === origin.threadId &&
-                                  item.agentId === origin.agentId,
-                              );
-                              if (!thread) {
-                                showToast(
-                                  textFor(
-                                    session.language,
-                                    '原专业 Agent 会话已不可用，请刷新后重试。',
-                                    'The original Agent conversation is unavailable. Refresh and try again.',
-                                  ),
-                                );
-                                return;
-                              }
-                              setAccessDrafts(current => ({
-                                owner: workspaceOwner,
-                                threads: {
-                                  ...(current.owner === workspaceOwner
-                                    ? current.threads
-                                    : {}),
-                                  [thread.id]: {
-                                    text: [
-                                      ...new Set(
-                                        [
-                                          workspace.goal,
-                                          ...workspace.followups,
-                                          ...workspace.rounds
-                                            .slice(1)
-                                            .map(round => round.instruction),
-                                        ].filter(Boolean),
-                                      ),
-                                    ].join('\n\n'),
-                                    references: workspace.contextRefs.map(
-                                      reference => ({ ...reference }),
-                                    ),
-                                    agentContextReset: true,
-                                  },
-                                },
-                              }));
-                              setSelectedWorkspace(null);
-                              openThread(thread);
-                              return;
-                            }
-                            setRequestContext({
-                              owner: workspaceOwner,
-                              scene: {
-                                page: 'miao.workspace',
-                                label: textFor(
-                                  session.language,
-                                  '妙 · 协作详情',
-                                  'Miao · Workspace',
-                                ),
-                                module: {
-                                  key: 'workspace-details',
-                                  label: textFor(
-                                    session.language,
-                                    '重新发起任务',
-                                    'Restart a task',
-                                  ),
-                                },
-                              },
-                              references: workspace.contextRefs.map(ref => ({
-                                ...ref,
-                              })),
-                            });
-                            updateRequestDraft(
-                              [
-                                workspace.goal,
-                                ...workspace.followups.map(
-                                  text =>
-                                    `${textFor(
-                                      session.language,
-                                      '已补充要求',
-                                      'Additional requirements',
-                                    )}：${text}`,
-                                ),
-                              ].join('\n\n'),
-                            );
-                            setSelectedWorkspace(null);
-                            setRequestComposer({ owner: workspaceOwner });
-                          }}
-                        />
-                      ) : miaoTask ? (
-                        <MiaoTaskWorkspace
-                          token={session.token}
-                          task={miaoTask}
-                          agents={session.agents}
-                          palette={palette}
-                          language={session.language}
-                          onClose={() => setSelectedMiaoTask(null)}
-                          onOpenSource={task => {
-                            setSelectedMiaoTask(null);
-                            openTask(task);
-                          }}
-                        />
-                      ) : null}
-                      {callHost === 'task' && taskCallHostReady
-                        ? callOverlay
-                        : null}
-                    </SafeAreaView>
-                  </SafeAreaProvider>
-                </Modal>
-              ) : null}
+              {iosTaskModal}
               {announcementThread?.groupId && session.token ? (
                 <ChatGroupAnnouncementSheet
                   scope={`${workspaceOwner}:${announcementThread.id}`}
@@ -3198,6 +3222,7 @@ function RootScreen(): React.JSX.Element {
         groupJoin={groupJoinElement}
         messageActions={messageActionsElement}
         publicProfile={publicProfileElement}
+        task={androidTask}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3242,6 +3267,8 @@ function RootScreen(): React.JSX.Element {
                       options={{
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
+                        animationTypeForReplace:
+                          routeName === 'Task' ? 'pop' : 'push',
                       }}
                     />
                     <Stack.Screen
@@ -3250,6 +3277,8 @@ function RootScreen(): React.JSX.Element {
                       options={{
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
+                        animationTypeForReplace:
+                          routeName === 'Task' ? 'pop' : 'push',
                       }}
                     />
                     <Stack.Screen
@@ -3350,6 +3379,23 @@ function RootScreen(): React.JSX.Element {
                           : rootStatusBarStyle,
                       }}
                     />
+                    {Platform.OS === 'android' ? (
+                      <Stack.Screen
+                        name="Task"
+                        component={TaskNavScreen}
+                        options={{
+                          ...androidTaskScreenOptions(reduceMotion),
+                          statusBarStyle: isChatRoute
+                            ? chatStatusBarStyle
+                            : rootStatusBarStyle,
+                        }}
+                        listeners={{
+                          transitionEnd: ({ data }) => {
+                            if (!data.closing) setTaskCallHostReady(true);
+                          },
+                        }}
+                      />
+                    ) : null}
                   </Stack.Navigator>
                 </NavigationContainer>
               </OverlayContent>

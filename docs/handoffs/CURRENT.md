@@ -1,8 +1,24 @@
 # 妙讯当前交接入口
 
-更新：2026-12-04。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-07。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-07 移动端基础架构迁移 P6 任务页与工作区视频预览
+
+- Android 用一个全屏原生栈页面承载需求编辑器、Agent 工作区和妙任务详情。返回与 Escape 优先关闭视频预览，再处理输入法和任务页。首页、聊天和管家入口沿用原会话；切换任务内容时保留同一路由，换账号回讯页。任务退场只保留本账号的页面内容，通话控件跟随当前宿主。
+- Android 离线 Debug APK 构建通过，确认任务页完整纵向位移和底层静止过渡都使用原 Dialog 的系统短时长，Pixel 7 API 36 上为 200ms。模拟器通过 4 秒匹配帧、失败重试、长按 Escape 松手只关视频并可重开、ExoPlayer 全屏逐层返回、保留聊天草稿及编辑器先收键盘。7 组截图在状态栏以下逐像素一致。非等间隔录屏采到的任务页退场位移段为候选 98–146ms、旧版 101–122ms，视频退场在候选录屏中捕捉到更长的位移段。关闭系统动效后，任务页和视频均与旧版一样无中间位移帧。 [构建日志](/private/tmp/miaoxun-p6-workspace-stack-android.jcAKlX/gradle-final.log) · [APK 资源](/private/tmp/miaoxun-p6-workspace-stack-android.jcAKlX/apk-resources.txt) · [验收](/private/tmp/miaoxun-p6-workspace-stack-android.jcAKlX/candidate-final-rm/qa.log) · [录像逐帧](/private/tmp/miaoxun-p6-workspace-stack-android.jcAKlX/motion-final-summary.txt) · [减动复验](/private/tmp/miaoxun-p6-workspace-stack-android.jcAKlX/reduced-motion-final-summary.txt)
+- iOS 保留原生任务窗口，视频保留 500ms 配置。调整进退场曲线后，退场的同一段位移与旧版相差约 1–3ms。AVKit 改为在滑入结束后挂载，进场停帧消失，匹配帧在滑入结束后约 275–285ms 出现，期间显示原有加载指示。iOS 26.5、27.2 均通过 7 秒匹配起播、AVKit 暂停及全屏返回，12 组稳态截图逐像素一致。首次打开时的状态栏返回触点问题在旧版和候选均复现。 [iOS 26.5](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/ios26-workspace-video-candidate-dec07-exact.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/ios27-workspace-video-candidate-dec07-exact.xcresult) · [录屏逐帧](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/dec07-motion-summary.txt) · [截图对照](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/dec07-exact-static-diffs.log)
+- 定向 Jest 4 套、95 项通过，覆盖首页、聊天和管家入口、工作区转编辑器、任务直接打开原聊天、换号重置和视频先于任务关闭。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,110 项，比 12 月 4 日工作台草稿多 5 项。 [定向 Jest](/private/tmp/miaoxun-p6-task-stack-check.lgS4E7/jest-reduced-motion.log) · [整仓检查](/private/tmp/miaoxun-p6-task-stack-check.lgS4E7/check-repository-dec07.log)
+- 用户确认接受模拟器测得的动效和首帧差异，授权本地提交。真机读屏、真实账号鉴权、通话中打开视频和真机动效留到统一 TestFlight 验收。下一组为 P6 的 `AgentWorkspaceCard`。 [提交前整仓检查](/private/tmp/miaoxun-p6-task-stack-check.lgS4E7/check-repository-precommit.log)
+
+#### 2026-12-04 移动端基础架构迁移 P6 Agent 工作区视频预览首轮验证
+
+- 视频预览接入共享任务窗口内的 `Sheet`，保留素材鉴权、工作区版本校验和从匹配时间起播。关闭后回焦原素材卡片。图片仍走原有照片查看器。Android 系统返回优先关闭最上层视频，退场中重复返回由该面板消费。
+- iOS 26.5 和 27.2 用回环鉴权素材验证 7 秒匹配帧及 AVKit 播放、暂停和全屏往返。退出全屏后恢复旧版的安全区位置，同一坐标可以返回工作区。首次打开时标题仍在旧版坐标，首次预览的返回按钮落在系统状态栏区，原版和候选的点按测试均复现。候选动效设置为 500ms，iOS 27.2 录屏里同一段关闭位移约 106ms，原版约 133ms。 [iOS 26.5](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/ios26-workspace-video-candidate-fullscreen-insets.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/ios27-workspace-video-candidate-fullscreen-insets.xcresult) · [截图对照](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/screenshot-diffs.log) · [退场逐帧](/private/tmp/miaoxun-p6-workspace-ios.BkBI0Kfl/ios27-fullscreen-insets-chevron.csv)
+- Android Pixel 7 API 36 通过 4 秒匹配帧、加载失败重试、ExoPlayer 全屏逐层返回和顶栏关闭。6 组对照截图在状态栏以下逐像素一致。新旧动画均设置为 200ms，录屏采样显示候选退场的可见位移持续更长。 [Android 验收](/private/tmp/miaoxun-p6-workspace-video-android.nBR4NtmK/candidate/qa.log) · [截图对照](/private/tmp/miaoxun-p6-workspace-video-android.nBR4NtmK/visual-compare.txt) · [录屏对照](/private/tmp/miaoxun-p6-workspace-video-android.nBR4NtmK/motion-summary.txt)
+- Android Escape 仍阻止提交。Android 16 在按下时取消外层 RN Dialog，RN 的关闭监听只在松开时运行，任务窗口因此消失且 React 状态未同步。旧版会取消内层视频窗口，随后同一视频无法重开。现有 Android 构建使用 Maven 的 ReactAndroid，单改 Kotlin 源文件不会进入 APK。下一步验证用一个全屏 native-stack 页面承载任务编辑器、Agent 工作区和任务详情，覆盖首页、聊天和管家入口。Android 原生栈默认的纵向转场使用系统中等时长，任务窗口原来使用短时长，需在任务页面单独保留原有时长。再复测 Escape、逐层返回和动效。 [持键窗口证据](/private/tmp/miaoxun-p6-workspace-video-android.nBR4NtmK/trace-held) · [回调追踪](/private/tmp/miaoxun-p6-workspace-video-android.nBR4NtmK/trace2/trace.log)
+- `agentWorkspaceScreen` 定向 Jest 41 项通过，覆盖两平台的关闭与回焦、iOS 全屏退出后切换安全区、旧回调及后台清理。整仓检查通过，含 RN Jest 164 套、2,105 项，比上一组多 2 项。该候选留在工作树待复验。读屏、真实账号鉴权及通话中打开预览留到统一真机验收。 [定向 Jest](/private/tmp/miaoxun-p6-workspace-check.H4M7Dzjz/jest-workspace-final.log) · [整仓检查](/private/tmp/miaoxun-p6-workspace-check.H4M7Dzjz/check-repository-final.log)
 
 #### 2026-12-04 移动端基础架构迁移 P6 漫画画格查看器
 

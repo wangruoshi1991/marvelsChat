@@ -7,8 +7,9 @@ import {
   workspaceContextSelector,
 } from '../../models/workspaceContext';
 import {
+  AccessibilityInfo,
   AppState,
-  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -32,6 +33,8 @@ import { Palette } from '../../shared/theme';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { Header } from '../../shared/ui';
 import { textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
+import { useReduceMotion } from '../../shared/useReduceMotion';
 import { workspacePalette } from '../../shared/workspacePalette';
 import {
   WorkspaceButton,
@@ -76,6 +79,11 @@ type Props = {
   initialContinuationDraft?: WorkspaceContinuationDraft;
   onContinuationDraftConsumed?: () => void;
 };
+type MediaPreview = {
+  asset: StationMediaAssetDTO;
+  timestampMs: number | null;
+  restoreFocus: () => void;
+};
 export function AgentWorkspaceScreen(props: Props) {
   return (
     <WorkspaceScreen
@@ -99,6 +107,9 @@ function WorkspaceScreen({
   onContinuationDraftConsumed,
 }: Props) {
   const colors = workspacePalette(palette);
+  const reduceMotion = useReduceMotion();
+  const videoTransitionDuration =
+    Platform.OS === 'android' ? (reduceMotion ? 0 : 200) : 500;
   const [workspace, setWorkspace] = useState<AgentWorkspace | null>(null);
   const current = useRef<AgentWorkspace | null>(null);
   const [error, setError] = useState('');
@@ -129,10 +140,11 @@ function WorkspaceScreen({
     useState(0);
   const [reviewed, setReviewed] = useState('');
   const [preview, setPreview] = useState<string | null>(null);
-  const [media, setMedia] = useState<{
-    asset: StationMediaAssetDTO;
-    timestampMs: number | null;
-  } | null>(null);
+  const [media, setMedia] = useState<MediaPreview | null>(null);
+  const [didDismissFullscreen, setDidDismissFullscreen] = useState(false);
+  const [videoShown, setVideoShown] = useState(false);
+  const mediaRef = useRef<MediaPreview | null>(null);
+  const mediaTitle = useRef<Text>(null);
   const [textRefreshKey, setTextRefreshKey] = useState(0);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
@@ -143,6 +155,15 @@ function WorkspaceScreen({
   const pending = useRef(false);
   const sequence = useRef(0);
   const mediaSequence = useRef(0);
+  const closeMedia = useCallback((expected?: MediaPreview) => {
+    if (expected && mediaRef.current !== expected) return false;
+    mediaSequence.current += 1;
+    mediaRef.current = null;
+    setMedia(null);
+    setDidDismissFullscreen(false);
+    setVideoShown(false);
+    return true;
+  }, []);
   const accept = useCallback((next: AgentWorkspace) => {
     if (!current.current || next.revision >= current.current.revision) {
       current.current = next;
@@ -167,12 +188,12 @@ function WorkspaceScreen({
         current.current = null;
         setWorkspace(null);
         setPreview(null);
-        setMedia(null);
+        closeMedia();
         setReviewed('');
       }
       setError(issue instanceof Error ? issue.message : '无法读取协作进展。');
     }
-  }, [accept, initial.id, token]);
+  }, [accept, closeMedia, initial.id, token]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -255,13 +276,12 @@ function WorkspaceScreen({
       setForeground(state === 'active');
       if (state !== 'active') {
         sequence.current += 1;
-        mediaSequence.current += 1;
         setReviewed('');
-        setMedia(null);
+        closeMedia();
       }
     });
     return () => sub.remove();
-  }, []);
+  }, [closeMedia]);
   useEffect(() => {
     if (!foreground) return;
     let active = true;
@@ -487,8 +507,9 @@ function WorkspaceScreen({
   const openMedia = async (
     artifact: Extract<WorkspaceArtifact, { kind: 'media_selection' }>,
     index: number,
+    restoreFocus: () => void,
   ) => {
-    if (!foregroundRef.current) return;
+    if (!alive.current || !foregroundRef.current || mediaRef.current) return;
     const selected = artifact.assets[index];
     const seq = ++mediaSequence.current;
     const revision = current.current?.revision ?? initial.revision;
@@ -515,8 +536,15 @@ function WorkspaceScreen({
                 item.id === selected.id && item.version === selected.version,
             ),
         )
-      )
-        setMedia({ asset, timestampMs: selected.matchedFrameTimestampMs });
+      ) {
+        const next = {
+          asset,
+          timestampMs: selected.matchedFrameTimestampMs,
+          restoreFocus,
+        };
+        mediaRef.current = next;
+        setMedia(next);
+      }
     } catch (issue) {
       if (alive.current && seq === mediaSequence.current)
         setDecisionError(
@@ -524,8 +552,8 @@ function WorkspaceScreen({
         );
     }
   };
-  const closeUnavailableMedia = () => {
-    setMedia(null);
+  const closeUnavailableMedia = (expected: MediaPreview) => {
+    if (!closeMedia(expected)) return;
     setDecisionError(
       textFor(
         language,
@@ -1558,17 +1586,35 @@ function WorkspaceScreen({
           initialId={media.asset.id}
           token={token}
           language={language}
-          onClose={() => setMedia(null)}
-          onUnavailable={closeUnavailableMedia}
+          onClose={() => closeMedia(media)}
+          onUnavailable={() => closeUnavailableMedia(media)}
         />
       ) : null}
-      {media?.asset.kind === 'video' ? (
-        <Modal
-          visible={foreground}
-          animationType="slide"
-          onRequestClose={() => setMedia(null)}
+      {media?.asset.kind === 'video' && foreground ? (
+        <Sheet
+          id="workspace-video"
+          transition="slide"
+          enterDuration={videoTransitionDuration}
+          exitDuration={videoTransitionDuration}
+          onRequestClose={() => closeMedia(media)}
+          onShow={() => {
+            if (mediaRef.current !== media) return;
+            // Mounting AVKit during the slide can stall the native UI thread.
+            if (Platform.OS === 'ios') setVideoShown(true);
+            if (mediaTitle.current)
+              AccessibilityInfo.sendAccessibilityEvent(
+                mediaTitle.current,
+                'focus',
+              );
+          }}
+          onDismiss={() => {
+            if (alive.current && foregroundRef.current) media.restoreFocus();
+          }}
         >
           <SafeAreaView
+            edges={
+              Platform.OS === 'ios' && !didDismissFullscreen ? [] : undefined
+            }
             style={[s.screen, { backgroundColor: colors.background }]}
           >
             <StationMediaPreviewScreen
@@ -1577,11 +1623,22 @@ function WorkspaceScreen({
               timestampMs={media.timestampMs}
               palette={colors}
               language={language}
-              onBack={() => setMedia(null)}
-              onUnavailable={closeUnavailableMedia}
+              mountVideo={Platform.OS !== 'ios' || videoShown}
+              titleRef={mediaTitle}
+              onBack={() => closeMedia(media)}
+              onUnavailable={() => closeUnavailableMedia(media)}
+              onFullscreenPlayerDidDismiss={
+                Platform.OS === 'ios'
+                  ? () => {
+                      // The old native preview picked up the task insets after AVKit returned.
+                      if (mediaRef.current === media)
+                        setDidDismissFullscreen(true);
+                    }
+                  : undefined
+              }
             />
           </SafeAreaView>
-        </Modal>
+        </Sheet>
       ) : null}
     </View>
   );

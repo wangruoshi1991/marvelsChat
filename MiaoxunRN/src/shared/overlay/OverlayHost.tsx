@@ -7,15 +7,7 @@ import React, {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import {
-  BackHandler,
-  DeviceEventEmitter,
-  NativeModules,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -32,11 +24,13 @@ import { FullWindowOverlay } from 'react-native-screens';
 import { scheduleOnRN } from 'react-native-worklets';
 import { styles } from '../styles';
 import type { Palette } from '../theme';
+import { useAndroidEscape } from './useAndroidEscape';
 
 type SheetProps = {
   children: React.ReactNode;
   id?: string;
   needsViewController?: boolean;
+  transition?: 'slide';
   enterDuration: number;
   exitDuration: number;
   onRequestClose: () => void;
@@ -135,7 +129,6 @@ function createOverlayStore() {
 }
 
 type OverlayStore = ReturnType<typeof createOverlayStore>;
-let nextEscapeOwner = 0;
 
 const Context = createContext<{
   store: OverlayStore;
@@ -227,17 +220,21 @@ function SheetLayer({
   suspended: boolean;
   covered: boolean;
 }) {
-  const { id, owner, exiting, enterDuration, exitDuration } = entry;
-  const opacity = useSharedValue(enterDuration > 0 ? 0 : 1);
+  const { id, owner, exiting, enterDuration, exitDuration, transition } = entry;
+  const progress = useSharedValue(enterDuration > 0 ? 0 : 1);
   const shown = useRef<object | null>(null);
-  const animated = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  const animated = useAnimatedStyle(() =>
+    transition === 'slide'
+      ? { transform: [{ translateY: `${(1 - progress.value) * 100}%` }] }
+      : { opacity: progress.value },
+  );
   useLayoutEffect(() => {
     if (suspended) {
-      opacity.value = 1;
+      progress.value = 1;
       return;
     }
     if (!exiting && !top) {
-      opacity.value = 1;
+      progress.value = 1;
       return;
     }
 
@@ -255,16 +252,22 @@ function SheetLayer({
     const duration = exiting ? exitDuration : enterDuration;
     const target = exiting ? 0 : 1;
     if (duration <= 0) {
-      opacity.value = target;
+      progress.value = target;
       reportCompletion();
       return;
     }
-    opacity.value = withTiming(
+    progress.value = withTiming(
       target,
       {
         duration,
         easing:
-          Platform.OS === 'android'
+          transition === 'slide'
+            ? Platform.OS === 'android'
+              ? Easing.inOut(Easing.sin)
+              : exiting
+              ? Easing.bezier(0.26, 0.63, 0.1, 1)
+              : Easing.bezier(0.31, 0.7, 0.13, 1)
+            : Platform.OS === 'android'
             ? Easing.in(Easing.quad)
             : Easing.out(Easing.cubic),
         reduceMotion: ReduceMotion.Never,
@@ -275,22 +278,23 @@ function SheetLayer({
     );
     return () => {
       current = false;
-      cancelAnimation(opacity);
+      cancelAnimation(progress);
     };
   }, [
     enterDuration,
     exitDuration,
     exiting,
     id,
-    opacity,
+    progress,
     owner,
     store,
     suspended,
     top,
+    transition,
   ]);
 
   const interactive = top && !suspended && !exiting;
-  return (
+  const layer = (
     <Animated.View
       testID={top ? 'overlay-top-sheet' : undefined}
       pointerEvents={top && !suspended ? 'auto' : 'none'}
@@ -312,43 +316,46 @@ function SheetLayer({
       </View>
     </Animated.View>
   );
+  return transition === 'slide' ? (
+    <View
+      collapsable={false}
+      pointerEvents={top && !suspended ? 'auto' : 'none'}
+      style={StyleSheet.absoluteFill}
+    >
+      {layer}
+    </View>
+  ) : (
+    layer
+  );
 }
 
 /** A window-level sibling of the navigator for overlays that survive routes. */
-export function OverlayHost({ children }: { children?: React.ReactNode }) {
+export function OverlayHost({
+  children,
+  withinScreen = false,
+}: {
+  children?: React.ReactNode;
+  withinScreen?: boolean;
+}) {
   const { store, suspendSheets } = useOverlayContext();
   const entries = useSyncExternalStore(store.subscribe, store.snapshot);
   const blocking = !suspendSheets && entries.length > 0;
+  useAndroidEscape(blocking && !withinScreen, store.requestClose);
   useLayoutEffect(() => {
-    if (Platform.OS !== 'android' || !blocking) return;
+    if (Platform.OS !== 'android' || !blocking || withinScreen) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       store.requestClose,
     );
-    const keys = NativeModules.MiaoxunOverlayKeys as {
-      setEscapeOwner: (value: string | null) => void;
-    };
-    const owner = String(++nextEscapeOwner);
-    const escape = DeviceEventEmitter.addListener(
-      'miaoxunOverlayEscape',
-      (currentOwner: string) => {
-        if (currentOwner === owner) store.requestClose();
-      },
-    );
-    keys.setEscapeOwner(owner);
-    return () => {
-      subscription.remove();
-      escape.remove();
-      keys.setEscapeOwner(null);
-    };
-  }, [blocking, store]);
+    return () => subscription.remove();
+  }, [blocking, store, withinScreen]);
   if (!entries.length && !children) return null;
-  const ios = Platform.OS === 'ios';
+  const useWindowOverlay = Platform.OS === 'ios' && !withinScreen;
   const top = entries.at(-1);
-  const controllerEntries = ios
+  const controllerEntries = useWindowOverlay
     ? entries.filter(entry => entry.needsViewController)
     : [];
-  const windowEntries = ios
+  const windowEntries = useWindowOverlay
     ? entries.filter(entry => !entry.needsViewController)
     : entries;
   const lastController = controllerEntries.at(-1);
@@ -356,31 +363,38 @@ export function OverlayHost({ children }: { children?: React.ReactNode }) {
   const renderSheets = (
     layerEntries: readonly SheetEntry[],
     inController: boolean,
-  ) => (
-    <View
-      collapsable={false}
-      pointerEvents={suspendSheets ? 'none' : 'box-none'}
-      style={[StyleSheet.absoluteFill, suspendSheets && overlayStyles.hidden]}
-    >
-      <SafeAreaProvider
-        initialMetrics={initialWindowMetrics}
-        pointerEvents="box-none"
-        style={StyleSheet.absoluteFill}
+  ) => {
+    const layers = layerEntries.map(entry => (
+      <SheetLayer
+        key={entry.id}
+        entry={entry}
+        store={store}
+        top={entry === top}
+        suspended={suspendSheets}
+        covered={!inController && entries.indexOf(entry) < controllerIndex}
+      />
+    ));
+    return (
+      <View
+        collapsable={false}
+        pointerEvents={suspendSheets ? 'none' : 'box-none'}
+        style={[StyleSheet.absoluteFill, suspendSheets && overlayStyles.hidden]}
       >
-        {layerEntries.map(entry => (
-          <SheetLayer
-            key={entry.id}
-            entry={entry}
-            store={store}
-            top={entry === top}
-            suspended={suspendSheets}
-            covered={!inController && entries.indexOf(entry) < controllerIndex}
-          />
-        ))}
-      </SafeAreaProvider>
-    </View>
-  );
-  const topInController = ios && top?.needsViewController;
+        {withinScreen ? (
+          layers
+        ) : (
+          <SafeAreaProvider
+            initialMetrics={initialWindowMetrics}
+            pointerEvents="box-none"
+            style={StyleSheet.absoluteFill}
+          >
+            {layers}
+          </SafeAreaProvider>
+        )}
+      </View>
+    );
+  };
+  const topInController = useWindowOverlay && top?.needsViewController;
   const windowLayer = (
     <View
       testID={topInController ? undefined : 'app-overlay-host'}
@@ -391,7 +405,7 @@ export function OverlayHost({ children }: { children?: React.ReactNode }) {
       {children}
     </View>
   );
-  if (!ios) return windowLayer;
+  if (!useWindowOverlay) return windowLayer;
   return (
     <>
       {/* A UIKit modal needs its presenting view controller in the responder chain. */}

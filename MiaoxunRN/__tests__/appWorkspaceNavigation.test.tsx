@@ -6,6 +6,7 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  DeviceEventEmitter,
   FlatList,
   Modal,
   NativeModules,
@@ -1730,9 +1731,15 @@ test('sending Miao voice to Butler clears the parent-owned long-press state', as
   ).toBeUndefined();
 });
 
-test.each(['header', 'system'])(
-  'closing a workspace by %s refreshes outcomes and resumes the covered station only after leaving',
-  async exit => {
+test.each([
+  ['ios', 'header'],
+  ['ios', 'system'],
+  ['android', 'header'],
+  ['android', 'system'],
+] as const)(
+  'closing a workspace on %s by %s refreshes outcomes and resumes the covered station only after leaving',
+  async (platform, exit) => {
+    jest.replaceProperty(Platform, 'OS', platform);
     jest.useFakeTimers();
     const w = agentWorkspace();
     jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(w);
@@ -1748,18 +1755,167 @@ test.each(['header', 'system'])(
     await act(async () =>
       renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(w),
     );
+    const navigation = appNavigation(renderer);
+    expect(navigation.getCurrentRoute()?.name).toBe(
+      platform === 'android' ? 'Task' : 'Root',
+    );
     act(() => renderer.root.findByType(BottomBar).props.onSelectTab('station'));
     expect(station().props.active).toBe(false);
     await act(async () => {
       if (exit === 'header')
         renderer.root.findByType(AgentWorkspaceScreen).props.onClose();
+      else if (platform === 'android') navigation.goBack();
       else renderer.root.findByType(Modal).props.onRequestClose();
     });
     expect(mockSession.refreshStationContent).toHaveBeenCalledTimes(1);
     expect(station().props.active).toBe(true);
     expect(renderer.root.findAllByType(AgentWorkspaceScreen)).toHaveLength(0);
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
   },
 );
+
+test.each([
+  ['Chat', 'album-manager'],
+  ['Butler', 'miaoxun-butler'],
+] as const)(
+  'Android Escape closes the task above %s and preserves that conversation draft',
+  async (route, agentId) => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const workspace = agentWorkspace();
+    jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+    const previous = mockSession;
+    const thread: ChatThread = {
+      id: 'workspace-source-thread',
+      title: '任务来源对话',
+      avatarText: '源',
+      kind: 'agent',
+      agentId,
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    };
+    mockSession = { ...previous, threads: [thread] };
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      const navigation = appNavigation(renderer);
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+      );
+      const source = navigation.getCurrentRoute();
+      expect(source?.name).toBe(route);
+      const composer = () => renderer.root.findByType(ChatComposer);
+      await act(async () => composer().props.onChangeDraft('原会话草稿'));
+      await act(async () =>
+        renderer.root.findByType(ChatScreen).props.onOpenWorkspace(workspace),
+      );
+      const task = navigation.getCurrentRoute();
+      expect(task?.name).toBe('Task');
+      expect(navigation.getRootState()?.routes.at(-2)?.key).toBe(source?.key);
+      expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
+      expect(renderer.root.findByType(AIAssistProvider).props.scene.page).toBe(
+        route === 'Chat' ? 'messages.chat' : 'messages.butler',
+      );
+      const escapeOwner = jest.mocked(
+        NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+      ).mock.lastCall?.[0];
+      expect(escapeOwner).toEqual(expect.any(String));
+      await act(async () =>
+        DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+      );
+      expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+      expect(composer().props.draft).toBe('原会话草稿');
+
+      await act(async () =>
+        renderer.root.findByType(ChatScreen).props.onOpenWorkspace(workspace),
+      );
+      const reopenedTask = navigation.getCurrentRoute();
+      await act(async () =>
+        renderer.root
+          .findByType(AgentWorkspaceScreen)
+          .props.onNewTask(workspace),
+      );
+      expect(navigation.getCurrentRoute()?.key).toBe(reopenedTask?.key);
+      expect(renderer.root.findByType(AIRequestComposer).props.draft).toContain(
+        workspace.goal,
+      );
+      mockSession = {
+        ...previous,
+        token: 'replacement-token',
+        user: { id: 'replacement-account' },
+      };
+      await act(async () => renderer.update(<App />));
+      expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+        'Root',
+      ]);
+      expect(renderer.root.findAllByType(AIRequestComposer)).toHaveLength(0);
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
+
+test('Android opens the original Agent chat from a task above the root, leaving no task in the back stack', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const previous = mockSession;
+  const thread: ChatThread = {
+    id: 'original-agent-thread',
+    title: '相册 Agent',
+    avatarText: '相',
+    kind: 'agent',
+    agentId: 'album-manager',
+    pinned: false,
+    lastContent: '',
+    unreadCount: 0,
+    messages: [],
+  };
+  const workspace = agentWorkspace({
+    executionMode: 'direct',
+    origin: {
+      kind: 'agent_conversation',
+      threadId: thread.id,
+      inputMessageId: 'origin-message',
+      agentId: 'album-manager',
+      agentVersion: '0.3.2',
+      capability: 'media.select',
+    },
+  });
+  mockSession = { ...previous, threads: [thread] };
+  jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(<App />);
+    });
+    await act(async () =>
+      renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+    );
+    await act(async () =>
+      renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+    );
+    await act(async () =>
+      renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(workspace),
+    );
+    const navigation = appNavigation(renderer);
+    expect(navigation.getCurrentRoute()?.name).toBe('Task');
+    await act(async () =>
+      renderer.root.findByType(AgentWorkspaceScreen).props.onNewTask(workspace),
+    );
+    expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+      'Root',
+      'Chat',
+    ]);
+    expect(renderer.root.findByType(ChatComposer).props.draft).toContain(
+      workspace.goal,
+    );
+  } finally {
+    mockSession = previous;
+  }
+});
 
 test('workspace recovery opens existing agent management or an editable draft with all requirements and references', async () => {
   jest.useFakeTimers();
