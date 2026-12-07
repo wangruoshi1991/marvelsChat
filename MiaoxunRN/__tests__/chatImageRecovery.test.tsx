@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import { ChatAttachmentPreviewHarness } from '../__fixtures__/chatAttachmentPreviewHarness';
 import { ChatMessageAttachments } from '../src/features/messages/ChatMessageAttachments';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import { palettes } from '../src/shared/theme';
@@ -26,17 +27,23 @@ const image = (suffix: string): ChatAttachmentDTO => {
 };
 let tree: TestRenderer.ReactTestRenderer;
 afterEach(() => act(() => tree?.unmount()));
+const render = (
+  attachments: ChatAttachmentDTO[],
+  token = 'synthetic-token',
+) => (
+  <ChatAttachmentPreviewHarness>
+    <ChatMessageAttachments
+      attachments={attachments}
+      token={token}
+      palette={palettes.light}
+      language="en"
+      onActionMessage={jest.fn()}
+    />
+  </ChatAttachmentPreviewHarness>
+);
 const mount = (attachments: ChatAttachmentDTO[]) => {
   act(() => {
-    tree = TestRenderer.create(
-      <ChatMessageAttachments
-        attachments={attachments}
-        token="synthetic-token"
-        palette={palettes.light}
-        language="en"
-        onActionMessage={jest.fn()}
-      />,
-    );
+    tree = TestRenderer.create(render(attachments));
   });
 };
 
@@ -119,17 +126,7 @@ test('a new session clears old image errors and ignores its late failure callbac
       .findAllByType(Image)
       .filter(item => item.props.testID === 'chat-attachment-image-content'),
   ).toHaveLength(0);
-  act(() =>
-    tree.update(
-      <ChatMessageAttachments
-        attachments={[attachment]}
-        token="next-synthetic-token"
-        palette={palettes.light}
-        language="en"
-        onActionMessage={jest.fn()}
-      />,
-    ),
-  );
+  act(() => tree.update(render([attachment], 'next-synthetic-token')));
   expect(
     tree.root
       .findAllByType(Image)

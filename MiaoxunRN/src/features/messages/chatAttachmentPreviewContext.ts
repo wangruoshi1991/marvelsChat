@@ -3,12 +3,19 @@ import type { ChatAttachmentDTO } from '../../models/api';
 import type { Palette } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
+export type ChatImagePreviewSource = {
+  getSnapshot: () => (onClose: () => void) => React.ReactNode;
+  subscribe: (listener: () => void) => () => void;
+  onRemoved: () => void;
+};
+
 export type ChatAttachmentPreviewRequest = {
   attachment: ChatAttachmentDTO;
   token: string;
   palette: Palette;
   language: Language;
   reduceMotion: boolean;
+  imagePreview?: ChatImagePreviewSource;
 };
 
 export type ChatAttachmentPreviewProps = ChatAttachmentPreviewRequest & {

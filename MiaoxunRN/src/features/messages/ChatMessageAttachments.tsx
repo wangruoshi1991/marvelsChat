@@ -26,6 +26,7 @@ import { ChatVideoMessage } from './ChatVideoMessage';
 import { ChatVoiceMessage } from './ChatVoiceMessage';
 import { ChatAttachmentPreviewContext } from './chatAttachmentPreviewContext';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
+import { ChatImagePreviewRegistration } from './ChatImagePreview';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { buildApiUrl } from '../../services/api/http';
 import { saveChatImageToLibrary } from '../../services/chatMediaLibrary';
@@ -736,19 +737,31 @@ export const ChatMessageAttachments = forwardRef<
         </Pressable>
       ))}
       {viewerAttachment ? (
-        <ChatAttachmentViewer
+        <ChatImagePreviewRegistration
           key={previewScope}
-          images={images}
-          index={viewerIndex}
+          attachment={viewerAttachment}
+          token={token}
+          palette={palette}
           language={language}
           reduceMotion={reduceMotion}
-          saving={viewerSaving}
-          notice={viewerSaveNotice}
-          sourceFor={sourceFor}
-          onSelect={openImageViewer}
-          onActions={() => showImageActions(viewerIndex, true)}
-          onClose={closeImageViewer}
-        />
+          onRemoved={closeImageViewer}
+        >
+          {onClose => (
+            <ChatAttachmentViewer
+              nativePage
+              images={images}
+              index={viewerIndex}
+              language={language}
+              reduceMotion={reduceMotion}
+              saving={viewerSaving}
+              notice={viewerSaveNotice}
+              sourceFor={sourceFor}
+              onSelect={openImageViewer}
+              onActions={() => showImageActions(viewerIndex, true)}
+              onClose={onClose}
+            />
+          )}
+        </ChatImagePreviewRegistration>
       ) : null}
     </View>
   );

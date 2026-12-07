@@ -27,7 +27,7 @@ import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageModal';
 
 type Origin = {
   messageId: string;
@@ -273,7 +273,7 @@ export function ChatConversationImageViewer({
 
   if (archive.state === 'unavailable' || index < 0) {
     return (
-      <ChatPageModal
+      <ChatPageSurface
         backgroundColor="#000000"
         reduceMotion={reduceMotion}
         onBack={onClose}
@@ -291,7 +291,7 @@ export function ChatConversationImageViewer({
             <Text style={s.text}>{t('返回聊天', 'Back to chat')}</Text>
           </Pressable>
         </View>
-      </ChatPageModal>
+      </ChatPageSurface>
     );
   }
 
@@ -357,6 +357,7 @@ export function ChatConversationImageViewer({
   );
   return (
     <ChatAttachmentViewer
+      nativePage
       {...{ language, reduceMotion, index, sourceFor, onClose, pagingStatus }}
       images={photos}
       saving={saving.includes(photo.attachment.id)}

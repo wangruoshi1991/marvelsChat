@@ -264,6 +264,7 @@ const sessionDefaults = {
   chatConversationManagementEnabled: false,
   chatHistoryPaginationEnabled: false,
   chatHistoryFiltersEnabled: false,
+  chatImageHistoryEnabled: false,
   chatGroupManagementEnabled: false,
   chatGroupMessageReceipts: undefined as
     | groupReceiptsApi.GroupMessageReceiptAvailability
@@ -1265,17 +1266,28 @@ test('a merged-forward card opens an authenticated route, keeps the chat draft t
   expect(detail().findByType(VoiceCallBar)).toBeDefined();
   expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
   await press('chat-attachment-image');
-  expect(detail().findByType(Modal)).toBeDefined();
-  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
-  await act(async () => navigation.goBack());
-  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  const imageRoute = navigation.getCurrentRoute();
+  expect(imageRoute?.name).toBe('ChatImagePreview');
+  const imageScreen = renderer.root.findByProps({
+    testID: 'stack-screen-ChatImagePreview',
+  });
+  expect(imageScreen.props.screenOptions).toMatchObject({
+    animation: 'fade',
+    presentation: 'fullScreenModal',
+    statusBarStyle: 'light',
+  });
+  expect(imageScreen.findAllByType(Modal)).toHaveLength(0);
+  expect(imageScreen.findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
   await publish(null);
   await publish(connected);
   expectOwnedSheet();
   expect(detail().findAllByType(VoiceCallSheet)).toHaveLength(0);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(imageRoute?.key);
   await press('voice-call-minimize');
   act(() => jest.advanceTimersByTime(300));
-  await act(async () => detail().findByType(Modal).props.onRequestClose());
+  await press('chat-attachment-viewer-close');
   expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
   expect(detail().findByType(VoiceCallBar)).toBeDefined();
   await press('chat-merged-forward-close');
@@ -1670,6 +1682,147 @@ test('merged-forward video releases its file and yields to a call above the same
   } finally {
     await act(async () => releaseVoiceCallResources(call));
   }
+});
+
+const previewPhoto: ChatAttachmentDTO = {
+  ...textAttachment,
+  kind: 'image',
+  filename: 'fixture.jpg',
+  title: 'fixture.jpg',
+  mimeType: 'image/jpeg',
+};
+
+test('Android merged-forward images stay under the call and dismiss back to the same record', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(messageApi, 'mergedForwardDetails').mockResolvedValue({
+    items: [
+      {
+        senderName: 'First author',
+        content: 'First message',
+        createdAt: null,
+        attachments: [previewPhoto],
+      },
+      {
+        senderName: 'Second author',
+        content: 'Second message',
+        createdAt: null,
+        attachments: [],
+      },
+    ],
+  });
+  mockSession.threads = [mergedForwardThread, second];
+  await renderApp();
+  await open(mergedForwardThread);
+  const navigation = appNavigation(renderer);
+  const chatKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('原聊天的图片草稿'));
+  await press(`chat-merged-forward-${mergedForwardMessage.id}`);
+  const recordKey = navigation.getCurrentRoute()?.key;
+  await press('chat-attachment-image');
+  const route = navigation.getCurrentRoute();
+  expect(route).toMatchObject({
+    name: 'ChatImagePreview',
+    params: { sourceKey: recordKey, attachmentId: previewPhoto.id },
+  });
+  expect(Object.keys(route?.params ?? {}).sort()).toEqual([
+    'attachmentId',
+    'sourceKey',
+  ]);
+  const preview = renderer.root.findByProps({
+    testID: 'stack-screen-ChatImagePreview',
+  });
+  expect(preview.findAllByType(Modal)).toHaveLength(0);
+
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await press('voice-call-minimize');
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  act(() => jest.advanceTimersByTime(300));
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  const escapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+  ).mock.lastCall?.[0];
+  expect(escapeOwner).toEqual(expect.any(String));
+  await act(async () =>
+    DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(recordKey);
+  await press('chat-attachment-image');
+  expect(navigation.getCurrentRoute()?.name).toBe('ChatImagePreview');
+  await press('chat-attachment-viewer-close');
+  expect(navigation.getCurrentRoute()?.key).toBe(recordKey);
+  await press('chat-merged-forward-close');
+  expect(navigation.getCurrentRoute()?.key).toBe(chatKey);
+  expect(input().props.value).toBe('原聊天的图片草稿');
+});
+
+test('a recalled conversation photo changes the focused image route to its unavailable state', async () => {
+  const message: ChatMessage = {
+    ...mergedForwardMessage,
+    id: 'direct-image-message',
+    threadId: first.id,
+    content: '',
+    metadata: { attachments: [previewPhoto] },
+  };
+  const thread: ChatThread = { ...first, messages: [message] };
+  const history = jest
+    .spyOn(messageApi, 'imageHistoryAround')
+    .mockResolvedValue({
+      items: [{ messageId: message.id, images: [previewPhoto] }],
+      historyRevision: 0,
+      olderCursor: null,
+      newerCursor: null,
+    });
+  mockSession.chatImageHistoryEnabled = true;
+  mockSession.threads = [thread, second];
+  await renderApp();
+  await open(thread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await press('chat-attachment-image');
+  const route = navigation.getCurrentRoute();
+  expect(route).toMatchObject({
+    name: 'ChatImagePreview',
+    params: { sourceKey: source?.key, attachmentId: previewPhoto.id },
+  });
+  expect(history).toHaveBeenCalledWith(
+    thread.id,
+    mockSession.token,
+    message.id,
+  );
+  const preview = renderer.root.findByProps({
+    testID: 'stack-screen-ChatImagePreview',
+  });
+  expect(
+    preview.findByProps({ testID: 'chat-attachment-viewer' }),
+  ).toBeDefined();
+  mockSession.threads = [
+    {
+      ...thread,
+      messages: [
+        {
+          ...message,
+          metadata: undefined,
+          recalledAt: '2026-12-07T01:10:00.000Z',
+        },
+      ],
+    },
+    second,
+  ];
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(
+    preview.findAllByProps({ testID: 'chat-attachment-viewer' }),
+  ).toHaveLength(0);
+  expect(
+    preview.findByProps({ testID: 'chat-image-history-unavailable' }),
+  ).toBeDefined();
+  expect(preview.findAllByType(Modal)).toHaveLength(0);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
 });
 
 test('Android system Back and Escape close the 3D editor without invoking the header draft discard', async () => {

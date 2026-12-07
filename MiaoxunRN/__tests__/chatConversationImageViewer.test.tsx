@@ -1,6 +1,7 @@
 import React from 'react';
 import { Alert, Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { ChatAttachmentPreviewHarness } from '../__fixtures__/chatAttachmentPreviewHarness';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { ChatConversationImageViewer } from '../src/features/messages/ChatConversationImageViewer';
@@ -391,23 +392,25 @@ it('opens the conversation viewer by tapping a photo in the chat screen and clos
   const onBack = jest.fn();
   await act(async () => {
     tree = create(
-      <ChatScreen
-        token="token"
-        chatImageHistoryEnabled
-        palette={palettes.light}
-        language="en"
-        currentUserId="me"
-        currentUserName="Me"
-        thread={thread}
-        agents={[]}
-        renderUserAvatar={() => null}
-        onBack={onBack}
-        onSend={jest.fn()}
-        onDeleteMessage={jest.fn()}
-        onRecallMessage={jest.fn()}
-        onSetMuted={jest.fn()}
-        onActionError={jest.fn()}
-      />,
+      <ChatAttachmentPreviewHarness>
+        <ChatScreen
+          token="token"
+          chatImageHistoryEnabled
+          palette={palettes.light}
+          language="en"
+          currentUserId="me"
+          currentUserName="Me"
+          thread={thread}
+          agents={[]}
+          renderUserAvatar={() => null}
+          onBack={onBack}
+          onSend={jest.fn()}
+          onDeleteMessage={jest.fn()}
+          onRecallMessage={jest.fn()}
+          onSetMuted={jest.fn()}
+          onActionError={jest.fn()}
+        />
+      </ChatAttachmentPreviewHarness>,
     );
   });
   const thumbnails = () =>
@@ -421,6 +424,9 @@ it('opens the conversation viewer by tapping a photo in the chat screen and clos
   const last = thumbnails().at(-1)!;
   expect(last).toBeDefined();
   await act(async () => last.props.onPress());
+  expect(
+    tree!.root.findByProps({ testID: 'stack-screen-ChatImagePreview' }),
+  ).toBeDefined();
   expect(pager().props.index).toBe(2);
   await act(async () => pager().props.onClose());
   expect(tree!.root.findAllByType(ChatAttachmentViewer)).toHaveLength(0);

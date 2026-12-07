@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 聊天图片预览
+
+- 普通聊天的会话相册、单条消息与合并转发内的图片共用 `ChatImagePreview` 原生路由，路由只记录来源和打开的附件标识。保留会话相册鉴权、跨消息分页、失败重试、图片撤回后的不可查看提示和按当前图片显示的保存回执。返回恢复原草稿或原合并记录滚动锚点。退出账号和来源失效时释放对应预览。
+- 通话面板可覆盖已打开的图片，收起后保留当前页和原位置。通话层退场期间的重复返回由通话层接管。保留横向分页、捏合、双击、下拉和读屏动作。相册助手与 Agent 工作区的独立查看页沿用其现有宿主。
+- iOS 26.5 和 27.2 的最终全屏路由各通过 9 项 XCUITest，覆盖来电收起、原位置返回、两类重试、跨页时插入历史、捏合锁页、长下滑和减动。首轮透明窗口在黑底上丢失白色状态栏，改回全屏呈现后恢复。遮掉系统栏及底部系统指示区域，两版各 13/14 对截图内容逐像素一致，剩余差异是新增可见的最小化通话浮条。默认入场采样 102–120ms、退场 178–185ms，旧版为 97–112ms、183–188ms。减动均为直切。另在临时 iOS 26.5 模拟器以鉴权 JPEG 验证 PhotoKit 新增一张并显示成功回执。 [iOS 26.5](/private/tmp/miaoxun-p6-chat-image-ios.K1dktUYU/ios26-conversation-candidate-p6-full-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-chat-image-ios.K1dktUYU/ios27-conversation-candidate-p6-full-final.xcresult) · [逐帧](/private/tmp/miaoxun-p6-chat-image-ios.K1dktUYU/motion-full-final.txt) · [保存](/private/tmp/miaoxun-p6-chat-image-ios.K1dktUYU/ios26-conversation-candidate-save.xcresult)
+- Pixel 7 API 36 通过 7 项，覆盖两种入口、原生 MediaStore 保存、两类 503 重试、捏合与历史插页、来源失效和两处来电。旧版 Escape 关闭图片后下一次 Back 会卡在合并记录，候选可逐层返回。18 对截图中 15 对逐像素一致，其余是加载转圈与放大后拖动停点。Android 继续使用 200ms 淡入淡出资源，候选录屏采到较少中间帧。开启减动后两版直接切换。 [Android 验证](/private/tmp/miaoxun-p6-chat-image-android.pgvuC2qv/evidence-summary.txt) · [动效](/private/tmp/miaoxun-p6-chat-image-android.pgvuC2qv/motion-summary.txt)
+- App 导航 Jest 40 项和图片功能定向 Jest 3 套、38 项通过。最终 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,160 项，比视频组多 2 项，覆盖 Android 合并转发图片的通话与返回，以及会话图片实时撤回。 [图片 Jest](/private/tmp/miaoxun-p6-chat-image-jest-scope/focused-final.log) · [最终整仓检查](/private/tmp/miaoxun-p6-chat-image-check.YuRK605x/check-repository-fullscreen-ios.log)
+- 模拟器使用真实预览和保存组件、回环鉴权附件及离线通话。真机手势手感、读屏、真实账号附件及实际通话按用户安排留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对聊天转发选择窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-chat-image-commit.7mX9vC2w/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 聊天视频预览
 
 - 普通聊天与合并转发中的视频卡片使用原生 `ChatVideoPreview`，与文本文件共用预览来源校验。按需鉴权下载，默认暂停，失败后可重试。播放器全屏退出先回内嵌画面，再回原聊天草稿或原记录滚动位置。

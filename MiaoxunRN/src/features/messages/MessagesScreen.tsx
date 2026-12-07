@@ -61,6 +61,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AgentDTO,
   AvatarConfigDTO,
+  ChatAttachmentDTO,
   MessageDTO,
   GroupMentionInput,
   StationAlbumDTO,
@@ -129,6 +130,7 @@ import {
   type MergedForwardEntry,
 } from './ChatMergedForward';
 import { ChatConversationImageViewer } from './ChatConversationImageViewer';
+import { ChatImagePreviewRegistration } from './ChatImagePreview';
 import { ChatMessageMenu } from './ChatMessageMenu';
 import { ChatGroupPinBanner, ChatGroupPinSheet } from './ChatGroupMessagePin';
 import type { GroupAnnouncementState } from '../../services/api/groupAnnouncementApi';
@@ -1784,6 +1786,7 @@ export function ChatScreen({
   const [conversationImages, setConversationImages] = useState<
     React.ComponentProps<typeof ChatConversationImageViewer>['origin'] & {
       scope: string;
+      attachment: ChatAttachmentDTO;
     }
   >();
   useEffect(() => {
@@ -2586,6 +2589,7 @@ export function ChatScreen({
                   scope: historyScope,
                   messageId: timelineMessage.id,
                   attachmentId: photo.id,
+                  attachment: photo,
                   images,
                 });
               }
@@ -5295,17 +5299,28 @@ export function ChatScreen({
         {canBrowseConversationImages &&
         conversationImages?.scope === historyScope &&
         token ? (
-          <ChatConversationImageViewer
+          <ChatImagePreviewRegistration
             key={`${historyScope}:${conversationImages.messageId}:${conversationImages.attachmentId}`}
-            threadId={thread.id}
-            historyRevision={historyRevision}
+            attachment={conversationImages.attachment}
             token={token}
-            origin={conversationImages}
+            palette={messagePalette}
             language={language}
             reduceMotion={reduceMotion}
-            isUnavailable={isPinTargetUnavailable}
-            onClose={() => setConversationImages(undefined)}
-          />
+            onRemoved={() => setConversationImages(undefined)}
+          >
+            {onClose => (
+              <ChatConversationImageViewer
+                threadId={thread.id}
+                historyRevision={historyRevision}
+                token={token}
+                origin={conversationImages}
+                language={language}
+                reduceMotion={reduceMotion}
+                isUnavailable={isPinTargetUnavailable}
+                onClose={onClose}
+              />
+            )}
+          </ChatImagePreviewRegistration>
         ) : null}
       </View>
     </ChatPageVisibility.Provider>

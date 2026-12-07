@@ -94,6 +94,7 @@ import {
   type ChatAttachmentPreviewRequest,
 } from './features/messages/chatAttachmentPreviewContext';
 import { ChatFilePreviewScreen } from './features/messages/ChatFilePreview';
+import { ChatImagePreviewScreen } from './features/messages/ChatImagePreview';
 import { ChatVideoPreviewScreen } from './features/messages/ChatVideoMessage';
 import { ThreadSettingsScreen } from './features/messages/ThreadSettingsSheet';
 import { useAndroidEscape } from './shared/overlay/useAndroidEscape';
@@ -205,6 +206,7 @@ type RootStackParamList = {
   GroupAnnouncement: GroupAnnouncementEntry;
   ThreadSettings: { ownerId: string; threadId: string };
   ChatFilePreview: { sourceKey: string; attachmentId: string };
+  ChatImagePreview: { sourceKey: string; attachmentId: string };
   ChatVideoPreview: { sourceKey: string; attachmentId: string };
   Settings: undefined;
   DeleteAccount: undefined;
@@ -342,30 +344,44 @@ function ChatAttachmentPreviewNavScreen({
   route,
 }: NativeStackScreenProps<
   RootStackParamList,
-  'ChatFilePreview' | 'ChatVideoPreview'
+  'ChatFilePreview' | 'ChatImagePreview' | 'ChatVideoPreview'
 >) {
   const { chatAttachmentPreview, callOverlay } = useRouteElements();
   const { request, callOwnsBack, allowRemoval } = chatAttachmentPreview;
+  const kind =
+    route.name === 'ChatImagePreview'
+      ? 'image'
+      : route.name === 'ChatVideoPreview'
+      ? 'video'
+      : 'file';
   const ownsRequest =
     request?.sourceKey === route.params.sourceKey &&
     request.attachment.id === route.params.attachmentId &&
-    request.attachment.kind ===
-      (route.name === 'ChatVideoPreview' ? 'video' : 'file');
+    request.attachment.kind === kind &&
+    (kind !== 'image' || Boolean(request.imagePreview));
   useEffect(() => {
     if (!ownsRequest && navigation.isFocused()) navigation.goBack();
   }, [navigation, ownsRequest]);
+  if (!ownsRequest) return null;
+  if (kind === 'image' && request.imagePreview)
+    return (
+      <ChatImagePreviewScreen
+        imagePreview={request.imagePreview}
+        callOwnsBack={callOwnsBack}
+        allowRemoval={allowRemoval}
+        voiceCallOverlay={callOverlay}
+      />
+    );
   const Screen =
-    route.name === 'ChatVideoPreview'
-      ? ChatVideoPreviewScreen
-      : ChatFilePreviewScreen;
-  return ownsRequest ? (
+    kind === 'video' ? ChatVideoPreviewScreen : ChatFilePreviewScreen;
+  return (
     <Screen
       {...request}
       callOwnsBack={callOwnsBack}
       allowRemoval={allowRemoval}
       voiceCallOverlay={callOverlay}
     />
-  ) : null;
+  );
 }
 function GroupAnnouncementNavScreen({
   navigation,
@@ -615,7 +631,9 @@ function RootScreen(): React.JSX.Element {
   const routeName = focusedRoute?.name ?? 'Root';
   const isPostComposerOpen = routeName === 'StationPostComposer';
   const attachmentPreviewOpen =
-    routeName === 'ChatFilePreview' || routeName === 'ChatVideoPreview';
+    routeName === 'ChatFilePreview' ||
+    routeName === 'ChatImagePreview' ||
+    routeName === 'ChatVideoPreview';
   const mergedForwardRoute =
     routeName === 'MergedForward'
       ? focusedRoute
@@ -734,11 +752,15 @@ function RootScreen(): React.JSX.Element {
       state &&
       !state.routes.some(
         route =>
-          route.name === 'ChatFilePreview' || route.name === 'ChatVideoPreview',
+          route.name === 'ChatFilePreview' ||
+          route.name === 'ChatImagePreview' ||
+          route.name === 'ChatVideoPreview',
       )
     ) {
+      const { imagePreview } = attachmentPreviewRef.current;
       attachmentPreviewRef.current = undefined;
       setAttachmentPreview(undefined);
+      imagePreview?.onRemoved();
     }
     const entry = stationAvatar3dRef.current;
     if (
@@ -2145,10 +2167,11 @@ function RootScreen(): React.JSX.Element {
     )
       return;
     const entry = { ...request, sourceKey: source.key, owner: workspaceOwner };
-    const destination =
-      request.attachment.kind === 'video'
-        ? 'ChatVideoPreview'
-        : 'ChatFilePreview';
+    const destination = request.imagePreview
+      ? 'ChatImagePreview'
+      : request.attachment.kind === 'video'
+      ? 'ChatVideoPreview'
+      : 'ChatFilePreview';
     const params = {
       sourceKey: source.key,
       attachmentId: request.attachment.id,
@@ -3918,6 +3941,17 @@ function RootScreen(): React.JSX.Element {
                         animation: fadeAnimation,
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="ChatImagePreview"
+                      component={ChatAttachmentPreviewNavScreen}
+                      options={{
+                        presentation:
+                          Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
+                        animation: fadeAnimation,
+                        gestureEnabled: false,
+                        statusBarStyle: 'light',
                       }}
                     />
                     <Stack.Screen
