@@ -24,6 +24,8 @@ import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceS
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
+import { SecondFloorPublish } from '../src/features/second-floor/SecondFloorPublish';
+import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
 import { StationPostComposerContent } from '../src/features/station/StationPostComposerContent';
 import { Avatar3DCreateScreen } from '../src/features/station/Avatar3DCreateScreen';
@@ -49,6 +51,7 @@ import type {
   PublicProfileDTO,
   StationDiaryEntryDTO,
   StationOutfitDTO,
+  StationPostDTO,
 } from '../src/models/api';
 import { apiClient, MiaoxunApiError } from '../src/services/apiClient';
 
@@ -153,6 +156,20 @@ const outfit: StationOutfitDTO = {
   visibility: 'private',
   source: 'manual',
 };
+const publishedPost: StationPostDTO = {
+  id: 'post-1',
+  userId: 'account-1',
+  body: '二楼的新动态',
+  locationLabel: '',
+  visibility: 'public',
+  agentCapabilities: [],
+  likeCount: 0,
+  commentCount: 0,
+  favoriteCount: 0,
+  likedByMe: false,
+  favoritedByMe: false,
+  media: [],
+};
 const sessionDefaults = {
   token: 'unit-test-token',
   user: { id: 'account-1' },
@@ -182,6 +199,7 @@ const sessionDefaults = {
   updateStationDiary: jest.fn(async () => diary),
   deleteStationDiary: jest.fn(async () => undefined),
   createStationOutfit: jest.fn(async () => outfit),
+  createStationPost: jest.fn(async () => publishedPost),
 };
 let mockSession = sessionDefaults;
 let mockUseRealStation = false;
@@ -252,6 +270,45 @@ const searchPage = () =>
   renderer.root.findByProps({ testID: 'app-modal-search' });
 const rootOverlay = () =>
   renderer.root.findByProps({ testID: 'app-overlay-host' });
+
+const postEditor = () => renderer.root.findByType(StationPostComposerScreen);
+const postComposer = () =>
+  postEditor().findByType(StationPostComposerContent).props.composer;
+const postRouteView = () =>
+  renderer.root.findByProps({ testID: 'stack-screen-StationPostComposer' });
+const openComicPost = (body: string, mediaAssetIds: string[] = []) =>
+  act(async () => chat().props.onPublishComic({ body, mediaAssetIds }));
+const postBack = () =>
+  act(async () =>
+    postEditor()
+      .findAllByProps({ accessibilityLabel: '返回' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
+
+async function openSecondFloorPublish() {
+  await act(async () =>
+    renderer.root.findByType(ThreadListScreen).props.onOpenSecondFloor(),
+  );
+  await press('floor-tool-publish');
+  const panel = renderer.root.findByType(SecondFloorPublish);
+  await act(async () =>
+    panel
+      .findAllByProps({ accessibilityLabel: '发布动态' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
+  return panel;
+}
+
+function confirmPostDiscard(alert: jest.SpiedFunction<typeof Alert.alert>) {
+  expect(alert.mock.lastCall?.[0]).toBe('放弃此次编辑？');
+  const discard = alert.mock.lastCall?.[2]?.find(
+    button => button.text === '放弃',
+  )?.onPress;
+  expect(discard).toEqual(expect.any(Function));
+  return discard!;
+}
 
 function readyAvatarStation() {
   mockUseRealStation = true;
@@ -529,9 +586,9 @@ test.each(['ended', 'failed'] as const)(
   },
 );
 
-function expectOwnedSheet(host?: TestRenderer.ReactTestInstance) {
+function expectOwnedSheet() {
   expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(1);
-  const layer = (host ?? renderer.root).findByProps({
+  const layer = renderer.root.findByProps({
     testID: 'voice-call-overlay-host',
   });
   expect(layer.findByProps({ testID: 'voice-call-sheet' })).toBeDefined();
@@ -574,26 +631,45 @@ test('search owns the only call controls and preserves its query on repeated res
   expect(mockCallController.dispose).not.toHaveBeenCalled();
 });
 
-test('the post editor keeps its body while it owns restored call controls', async () => {
+test('the comic post editor preserves its draft through calls and returns to the original chat', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
   await renderApp();
   await open(first);
+  const navigation = appNavigation(renderer);
+  const chatRoute = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('聊天中独立保留的草稿'));
   await publish(connected);
   await press('voice-call-minimize');
-  await act(async () =>
-    chat().props.onPublishComic({ body: '保留动态草稿', mediaAssetIds: [] }),
-  );
-  const editor = renderer.root.findByType(StationPostComposerScreen);
-  const editorModal = editor.findByType(Modal);
-  expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(0);
-  await act(async () => editorModal.props.onShow());
-  const content = () => editor.findByType(StationPostComposerContent);
-  await act(async () => content().props.composer.setBody('通话期间继续编辑'));
+  await openComicPost('保留动态草稿', ['existing-comic-image']);
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('StationPostComposer');
+  expect(postEditor().findAllByType(Modal)).toHaveLength(0);
+  expect(postComposer().body).toBe('保留动态草稿');
+  expect(postComposer().visibility).toBe('private');
+  expect(postComposer().attachments[0]).toMatchObject({
+    source: 'existingAsset',
+    assetId: 'existing-comic-image',
+  });
+  expect(postRouteView().findByType(VoiceCallBar)).toBeDefined();
+  await act(async () => postComposer().setBody('通话期间继续编辑'));
   await press('voice-call-bar');
-  expectOwnedSheet(editor);
-  expect(content().props.composer.body).toBe('通话期间继续编辑');
+  expectOwnedSheet();
+  expect(postRouteView().findAllByType(VoiceCallSheet)).toHaveLength(0);
+  expect(postComposer().body).toBe('通话期间继续编辑');
   await press('voice-call-minimize');
-  expect(content().props.composer.body).toBe('通话期间继续编辑');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(postComposer().body).toBe('通话期间继续编辑');
   expect(mockCallController.end).not.toHaveBeenCalled();
+  await postBack();
+  await act(async () => confirmPostDiscard(alert)());
+  expect(navigation.getCurrentRoute()?.key).toBe(chatRoute?.key);
+  expect(input().props.value).toBe('聊天中独立保留的草稿');
+  expect(renderer.root.findAllByType(StationPostComposerScreen)).toHaveLength(
+    0,
+  );
 });
 
 test('incoming and expanded call controls take precedence over an open conversation confirmation', async () => {
@@ -1387,28 +1463,151 @@ test('a minimized call ending in search shows one passive root toast until it ex
   expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
 });
 
-test('call feedback inside an open Android post Dialog appears once and expires', async () => {
+test('call feedback above an open Android post route appears once and expires', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   await renderApp();
   await open(first);
   await publish(connected);
   await press('voice-call-minimize');
-  await act(async () =>
-    chat().props.onPublishComic({ body: '保留动态草稿', mediaAssetIds: [] }),
-  );
-  const editor = renderer.root.findByType(StationPostComposerScreen);
-  const dialog = editor.findByType(Modal);
-  await act(async () => dialog.props.onShow());
+  await openComicPost('保留动态草稿');
+  const editor = postEditor();
+  const navigation = appNavigation(renderer);
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('StationPostComposer');
   const message = '对方已挂断';
   await publish({ ...connected, phase: 'ended', message });
-  expectToast(dialog, message);
-  expect(
-    renderer.root.findAllByProps({ testID: 'app-overlay-host' }),
-  ).toHaveLength(0);
-  expect(
-    editor.findByType(StationPostComposerContent).props.composer.body,
-  ).toBe('保留动态草稿');
-  act(() => jest.advanceTimersByTime(1600));
-  expect(dialog.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
-  expect(renderer.root.findByType(StationPostComposerScreen)).toBe(editor);
+  expectToast(rootOverlay(), message);
+  expect(postRouteView().findAllByProps({ testID: 'app-toast' })).toHaveLength(
+    0,
+  );
+  expect(postComposer().body).toBe('保留动态草稿');
+  act(() => jest.advanceTimersByTime(1599));
+  expectToast(rootOverlay(), message);
+  act(() => jest.advanceTimersByTime(1));
+  expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+  expect(postEditor()).toBe(editor);
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+});
+
+test('Android Back and Escape close calls first and preserve the original second-floor publish tool', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderApp();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  const panel = await openSecondFloorPublish();
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('StationPostComposer');
+  expect(postComposer().body).toBe('');
+  expect(postComposer().visibility).toBe('public');
+  await act(async () => postComposer().setBody('二楼的发布草稿'));
+
+  await publish(connected);
+  expectOwnedSheet();
+  const escape = () =>
+    act(async () => {
+      const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+        .mock.lastCall?.[0];
+      expect(owner).toEqual(expect.any(String));
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', owner);
+    });
+  await escape();
+  await escape();
+  expect(sheet().props.display).toBeNull();
+  expect(alert).not.toHaveBeenCalled();
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await act(async () => jest.advanceTimersByTime(300));
+
+  await press('voice-call-bar');
+  expectOwnedSheet();
+  const back = () =>
+    act(async () => {
+      const handler = backHandler.mock.lastCall?.[1];
+      expect(handler?.({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+    });
+  await back();
+  await back();
+  expect(sheet().props.display).toBeNull();
+  expect(alert).not.toHaveBeenCalled();
+  expect(postComposer().body).toBe('二楼的发布草稿');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await act(async () => jest.advanceTimersByTime(300));
+
+  await act(async () => navigation.goBack());
+  const discard = confirmPostDiscard(alert);
+  expect(postComposer().body).toBe('二楼的发布草稿');
+  await act(async () => discard());
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(renderer.root.findByType(SecondFloorPublish)).toBe(panel);
+  expect(renderer.root.findByType(SecondFloorScreen).props.active).toBe(true);
+  expect(renderer.root.findAllByType(StationPostComposerScreen)).toHaveLength(
+    0,
+  );
+  expect(mockCallController.end).not.toHaveBeenCalled();
+});
+
+test('a post submission blocks Back and its late result cannot affect the next account', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  let finishPost!: (value: StationPostDTO) => void;
+  const submit = mockSession.createStationPost;
+  submit.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishPost = resolve;
+      }),
+  );
+  await renderApp();
+  await openSecondFloorPublish();
+  const navigation = appNavigation(renderer);
+  const pendingRoute = navigation.getCurrentRoute();
+  await act(async () => postComposer().setBody('第一账号的待发布内容'));
+  await act(async () => {
+    postComposer().publish();
+  });
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      body: '第一账号的待发布内容',
+      visibility: 'public',
+      clientRequestId: expect.any(String),
+    }),
+  );
+  expect(postComposer().isPublishing).toBe(true);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(pendingRoute?.key);
+  expect(alert).not.toHaveBeenCalled();
+
+  mockSession = {
+    ...mockSession,
+    token: 'second-post-account-token',
+    user: { id: 'second-post-account' },
+  };
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+    'Root',
+  ]);
+  expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
+  expect(renderer.root.findAllByType(StationPostComposerScreen)).toHaveLength(
+    0,
+  );
+  await openSecondFloorPublish();
+  const newRoute = navigation.getCurrentRoute();
+  expect(postComposer().body).toBe('');
+  expect(postComposer().visibility).toBe('public');
+  await act(async () => postComposer().setBody('第二账号的待发布内容'));
+  await act(async () => finishPost(publishedPost));
+  expect(postComposer().body).toBe('第二账号的待发布内容');
+  expect(navigation.getCurrentRoute()?.key).toBe(newRoute?.key);
+  expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+
+  await press('post-composer-publish');
+  expect(submit).toHaveBeenCalledTimes(2);
+  expect(navigation.getCurrentRoute()?.name).toBe('Root');
+  expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe('station');
+  expectToast(rootOverlay(), '动态已发布');
 });

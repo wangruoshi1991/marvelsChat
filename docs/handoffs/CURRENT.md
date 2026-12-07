@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 发帖窗口
+
+- 二楼发布与聊天、管家漫画的发布入口共用 `StationPostComposer` 原生栈。取消回到原二楼工具或同一聊天，保留原聊天草稿。普通动态默认公开，漫画草稿仍带原文字、已上传图片和仅自己可见的默认值。成功后仍更新底层「我 → 动态」，漫画来源保留原聊天在栈顶。
+- 发布中拦截返回和重复提交。放弃确认只清理本次新上传素材，借用的漫画图片由原记录持有。沿用原发布记录和幂等核验，结果不确定时保留正文和图片，核实状态后才继续。换号回讯页，旧请求的结果不会关闭其他账号的页面。
+- 发帖浮条、通话面板和短提示改用现有根宿主。通话展开时 Back/Escape 按通话层顺序处理，收起后恢复同一编辑器。旧 Android 发帖 Dialog 的专用通话 `Modal` 已移除。
+- iOS 26.5、27.2 各通过 7 项 XCUITest，使用真实发帖组件和原生导航、在离线夹具传入两种入口参数。覆盖普通草稿确认、漫画借用附件、发布或本地记录写入失败后的核验、系统减动、通话来电和浮条。候选在键盘打开时来电会先收起键盘，挂断后回到原输入框继续编辑。30 对主体截图中 28 对逐像素一致，另外两对为光标和系统键盘提示。iOS 仍用原生滑动，减动时沿用旧版实际行为。 [iOS 26.5](/private/tmp/miaoxun-p6-post-ios.XJysfJwl/ios26-post-window-candidate-initial.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-post-ios.XJysfJwl/ios27-post-window-candidate-initial.xcresult) · [借用图片复验](/private/tmp/miaoxun-p6-post-ios.XJysfJwl/ios26-post-window-candidate-comic-image.xcresult) · [截图](/private/tmp/miaoxun-p6-post-ios.XJysfJwl/post-static-pairs.txt) · [逐帧](/private/tmp/miaoxun-p6-post-ios.XJysfJwl/post-motion-summary.txt)
+- Android Pixel 7 API 36 验证真实编辑器两类初稿、输入、放弃、失败核验及显式重试、忙态返回和重复提交阻断、通话浮条及连续 Back/Escape。旧版通话 Dialog 的 Escape 会使浮条消失，候选恢复浮条且按键不穿透。候选 Back 先收键盘并保留草稿。借用的合成图片通过回环鉴权加载，提交沿用原素材 ID。21 对截图中 13 对状态栏下逐像素一致，其余差异为输入光标、发布中动画及通话头像样例。原生滑动配置仍为 Android 200ms，但录屏候选入场采样位移段较长，减动时两版都没有持续滑动，只采到短暂安全区偏移。 [候选功能](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/candidate/qa.log) · [旧版 Escape](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/baseline-escape/qa.log) · [鉴权图片](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/candidate-image/qa.log) · [截图](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/visual-final.txt) · [默认动效](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/motion-default.txt) · [减动](/private/tmp/miaoxun-p6-post-android.lW2BA4L6/motion-reduced.txt)
+- App 导航 Jest 25 项通过，新增 2 项及两条现有用例复验，覆盖两个正式入口、原路由和草稿、忙态、换号和根提示。发帖与通话相关 Jest 另 2 套、31 项通过。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,140 项，比上一组多 2 项，包含既有列表草稿测试。 [App 导航 Jest](/private/tmp/miaoxun-p6-post-navigation-jest.d3yG0v/navigation-jest.log) · [定向 Jest](/private/tmp/miaoxun-p6-post-navigation-jest.d3yG0v/post-related.log) · [整仓检查](/private/tmp/miaoxun-p6-post-check.rptlHO/check-repository.log)
+- 用户确认接受 Android 返回和模拟器录屏中的动效差异并授权本地提交。真机正式入口、系统相册权限、真实账号发布、实际通话和读屏留到统一 TestFlight 验收。下一组核对剩余 iOS 任务窗口的实际入口和原生宿主。 [提交前整仓检查](/private/tmp/miaoxun-p6-post-check.rptlHO/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 今日穿搭窗口
 
 - 底栏「我」的 3D 舞台长按「更多 → 今日穿搭」进入 `StationOutfit` 原生栈。沿用原穿搭表单、私密默认值、可空备注和会话保存接口。保存失败保留表单，成功返回动态。保存中仍可用顶栏或系统返回离开，同账号重开等待原请求完成，旧回执无法关闭新开的表单，换号后忽略旧反馈。

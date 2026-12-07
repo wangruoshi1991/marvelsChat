@@ -185,6 +185,7 @@ type RootStackParamList = {
   StationAvatar3d: undefined;
   StationContent: { entry: StationContentEntry; ownerId: string };
   StationOutfit: { ownerId: string };
+  StationPostComposer: { ownerId: string; draft?: ComicPublishDraft };
   QRCode: undefined;
   CreateGroup: undefined;
   Search: undefined;
@@ -315,6 +316,20 @@ function StationOutfitNavScreen({
     <StationOutfitScreen {...outfit} />
   ) : null;
 }
+function StationPostComposerNavScreen({
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'StationPostComposer'>) {
+  const { stationPostComposer } = useRouteElements();
+  const { session } = stationPostComposer;
+  if (!session.token || session.user?.id !== route.params.ownerId) return null;
+  return (
+    <StationPostComposerScreen
+      key={session.token}
+      {...stationPostComposer}
+      initialDraft={route.params.draft}
+    />
+  );
+}
 function QRCodeNavScreen() {
   const { qrCode, callOverlay } = useRouteElements();
   const focused = useIsFocused();
@@ -435,12 +450,12 @@ function RootScreen(): React.JSX.Element {
   }, [secondFloorProgress]);
   const [selectedStationTab, setSelectedStationTab] =
     useState<StationTab>('posts');
-  const [isPostComposerOpen, setIsPostComposerOpen] = useState(false);
   const [stackState, setStackState] = useState<NavigationState>();
   const focusedRoute = stackState?.routes[stackState.index];
   const routeName = focusedRoute?.name ?? 'Root';
+  const isPostComposerOpen = routeName === 'StationPostComposer';
   const taskSourceRoute =
-    routeName === 'Task' && stackState
+    (routeName === 'Task' || isPostComposerOpen) && stackState
       ? stackState.routes[stackState.index - 1]
       : focusedRoute;
   const rootFocused = routeName === 'Root';
@@ -545,10 +560,24 @@ function RootScreen(): React.JSX.Element {
   const groupJoinRef = useRef(groupJoin);
   const activeGroupJoin =
     groupJoin?.owner === workspaceOwner ? groupJoin : null;
-  const [comicPostDraft, setComicPostDraft] = useState<{
-    owner: string;
-    draft: ComicPublishDraft;
-  } | null>(null);
+  const openPostComposer = useCallback(
+    (draft?: ComicPublishDraft) => {
+      const source = navigationRef.getCurrentRoute()?.name;
+      if (
+        !session.token ||
+        !session.user ||
+        workspaceOwnerRef.current !== workspaceOwner ||
+        (draft ? source !== 'Chat' && source !== 'Butler' : source !== 'Root')
+      ) {
+        return;
+      }
+      navigationRef.navigate('StationPostComposer', {
+        ownerId: session.user.id,
+        ...(draft ? { draft } : {}),
+      });
+    },
+    [session.token, session.user, workspaceOwner],
+  );
   const [accessDrafts, setAccessDrafts] = useState<{
     owner: string;
     threads: Record<string, ChatDraftSnapshot>;
@@ -643,7 +672,6 @@ function RootScreen(): React.JSX.Element {
     setButlerDraftOwner('');
     setSelectedMiaoTask(null);
     setSelectedWorkspace(null);
-    setComicPostDraft(null);
     setWorkspaceContribution(null);
     setRequestDraftState({ owner: '', text: '' });
     setMiaoVoiceExpanded(false);
@@ -670,7 +698,6 @@ function RootScreen(): React.JSX.Element {
     groupJoinRef.current = null;
     setGroupJoin(null);
     pendingScan.current = null;
-    setIsPostComposerOpen(false);
     setSearchQuery('');
     if (navigationRef.isReady() && navigationRef.canGoBack()) {
       allowChatRemoval.current = true;
@@ -1901,18 +1928,10 @@ function RootScreen(): React.JSX.Element {
     if (taskModalOpen && !taskRouteInStack) navigationRef.navigate('Task');
     else if (!taskModalOpen && routeName === 'Task') goBackFrom('Task');
   }, [routeName, stackState, taskModalOpen, taskRouteInStack]);
-  // A native Modal must present its own child call controls on iOS. Keep one
-  // host so restoring a call never dismisses the current page or its draft.
-  const callHost =
-    session.token && session.user && isPostComposerOpen
-      ? 'post'
-      : taskModalOpen
-      ? 'task'
-      : 'screen';
+  // The iOS task Modal presents its call controls in the same controller.
+  const callHost = taskModalOpen ? 'task' : 'screen';
   const callInAppWindow =
     callHost === 'screen' || (Platform.OS === 'android' && callHost === 'task');
-  // An Android Dialog is above the activity, including its root overlay.
-  const toastInDialog = Platform.OS === 'android' && callHost === 'post';
   const toast =
     toastMessage && !launchOverlayVisible ? (
       <Toast message={toastMessage} palette={palette} />
@@ -1932,25 +1951,19 @@ function RootScreen(): React.JSX.Element {
       onEnd={endCall}
       onToggleMute={() => callController?.mute()}
       onDismiss={() => callController?.dismiss()}
-      inAndroidDialog={toastInDialog}
     />
   );
-  const callOverlay = (
-    <>
-      {callBar
-        ? React.cloneElement(callBar, {
-            topInset:
-              callHost === 'screen' &&
-              (rootFocused ||
-                chatFocused ||
-                routeName === 'QRCode' ||
-                routeName === 'MessageActions' ||
-                routeName === 'Scan'),
-          })
-        : null}
-      {toastInDialog ? toast : null}
-    </>
-  );
+  const callOverlay = callBar
+    ? React.cloneElement(callBar, {
+        topInset:
+          callHost === 'screen' &&
+          (rootFocused ||
+            chatFocused ||
+            routeName === 'QRCode' ||
+            routeName === 'MessageActions' ||
+            routeName === 'Scan'),
+      })
+    : null;
 
   const requestComposerContent =
     session.token && requestComposerOpen ? (
@@ -2715,10 +2728,7 @@ function RootScreen(): React.JSX.Element {
                           onOpenDeleteAccount={() =>
                             navigationRef.navigate('DeleteAccount')
                           }
-                          onOpenPostComposer={() => {
-                            setComicPostDraft(null);
-                            setIsPostComposerOpen(true);
-                          }}
+                          onOpenPostComposer={() => openPostComposer()}
                           onOpenNotices={() => {
                             closeSecondFloor();
                             setSelectedMessageTab('notice');
@@ -2791,52 +2801,6 @@ function RootScreen(): React.JSX.Element {
                         state.needsConfirmation,
                       );
                   }}
-                />
-              ) : null}
-              {session.token && session.user && isPostComposerOpen ? (
-                <StationPostComposerScreen
-                  voiceCallOverlay={callHost === 'post' ? callOverlay : null}
-                  voiceCallExpanded={
-                    Platform.OS === 'ios' && callHost === 'post' && callExpanded
-                  }
-                  voiceCallPresentation={
-                    callHost === 'post' ? (
-                      <VoiceCallLayer withinScreen scope={workspaceOwner}>
-                        {callPresentation}
-                      </VoiceCallLayer>
-                    ) : null
-                  }
-                  palette={palette}
-                  language={session.language}
-                  session={session}
-                  initialDraft={
-                    comicPostDraft?.owner === workspaceOwner
-                      ? comicPostDraft.draft
-                      : undefined
-                  }
-                  onClose={() => {
-                    setComicPostDraft(null);
-                    setIsPostComposerOpen(false);
-                  }}
-                  onPublished={() => {
-                    setComicPostDraft(null);
-                    setIsPostComposerOpen(false);
-                    setSelectedTab('station');
-                    setSelectedStationTab('posts');
-                    showToast(
-                      textFor(session.language, '动态已发布', 'Post published'),
-                    );
-                  }}
-                  onActionError={error =>
-                    showToast(
-                      appErrorText(
-                        session.language,
-                        error,
-                        '发布失败，请稍后重试',
-                        'Could not publish. Try again.',
-                      ),
-                    )
-                  }
                 />
               ) : null}
             </SafeAreaView>
@@ -2952,8 +2916,7 @@ function RootScreen(): React.JSX.Element {
             workspaceChatScopeRef.current !== workspaceChatScope
           )
             return;
-          setComicPostDraft({ owner: workspaceOwner, draft });
-          setIsPostComposerOpen(true);
+          openPostComposer(draft);
         }}
         albums={session.stationContent.albums}
         mediaAssets={session.stationContent.mediaAssets}
@@ -3413,6 +3376,29 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           voiceCallOverlay: screenCallOverlay,
         }}
+        stationPostComposer={{
+          session,
+          palette,
+          language: session.language,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          voiceCallOverlay: screenCallOverlay,
+          onPublished: () => {
+            setSelectedTab('station');
+            setSelectedStationTab('posts');
+            showToast(
+              textFor(session.language, '动态已发布', 'Post published'),
+            );
+          },
+          onActionError: error =>
+            showToast(
+              appErrorText(
+                session.language,
+                error,
+                '发布失败，请稍后重试',
+                'Could not publish. Try again.',
+              ),
+            ),
+        }}
         stationContent={{
           session,
           palette,
@@ -3578,6 +3564,22 @@ function RootScreen(): React.JSX.Element {
                       }
                     />
                     <Stack.Screen
+                      name="StationPostComposer"
+                      component={StationPostComposerNavScreen}
+                      options={{
+                        ...(Platform.OS === 'android'
+                          ? androidFullScreenSlideOptions(reduceMotion)
+                          : {
+                              presentation: 'fullScreenModal' as const,
+                              animation: 'default' as const,
+                              gestureEnabled: false,
+                            }),
+                        statusBarStyle: isChatRoute
+                          ? chatStatusBarStyle
+                          : rootStatusBarStyle,
+                      }}
+                    />
+                    <Stack.Screen
                       name="CreateGroup"
                       component={CreateGroupNavScreen}
                       options={{ presentation: 'fullScreenModal' }}
@@ -3656,7 +3658,7 @@ function RootScreen(): React.JSX.Element {
                 </NavigationContainer>
               </OverlayContent>
               <OverlayHost handleAndroidBack={!appCallLayerBlocking}>
-                {toastInDialog ? null : toast}
+                {toast}
               </OverlayHost>
             </OverlayProvider>
             <VoiceCallLayer
@@ -3666,7 +3668,8 @@ function RootScreen(): React.JSX.Element {
                 callInAppWindow &&
                 (Platform.OS === 'android' ||
                   routeName === 'StationContent' ||
-                  routeName === 'StationOutfit')
+                  routeName === 'StationOutfit' ||
+                  isPostComposerOpen)
                   ? assistRouteKey
                   : undefined
               }

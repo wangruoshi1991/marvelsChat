@@ -1,21 +1,28 @@
-import React, { useState } from 'react';
+import React, { useRef } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
+  Keyboard,
   Platform,
   Pressable,
   Text,
   View,
 } from 'react-native';
+import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { AlertCircle, X } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { contactIconAssets } from '../../assets/icons';
 import { textFor } from '../../shared/i18n';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
 import { isLightPalette, Palette } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationPostComposerContent } from './StationPostComposerContent';
 import {
@@ -23,36 +30,50 @@ import {
   useStationPostComposer,
 } from './useStationPostComposer';
 
-export function StationPostComposerScreen({
-  voiceCallOverlay,
-  voiceCallPresentation,
-  voiceCallExpanded,
-  palette,
-  language,
-  session,
-  initialDraft,
-  onClose,
-  onPublished,
-  onActionError,
-}: {
+export type StationPostComposerScreenProps = {
   voiceCallOverlay?: React.ReactNode;
-  voiceCallPresentation?: React.ReactNode;
-  voiceCallExpanded?: boolean;
+  callOwnsBack?: boolean;
   palette: Palette;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   initialDraft?: StationPostInitialDraft;
-  onClose: () => void;
   onPublished: () => void;
   onActionError: (error: unknown) => void;
-}) {
-  const [presented, setPresented] = useState(false);
+};
+
+export function StationPostComposerScreen({
+  voiceCallOverlay,
+  callOwnsBack = false,
+  palette,
+  language,
+  session,
+  initialDraft,
+  onPublished,
+  onActionError,
+}: StationPostComposerScreenProps) {
+  const navigation = useNavigation();
+  const focused = useIsFocused();
+  const isCurrent = useCurrentScope(session.token);
+  const allowRemoval = useRef(false);
+  const closeRoute = () => {
+    if (!isCurrent() || !navigation.isFocused()) return;
+    allowRemoval.current = true;
+    try {
+      navigation.goBack();
+    } finally {
+      allowRemoval.current = false;
+    }
+  };
   const composer = useStationPostComposer({
     language,
     session,
     initialDraft,
-    onClose,
-    onPublished,
+    onClose: closeRoute,
+    onPublished: () => {
+      if (!isCurrent() || !navigation.isFocused()) return;
+      onPublished();
+      closeRoute();
+    },
     onActionError,
   });
   const {
@@ -68,6 +89,17 @@ export function StationPostComposerScreen({
     setPublishError,
     uploadedCount,
   } = composer;
+  usePreventRemove(true, ({ data }) => {
+    if (allowRemoval.current || data.action.type === 'RESET') {
+      navigation.dispatch(data.action);
+    } else if (navigation.isFocused() && !callOwnsBack) {
+      requestClose();
+    }
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => {
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    else requestClose();
+  });
   const isDark = !isLightPalette(palette);
   const screenColor = isDark ? palette.background : '#E6F4F0';
   const backgroundColor = isDark ? palette.surface : '#FFFFFF';
@@ -82,175 +114,157 @@ export function StationPostComposerScreen({
   const verificationTextStyle = { color: accentColor };
 
   return (
-    <Modal
-      animationType="slide"
-      presentationStyle="fullScreen"
-      visible
-      onShow={() => setPresented(true)}
-      onRequestClose={requestClose}
-    >
-      <SafeAreaProvider>
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={['top']}
+        style={[styles.postComposerScreen, { backgroundColor: headerColor }]}
+      >
         <SafeAreaView
-          edges={['top']}
-          accessibilityElementsHidden={presented && voiceCallExpanded}
-          importantForAccessibility={
-            presented && voiceCallExpanded ? 'no-hide-descendants' : 'auto'
-          }
-          style={[styles.postComposerScreen, { backgroundColor: headerColor }]}
+          edges={['bottom']}
+          style={[styles.postComposerScreen, { backgroundColor: screenColor }]}
         >
-          <SafeAreaView
-            edges={['bottom']}
-            style={[
-              styles.postComposerScreen,
-              { backgroundColor: screenColor },
-            ]}
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.postComposerKeyboard}
           >
-            <KeyboardAvoidingView
-              behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-              style={styles.postComposerKeyboard}
+            <View
+              style={[
+                styles.postComposerHeader,
+                {
+                  backgroundColor: headerColor,
+                },
+              ]}
             >
-              <View
-                style={[
-                  styles.postComposerHeader,
-                  {
-                    backgroundColor: headerColor,
-                  },
-                ]}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={textFor(language, '返回', 'Back')}
+                disabled={isPublishing}
+                onPress={requestClose}
+                style={styles.postComposerBack}
               >
+                <Image
+                  source={contactIconAssets.back}
+                  resizeMode="contain"
+                  style={[
+                    styles.postComposerBackIcon,
+                    isDark && { tintColor: palette.text },
+                  ]}
+                />
+              </Pressable>
+              <Text style={[styles.postComposerTitle, { color: textColor }]}>
+                {textFor(language, '发布动态', 'New Post')}
+              </Text>
+              <View style={styles.postComposerPublishSlot}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={textFor(language, '返回', 'Back')}
+                  accessibilityLabel={
+                    isPublishing && attachments.length
+                      ? textFor(
+                          language,
+                          `正在上传 ${uploadedCount}/${attachments.length}`,
+                          `Uploading ${uploadedCount}/${attachments.length}`,
+                        )
+                      : textFor(language, '发布', 'Post')
+                  }
+                  accessibilityState={{
+                    disabled: isEditingLocked,
+                  }}
+                  disabled={isEditingLocked}
+                  onPress={publish}
+                  testID="post-composer-publish"
+                  style={[
+                    styles.postComposerPublish,
+                    { backgroundColor: accentColor },
+                    isEditingLocked && styles.disabledButton,
+                  ]}
+                >
+                  {isPublishing ? (
+                    <View style={styles.postComposerPublishProgress}>
+                      <ActivityIndicator color="#FFFFFF" size="small" />
+                      {attachments.length ? (
+                        <Text style={styles.postComposerPublishProgressText}>
+                          {uploadedCount}/{attachments.length}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text
+                      style={styles.postComposerPublishText}
+                      numberOfLines={1}
+                    >
+                      {textFor(language, '发布', 'Post')}
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+
+            {publishError ? (
+              <View
+                accessibilityRole="alert"
+                style={styles.postComposerError}
+                testID="post-composer-error"
+              >
+                <AlertCircle color="#D9364F" size={18} strokeWidth={2} />
+                <Text style={styles.postComposerErrorText}>{publishError}</Text>
+                <Pressable
+                  accessibilityLabel={textFor(
+                    language,
+                    '关闭错误提示',
+                    'Dismiss error',
+                  )}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                  onPress={() => setPublishError('')}
+                  style={styles.postComposerErrorDismiss}
+                >
+                  <X color="#D9364F" size={17} strokeWidth={2} />
+                </Pressable>
+              </View>
+            ) : null}
+
+            {pendingAttempt || isRestoring ? (
+              <View style={styles.postComposerError}>
+                <Text style={styles.postComposerErrorText}>
+                  {textFor(
+                    language,
+                    '请先核验原发布结果，内容与图片会保留。',
+                    'Verify the original publication. Your content and images are retained.',
+                  )}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={textFor(
+                    language,
+                    '核验发布结果',
+                    'Verify publication',
+                  )}
                   disabled={isPublishing}
-                  onPress={requestClose}
+                  onPress={verifyPublication}
                   style={styles.postComposerBack}
                 >
-                  <Image
-                    source={contactIconAssets.back}
-                    resizeMode="contain"
-                    style={[
-                      styles.postComposerBackIcon,
-                      isDark && { tintColor: palette.text },
-                    ]}
-                  />
+                  <Text style={verificationTextStyle}>
+                    {textFor(language, '核验结果', 'Verify')}
+                  </Text>
                 </Pressable>
-                <Text style={[styles.postComposerTitle, { color: textColor }]}>
-                  {textFor(language, '发布动态', 'New Post')}
-                </Text>
-                <View style={styles.postComposerPublishSlot}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      isPublishing && attachments.length
-                        ? textFor(
-                            language,
-                            `正在上传 ${uploadedCount}/${attachments.length}`,
-                            `Uploading ${uploadedCount}/${attachments.length}`,
-                          )
-                        : textFor(language, '发布', 'Post')
-                    }
-                    accessibilityState={{
-                      disabled: isEditingLocked,
-                    }}
-                    disabled={isEditingLocked}
-                    onPress={publish}
-                    testID="post-composer-publish"
-                    style={[
-                      styles.postComposerPublish,
-                      { backgroundColor: accentColor },
-                      isEditingLocked && styles.disabledButton,
-                    ]}
-                  >
-                    {isPublishing ? (
-                      <View style={styles.postComposerPublishProgress}>
-                        <ActivityIndicator color="#FFFFFF" size="small" />
-                        {attachments.length ? (
-                          <Text style={styles.postComposerPublishProgressText}>
-                            {uploadedCount}/{attachments.length}
-                          </Text>
-                        ) : null}
-                      </View>
-                    ) : (
-                      <Text
-                        style={styles.postComposerPublishText}
-                        numberOfLines={1}
-                      >
-                        {textFor(language, '发布', 'Post')}
-                      </Text>
-                    )}
-                  </Pressable>
-                </View>
               </View>
+            ) : null}
 
-              {publishError ? (
-                <View
-                  accessibilityRole="alert"
-                  style={styles.postComposerError}
-                  testID="post-composer-error"
-                >
-                  <AlertCircle color="#D9364F" size={18} strokeWidth={2} />
-                  <Text style={styles.postComposerErrorText}>
-                    {publishError}
-                  </Text>
-                  <Pressable
-                    accessibilityLabel={textFor(
-                      language,
-                      '关闭错误提示',
-                      'Dismiss error',
-                    )}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                    onPress={() => setPublishError('')}
-                    style={styles.postComposerErrorDismiss}
-                  >
-                    <X color="#D9364F" size={17} strokeWidth={2} />
-                  </Pressable>
-                </View>
-              ) : null}
-
-              {pendingAttempt || isRestoring ? (
-                <View style={styles.postComposerError}>
-                  <Text style={styles.postComposerErrorText}>
-                    {textFor(
-                      language,
-                      '请先核验原发布结果，内容与图片会保留。',
-                      'Verify the original publication. Your content and images are retained.',
-                    )}
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={textFor(
-                      language,
-                      '核验发布结果',
-                      'Verify publication',
-                    )}
-                    disabled={isPublishing}
-                    onPress={verifyPublication}
-                    style={styles.postComposerBack}
-                  >
-                    <Text style={verificationTextStyle}>
-                      {textFor(language, '核验结果', 'Verify')}
-                    </Text>
-                  </Pressable>
-                </View>
-              ) : null}
-
-              <StationPostComposerContent
-                accentColor={accentColor}
-                backgroundColor={backgroundColor}
-                borderColor={borderColor}
-                composer={composer}
-                isDark={isDark}
-                language={language}
-                secondaryTextColor={secondaryTextColor}
-                softColor={softColor}
-                textColor={textColor}
-              />
-            </KeyboardAvoidingView>
-            {presented ? voiceCallOverlay : null}
-          </SafeAreaView>
+            <StationPostComposerContent
+              accentColor={accentColor}
+              backgroundColor={backgroundColor}
+              borderColor={borderColor}
+              composer={composer}
+              isDark={isDark}
+              language={language}
+              secondaryTextColor={secondaryTextColor}
+              softColor={softColor}
+              textColor={textColor}
+            />
+          </KeyboardAvoidingView>
+          {focused ? voiceCallOverlay : null}
         </SafeAreaView>
-        {presented ? voiceCallPresentation : null}
-      </SafeAreaProvider>
-    </Modal>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }

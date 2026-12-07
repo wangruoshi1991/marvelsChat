@@ -10,6 +10,7 @@ import React, { createContext, useContext } from 'react';
 import type { Palette } from '../shared/theme';
 import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
+import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
 
 type RouteElementsContextValue = {
   /** The fully-wired tab shell (previous RootScreen JSX). */
@@ -23,6 +24,7 @@ type RouteElementsContextValue = {
   stationAvatar3d: React.ReactNode;
   stationContent: Omit<StationContentScreenProps, 'entry'>;
   stationOutfit: StationOutfitScreenProps & { ownerId?: string };
+  stationPostComposer: Omit<StationPostComposerScreenProps, 'initialDraft'>;
   qrCode: React.ReactNode;
   createGroup: React.ReactNode;
   search: React.ReactNode;

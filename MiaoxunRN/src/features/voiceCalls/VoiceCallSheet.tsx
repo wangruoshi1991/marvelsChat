@@ -4,7 +4,6 @@ import {
   ActivityIndicator,
   AppState,
   Keyboard,
-  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -14,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { Mic, MicOff, Minimize2, Phone, PhoneOff } from 'lucide-react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
 import { useSystemReduceMotion } from '../../shared/useReduceMotion';
@@ -44,7 +43,6 @@ type Props = {
   onToggleMute: Action;
   onDismiss: Action;
   onMinimize?: Action;
-  inAndroidDialog?: boolean;
 };
 type ActionKind =
   | 'accept'
@@ -132,7 +130,6 @@ function CallPresentation({
   onToggleMute,
   onDismiss,
   onMinimize,
-  inAndroidDialog = false,
 }: Omit<Props, 'display'> & { display: VoiceCallDisplay }) {
   const reduceMotion = useSystemReduceMotion();
   const title = useRef<Text>(null);
@@ -504,19 +501,6 @@ function CallPresentation({
       </ScrollView>
     </SafeAreaView>
   );
-  if (inAndroidDialog) {
-    return (
-      <Modal
-        visible
-        presentationStyle="fullScreen"
-        animationType={reduceMotion === false ? 'fade' : 'none'}
-        onRequestClose={close}
-        onShow={focusTitle}
-      >
-        <SafeAreaProvider>{content}</SafeAreaProvider>
-      </Modal>
-    );
-  }
   if (reduceMotion === null) return null;
   const android = Platform.OS === 'android';
   const enterDuration = !reduceMotion && android ? 200 : 0;
