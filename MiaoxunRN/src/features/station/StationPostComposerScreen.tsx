@@ -25,6 +25,8 @@ import {
 
 export function StationPostComposerScreen({
   voiceCallOverlay,
+  voiceCallPresentation,
+  voiceCallExpanded,
   palette,
   language,
   session,
@@ -34,6 +36,8 @@ export function StationPostComposerScreen({
   onActionError,
 }: {
   voiceCallOverlay?: React.ReactNode;
+  voiceCallPresentation?: React.ReactNode;
+  voiceCallExpanded?: boolean;
   palette: Palette;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
@@ -88,6 +92,10 @@ export function StationPostComposerScreen({
       <SafeAreaProvider>
         <SafeAreaView
           edges={['top']}
+          accessibilityElementsHidden={presented && voiceCallExpanded}
+          importantForAccessibility={
+            presented && voiceCallExpanded ? 'no-hide-descendants' : 'auto'
+          }
           style={[styles.postComposerScreen, { backgroundColor: headerColor }]}
         >
           <SafeAreaView
@@ -241,6 +249,7 @@ export function StationPostComposerScreen({
             {presented ? voiceCallOverlay : null}
           </SafeAreaView>
         </SafeAreaView>
+        {presented ? voiceCallPresentation : null}
       </SafeAreaProvider>
     </Modal>
   );

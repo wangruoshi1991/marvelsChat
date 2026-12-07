@@ -2,19 +2,27 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  findNodeHandle,
+  AppState,
+  Keyboard,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Mic, MicOff, Minimize2, Phone, PhoneOff } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
-import { useReduceMotion } from '../../shared/useReduceMotion';
+import { useSystemReduceMotion } from '../../shared/useReduceMotion';
+import {
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../../shared/overlay/OverlayHost';
 import type { Language } from '../session/sessionTypes';
 
 import { VoiceCallAudioOutput } from './VoiceCallAudioOutput';
@@ -36,6 +44,7 @@ type Props = {
   onToggleMute: Action;
   onDismiss: Action;
   onMinimize?: Action;
+  inAndroidDialog?: boolean;
 };
 type ActionKind =
   | 'accept'
@@ -50,6 +59,68 @@ export function VoiceCallSheet({ display, ...props }: Props) {
   return display ? <CallPresentation display={display} {...props} /> : null;
 }
 
+/** The call stays above the ordinary sheets in the same window. */
+export function VoiceCallLayer({
+  children,
+  withinScreen,
+  scope,
+  onBlockingChange,
+  restoreKeyboardScope,
+}: React.PropsWithChildren<{
+  withinScreen?: boolean;
+  scope?: string;
+  onBlockingChange?: (blocking: boolean) => void;
+  restoreKeyboardScope?: string;
+}>) {
+  const previousInput = useRef<{
+    input: ReturnType<typeof TextInput.State.currentlyFocusedInput>;
+    scope: string;
+  } | null>(null);
+  const wasBlocking = useRef(false);
+  const updateBlocking = React.useCallback(
+    (blocking: boolean) => {
+      onBlockingChange?.(blocking);
+      if (blocking === wasBlocking.current) return;
+      wasBlocking.current = blocking;
+      if (blocking) {
+        if (
+          Platform.OS !== 'android' ||
+          !restoreKeyboardScope ||
+          !Keyboard.isVisible()
+        )
+          return;
+        const input = TextInput.State.currentlyFocusedInput();
+        if (input) {
+          previousInput.current = { input, scope: restoreKeyboardScope };
+          Keyboard.dismiss();
+        }
+      } else {
+        const previous = previousInput.current;
+        previousInput.current = null;
+        if (
+          previous?.scope === restoreKeyboardScope &&
+          previous?.input &&
+          AppState.currentState === 'active' &&
+          !TextInput.State.currentlyFocusedInput()
+        ) {
+          previous.input.focus();
+        }
+      }
+    },
+    [onBlockingChange, restoreKeyboardScope],
+  );
+  return (
+    <OverlayProvider scope={scope}>
+      {children}
+      <OverlayHost
+        withinScreen={withinScreen}
+        testID="voice-call-overlay-host"
+        onBlockingChange={updateBlocking}
+      />
+    </OverlayProvider>
+  );
+}
+
 function CallPresentation({
   display,
   palette,
@@ -60,8 +131,9 @@ function CallPresentation({
   onToggleMute,
   onDismiss,
   onMinimize,
+  inAndroidDialog = false,
 }: Omit<Props, 'display'> & { display: VoiceCallDisplay }) {
-  const reduceMotion = useReduceMotion();
+  const reduceMotion = useSystemReduceMotion();
   const title = useRef<Text>(null);
   const owner = useMemo(
     () => ({
@@ -220,225 +292,244 @@ function CallPresentation({
         </Text>
       </Pressable>
     ) : null;
-  return (
-    <Modal
-      visible
-      presentationStyle="fullScreen"
-      animationType={reduceMotion ? 'none' : 'fade'}
-      onRequestClose={close}
-      onShow={() => {
-        const handle = findNodeHandle(title.current);
-        if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
-      }}
+  const focusTitle = () => {
+    if (title.current)
+      AccessibilityInfo.sendAccessibilityEvent(title.current, 'focus');
+  };
+  const content = (
+    <SafeAreaView
+      testID="voice-call-sheet"
+      accessibilityViewIsModal
+      onAccessibilityEscape={close}
+      style={[s.screen, { backgroundColor: palette.background }]}
     >
-      <SafeAreaProvider>
-        <SafeAreaView
-          testID="voice-call-sheet"
-          accessibilityViewIsModal
-          onAccessibilityEscape={close}
-          style={[s.screen, { backgroundColor: palette.background }]}
-        >
-          {canMinimize && onMinimize ? (
-            <View style={s.header}>
-              <Pressable
-                testID="voice-call-minimize"
-                accessibilityRole="button"
-                accessibilityLabel={t('收起通话', 'Minimize call')}
-                accessibilityHint={t(
-                  '通话会继续，可使用妙讯其他功能',
-                  'Keep the call active while using Miaoxun',
-                )}
-                accessibilityState={{
-                  disabled: busy,
-                  busy: currentPending === 'minimize',
-                }}
-                disabled={busy}
-                onPress={() => run('minimize', onMinimize)}
-                style={({ pressed }) => [
-                  s.minimize,
-                  {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
-                    opacity: pressed ? 0.65 : 1,
-                  },
-                ]}
-              >
-                <Minimize2 size={23} strokeWidth={2.25} color={palette.text} />
-              </Pressable>
-            </View>
-          ) : null}
-          <ScrollView
-            contentContainerStyle={s.scroll}
-            keyboardShouldPersistTaps="handled"
+      {canMinimize && onMinimize ? (
+        <View style={s.header}>
+          <Pressable
+            testID="voice-call-minimize"
+            accessibilityRole="button"
+            accessibilityLabel={t('收起通话', 'Minimize call')}
+            accessibilityHint={t(
+              '通话会继续，可使用妙讯其他功能',
+              'Keep the call active while using Miaoxun',
+            )}
+            accessibilityState={{
+              disabled: busy,
+              busy: currentPending === 'minimize',
+            }}
+            disabled={busy}
+            onPress={() => run('minimize', onMinimize)}
+            style={({ pressed }) => [
+              s.minimize,
+              {
+                backgroundColor: palette.surface,
+                borderColor: palette.border,
+                opacity: pressed ? 0.65 : 1,
+              },
+            ]}
           >
-            <View style={s.content}>
-              <Text style={[s.eyebrow, { color: palette.secondaryText }]}>
-                {t('语音通话', 'Voice call')}
-              </Text>
-              <View
-                accessible={false}
-                importantForAccessibility="no-hide-descendants"
-                style={[
-                  s.symbol,
-                  {
-                    backgroundColor: palette.soft,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                {terminal ? (
-                  <PhoneOff size={36} color={palette.secondaryText} />
-                ) : (
-                  <Phone size={36} color={palette.mint} />
-                )}
-              </View>
-              <Text
-                ref={title}
-                testID="voice-call-peer"
-                accessibilityRole="header"
-                style={[s.peer, { color: palette.text }]}
-              >
-                {display.peerName}
-              </Text>
-              <Text
-                testID="voice-call-status"
-                accessibilityLiveRegion="polite"
-                style={[s.status, { color: palette.text }]}
-              >
-                {status}
-              </Text>
-              {duration !== undefined ? (
-                <Text
-                  testID="voice-call-duration"
-                  accessibilityLabel={t(
-                    `通话时长 ${Math.floor(elapsedSeconds! / 60)} 分 ${
-                      elapsedSeconds! % 60
-                    } 秒`,
-                    `Call duration ${Math.floor(
-                      elapsedSeconds! / 60,
-                    )} minutes ${elapsedSeconds! % 60} seconds`,
-                  )}
-                  style={[s.duration, { color: palette.secondaryText }]}
-                >
-                  {duration}
-                </Text>
-              ) : null}
-              {display.message ? (
-                <Text
-                  testID="voice-call-message"
-                  accessibilityLiveRegion="polite"
-                  style={[s.message, { color: palette.secondaryText }]}
-                >
-                  {display.message}
-                </Text>
-              ) : null}
-              {phase === 'connected' ? (
-                <Text
-                  testID="voice-call-microphone-state"
-                  style={[s.message, { color: palette.secondaryText }]}
-                >
-                  {display.muted
-                    ? t('麦克风已静音', 'Microphone muted')
-                    : t('麦克风已开启', 'Microphone on')}
-                </Text>
-              ) : null}
-              {actionError === owner ? (
-                <Text
-                  testID="voice-call-action-error"
-                  accessibilityRole="alert"
-                  style={[s.message, { color: palette.text }]}
-                >
-                  {t(
-                    '操作未完成，请重试。',
-                    'Could not complete the action. Try again.',
-                  )}
-                </Text>
-              ) : null}
-            </View>
-            <View style={s.actions}>
-              {!terminal ? (
-                <Text style={[s.hint, { color: palette.secondaryText }]}>
-                  {t(
-                    '通话期间请保持妙讯在前台',
-                    'Keep Miaoxun open during the call',
-                  )}
-                </Text>
-              ) : null}
-              {connectedAt && canMinimizeVoiceCall(display) ? (
-                <VoiceCallAudioOutput
-                  key={connectedAt}
-                  connectedAt={connectedAt}
-                  disabled={busy || phase !== 'connected'}
-                  language={language}
-                  palette={palette}
-                >
-                  {muteControl}
-                </VoiceCallAudioOutput>
-              ) : (
-                muteControl
+            <Minimize2 size={23} strokeWidth={2.25} color={palette.text} />
+          </Pressable>
+        </View>
+      ) : null}
+      <ScrollView
+        contentContainerStyle={s.scroll}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={s.content}>
+          <Text style={[s.eyebrow, { color: palette.secondaryText }]}>
+            {t('语音通话', 'Voice call')}
+          </Text>
+          <View
+            accessible={false}
+            importantForAccessibility="no-hide-descendants"
+            style={[
+              s.symbol,
+              {
+                backgroundColor: palette.soft,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            {terminal ? (
+              <PhoneOff size={36} color={palette.secondaryText} />
+            ) : (
+              <Phone size={36} color={palette.mint} />
+            )}
+          </View>
+          <Text
+            ref={title}
+            testID="voice-call-peer"
+            accessibilityRole="header"
+            style={[s.peer, { color: palette.text }]}
+          >
+            {display.peerName}
+          </Text>
+          <Text
+            testID="voice-call-status"
+            accessibilityLiveRegion="polite"
+            style={[s.status, { color: palette.text }]}
+          >
+            {status}
+          </Text>
+          {duration !== undefined ? (
+            <Text
+              testID="voice-call-duration"
+              accessibilityLabel={t(
+                `通话时长 ${Math.floor(elapsedSeconds! / 60)} 分 ${
+                  elapsedSeconds! % 60
+                } 秒`,
+                `Call duration ${Math.floor(elapsedSeconds! / 60)} minutes ${
+                  elapsedSeconds! % 60
+                } seconds`,
               )}
-              <Pressable
-                testID={
-                  terminal
-                    ? 'voice-call-dismiss'
-                    : phase === 'incoming'
-                    ? 'voice-call-accept'
-                    : 'voice-call-end'
-                }
-                accessibilityRole="button"
-                accessibilityLabel={mainLabel}
-                accessibilityState={{
-                  disabled: busy,
-                  busy: currentPending === mainKind,
-                }}
-                disabled={busy}
-                onPress={main}
-                style={[s.button, { backgroundColor: palette.text }]}
-              >
-                {currentPending === mainKind ? (
-                  <ActivityIndicator color={palette.background} />
-                ) : !terminal ? (
-                  <MainIcon size={22} color={palette.background} />
-                ) : null}
-                <Text style={[s.buttonText, { color: palette.background }]}>
-                  {mainLabel}
-                </Text>
-              </Pressable>
-              {phase === 'incoming' ? (
-                <Pressable
-                  testID="voice-call-decline"
-                  accessibilityRole="button"
-                  accessibilityLabel={t('拒绝接听', 'Decline call')}
-                  accessibilityState={{
-                    disabled: busy,
-                    busy: currentPending === 'decline',
-                  }}
-                  disabled={busy}
-                  onPress={() => run('decline', onDecline)}
-                  style={[
-                    s.button,
-                    s.secondary,
-                    {
-                      borderColor: palette.border,
-                      backgroundColor: palette.surface,
-                    },
-                  ]}
-                >
-                  {currentPending === 'decline' ? (
-                    <ActivityIndicator color={palette.text} />
-                  ) : (
-                    <PhoneOff size={22} color={palette.text} />
-                  )}
-                  <Text style={[s.buttonText, { color: palette.text }]}>
-                    {t('拒绝', 'Decline')}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </ScrollView>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+              style={[s.duration, { color: palette.secondaryText }]}
+            >
+              {duration}
+            </Text>
+          ) : null}
+          {display.message ? (
+            <Text
+              testID="voice-call-message"
+              accessibilityLiveRegion="polite"
+              style={[s.message, { color: palette.secondaryText }]}
+            >
+              {display.message}
+            </Text>
+          ) : null}
+          {phase === 'connected' ? (
+            <Text
+              testID="voice-call-microphone-state"
+              style={[s.message, { color: palette.secondaryText }]}
+            >
+              {display.muted
+                ? t('麦克风已静音', 'Microphone muted')
+                : t('麦克风已开启', 'Microphone on')}
+            </Text>
+          ) : null}
+          {actionError === owner ? (
+            <Text
+              testID="voice-call-action-error"
+              accessibilityRole="alert"
+              style={[s.message, { color: palette.text }]}
+            >
+              {t(
+                '操作未完成，请重试。',
+                'Could not complete the action. Try again.',
+              )}
+            </Text>
+          ) : null}
+        </View>
+        <View style={s.actions}>
+          {!terminal ? (
+            <Text style={[s.hint, { color: palette.secondaryText }]}>
+              {t(
+                '通话期间请保持妙讯在前台',
+                'Keep Miaoxun open during the call',
+              )}
+            </Text>
+          ) : null}
+          {connectedAt && canMinimizeVoiceCall(display) ? (
+            <VoiceCallAudioOutput
+              key={connectedAt}
+              connectedAt={connectedAt}
+              disabled={busy || phase !== 'connected'}
+              language={language}
+              palette={palette}
+            >
+              {muteControl}
+            </VoiceCallAudioOutput>
+          ) : (
+            muteControl
+          )}
+          <Pressable
+            testID={
+              terminal
+                ? 'voice-call-dismiss'
+                : phase === 'incoming'
+                ? 'voice-call-accept'
+                : 'voice-call-end'
+            }
+            accessibilityRole="button"
+            accessibilityLabel={mainLabel}
+            accessibilityState={{
+              disabled: busy,
+              busy: currentPending === mainKind,
+            }}
+            disabled={busy}
+            onPress={main}
+            style={[s.button, { backgroundColor: palette.text }]}
+          >
+            {currentPending === mainKind ? (
+              <ActivityIndicator color={palette.background} />
+            ) : !terminal ? (
+              <MainIcon size={22} color={palette.background} />
+            ) : null}
+            <Text style={[s.buttonText, { color: palette.background }]}>
+              {mainLabel}
+            </Text>
+          </Pressable>
+          {phase === 'incoming' ? (
+            <Pressable
+              testID="voice-call-decline"
+              accessibilityRole="button"
+              accessibilityLabel={t('拒绝接听', 'Decline call')}
+              accessibilityState={{
+                disabled: busy,
+                busy: currentPending === 'decline',
+              }}
+              disabled={busy}
+              onPress={() => run('decline', onDecline)}
+              style={[
+                s.button,
+                s.secondary,
+                {
+                  borderColor: palette.border,
+                  backgroundColor: palette.surface,
+                },
+              ]}
+            >
+              {currentPending === 'decline' ? (
+                <ActivityIndicator color={palette.text} />
+              ) : (
+                <PhoneOff size={22} color={palette.text} />
+              )}
+              <Text style={[s.buttonText, { color: palette.text }]}>
+                {t('拒绝', 'Decline')}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+  if (inAndroidDialog) {
+    return (
+      <Modal
+        visible
+        presentationStyle="fullScreen"
+        animationType={reduceMotion === false ? 'fade' : 'none'}
+        onRequestClose={close}
+        onShow={focusTitle}
+      >
+        <SafeAreaProvider>{content}</SafeAreaProvider>
+      </Modal>
+    );
+  }
+  if (reduceMotion === null) return null;
+  const android = Platform.OS === 'android';
+  const enterDuration = !reduceMotion && android ? 200 : 0;
+  const exitDuration = reduceMotion ? 0 : android ? 200 : 250;
+  return (
+    <Sheet
+      id="voice-call"
+      enterDuration={enterDuration}
+      exitDuration={exitDuration}
+      onRequestClose={close}
+      onShow={focusTitle}
+    >
+      {content}
+    </Sheet>
   );
 }
 

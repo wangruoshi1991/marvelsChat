@@ -1,7 +1,10 @@
 import React from 'react';
 import {
   AccessibilityInfo,
+  BackHandler,
+  DeviceEventEmitter,
   Modal,
+  NativeModules,
   Platform,
   Text,
   TextInput,
@@ -11,6 +14,10 @@ import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { BottomBar } from '../src/shared/ui';
 import { appNavigation } from '../__fixtures__/appNavigation';
+import { agentWorkspace } from '../__fixtures__/agentWorkspace';
+import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
+import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
+import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
@@ -361,9 +368,12 @@ test.each(['ended', 'failed'] as const)(
   },
 );
 
-function expectOwnedSheet(host: TestRenderer.ReactTestInstance) {
+function expectOwnedSheet(host?: TestRenderer.ReactTestInstance) {
   expect(renderer.root.findAllByType(VoiceCallSheet)).toHaveLength(1);
-  expect(host.findByType(VoiceCallSheet)).toBe(sheet());
+  const layer = (host ?? renderer.root).findByProps({
+    testID: 'voice-call-overlay-host',
+  });
+  expect(layer.findByProps({ testID: 'voice-call-sheet' })).toBeDefined();
   expect(sheet().props.display).toBe(connected);
 }
 
@@ -372,14 +382,14 @@ test('search owns the only call controls and preserves its query on repeated res
   await publish(connected);
   await press('voice-call-minimize');
   await openSearch();
-  const search = searchPage();
   expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
   await act(async () =>
     renderer.root.findByType(SearchScreen).props.onChangeQuery('保留搜索条件'),
   );
   for (let attempt = 0; attempt < 2; attempt += 1) {
     await press('voice-call-bar');
-    expectOwnedSheet(search);
+    expectOwnedSheet();
+    expect(searchPage().findAllByType(VoiceCallSheet)).toHaveLength(0);
     expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
     expect(renderer.root.findByType(SearchScreen).props.query).toBe(
       '保留搜索条件',
@@ -524,7 +534,8 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   expect(chat().props.receiptActive).toBe(false);
   const profile = renderer.root.findByType(PublicProfilePage);
   await press('voice-call-bar');
-  expectOwnedSheet(profile);
+  expectOwnedSheet();
+  expect(profile.findAllByType(VoiceCallSheet)).toHaveLength(0);
   expect(navigation.getCurrentRoute()?.name).toBe('PublicProfile');
   await press('voice-call-minimize');
   expect(profile.findByType(VoiceCallBar)).toBeDefined();
@@ -541,6 +552,101 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   expect(input().props.value).toBe('主页下方的聊天草稿');
 });
 
+test('on Android Task, repeated Escape and Back during call exit keep the task route', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+  const workspace = agentWorkspace();
+  jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+  await renderApp();
+  await act(async () =>
+    renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+  );
+  await act(async () =>
+    renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(workspace),
+  );
+  const navigation = appNavigation(renderer);
+  const task = navigation.getCurrentRoute();
+  expect(task?.name).toBe('Task');
+  await act(async () =>
+    renderer.root
+      .findByProps({ testID: 'stack-screen-Task' })
+      .props.onTransitionEnd(false),
+  );
+  await publish(connected);
+  expectOwnedSheet();
+  const escape = () =>
+    act(async () => {
+      const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+        .mock.lastCall?.[0];
+      expect(owner).toEqual(expect.any(String));
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', owner);
+    });
+  await escape();
+  await escape();
+  expect(sheet().props.display).toBeNull();
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  expect(
+    renderer.root.findByType(AgentWorkspaceScreen).props.workspace,
+  ).toEqual(workspace);
+  await press('voice-call-bar');
+  const back = () =>
+    act(async () => {
+      const handler = backHandler.mock.lastCall?.[1];
+      expect(handler?.({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+    });
+  await back();
+  await back();
+  expect(sheet().props.display).toBeNull();
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  expect(mockCallController.end).not.toHaveBeenCalled();
+  await act(async () => jest.advanceTimersByTime(300));
+  await back();
+  expect(navigation.getCurrentRoute()?.name).toBe('Root');
+});
+
+test('an Android call fading out consumes Escape before revealing the ordinary sheet keyboard controls', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  mockSession.chatConversationManagementEnabled = true;
+  await renderApp();
+  const row = renderer.root
+    .findAllByProps({ testID: `conversation-row-${first.id}` })
+    .find(node => typeof node.props.onLongPress === 'function');
+  await act(async () => row!.props.onLongPress());
+  await press('conversation-menu-hide');
+  await publish(connected);
+  expectOwnedSheet();
+  const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner);
+  const escape = () =>
+    act(async () =>
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', owner.mock.lastCall?.[0]),
+    );
+  await escape();
+  await escape();
+  const confirmation = () =>
+    rootOverlay().findByProps({ testID: 'conversation-actions-panel' });
+  expect(
+    confirmation().findByProps({ testID: 'conversation-actions-title' }).props
+      .children,
+  ).toBe('删除会话');
+  await act(async () => jest.advanceTimersByTime(250));
+  await escape();
+  expect(
+    rootOverlay().findByProps({ testID: 'conversation-menu-hide' }),
+  ).toBeDefined();
+  await escape();
+  await act(async () => jest.advanceTimersByTime(500));
+  expect(
+    renderer.root.findAllByProps({ testID: 'conversation-actions-panel' }),
+  ).toHaveLength(0);
+  expect(mockSession.hideConversation).not.toHaveBeenCalled();
+});
+
 test('a minimized call ending in search shows one passive root toast until it expires', async () => {
   await renderApp();
   expect(
@@ -553,10 +659,12 @@ test('a minimized call ending in search shows one passive root toast until it ex
   await publish({ ...connected, phase: 'ended', message });
   const overlay = rootOverlay();
   expect(overlay.props.pointerEvents).toBe('box-none');
-  expect(
-    renderer.root.findByType(FullWindowOverlay).props
-      .unstable_accessibilityContainerViewIsModal,
-  ).toBe(false);
+  const toastWindow = renderer.root
+    .findAllByType(FullWindowOverlay)
+    .find(window => window.findAllByProps({ testID: 'app-toast' }).length > 0);
+  expect(toastWindow?.props.unstable_accessibilityContainerViewIsModal).toBe(
+    false,
+  );
   expectToast(overlay, message);
   expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Search');
   expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);

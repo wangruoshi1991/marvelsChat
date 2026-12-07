@@ -187,10 +187,16 @@ export function OverlayProvider({
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 
-export function OverlayContent({ children }: { children: React.ReactNode }) {
+export function OverlayContent({
+  children,
+  accessibilityHidden = false,
+}: {
+  children: React.ReactNode;
+  accessibilityHidden?: boolean;
+}) {
   const { store, suspendSheets } = useOverlayContext();
   const hasSheet = useSyncExternalStore(store.subscribe, store.isBlocking);
-  const blocking = hasSheet && !suspendSheets;
+  const blocking = accessibilityHidden || (hasSheet && !suspendSheets);
   return (
     <View
       style={overlayStyles.content}
@@ -362,22 +368,33 @@ function SheetLayer({
 export function OverlayHost({
   children,
   withinScreen = false,
+  testID = 'app-overlay-host',
+  handleAndroidBack = true,
+  onBlockingChange,
 }: {
   children?: React.ReactNode;
   withinScreen?: boolean;
+  testID?: string;
+  handleAndroidBack?: boolean;
+  onBlockingChange?: (blocking: boolean) => void;
 }) {
   const { store, suspendSheets } = useOverlayContext();
   const entries = useSyncExternalStore(store.subscribe, store.snapshot);
   const blocking = !suspendSheets && entries.length > 0;
-  useAndroidEscape(blocking && !withinScreen, store.requestClose);
+  const ownsAndroidKeys = blocking && !withinScreen && handleAndroidBack;
+  useAndroidEscape(ownsAndroidKeys, store.requestClose);
+  useLayoutEffect(
+    () => onBlockingChange?.(blocking),
+    [blocking, onBlockingChange],
+  );
   useLayoutEffect(() => {
-    if (Platform.OS !== 'android' || !blocking || withinScreen) return;
+    if (Platform.OS !== 'android' || !ownsAndroidKeys) return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       store.requestClose,
     );
     return () => subscription.remove();
-  }, [blocking, store, withinScreen]);
+  }, [ownsAndroidKeys, store]);
   if (!entries.length && !children) return null;
   const useWindowOverlay = Platform.OS === 'ios' && !withinScreen;
   const top = entries.at(-1);
@@ -426,7 +443,7 @@ export function OverlayHost({
   const topInController = useWindowOverlay && top?.needsViewController;
   const windowLayer = (
     <View
-      testID={topInController ? undefined : 'app-overlay-host'}
+      testID={topInController ? undefined : testID}
       pointerEvents="box-none"
       style={StyleSheet.absoluteFill}
     >
@@ -440,7 +457,7 @@ export function OverlayHost({
       {/* A UIKit modal needs its presenting view controller in the responder chain. */}
       {controllerEntries.length ? (
         <View
-          testID={topInController ? 'app-overlay-host' : undefined}
+          testID={topInController ? testID : undefined}
           pointerEvents="box-none"
           style={StyleSheet.absoluteFill}
         >

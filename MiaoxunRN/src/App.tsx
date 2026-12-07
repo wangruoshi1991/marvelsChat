@@ -146,7 +146,10 @@ import {
 import { getCurrentLocation } from './services/location';
 
 import { useVoiceCalls } from './features/voiceCalls/useVoiceCalls';
-import { VoiceCallSheet } from './features/voiceCalls/VoiceCallSheet';
+import {
+  VoiceCallLayer,
+  VoiceCallSheet,
+} from './features/voiceCalls/VoiceCallSheet';
 import {
   VoiceCallBar,
   type VoiceCallPosition,
@@ -339,6 +342,7 @@ function RootScreen(): React.JSX.Element {
   const callDisplay = voiceCalls.display;
   const showCallBar = callMinimized && canMinimizeVoiceCall(callDisplay);
   const callExpanded = Boolean(callDisplay && !callMinimized);
+  const [appCallLayerBlocking, setAppCallLayerBlocking] = useState(false);
   const restoreCall = () => setCallMinimized(false);
   useEffect(() => {
     if (!callDisplay || ['ended', 'failed'].includes(callDisplay.phase)) {
@@ -1814,6 +1818,8 @@ function RootScreen(): React.JSX.Element {
       : taskModalOpen
       ? 'task'
       : 'screen';
+  const callInAppWindow =
+    callHost === 'screen' || (Platform.OS === 'android' && callHost === 'task');
   // An Android Dialog is above the activity, including its root overlay.
   const toastInDialog = Platform.OS === 'android' && callHost === 'post';
   const toast =
@@ -1824,6 +1830,20 @@ function RootScreen(): React.JSX.Element {
     const notice = await callController?.end();
     if (notice) showToast(notice);
   };
+  const callPresentation = (
+    <VoiceCallSheet
+      display={callExpanded && !launchOverlayVisible ? callDisplay : null}
+      onMinimize={() => setCallMinimized(true)}
+      palette={conversationPalette}
+      language={session.language}
+      onAccept={() => callController?.accept()}
+      onDecline={endCall}
+      onEnd={endCall}
+      onToggleMute={() => callController?.mute()}
+      onDismiss={() => callController?.dismiss()}
+      inAndroidDialog={toastInDialog}
+    />
+  );
   const callOverlay = (
     <>
       {callBar
@@ -1837,17 +1857,6 @@ function RootScreen(): React.JSX.Element {
                 routeName === 'Scan'),
           })
         : null}
-      <VoiceCallSheet
-        display={callExpanded && !launchOverlayVisible ? callDisplay : null}
-        onMinimize={() => setCallMinimized(true)}
-        palette={conversationPalette}
-        language={session.language}
-        onAccept={() => callController?.accept()}
-        onDecline={endCall}
-        onEnd={endCall}
-        onToggleMute={() => callController?.mute()}
-        onDismiss={() => callController?.dismiss()}
-      />
       {toastInDialog ? toast : null}
     </>
   );
@@ -2100,6 +2109,14 @@ function RootScreen(): React.JSX.Element {
         backgroundColor={taskBackgroundColor}
         onShow={() => setTaskCallHostReady(true)}
         onRequestClose={requestCloseTask}
+        callExpanded={callExpanded}
+        callPresentation={
+          callHost === 'task' && taskCallHostReady ? (
+            <VoiceCallLayer withinScreen scope={workspaceOwner}>
+              {callPresentation}
+            </VoiceCallLayer>
+          ) : null
+        }
       >
         {taskContent}
         {callHost === 'task' && taskCallHostReady ? callOverlay : null}
@@ -2114,6 +2131,8 @@ function RootScreen(): React.JSX.Element {
           backgroundColor={taskBackgroundColor}
           allowRemoval={() => allowChatRemoval.current}
           onRequestClose={requestCloseTask}
+          callExpanded={callExpanded}
+          callOwnsBack={callExpanded || appCallLayerBlocking}
           callOverlay={
             callHost === 'task' && taskCallHostReady ? callOverlay : null
           }
@@ -2656,6 +2675,16 @@ function RootScreen(): React.JSX.Element {
               {session.token && session.user && isPostComposerOpen ? (
                 <StationPostComposerScreen
                   voiceCallOverlay={callHost === 'post' ? callOverlay : null}
+                  voiceCallExpanded={
+                    Platform.OS === 'ios' && callHost === 'post' && callExpanded
+                  }
+                  voiceCallPresentation={
+                    callHost === 'post' ? (
+                      <VoiceCallLayer withinScreen scope={workspaceOwner}>
+                        {callPresentation}
+                      </VoiceCallLayer>
+                    ) : null
+                  }
                   palette={palette}
                   language={session.language}
                   session={session}
@@ -3242,7 +3271,7 @@ function RootScreen(): React.JSX.Element {
               scope={assistRouteKey}
               suspendSheets={launchOverlayVisible || callExpanded}
             >
-              <OverlayContent>
+              <OverlayContent accessibilityHidden={callExpanded}>
                 <NavigationContainer
                   ref={navigationRef}
                   onReady={() => setStackState(navigationRef.getRootState())}
@@ -3399,8 +3428,19 @@ function RootScreen(): React.JSX.Element {
                   </Stack.Navigator>
                 </NavigationContainer>
               </OverlayContent>
-              <OverlayHost>{toastInDialog ? null : toast}</OverlayHost>
+              <OverlayHost handleAndroidBack={!appCallLayerBlocking}>
+                {toastInDialog ? null : toast}
+              </OverlayHost>
             </OverlayProvider>
+            <VoiceCallLayer
+              scope={`${workspaceOwner}:${callInAppWindow}`}
+              onBlockingChange={setAppCallLayerBlocking}
+              restoreKeyboardScope={
+                callInAppWindow ? assistRouteKey : undefined
+              }
+            >
+              {callInAppWindow ? callPresentation : null}
+            </VoiceCallLayer>
           </KeyboardProvider>
         </GestureHandlerRootView>
       </RouteElementsProvider>

@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 通话面板
+
+- 普通页面和 Android 任务页共用 Activity 上方的通话 `Sheet`。iOS 原生任务和发帖窗口各自挂同窗通话层，同一时刻由当前窗口承载。通话展开时优先于普通面板，收起后恢复原面板和草稿。浮条仍由当前页面承载，沿用原有拖动和位置。WebRTC、通话控制器和音频路由未改动。
+- Android Escape 和 Back 在淡出完成前仍由通话层消费，连按不会关闭底下的任务或普通面板，稍后再按可正常返回。来电时只记录同一页面上原本已打开键盘的输入框，通话结束后恢复原输入焦点。Android 发帖原生 Dialog 保留旧通话 Modal，系统 Back 仍先收起通话，硬键盘 Escape 的旧行为随发帖窗口迁移再处理。
+- iOS 26.5、27.2 各通过 6 项 XCUITest，包含普通页、原生表单、透明路由、任务和发帖窗口，以及来电优先于普通面板。实际发帖草稿、静音和离线扬声器状态均保留。31/32 组截图逐像素一致，唯一差异为任务页通话秒数。进场仍近乎即时，250ms 退场候选与旧版部分控件淡出段接近，背景较早恢复并省去 UIKit 录屏里的短暂变暗。 [iOS 26.5](/private/tmp/miaoxun-p6-voice-sheet-ios.0GhIFs5d/ios26-voice-sheet-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-voice-sheet-ios.0GhIFs5d/ios27-voice-sheet-candidate-final.xcresult) · [截图](/private/tmp/miaoxun-p6-voice-sheet-ios.0GhIFs5d/final-static-diffs.txt) · [录屏](/private/tmp/miaoxun-p6-voice-sheet-ios.0GhIFs5d/final-motion-paired.txt)
+- Android Pixel 7 API 36 验证浮条外区域可点击、重开、接听处理中按返回不会拒接、通话淡出连按和减动。两次实测来电收起原键盘，结束后同一草稿恢复焦点并重新打开键盘。默认进退场配置仍为 200ms，录屏中的系统 Dialog 初段压暗消失，候选所采淡入段稍长。减动时两版均无中间颜色帧。 [Android 验收](/private/tmp/miaoxun-p6-voice-call-sheet-android.OeCMsX/candidate-fixed/qa.log) · [连续返回](/private/tmp/miaoxun-p6-voice-call-sheet-android.OeCMsX/key-probe-fixed/qa-final.log) · [键盘复验](/private/tmp/miaoxun-p6-voice-call-sheet-android.OeCMsX/keyboard-final/qa.log) · [截图](/private/tmp/miaoxun-p6-voice-call-sheet-android.OeCMsX/visual-final.txt) · [录屏](/private/tmp/miaoxun-p6-voice-call-sheet-android.OeCMsX/motion-final.txt)
+- 通话及工作区定向 Jest 6 套、92 项通过。`./scripts/check-repository.sh` 全部通过，工作树的 RN Jest 为 164 套、2,126 项，比上一组多 6 项，两轮都包含已有的小站列表草稿测试。 [定向 Jest](/private/tmp/miaoxun-p6-call-sheet-check.VeUsUs/jest-verified.log) · [整仓检查](/private/tmp/miaoxun-p6-call-sheet-check.VeUsUs/check-repository-verified.log)
+- 用户确认接受模拟器录屏中的动效差异并授权本地提交。模拟器使用离线通话状态，真机读屏、真实通话及音频路由留到统一 TestFlight 验收。下一组为底栏「我」里的 3D 形象窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-call-sheet-check.VeUsUs/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 建站任务文档预览
 
 - Agent 工作区和妙任务详情共用任务窗口里的 `Sheet`，文档上的图片、视频和日记详情有独立的内层面板。返回与 Escape 先处理详情及其退场，再关闭文档并回到任务。内层关闭后保留文档滚动位置，关闭后回焦触发按钮。
