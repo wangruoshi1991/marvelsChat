@@ -7,7 +7,15 @@ import React, {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  type AppStateStatus,
+  BackHandler,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -30,6 +38,10 @@ type SheetProps = {
   children: React.ReactNode;
   /** Override what stays visible while the sheet is closing. */
   exitContent?: React.ReactNode;
+  /** A private view can allow exit animation only after an explicit close. */
+  animateExit?: () => boolean;
+  /** Drop private content if the app leaves the foreground during its exit. */
+  discardExitOnBackground?: boolean;
   id?: string;
   needsViewController?: boolean;
   transition?: 'slide';
@@ -82,14 +94,15 @@ function createOverlayStore() {
         : [...entries, entry];
       notify();
     },
-    remove(id: string, owner: object) {
+    remove(id: string, owner: object, animate: boolean) {
       const current = belongsTo(id, owner);
       if (!current || current.exiting) return;
-      entries = suspended
-        ? entries.filter(item => item !== current)
-        : entries.map(item =>
-            item === current ? { ...current, exiting: true } : item,
-          );
+      entries =
+        suspended || !animate
+          ? entries.filter(item => item !== current)
+          : entries.map(item =>
+              item === current ? { ...current, exiting: true } : item,
+            );
       notify();
     },
     muteSheets(value: boolean) {
@@ -113,10 +126,11 @@ function createOverlayStore() {
       if (current && !current.exiting && entries.at(-1) === current)
         current.onShow?.();
     },
-    finishExit(id: string, owner: object) {
+    finishExit(id: string, owner: object, restoreFocus = true) {
       const current = belongsTo(id, owner);
       if (!current?.exiting) return;
-      const shouldRestoreFocus = !suspended && entries.at(-1) === current;
+      const shouldRestoreFocus =
+        restoreFocus && !suspended && entries.at(-1) === current;
       entries = entries.filter(item => item !== current);
       notify();
       if (shouldRestoreFocus && current.onDismiss) {
@@ -200,7 +214,8 @@ export function Sheet({ id, ...props }: SheetProps) {
   useLayoutEffect(() => {
     if (origin.current !== store) return;
     store.upsert({ ...latest.current, id: key, owner, exiting: false }, true);
-    return () => store.remove(key, owner);
+    return () =>
+      store.remove(key, owner, latest.current.animateExit?.() ?? true);
   }, [store, key, owner]);
   useLayoutEffect(() => {
     if (origin.current === store)
@@ -230,6 +245,16 @@ function SheetLayer({
       ? { transform: [{ translateY: `${(1 - progress.value) * 100}%` }] }
       : { opacity: progress.value },
   );
+  useLayoutEffect(() => {
+    if (!exiting || !entry.discardExitOnBackground) return;
+    const discard = (state: AppStateStatus) => {
+      if (state === 'background' || state === 'inactive')
+        store.finishExit(id, owner, false);
+    };
+    const subscription = AppState.addEventListener('change', discard);
+    discard(AppState.currentState);
+    return () => subscription.remove();
+  }, [entry.discardExitOnBackground, exiting, id, owner, store]);
   useLayoutEffect(() => {
     if (suspended) {
       progress.value = 1;

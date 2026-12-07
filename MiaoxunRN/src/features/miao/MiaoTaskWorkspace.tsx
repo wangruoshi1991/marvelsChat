@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
@@ -78,6 +85,7 @@ function TaskWorkspaceContent({
   const [error, setError] = useState('');
   const [decisionError, setDecisionError] = useState('');
   const [previewDraftId, setPreviewDraftId] = useState<string | null>(null);
+  const previewButton = useRef<View>(null);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
       AppState.currentState !== 'inactive',
@@ -421,6 +429,7 @@ function TaskWorkspaceContent({
               ) : null}
               <WorkspaceButton
                 testID="miao-task-open-source"
+                buttonRef={previewButton}
                 palette={colors}
                 variant="secondary"
                 label={sourceLabel}
@@ -444,6 +453,17 @@ function TaskWorkspaceContent({
                   palette={colors}
                   language={language}
                   onClose={() => setPreviewDraftId(null)}
+                  onDismiss={() => {
+                    if (
+                      alive.current &&
+                      isForeground.current &&
+                      previewButton.current
+                    )
+                      AccessibilityInfo.sendAccessibilityEvent(
+                        previewButton.current,
+                        'focus',
+                      );
+                  }}
                 />
               ) : null}
             </WorkspacePanel>

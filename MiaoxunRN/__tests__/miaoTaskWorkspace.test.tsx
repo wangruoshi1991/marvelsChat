@@ -7,8 +7,17 @@ import { AITaskDTO } from '../src/models/aiTask';
 import { aiTaskApi, AITaskEventPage } from '../src/services/api/aiTaskApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import { stationAgentApi } from '../src/services/api/stationAgentApi';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = require('react-native');
+  return { SafeAreaProvider: View, SafeAreaView: View };
+});
 jest.mock('../src/services/api/aiTaskApi', () => ({
   aiTaskApi: { get: jest.fn(), events: jest.fn(), decide: jest.fn() },
 }));
@@ -57,7 +66,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 let renderer: TestRenderer.ReactTestRenderer | undefined;
-const view = (
+const taskView = (
   options: Partial<React.ComponentProps<typeof MiaoTaskWorkspace>> = {},
 ) => (
   <MiaoTaskWorkspace
@@ -111,6 +120,12 @@ const view = (
     onOpenSource={jest.fn()}
     {...options}
   />
+);
+const view = (options?: Parameters<typeof taskView>[0]) => (
+  <OverlayProvider>
+    <OverlayContent>{taskView(options)}</OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
 );
 const text = () =>
   renderer!.root

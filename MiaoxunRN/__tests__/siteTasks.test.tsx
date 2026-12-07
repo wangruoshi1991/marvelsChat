@@ -12,6 +12,11 @@ import { palettes } from '../src/shared/theme';
 import { setAIContractSession } from '../src/services/aiContract';
 import { stationAgentApi } from '../src/services/api/stationAgentApi';
 import { SiteDocumentRenderer } from '../src/features/site-document/SiteDocumentRenderer';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -88,6 +93,16 @@ const props = () => ({
   onActionMessage: jest.fn(),
   onActionError: jest.fn(),
 });
+const renderPanel = (
+  options: React.ComponentProps<typeof StationSiteBuilderPanel>,
+) => (
+  <OverlayProvider>
+    <OverlayContent>
+      <StationSiteBuilderPanel {...options} />
+    </OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
+);
 let renderer: TestRenderer.ReactTestRenderer;
 beforeEach(() => {
   jest.useFakeTimers();
@@ -127,7 +142,7 @@ test('starts empty and retains the same key after a lost response, including aft
   const options = props();
   options.onCreateDraft.mockRejectedValueOnce(new Error('response lost'));
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   expect(renderer.root.findByType(TextInput).props.value).toBe('');
   expect(renderer.root.findByType(StationModule).props.actionDisabled).toBe(
@@ -144,7 +159,7 @@ test('starts empty and retains the same key after a lost response, including aft
   );
   act(() => renderer.unmount());
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   expect(renderer.root.findByType(TextInput).props.value).toBe(
     '我的真实主页需求',
@@ -168,7 +183,7 @@ test('another payload gets a new key and rapid duplicate submission sends only o
   const options = props();
   options.onCreateDraft.mockRejectedValue(new Error('offline'));
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   enter('第一个需求');
   await act(async () => {
@@ -215,7 +230,7 @@ test('only a previewed current revision can confirm; historical applied flags do
     ],
   };
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   expect(renderer.root.findByType(AITaskCard).props.canConfirm).toBe(false);
   expect(
@@ -246,7 +261,7 @@ test('saved current page and task preview use the same renderer and exact stored
     siteDraftId: documentView().document.documentId,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   await act(async () =>
     renderer.root
@@ -272,7 +287,7 @@ test('switching account during submission cannot inject the previous account tas
     }),
   );
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   enter('私有主页');
   let pending!: Promise<void>;
@@ -281,11 +296,11 @@ test('switching account during submission cannot inject the previous account tas
   });
   await act(async () =>
     renderer.update(
-      <StationSiteBuilderPanel
-        {...options}
-        token="other-token"
-        profile={{ ...emptyProfile, userId: 'owner-2' }}
-      />,
+      renderPanel({
+        ...options,
+        token: 'other-token',
+        profile: { ...emptyProfile, userId: 'owner-2' },
+      }),
     ),
   );
   await act(async () => {
@@ -300,11 +315,11 @@ test('switching account during submission cannot inject the previous account tas
 test('changing display language keeps an unsent user draft', async () => {
   const options = props();
   await act(async () => {
-    renderer = TestRenderer.create(<StationSiteBuilderPanel {...options} />);
+    renderer = TestRenderer.create(renderPanel(options));
   });
   enter('保留我尚未提交的内容');
   await act(async () =>
-    renderer.update(<StationSiteBuilderPanel {...options} language="en" />),
+    renderer.update(renderPanel({ ...options, language: 'en' })),
   );
   expect(renderer.root.findByType(TextInput).props.value).toBe(
     '保留我尚未提交的内容',

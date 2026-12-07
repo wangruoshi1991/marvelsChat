@@ -32,6 +32,7 @@ export type WorkspaceButtonProps = {
   palette: Palette;
   label: string;
   onPress?: () => void;
+  buttonRef?: React.Ref<View>;
   variant?: 'primary' | 'secondary' | 'ghost';
   disabled?: boolean;
   busy?: boolean;
@@ -49,6 +50,7 @@ export function WorkspaceButton({
   palette,
   label,
   onPress,
+  buttonRef,
   variant = 'primary',
   disabled = false,
   busy = false,
@@ -73,6 +75,7 @@ export function WorkspaceButton({
       : palette.text;
   return (
     <Pressable
+      ref={buttonRef}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}

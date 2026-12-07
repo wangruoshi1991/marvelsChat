@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 建站任务文档预览
+
+- Agent 工作区和妙任务详情共用任务窗口里的 `Sheet`，文档上的图片、视频和日记详情有独立的内层面板。返回与 Escape 先处理详情及其退场，再关闭文档并回到任务。内层关闭后保留文档滚动位置，关闭后回焦触发按钮。
+- 账号、草稿、审核摘要或活跃周期切换时立即移除旧的私有详情及文档。审核仍与当前文档和引用摘要绑定，旧读取和旧播放器回调无法补齐审核或关闭新页面。保留失败重试、原有的素材鉴权和需要用户明确操作的保存入口。
+- iOS 26.5、27.2 各通过 3 项 XCUITest。离线鉴权场景覆盖文档 503 重试、图片和日记返回同一滚动锚点、读至末尾、审核后启用保存、AVKit 播放暂停和全屏往返。旧版和候选的预览标题及安全区坐标相同，25 组截图中 21 组逐像素一致，剩余差异位于独立滑动后的滚动位置和原生播放器控件。沿用 500ms 配置，同段位移的候选进场约 209–223ms，旧版约 194–204ms，候选退场约 96–102ms，旧版约 103–105ms。 [iOS 26.5](/private/tmp/miaoxun-p6-site-document-ios.5EP0fF6j/ios26-site-document-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-site-document-ios.5EP0fF6j/ios27-site-document-candidate-final.xcresult) · [截图](/private/tmp/miaoxun-p6-site-document-ios.5EP0fF6j/final-screenshot-pairs.txt) · [录屏逐帧](/private/tmp/miaoxun-p6-site-document-ios.5EP0fF6j/final-motion-summary.txt)
+- Android Pixel 7 API 36 从真实 `AgentWorkspaceScreen` 和 `MiaoTaskWorkspace` 打开离线文档。通过页面与视频重试、图片和日记归位、ExoPlayer 全屏逐层退回、审核后启用保存和 Escape 重开。9 组截图在状态栏以下有 7 组逐像素一致，另 2 组差异局限于返回和保存图标。Android 等系统减动设置读到后再注册面板，常规进退场为 200ms，旧版与候选的非等间隔录像分别采到约 101–119ms 和 167ms 的页面退场位移段。开启减动后，旧版和候选的文档及素材面板均无中间位移帧。 [工作区验收](/private/tmp/miaoxun-p6-site-document-android.tqbzvY/candidate-fixed/qa.log) · [妙任务验收](/private/tmp/miaoxun-p6-site-document-android.tqbzvY/miao-smoke/qa.log) · [截图](/private/tmp/miaoxun-p6-site-document-android.tqbzvY/visual-fixed.txt) · [录屏逐帧](/private/tmp/miaoxun-p6-site-document-android.tqbzvY/motion-fixed.txt) · [减动](/private/tmp/miaoxun-p6-site-document-android.tqbzvY/motion-fixed-reduced.txt)
+- 当前代码没有 `StationOutcomesPanel` 或 `StationOutfitResult` 的正式入口。原有组件和隔离测试保留；本组从实际可达的建站任务和 Agent 工作区迁移。
+- 定向 Jest 7 套、138 项通过，覆盖内外层返回、同一草稿或素材重开的旧回调、切后台即刻清理退场内容和读取 Android 动效偏好后再滑入。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,120 项，比上一组多 7 项。 [定向 Jest](/private/tmp/miaoxun-p6-site-document-check.fzHlz1/jest-verified.log) · [整仓检查](/private/tmp/miaoxun-p6-site-document-check.fzHlz1/check-repository-verified.log)
+- 用户确认接受模拟器录屏中的动效差异并授权本地提交。真机读屏、实际相册保存、真实账号下的保存流程以及通话中打开文档留到统一 TestFlight 验收。下一组为 `VoiceCallSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p6-site-document-check.fzHlz1/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 任务卡参与 Agent 详情
 
 - 「妙 → 任务卡 → 参与 Agent → 详情」接入根 `Sheet`。保留原遮罩、长文独立滚动、固定底部按钮和对应的 Agent 对话／协作详情入口。关闭后回焦打开面板的行内按钮。离开列表、切换账号或轮次后的旧面板回调无法关闭新面板或打开对话。

@@ -139,7 +139,12 @@ function WorkspaceScreen({
   const [continuationRestoreVersion, setContinuationRestoreVersion] =
     useState(0);
   const [reviewed, setReviewed] = useState('');
-  const [preview, setPreview] = useState<string | null>(null);
+  const [sitePreview, setPreview] = useState<{
+    draftId: string;
+    source: string;
+  } | null>(null);
+  const preview = sitePreview?.draftId ?? null;
+  const sitePreviewActions = useRef(new Map<string, View>());
   const [media, setMedia] = useState<MediaPreview | null>(null);
   const [didDismissFullscreen, setDidDismissFullscreen] = useState(false);
   const [videoShown, setVideoShown] = useState(false);
@@ -572,10 +577,14 @@ function WorkspaceScreen({
           palette={colors}
           variant="secondary"
           label={textFor(language, '打开完整页面预览', 'Preview the full page')}
+          buttonRef={button => {
+            if (button) sitePreviewActions.current.set(key, button);
+            else sitePreviewActions.current.delete(key);
+          }}
           disabled={!foreground || busy}
           onPress={() => {
             setReviewed('');
-            setPreview(artifact.id);
+            setPreview({ draftId: artifact.id, source: key });
           }}
         />
       ) : artifact.kind === 'text_result' ? (
@@ -1542,10 +1551,10 @@ function WorkspaceScreen({
           </>
         ) : null}
       </ScrollView>
-      {preview ? (
+      {sitePreview ? (
         <SiteDocumentPreview
           key={`${token}:${preview}:${reviewKey}`}
-          draftId={preview}
+          draftId={sitePreview.draftId}
           token={token}
           active={foreground}
           palette={colors}
@@ -1569,6 +1578,12 @@ function WorkspaceScreen({
           }}
           onInvalidated={() => setReviewed('')}
           onClose={() => setPreview(null)}
+          onDismiss={() => {
+            if (!alive.current || !foregroundRef.current) return;
+            const button = sitePreviewActions.current.get(sitePreview.source);
+            if (button)
+              AccessibilityInfo.sendAccessibilityEvent(button, 'focus');
+          }}
         />
       ) : null}
       {media?.asset.kind === 'image' && foreground ? (
