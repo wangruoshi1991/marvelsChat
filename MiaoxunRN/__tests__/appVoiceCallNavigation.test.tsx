@@ -2,6 +2,7 @@ import React from 'react';
 import {
   AccessibilityInfo,
   Alert,
+  AppState,
   BackHandler,
   DeviceEventEmitter,
   Modal,
@@ -68,6 +69,7 @@ import {
   type GroupAnnouncementState,
 } from '../src/services/api/groupAnnouncementApi';
 import { messageApi } from '../src/services/api/messageApi';
+import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -243,6 +245,11 @@ const sessionDefaults = {
   chatVoiceCalls: { enabled: true, iceServers: [] },
   chatConversationManagementEnabled: false,
   chatHistoryPaginationEnabled: false,
+  chatHistoryFiltersEnabled: false,
+  chatGroupManagementEnabled: false,
+  chatGroupMessageReceipts: undefined as
+    | groupReceiptsApi.GroupMessageReceiptAvailability
+    | undefined,
   chatGroupAnnouncementReadEnabled: false,
   groupAnnouncementSyncVersion: 0,
   applyGroupAnnouncementState: jest.fn(),
@@ -275,6 +282,7 @@ const mockCallController = {
   dispose: jest.fn(),
 };
 let renderer: TestRenderer.ReactTestRenderer;
+const originalAppState = AppState.currentState;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -284,6 +292,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
+  AppState.currentState = originalAppState;
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -305,6 +314,13 @@ const open = (thread: ChatThread) =>
   act(async () => {
     renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread);
   });
+const openThreadSettings = () =>
+  act(async () =>
+    chat()
+      .findAllByProps({ accessibilityLabel: '聊天设置' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
 const closeChat = () =>
   act(async () => {
     const back = chat()
@@ -848,6 +864,138 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   });
   expect(chat().props.thread.id).toBe(first.id);
   expect(input().props.value).toBe('主页下方的聊天草稿');
+});
+
+test('viewing a profile from native thread settings returns to the original chat when closed', async () => {
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  mockSession.loadPublicProfileByAiId.mockResolvedValueOnce({
+    user: { id: 'peer-1', aiId: first.peerAiId!, displayName: 'First peer' },
+    profile: { ...emptyProfile, userId: 'peer-1', nickname: 'First peer' },
+    relation: { isSelf: false, isFollowing: false, isFriend: false },
+  });
+  await renderApp();
+  await open(first);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('切换主页时保留的草稿'));
+  await openThreadSettings();
+  expect(navigation.getCurrentRoute()?.name).toBe('ThreadSettings');
+  const settings = renderer.root.findByProps({
+    testID: 'stack-screen-ThreadSettings',
+  });
+  expect(settings.findAllByType(Modal)).toHaveLength(0);
+  expect(mockSession.loadPublicProfileByAiId).not.toHaveBeenCalled();
+  const openProfile = settings
+    .findAllByProps({ accessibilityLabel: '查看主页' })
+    .find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => openProfile.props.onPress());
+  expect(mockSession.loadPublicProfileByAiId).toHaveBeenCalledWith(
+    first.peerAiId,
+  );
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+    'Chat',
+    'PublicProfile',
+  ]);
+  const back = renderer.root
+    .findByType(PublicProfilePage)
+    .findAllByProps({ accessibilityLabel: '返回' })
+    .find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => back.props.onPress());
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(input().props.value).toBe('切换主页时保留的草稿');
+});
+
+test('group thread settings retain receipt controls and return from a call and date filter to the same draft', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  AppState.currentState = 'active';
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  mockSession = {
+    ...mockSession,
+    threads: [announcementThread],
+    chatHistoryPaginationEnabled: true,
+    chatHistoryFiltersEnabled: true,
+    chatGroupManagementEnabled: true,
+    chatGroupMessageReceipts: { version: 1 },
+  };
+  const receipt = { shareReadReceipts: false, preferenceRevision: 1 };
+  jest
+    .spyOn(groupReceiptsApi, 'loadGroupReceiptPreference')
+    .mockResolvedValue(receipt);
+  const update = jest
+    .spyOn(groupReceiptsApi, 'updateGroupReceiptPreference')
+    .mockResolvedValue({ shareReadReceipts: true, preferenceRevision: 2 });
+  mockSession.loadConversationHistory.mockResolvedValue({
+    items: [],
+    nextCursor: null,
+    historyRevision: 0,
+  });
+
+  await renderApp();
+  await open(announcementThread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('会话设置后的原群聊草稿'));
+  await openThreadSettings();
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('ThreadSettings');
+  expect(chat().props.receiptActive).toBe(false);
+  const settings = () =>
+    renderer.root.findByProps({
+      testID: 'stack-screen-ThreadSettings',
+    });
+  const sharing = () =>
+    settings()
+      .findAllByProps({ testID: 'chat-group-read-receipts-switch' })
+      .find(node => typeof node.props.onValueChange === 'function')!;
+  expect(sharing().props.value).toBe(false);
+  await act(async () => sharing().props.onValueChange(true));
+  expect(update).toHaveBeenCalledWith(
+    announcementThread.id,
+    true,
+    receipt.preferenceRevision,
+    mockSession.token,
+  );
+  expect(sharing().props.value).toBe(true);
+
+  await press('chat-settings-search');
+  await press('chat-search-filter-date');
+  expect(
+    settings().findAllByProps({ testID: 'chat-search-submit' }),
+  ).toHaveLength(0);
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await press('voice-call-minimize');
+  await act(async () => navigation.goBack());
+  expect(
+    settings().findAllByProps({ testID: 'chat-search-submit' }),
+  ).toHaveLength(0);
+  act(() => jest.advanceTimersByTime(300));
+  expect(settings().findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+
+  const escape = () =>
+    act(async () => {
+      const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+        .mock.lastCall?.[0];
+      expect(owner).toEqual(expect.any(String));
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', owner);
+    });
+  await escape();
+  expect(
+    settings().findAllByProps({ testID: 'chat-search-submit' }).length,
+  ).toBeGreaterThan(0);
+  await act(async () => navigation.goBack());
+  expect(sharing().props.value).toBe(true);
+  await escape();
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(input().props.value).toBe('会话设置后的原群聊草稿');
 });
 
 test('the conversation-list announcement reads directly from the root and only confirms on request', async () => {

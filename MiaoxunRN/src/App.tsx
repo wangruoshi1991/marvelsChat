@@ -11,6 +11,7 @@ import React, {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import {
   AppState,
@@ -44,6 +45,10 @@ import {
   type GroupAnnouncementEntry,
   useRouteElements,
 } from './app/ChatRouteContext';
+import {
+  createThreadSettingsSource,
+  ThreadSettingsRegistration,
+} from './app/threadSettingsSource';
 import {
   GroupJoinStackScreen,
   MessageActionsStackScreen,
@@ -84,6 +89,7 @@ import {
   type MergedForwardEntry,
 } from './features/messages/ChatMergedForward';
 import { ChatPageVisibility } from './features/messages/ChatPageModal';
+import { ThreadSettingsScreen } from './features/messages/ThreadSettingsSheet';
 import { useAndroidEscape } from './shared/overlay/useAndroidEscape';
 import type { ComposerTool } from './features/messages/ChatComposer';
 import type { ComposerToolTarget } from './features/messages/MessagesScreen';
@@ -191,6 +197,7 @@ type RootStackParamList = {
   Butler: undefined;
   MergedForward: MergedForwardEntry & { ownerId: string };
   GroupAnnouncement: GroupAnnouncementEntry;
+  ThreadSettings: { ownerId: string; threadId: string };
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -330,6 +337,33 @@ function GroupAnnouncementNavScreen({
     if (!screen && navigation.isFocused()) navigation.goBack();
   }, [navigation, screen]);
   return screen ? <GroupAnnouncementScreen {...screen} token={token} /> : null;
+}
+function ThreadSettingsNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'ThreadSettings'>) {
+  const { threadSettings, callOverlay } = useRouteElements();
+  const { source, ownerId, reduceMotion, callOwnsBack, allowRemoval } =
+    threadSettings;
+  const openedWithScope = useRef(source.scope).current;
+  const settings = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  const ownsSettings =
+    openedWithScope === source.scope &&
+    ownerId === route.params.ownerId &&
+    settings?.threadId === route.params.threadId &&
+    Boolean(settings.token);
+  useEffect(() => {
+    if (!ownsSettings && navigation.isFocused()) navigation.goBack();
+  }, [navigation, ownsSettings]);
+  return ownsSettings && settings ? (
+    <ThreadSettingsScreen
+      {...settings}
+      reduceMotion={reduceMotion}
+      callOwnsBack={callOwnsBack}
+      allowRemoval={allowRemoval}
+      voiceCallOverlay={callOverlay}
+    />
+  ) : null;
 }
 function SettingsNavScreen() {
   const { settings, callOverlay } = useRouteElements();
@@ -536,12 +570,14 @@ function RootScreen(): React.JSX.Element {
     routeName === 'MergedForward' ? focusedRoute : undefined;
   const groupAnnouncementRoute =
     routeName === 'GroupAnnouncement' ? focusedRoute : undefined;
+  const threadSettingsOpen = routeName === 'ThreadSettings';
   const [presentedChatPageKey, setPresentedChatPageKey] = useState<string>();
   const taskSourceRoute =
     (routeName === 'Task' ||
       isPostComposerOpen ||
       mergedForwardRoute ||
-      groupAnnouncementRoute) &&
+      groupAnnouncementRoute ||
+      threadSettingsOpen) &&
     stackState
       ? stackState.routes[stackState.index - 1]
       : focusedRoute;
@@ -866,6 +902,11 @@ function RootScreen(): React.JSX.Element {
       activeThread
     );
   }, [activeThread, activeThreadOwner, session.threads, session.user?.id]);
+  const threadSettingsScope = `${workspaceOwner}:${openedThread?.id ?? ''}`;
+  const threadSettingsSource = useMemo(
+    () => createThreadSettingsSource(threadSettingsScope),
+    [threadSettingsScope],
+  );
   const openedContribution =
     workspaceContribution?.owner === workspaceOwner &&
     workspaceContribution.threadId === openedThread?.id
@@ -2868,6 +2909,29 @@ function RootScreen(): React.JSX.Element {
     session.token && openedThread ? (
       <ChatScreen
         token={session.token}
+        threadSettingsOpen={threadSettingsOpen}
+        onOpenThreadSettings={() => {
+          if (
+            !session.user ||
+            workspaceChatScopeRef.current !== workspaceChatScope ||
+            callExpanded ||
+            appCallLayerBlocking ||
+            !navigationRef.isReady() ||
+            !chatFocused ||
+            navigationRef.getCurrentRoute()?.key !== focusedRoute?.key
+          )
+            return;
+          navigationRef.navigate('ThreadSettings', {
+            ownerId: session.user.id,
+            threadId: openedThread.id,
+          });
+        }}
+        renderThreadSettings={settings => (
+          <ThreadSettingsRegistration
+            source={threadSettingsSource}
+            settings={settings}
+          />
+        )}
         chatMessageText={session.chatMessageText}
         chatVideoEnabled={session.chatVideoEnabled}
         chatLocationEnabled={session.chatLocationEnabled}
@@ -3182,7 +3246,12 @@ function RootScreen(): React.JSX.Element {
         onOpenPeerProfile={
           openedThread.peerAiId
             ? () => {
-                if (!chatFocused) return;
+                if (
+                  workspaceChatScopeRef.current !== workspaceChatScope ||
+                  !navigationRef.isReady() ||
+                  navigationRef.getCurrentRoute()?.key !== taskSourceRoute?.key
+                )
+                  return;
                 profileFlows
                   .openPublicProfileByAiId(openedThread.peerAiId || '')
                   .catch(() => undefined);
@@ -3584,6 +3653,13 @@ function RootScreen(): React.JSX.Element {
             };
           },
         }}
+        threadSettings={{
+          source: threadSettingsSource,
+          ownerId: session.user?.id,
+          reduceMotion,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          allowRemoval: () => allowChatRemoval.current,
+        }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3658,6 +3734,14 @@ function RootScreen(): React.JSX.Element {
                           route.key,
                           isChatRoute ? chatStatusBarStyle : rootStatusBarStyle,
                         )
+                      }
+                      listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="ThreadSettings"
+                      component={ThreadSettingsNavScreen}
+                      options={({ route }) =>
+                        chatPageOptions(route.key, chatStatusBarStyle)
                       }
                       listeners={chatPageListeners}
                     />
@@ -3851,6 +3935,7 @@ function RootScreen(): React.JSX.Element {
               restoreKeyboardScope={
                 Platform.OS === 'android' ||
                 routeName === 'Task' ||
+                threadSettingsOpen ||
                 routeName === 'StationContent' ||
                 routeName === 'StationOutfit' ||
                 isPostComposerOpen

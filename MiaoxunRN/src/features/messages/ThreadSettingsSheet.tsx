@@ -1,5 +1,11 @@
-import React, { useMemo, useRef } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { textFor } from '../../shared/i18n';
 import {
@@ -9,7 +15,9 @@ import {
 } from '../../shared/settingsUi';
 import { Palette } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Language } from '../session/useMiaoxunSession';
 import { GroupChatMembersSection } from './GroupChatMembersSection';
 import { GroupChatManagementScreen } from './GroupChatManagementScreen';
@@ -20,7 +28,7 @@ import {
   type ChatHistoryShortcutKind,
 } from './ChatHistorySearch';
 import type { MessageDTO } from '../../models/api';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageModal';
 import { ConversationConfirmation } from './ConversationActionsSheet';
 
 type SettingsPage =
@@ -28,40 +36,7 @@ type SettingsPage =
   | { kind: 'search'; attachmentKind?: ChatHistoryShortcutKind }
   | { kind: 'clear'; busy?: boolean; error?: string };
 
-export function ThreadSettingsSheet({
-  visible,
-  threadId,
-  muted,
-  palette,
-  language,
-  onClose,
-  onSetMuted,
-  onClearHistory,
-  onOpenProfile,
-  onOpenMessage,
-  token,
-  groupId,
-  groupManagementEnabled = false,
-  groupJoinApprovalEnabled = false,
-  groupMentionsEnabled = false,
-  groupMemberMuteEnabled = false,
-  groupReadReceipts,
-  groupAnnouncementReadEnabled = false,
-  groupAnnouncementVersion,
-  groupAnnouncementSyncVersion,
-  groupManagementRevision,
-  groupMembershipStatus,
-  currentUserId,
-  onGroupChanged,
-  onGroupAnnouncementChanged,
-  searchFiltersEnabled = false,
-  historyRevision = 0,
-  deletedMessageIds,
-  recalledMessageIds,
-  hasLeftGroup,
-  onGroupLeft,
-  onActionError,
-}: {
+export type ThreadSettingsProps = {
   visible: boolean;
   threadId: string;
   muted: boolean;
@@ -101,12 +76,108 @@ export function ThreadSettingsSheet({
   hasLeftGroup?: boolean;
   onGroupLeft?: (revision?: number) => void | Promise<void>;
   onActionError: (message: string) => void;
+  callOwnsBack?: boolean;
+  reduceMotion?: boolean;
+  onBackActionChange?: (back?: () => void) => void;
+};
+
+export function ThreadSettingsScreen({
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+  ...props
+}: Omit<ThreadSettingsProps, 'visible' | 'onClose'> & {
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
 }) {
+  const navigation = useNavigation();
+  const focused = useIsFocused();
+  const closing = useRef(false);
+  const panelBack = useRef<(() => void) | undefined>(undefined);
+  const registerBack = useCallback((back?: () => void) => {
+    panelBack.current = back;
+  }, []);
+  const close = () => {
+    if (!navigation.isFocused()) return;
+    closing.current = true;
+    try {
+      navigation.goBack();
+    } finally {
+      closing.current = false;
+    }
+  };
+  usePreventRemove(true, ({ data }) => {
+    if (closing.current || allowRemoval() || data.action.type === 'RESET') {
+      navigation.dispatch(data.action);
+    } else if (!callOwnsBack && navigation.isFocused()) {
+      panelBack.current?.();
+    }
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => {
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    else panelBack.current?.();
+  });
+  return (
+    <SafeAreaProvider>
+      <ThreadSettingsSheet
+        {...props}
+        visible
+        onClose={close}
+        callOwnsBack={callOwnsBack}
+        onBackActionChange={registerBack}
+      />
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
+
+export function ThreadSettingsSheet({
+  visible,
+  threadId,
+  muted,
+  palette,
+  language,
+  onClose,
+  onSetMuted,
+  onClearHistory,
+  onOpenProfile,
+  onOpenMessage,
+  token,
+  groupId,
+  groupManagementEnabled = false,
+  groupJoinApprovalEnabled = false,
+  groupMentionsEnabled = false,
+  groupMemberMuteEnabled = false,
+  groupReadReceipts,
+  groupAnnouncementReadEnabled = false,
+  groupAnnouncementVersion,
+  groupAnnouncementSyncVersion,
+  groupManagementRevision,
+  groupMembershipStatus,
+  currentUserId,
+  onGroupChanged,
+  onGroupAnnouncementChanged,
+  searchFiltersEnabled = false,
+  historyRevision = 0,
+  deletedMessageIds,
+  recalledMessageIds,
+  hasLeftGroup,
+  onGroupLeft,
+  onActionError,
+  callOwnsBack = false,
+  reduceMotion: reduceMotionOverride,
+  onBackActionChange,
+}: ThreadSettingsProps) {
+  const systemReduceMotion = useReduceMotion();
+  const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const scope = useMemo(
     () => ({ visible, token, threadId }),
     [visible, token, threadId],
   );
   const isCurrentSheet = useCurrentScope(scope);
+  const closed = useRef<object | undefined>(undefined);
+  const isOpen = () => visible && isCurrentSheet() && closed.current !== scope;
   const latestWrite = useRef(0);
   const [navigation, setNavigation] = React.useState<{
     scope: object;
@@ -114,8 +185,8 @@ export function ThreadSettingsSheet({
   }>();
   const clearWrite = useRef<{ scope: object } | undefined>(undefined);
   const groupBack = useRef<(() => void) | undefined>(undefined);
-  const rememberGroupBack = React.useCallback((close?: () => void) => {
-    groupBack.current = close;
+  const rememberGroupBack = React.useCallback((closeGroup?: () => void) => {
+    groupBack.current = closeGroup;
   }, []);
   const groupReadOnly =
     hasLeftGroup ||
@@ -148,17 +219,17 @@ export function ThreadSettingsSheet({
     [scope, historyRevision, searchFiltersEnabled, groupId],
   );
   const navigate = (page?: SettingsPage) => {
-    if (!visible || !isCurrentSheet()) return;
+    if (!isOpen() || callOwnsBack) return;
     groupBack.current = undefined;
     picker.current = undefined;
     setNavigation(page ? { scope, page } : undefined);
   };
 
   const updateMuted = (nextMuted: boolean) => {
-    if (!visible || !isCurrentSheet()) return;
+    if (!isOpen() || callOwnsBack) return;
     const write = ++latestWrite.current;
     onSetMuted(nextMuted).catch(error => {
-      if (!isCurrentSheet() || write !== latestWrite.current) return;
+      if (!isOpen() || write !== latestWrite.current) return;
       onActionError(
         error instanceof Error
           ? error.message
@@ -167,14 +238,14 @@ export function ThreadSettingsSheet({
     });
   };
 
-  const openProfile = () => {
-    closeSheet();
-    onOpenProfile?.();
-  };
-  const closeSheet = () => {
-    if (!visible || !isCurrentSheet()) return;
-    navigate();
+  const closeSheet = (afterWrite = false) => {
+    if (!isOpen() || (!afterWrite && callOwnsBack)) return false;
+    closed.current = scope;
     onClose();
+    return true;
+  };
+  const openProfile = () => {
+    if (closeSheet()) onOpenProfile?.();
   };
   const cancelClear = () => {
     if (clearWrite.current?.scope !== scope) navigate();
@@ -183,7 +254,8 @@ export function ThreadSettingsSheet({
     if (
       !clear ||
       !onClearHistory ||
-      !isCurrentSheet() ||
+      !isOpen() ||
+      callOwnsBack ||
       clearWrite.current?.scope === scope
     )
       return;
@@ -192,9 +264,9 @@ export function ThreadSettingsSheet({
     setNavigation({ scope, page: { kind: 'clear', busy: true } });
     try {
       await onClearHistory();
-      if (isCurrentSheet()) closeSheet();
+      closeSheet(true);
     } catch (error) {
-      if (isCurrentSheet()) {
+      if (isOpen()) {
         setNavigation({
           scope,
           page: {
@@ -214,7 +286,8 @@ export function ThreadSettingsSheet({
       if (clearWrite.current === write) clearWrite.current = undefined;
     }
   };
-  const handleModalBack = () => {
+  const handleBack = () => {
+    if (!isOpen() || callOwnsBack) return;
     if (clear) {
       cancelClear();
     } else if (groupOpen) {
@@ -228,14 +301,19 @@ export function ThreadSettingsSheet({
       navigate();
     }
   };
+  useLayoutEffect(() => {
+    onBackActionChange?.(visible ? handleBack : undefined);
+    return () => onBackActionChange?.();
+  });
+  if (!visible) return null;
 
   return (
-    <ChatPageModal
+    <ChatPageSurface
       backgroundColor={palette.background}
-      onBack={handleModalBack}
-      backGestureEnabled={!clear?.busy}
+      onBack={handleBack}
+      backGestureEnabled={!clear?.busy && !callOwnsBack}
+      reduceMotion={reduceMotion}
       testID="chat-thread-settings-page"
-      visible={visible}
     >
       {groupOpen && groupId && token && currentUserId && onGroupLeft ? (
         <GroupChatManagementScreen
@@ -280,8 +358,7 @@ export function ThreadSettingsSheet({
           language={language}
           onClose={() => navigate()}
           onOpenMessage={message => {
-            closeSheet();
-            onOpenMessage(message);
+            if (closeSheet()) onOpenMessage(message);
           }}
         />
       ) : clear ? (
@@ -310,7 +387,7 @@ export function ThreadSettingsSheet({
             title={textFor(language, '聊天设置', 'Chat settings')}
             language={language}
             palette={palette}
-            onBack={closeSheet}
+            onBack={() => closeSheet()}
           />
           <ScrollView
             contentContainerStyle={s.content}
@@ -503,7 +580,7 @@ export function ThreadSettingsSheet({
           </ScrollView>
         </View>
       )}
-    </ChatPageModal>
+    </ChatPageSurface>
   );
 }
 

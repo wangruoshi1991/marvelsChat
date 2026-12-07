@@ -143,7 +143,7 @@ import { ChatPhotoAlbum } from './ChatPhotoAlbum';
 import type { ChatPhotoExport } from '../../services/chatPhotoLibrary';
 import type { ChatMessageAttachmentAction } from './ChatMessageAttachments';
 import { resolveMessagePalette } from './messagePalette';
-import { ThreadSettingsSheet } from './ThreadSettingsSheet';
+import type { ThreadSettingsProps } from './ThreadSettingsSheet';
 import { isThreadOnline } from './messageUtils';
 import {
   messageMenuGeometry,
@@ -332,6 +332,10 @@ export function ChatScreen({
   onGroupChanged,
   onActionError,
   onOpenPeerProfile,
+  threadSettingsOpen: isThreadSettingsOpen = false,
+  onOpenThreadSettings,
+  onCloseThreadSettings = () => {},
+  renderThreadSettings,
   initialDraft,
   initialGroupMentions,
   initialContextRefs,
@@ -438,6 +442,10 @@ export function ChatScreen({
   onGroupChanged?: (details?: GroupChatDetailsDTO) => void | Promise<void>;
   onActionError: (message: string) => void;
   onOpenPeerProfile?: () => void;
+  threadSettingsOpen?: boolean;
+  onOpenThreadSettings?: () => void;
+  onCloseThreadSettings?: () => void;
+  renderThreadSettings?: (props: ThreadSettingsProps) => React.ReactNode;
   initialDraft?: string;
   initialGroupMentions?: GroupMentionInput[];
   initialContextRefs?: AIContextReference[];
@@ -1400,7 +1408,6 @@ export function ChatScreen({
         onOpenAgentAccess();
       }
     : undefined;
-  const [isThreadSettingsOpen, setIsThreadSettingsOpen] = useState(false);
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   useEffect(() => {
     if (mutedUntil) {
@@ -1719,7 +1726,7 @@ export function ChatScreen({
     token,
     currentUserId,
     availability: chatGroupMessageReceipts,
-    active: receiptActive,
+    active: receiptActive || isThreadSettingsOpen,
     timelineActive: readLiveChat,
     viewportScope: groupViewportScope,
     activeMembership: groupMembership === 'active',
@@ -3866,7 +3873,10 @@ export function ChatScreen({
                     : undefined
                 }
                 onOpenSettings={
-                  !selection && !openUnreadMention && canConfigureThread
+                  !selection &&
+                  !openUnreadMention &&
+                  canConfigureThread &&
+                  onOpenThreadSettings
                     ? () => {
                         stopTyping();
                         Keyboard.dismiss();
@@ -3875,7 +3885,7 @@ export function ChatScreen({
                           ['preparing', 'recording'].includes(chatVoice.status)
                         )
                           chatVoice.finish(true);
-                        setIsThreadSettingsOpen(true);
+                        onOpenThreadSettings();
                       }
                     : undefined
                 }
@@ -5112,54 +5122,52 @@ export function ChatScreen({
             />
           </ChatFullScreenSheet>
         ) : null}
-        <ThreadSettingsSheet
-          visible={isThreadSettingsOpen}
-          threadId={thread.id}
-          muted={Boolean(thread.pendingMuted ?? thread.muted)}
-          palette={messagePalette}
-          language={language}
-          onClose={() => setIsThreadSettingsOpen(false)}
-          onSetMuted={onSetMuted}
-          onClearHistory={onClearHistory}
-          token={token}
-          groupId={thread.kind === 'group' ? thread.groupId : undefined}
-          currentUserId={currentUserId}
-          groupManagementEnabled={chatGroupManagementEnabled}
-          groupJoinApprovalEnabled={groupJoinApprovalEnabled}
-          groupMentionsEnabled={groupMentionsEnabled}
-          groupMemberMuteEnabled={groupMemberMuteEnabled}
-          groupReadReceipts={
-            groupReceipts.supported
-              ? {
-                  value: groupReceipts.preference?.shareReadReceipts,
-                  saving: groupReceipts.preferenceSaving,
-                  loading: groupReceipts.preferenceLoading,
-                  error: groupReceipts.preferenceError,
-                  onChange: groupReceipts.setSharing,
-                  onRetry: groupReceipts.retryPreference,
-                }
-              : undefined
-          }
-          groupAnnouncementReadEnabled={groupAnnouncementReadEnabled}
-          groupAnnouncementVersion={thread.groupAnnouncementVersion}
-          groupAnnouncementSyncVersion={groupAnnouncementSyncVersion}
-          onGroupAnnouncementChanged={onGroupAnnouncementChanged}
-          groupManagementRevision={thread.groupManagementRevision}
-          groupMembershipStatus={groupMembership}
-          searchFiltersEnabled={chatHistoryFiltersEnabled}
-          historyRevision={historyRevision}
-          deletedMessageIds={getDeletedMessageIds?.(thread.id)}
-          recalledMessageIds={recalledHistoryMessageIds}
-          hasLeftGroup={hasLeftGroup}
-          onGroupLeft={revision => {
+        {renderThreadSettings?.({
+          visible: isThreadSettingsOpen,
+          threadId: thread.id,
+          muted: Boolean(thread.pendingMuted ?? thread.muted),
+          palette: messagePalette,
+          language,
+          onClose: onCloseThreadSettings,
+          onSetMuted,
+          onClearHistory,
+          token,
+          groupId: thread.kind === 'group' ? thread.groupId : undefined,
+          currentUserId,
+          groupManagementEnabled: chatGroupManagementEnabled,
+          groupJoinApprovalEnabled,
+          groupMentionsEnabled,
+          groupMemberMuteEnabled,
+          groupReadReceipts: groupReceipts.supported
+            ? {
+                value: groupReceipts.preference?.shareReadReceipts,
+                saving: groupReceipts.preferenceSaving,
+                loading: groupReceipts.preferenceLoading,
+                error: groupReceipts.preferenceError,
+                onChange: groupReceipts.setSharing,
+                onRetry: groupReceipts.retryPreference,
+              }
+            : undefined,
+          groupAnnouncementReadEnabled,
+          groupAnnouncementVersion: thread.groupAnnouncementVersion,
+          groupAnnouncementSyncVersion,
+          onGroupAnnouncementChanged,
+          groupManagementRevision: thread.groupManagementRevision,
+          groupMembershipStatus: groupMembership,
+          searchFiltersEnabled: chatHistoryFiltersEnabled,
+          historyRevision,
+          deletedMessageIds: getDeletedMessageIds?.(thread.id),
+          recalledMessageIds: recalledHistoryMessageIds,
+          hasLeftGroup,
+          onGroupLeft: revision => {
             if (revision === undefined) setLocallyLeftGroupScope(chatScope);
             return onGroupLeft?.(revision);
-          }}
-          onGroupChanged={onGroupChanged}
-          onOpenProfile={thread.peerAiId ? onOpenPeerProfile : undefined}
-          onOpenMessage={canSearchHistory ? openHistoryMessage : undefined}
-          onActionError={onActionError}
-        />
+          },
+          onGroupChanged,
+          onOpenProfile: thread.peerAiId ? onOpenPeerProfile : undefined,
+          onOpenMessage: canSearchHistory ? openHistoryMessage : undefined,
+          onActionError,
+        })}
         {groupPin.intent ? (
           <ChatGroupPinSheet
             palette={messagePalette}

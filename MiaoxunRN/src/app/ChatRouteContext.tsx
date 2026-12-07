@@ -13,6 +13,7 @@ import type { StationContentScreenProps } from '../features/station/StationConte
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
 import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
 import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGroupAnnouncementSheet';
+import type { createThreadSettingsSource } from './threadSettingsSource';
 
 export type GroupAnnouncementEntry = {
   ownerId: string;
@@ -41,6 +42,13 @@ type RouteElementsContextValue = {
       source: string | undefined,
       scope: string,
     ) => Omit<GroupAnnouncementScreenProps, 'token'> | null;
+  };
+  threadSettings: {
+    source: ReturnType<typeof createThreadSettingsSource>;
+    ownerId?: string;
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
   };
   settings: React.ReactNode;
   deleteAccount: React.ReactNode;

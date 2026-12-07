@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import { ChatPageSurface } from '../src/features/messages/ChatPageModal';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import { groupChatApi } from '../src/services/api/groupChatApi';
 import { messageApi } from '../src/services/api/messageApi';
@@ -48,6 +49,7 @@ describe('group chat thread settings', () => {
 
   test('system back closes the search filter, then the search and settings', async () => {
     const onClose = jest.fn();
+    let requestBack: (() => void) | undefined;
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
       tree = TestRenderer.create(
@@ -57,19 +59,23 @@ describe('group chat thread settings', () => {
           hasLeftGroup
           searchFiltersEnabled
           onClose={onClose}
+          onBackActionChange={action => {
+            requestBack = action;
+          }}
           onOpenMessage={jest.fn()}
         />,
       );
     });
-    const modal = tree.root.findByType(Modal);
-    expect(modal.props.presentationStyle).toBe('fullScreen');
-    expect(modal.props.animationType).not.toBe('slide');
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
     const openSearch = () =>
       tree.root
         .findAllByProps({ accessibilityLabel: '查找聊天记录' })
         .find(node => typeof node.props.onPress === 'function')!
         .props.onPress();
-    const back = () => tree.root.findByType(Modal).props.onRequestClose();
+    const back = () => {
+      expect(requestBack).toBeDefined();
+      requestBack!();
+    };
     await act(async () => openSearch());
     expect(
       tree.root.findAllByProps({ testID: 'chat-search-submit' }).length,
@@ -161,7 +167,7 @@ describe('group chat thread settings', () => {
       { attachmentKind: 'image' },
       undefined,
     );
-    await act(async () => tree.root.findByType(Modal).props.onRequestClose());
+    await act(async () => tree.root.findByType(ChatPageSurface).props.onBack());
     await act(async () =>
       press(tree, 'chat-settings-shared-files').props.onPress(),
     );
@@ -216,7 +222,7 @@ describe('group chat thread settings', () => {
       press(tree, 'chat-settings-clear-history').props.onPress();
     const confirm = () =>
       press(tree, 'conversation-confirm-submit').props.onPress;
-    const back = () => tree.root.findByType(Modal).props.onRequestClose();
+    const back = () => tree.root.findByType(ChatPageSurface).props.onBack();
     await act(async () => open());
     await act(async () =>
       press(tree, 'conversation-confirm-cancel').props.onPress(),

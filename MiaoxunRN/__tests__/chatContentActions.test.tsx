@@ -7,7 +7,6 @@ import {
   DeviceEventEmitter,
   FlatList,
   Keyboard,
-  Modal,
   NativeModules,
   Platform,
   Share,
@@ -42,6 +41,7 @@ import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import { chatLayoutStyles } from '../src/features/messages/chatLayoutStyles';
 import { WorkspaceContextCard } from '../src/features/messages/WorkspaceContextCard';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { ChatPageSurface } from '../src/features/messages/ChatPageModal';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import { WorkspaceContributionCard } from '../src/features/messages/WorkspaceContributionCard';
 import { ChatMessage, ChatThread } from '../src/features/session/sessionTypes';
@@ -56,6 +56,7 @@ import { palettes, productColors } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import { MessageInlineAction } from '../src/shared/ui';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import { ChatScreenWithSettings } from '../__fixtures__/chatScreenWithSettings';
 import { useWorkspaceContributions } from '../src/features/messages/useWorkspaceContributions';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
 import { useReduceMotion } from '../src/shared/useReduceMotion';
@@ -814,7 +815,9 @@ describe('Chat content actions', () => {
       onActionError: jest.fn(),
     };
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<ChatScreen {...props} />);
+      renderer = ReactTestRenderer.create(
+        <ChatScreenWithSettings {...props} />,
+      );
     });
 
     const history = renderer.root.findByType(FlatList);
@@ -854,7 +857,9 @@ describe('Chat content actions', () => {
       onActionError: jest.fn(),
     };
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<ChatScreen {...props} />);
+      renderer = ReactTestRenderer.create(
+        <ChatScreenWithSettings {...props} />,
+      );
     });
     const settings = renderer.root.findByType(ThreadSettingsSheet);
     expect(settings.props.hasLeftGroup).toBe(false);
@@ -881,7 +886,7 @@ describe('Chat content actions', () => {
     }));
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <ChatScreen
+        <ChatScreenWithSettings
           token="owner"
           thread={{ ...thread, peerUserId: 'friend' }}
           palette={palettes.light}
@@ -916,8 +921,8 @@ describe('Chat content actions', () => {
       ReactTestRenderer.act(async () =>
         renderer.root
           .findByType(ThreadSettingsSheet)
-          .findByType(Modal)
-          .props.onRequestClose(),
+          .findByType(ChatPageSurface)
+          .props.onBack(),
       );
     await ReactTestRenderer.act(async () => {
       list.props.onScroll({

@@ -19,6 +19,7 @@ import { useChatAttachments } from '../src/features/messages/useChatAttachments'
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
+import { ChatScreenWithSettings } from '../__fixtures__/chatScreenWithSettings';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { getCurrentLocation } from '../src/services/location';
 import { chatLocationApi } from '../src/services/api/chatLocationApi';
@@ -320,7 +321,7 @@ describe('ordinary chat picker ownership', () => {
     let renderer!: ReactTestRenderer;
     try {
       await act(async () => {
-        renderer = create(<ChatScreen {...props} />);
+        renderer = create(<ChatScreenWithSettings {...props} />);
       });
       act(() =>
         renderer.root.findByType(ChatComposer).props.onComposerTool('文件'),

@@ -52,7 +52,6 @@ import { groupJoinQRCodePayload } from '../src/services/groupJoinQRCode';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
-import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import * as chatVoiceAudio from '../src/services/chatVoiceAudio';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
@@ -839,9 +838,12 @@ test('opening a conversation from the thread list acknowledges the displayed rea
     .findAllByProps({ accessibilityLabel: '聊天设置' })
     .find(node => typeof node.props.onPress === 'function')!;
   await act(async () => settings.props.onPress());
+  const navigation = appNavigation(renderer);
+  expect(navigation.getCurrentRoute()?.name).toBe('ThreadSettings');
   await act(async () => observeVisible(3));
   expect(mockSession.markThreadRead).not.toHaveBeenCalled();
-  await act(async () => chat.findByType(ThreadSettingsSheet).props.onClose());
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.name).toBe('Chat');
   expect(mockSession.markThreadRead).toHaveBeenCalledWith(
     thread.id,
     3,
@@ -970,14 +972,14 @@ test('a finished recording survives settings and only discards when explicitly l
         .findAllByProps({ accessibilityLabel: label })
         .find(node => typeof node.props.onPress === 'function')!
         .props.onPress();
+    const navigation = appNavigation(renderer);
     await act(async () => press('聊天设置'));
-    await act(async () =>
-      chat().findByType(ThreadSettingsSheet).props.onClose(),
-    );
+    expect(navigation.getCurrentRoute()?.name).toBe('ThreadSettings');
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();
 
-    const navigation = appNavigation(renderer);
     await act(async () => navigation.goBack());
     expect(navigation.getCurrentRoute()?.name).toBe('Chat');
     expect(confirm).toHaveBeenCalledWith(

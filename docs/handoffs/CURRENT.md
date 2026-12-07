@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 会话设置窗口
+
+- 单聊、群聊的「聊天设置」改为 `ThreadSettings` 原生页面。同一聊天继续持有草稿、历史定位、群回执偏好和成员状态。点击搜索结果回到原聊天定位，查看公开主页后也回原聊天。已退出或移除的群聊仍可按原权限搜索既有记录。
+- 返回依次退出日期或发送者筛选、历史搜索、群资料内页和设置。清空历史确认中拦截返回及重复提交，失败留在确认页重试。通话覆盖设置，收起后恢复当前子页。页面所属账号或会话变化时丢弃旧设置窗口。
+- iOS 26.5 和 27.2 各通过 8 项 XCUITest。覆盖群资料和公告、群回执开关、两类筛选、原消息跳转、主页与草稿、清空失败重试、左缘、减动及来电。42 对截图中 36 对逐像素一致，其余差异为夹具成员行、通话浮条及淡出采样。默认入场近单帧，退场标题同段约 180–187ms，旧版约 183–188ms。 [iOS 26.5](/private/tmp/miaoxun-p6-thread-settings-ios.Hf5QuW/ios26-thread-settings-candidate-verified.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-thread-settings-ios.Hf5QuW/ios27-thread-settings-candidate-verified.xcresult) · [对照报告](/private/tmp/miaoxun-p6-thread-settings-ios.Hf5QuW/verification-summary.txt)
+- Pixel 7 API 36 通过单聊搜索重试及定位、群成员筛选和公告逐级返回、清空确认忙态、来电及连续 Back/Escape。旧窗口两次复现清空请求中快速按键退出设置，候选保持确认页并可重试。33 对截图中 27 对逐像素一致。两张搜索截图中的系统手势导航条由旧 Dialog 的黑底变为 Activity 的浅底，两版键盘均收起，其余差异为底部像素取整和加载指示。APK 淡入淡出仍使用 Android 200ms 资源。开启减动后候选两轮均未采到中间帧，旧版采到一轮完整直切。 [Android 验证](/private/tmp/miaoxun-p6-thread-settings-android.wn4Tut/evidence-summary.txt) · [旧版忙态](/private/tmp/miaoxun-p6-thread-settings-android.wn4Tut/baseline-pending-repeat/qa.log) · [动效](/private/tmp/miaoxun-p6-thread-settings-android.wn4Tut/motion-summary.log)
+- 会话设置与相关聊天定向 Jest 5 套、252 项通过。新增 App 回归验证打开公开主页再返回时保留原草稿，以及群回执偏好能保存、通话退场只返回一层。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,153 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-thread-settings-jest.LvRe9W/settings-final.log) · [整仓检查](/private/tmp/miaoxun-p6-thread-settings-check.Cre7hf/check-repository.log)
+- 模拟器使用真实页面组件、合成群与聊天记录、回环 API 及离线通话。真实账号、群成员变更、真机读屏与实际通话留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组为聊天文本文件预览。 [提交前整仓检查](/private/tmp/miaoxun-p6-thread-settings-commit.Vye4Dx/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 群公告窗口
 
 - 「讯」会话列表的公告提示与群聊公告横幅共用原生 `GroupAnnouncement` 页面。列表入口只打开公告，保留普通消息未读。群聊返回原聊天及草稿。群聊资料里的公告继续使用相同内容组件，发布仍在原管理流程。
