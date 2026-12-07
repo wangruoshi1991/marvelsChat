@@ -7,3 +7,8 @@ export type StationContentListKind = 'diary' | 'album';
 export type StationManageTarget =
   | { kind: 'diary'; id: string }
   | { kind: 'album'; id: string };
+
+export type StationContentEntry =
+  | { type: 'list'; kind: StationContentListKind }
+  | { type: 'create'; kind: StationContentListKind }
+  | { type: 'detail'; target: StationManageTarget };

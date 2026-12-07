@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   AccessibilityInfo,
+  Alert,
   BackHandler,
   DeviceEventEmitter,
   Modal,
@@ -23,6 +24,10 @@ import { SearchScreen } from '../src/features/search/SearchScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
 import { StationPostComposerContent } from '../src/features/station/StationPostComposerContent';
 import { Avatar3DCreateScreen } from '../src/features/station/Avatar3DCreateScreen';
+import { StationAvatarSpace } from '../src/features/station/StationAvatarSpace';
+import { StationContentEditorHeader } from '../src/features/station/StationContentEditorUi';
+import { StationContentManageSheet } from '../src/features/station/StationContentManageSheet';
+import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
 import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
@@ -36,8 +41,12 @@ import type { ChatThread } from '../src/features/session/sessionTypes';
 import { VoiceCallSheet } from '../src/features/voiceCalls/VoiceCallSheet';
 import { createVoiceCallController } from '../src/features/voiceCalls/voiceCallController';
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
-import type { Avatar3DBootstrapDTO, PublicProfileDTO } from '../src/models/api';
-import { apiClient } from '../src/services/apiClient';
+import type {
+  Avatar3DBootstrapDTO,
+  PublicProfileDTO,
+  StationDiaryEntryDTO,
+} from '../src/models/api';
+import { apiClient, MiaoxunApiError } from '../src/services/apiClient';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -121,6 +130,16 @@ const connected: VoiceCallDisplay = {
   muted: true,
   connectedAt: 1_700_000_000_000,
 };
+const diary: StationDiaryEntryDTO = {
+  id: 'diary-1',
+  userId: 'account-1',
+  title: '今天的日记',
+  body: '今天记录了小站的变化。',
+  mood: '',
+  visibility: 'private',
+  source: 'manual',
+  createdAt: '2026-12-07T01:00:00.000Z',
+};
 const sessionDefaults = {
   token: 'unit-test-token',
   user: { id: 'account-1' },
@@ -146,6 +165,9 @@ const sessionDefaults = {
   refreshStationContent: jest.fn(async () => emptyStationContent),
   refreshBootstrap: jest.fn(async () => undefined),
   loadPublicProfileByAiId: jest.fn<Promise<PublicProfileDTO>, [string]>(),
+  createStationDiary: jest.fn(async () => diary),
+  updateStationDiary: jest.fn(async () => diary),
+  deleteStationDiary: jest.fn(async () => undefined),
 };
 let mockSession = sessionDefaults;
 let mockUseRealStation = false;
@@ -261,10 +283,12 @@ function readyAvatarStation() {
   return discardDraft;
 }
 
-const openAvatarEditor = async () => {
-  await act(async () =>
+const selectStation = () =>
+  act(async () =>
     renderer.root.findByType(BottomBar).props.onSelectTab('station'),
   );
+const openAvatarEditor = async () => {
+  await selectStation();
   await press('avatar3d-create-empty');
 };
 
@@ -274,6 +298,29 @@ const avatarHeaderBack = () =>
   avatarEditor()
     .findAllByProps({ accessibilityLabel: '返回' })
     .find(node => typeof node.props.onPress === 'function')!;
+
+function readyDiaryStation() {
+  mockUseRealStation = true;
+  mockSession.stationContent = {
+    ...emptyStationContent,
+    diaryEntries: [diary],
+  };
+  jest
+    .spyOn(apiClient, 'avatar3dBootstrap')
+    .mockRejectedValue(
+      new MiaoxunApiError('Unavailable in this fixture', { status: 404 }),
+    );
+}
+
+const openDiaryComposer = () =>
+  act(async () =>
+    renderer.root.findByType(StationAvatarSpace).props.onOpenDiary(),
+  );
+const diaryComposer = () => renderer.root.findByType(StationCreateSheet);
+const diaryBody = () => diaryComposer().findByType(TextInput);
+const diaryHeader = () => renderer.root.findByType(StationContentEditorHeader);
+const diaryAction = () => act(async () => diaryHeader().props.onAction());
+const diaryBack = () => act(async () => diaryHeader().props.onBack());
 
 function expectToast(host: TestRenderer.ReactTestInstance, message: string) {
   const toast = host.findByProps({ testID: 'app-toast' });
@@ -748,6 +795,224 @@ test('switching accounts removes the old 3D editor and its call controls', async
   expect(sheet().props.display).toBeNull();
   expect(discardDraft).not.toHaveBeenCalled();
   expect(mockCallController.dispose).toHaveBeenCalledTimes(1);
+});
+
+test('Android diary creation preserves confirmation, Back, and pending save behavior', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  readyDiaryStation();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const create = mockSession.createStationDiary;
+  await renderApp();
+  await selectStation();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  await openDiaryComposer();
+  expect(navigation.getCurrentRoute()?.name).toBe('StationContent');
+  expect(diaryComposer().props.fullScreen).toBe(true);
+  expect(
+    renderer.root
+      .findAllByType(Modal)
+      .some(modal => modal.findAllByType(StationCreateSheet).length > 0),
+  ).toBe(false);
+  await act(async () => diaryBody().props.onChangeText('旧草稿'));
+  await diaryBack();
+  expect(alert.mock.lastCall?.[0]).toBe('放弃此次编辑？');
+  const discard = alert.mock.lastCall?.[2]?.find(
+    button => button.text === '放弃',
+  );
+  expect(discard?.onPress).toEqual(expect.any(Function));
+  expect(diaryBody().props.value).toBe('旧草稿');
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(alert).toHaveBeenCalledTimes(1);
+
+  await openDiaryComposer();
+  const reopened = navigation.getCurrentRoute();
+  await act(async () => discard?.onPress?.());
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(diaryBody().props.value).toBe('');
+
+  const body = '新日记正文。';
+  await act(async () => diaryBody().props.onChangeText(body));
+  let failSave!: (error: Error) => void;
+  create.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        failSave = reject;
+      }),
+  );
+  const save = diaryHeader().props.onAction;
+  await act(async () => {
+    save();
+    save();
+  });
+  expect(diaryHeader().props.actionDisabled).toBe(true);
+  expect(create).toHaveBeenCalledWith({
+    title: expect.any(String),
+    body,
+    mood: '',
+    visibility: 'private',
+  });
+  await act(async () => navigation.goBack());
+  const escapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+  ).mock.lastCall?.[0];
+  expect(escapeOwner).toEqual(expect.any(String));
+  await act(async () =>
+    DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(create).toHaveBeenCalledTimes(1);
+
+  await act(async () => failSave(new Error('保存未完成')));
+  expect(diaryBody().props.value).toBe(body);
+  expect(diaryHeader().props.actionDisabled).toBe(false);
+  await diaryAction();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe('station');
+});
+
+test('a diary opened from the timeline preserves detail navigation and deletion ownership', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  readyDiaryStation();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderApp();
+  await selectStation();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  const timeline = renderer.root
+    .findAllByProps({ testID: 'station-posts-retained' })
+    .at(-1);
+  const diaryCard = `station-diary-${diary.id}`;
+  const editor = () => renderer.root.findByType(StationContentManageSheet);
+  const openDeleteConfirmation = async () => {
+    await act(async () => {
+      const button = editor()
+        .findAllByProps({ accessibilityLabel: '删除日记' })
+        .find(node => typeof node.props.onPress === 'function');
+      expect(button).toBeDefined();
+      button!.props.onPress();
+    });
+    expect(alert.mock.lastCall?.[0]).toBe('删除日记');
+    const confirm = alert.mock.lastCall?.[2]?.find(
+      button => button.text === '删除',
+    )?.onPress;
+    expect(confirm).toEqual(expect.any(Function));
+    return confirm!;
+  };
+
+  await press(diaryCard);
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('StationContent');
+  expect(editor().props.mode).toBe('detail');
+  await diaryAction();
+  expect(editor().props.mode).toBe('edit');
+  const body = '更新后的日记正文。';
+  await act(async () =>
+    editor()
+      .findAllByType(TextInput)
+      .find(node => node.props.multiline)!
+      .props.onChangeText(body),
+  );
+  await diaryAction();
+  expect(mockSession.updateStationDiary).toHaveBeenCalledWith(diary.id, {
+    title: diary.title,
+    body,
+    visibility: 'private',
+  });
+  expect(editor().props.mode).toBe('edit');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+
+  await act(async () => navigation.goBack());
+  expect(editor().props.mode).toBe('detail');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await diaryBack();
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: 'station-posts-retained' }).at(-1),
+  ).toBe(timeline);
+
+  await press(diaryCard);
+  const reopened = navigation.getCurrentRoute();
+  await diaryAction();
+  const staleConfirm = await openDeleteConfirmation();
+  await act(async () => navigation.goBack());
+  expect(editor().props.mode).toBe('detail');
+  await act(async () => staleConfirm());
+  expect(mockSession.deleteStationDiary).not.toHaveBeenCalled();
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+
+  await diaryAction();
+  const confirm = await openDeleteConfirmation();
+  let finishDelete!: () => void;
+  mockSession.deleteStationDiary.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishDelete = () => resolve(undefined);
+      }),
+  );
+  await act(async () => confirm());
+  expect(mockSession.deleteStationDiary).toHaveBeenCalledTimes(1);
+  expect(mockSession.deleteStationDiary).toHaveBeenCalledWith(diary.id);
+  await act(async () => navigation.goBack());
+  expect(editor().props.mode).toBe('detail');
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  await act(async () => finishDelete());
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: 'station-posts-retained' }).at(-1),
+  ).toBe(timeline);
+});
+
+test('the diary draft survives a call and an old save cannot affect the next account', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  readyDiaryStation();
+  let finishSave!: (entry: StationDiaryEntryDTO) => void;
+  mockSession.createStationDiary.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishSave = resolve;
+      }),
+  );
+  await renderApp();
+  await selectStation();
+  await openDiaryComposer();
+  const navigation = appNavigation(renderer);
+  const route = navigation.getCurrentRoute();
+  await act(async () => diaryBody().props.onChangeText('第一账号的日记草稿'));
+
+  await publish(connected);
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  await press('voice-call-bar');
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(diaryBody().props.value).toBe('第一账号的日记草稿');
+
+  await diaryAction();
+  mockSession = {
+    ...mockSession,
+    token: 'second-diary-account-token',
+    user: { id: 'second-diary-account' },
+    stationContent: emptyStationContent,
+  };
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+    'Root',
+  ]);
+  await selectStation();
+  await openDiaryComposer();
+  const newRoute = navigation.getCurrentRoute();
+  await act(async () => diaryBody().props.onChangeText('第二账号的新草稿'));
+  await act(async () => finishSave(diary));
+  expect(navigation.getCurrentRoute()?.key).toBe(newRoute?.key);
+  expect(diaryBody().props.value).toBe('第二账号的新草稿');
+  expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
 });
 
 test('on Android Task, repeated Escape and Back during call exit keep the task route', async () => {

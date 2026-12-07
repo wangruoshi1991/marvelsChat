@@ -83,12 +83,13 @@ export function VoiceCallLayer({
       if (blocking === wasBlocking.current) return;
       wasBlocking.current = blocking;
       if (blocking) {
+        // iOS can still be opening the keyboard for a focused input when the call is restored.
         if (
-          Platform.OS !== 'android' ||
           !restoreKeyboardScope ||
-          !Keyboard.isVisible()
-        )
+          (Platform.OS === 'android' && !Keyboard.isVisible())
+        ) {
           return;
+        }
         const input = TextInput.State.currentlyFocusedInput();
         if (input) {
           previousInput.current = { input, scope: restoreKeyboardScope };

@@ -27,7 +27,10 @@ import {
   usePreventRemove,
   type NavigationState,
 } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import {
+  createNativeStackNavigator,
+  type NativeStackScreenProps,
+} from '@react-navigation/native-stack';
 import {
   RouteElementsProvider,
   useRouteElements,
@@ -83,9 +86,13 @@ import {
   type StationAvatar3dRequest,
 } from './features/station/StationScreen';
 import { Avatar3DCreateScreen } from './features/station/Avatar3DCreateScreen';
+import { StationContentScreen } from './features/station/StationContentScreen';
 import { resolveStationColors } from './features/station/stationTheme';
 import type { ComicPublishDraft } from './models/chatContentPreview';
-import { StationTab } from './features/station/stationTypes';
+import {
+  StationTab,
+  type StationContentEntry,
+} from './features/station/stationTypes';
 import { AvatarConfigDTO } from './models/api';
 import { appErrorText, textFor } from './shared/i18n';
 import {
@@ -172,6 +179,7 @@ type RootStackParamList = {
   StationLocation: undefined;
   StationProfileEdit: undefined;
   StationAvatar3d: undefined;
+  StationContent: { entry: StationContentEntry; ownerId: string };
   QRCode: undefined;
   CreateGroup: undefined;
   Search: undefined;
@@ -282,6 +290,15 @@ function StationProfileEditNavScreen() {
 function StationAvatar3dNavScreen() {
   const { stationAvatar3d } = useRouteElements();
   return <>{stationAvatar3d}</>;
+}
+function StationContentNavScreen({
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'StationContent'>) {
+  const { stationContent } = useRouteElements();
+  return stationContent.session.token &&
+    stationContent.session.user?.id === route.params.ownerId ? (
+    <StationContentScreen {...stationContent} entry={route.params.entry} />
+  ) : null;
 }
 function QRCodeNavScreen() {
   const { qrCode, callOverlay } = useRouteElements();
@@ -658,7 +675,9 @@ function RootScreen(): React.JSX.Element {
   // leave the 「我的 Agent」 panel showing the first bootstrap forever.
   const stationVisible =
     selectedTab === 'station' &&
-    (rootFocused || routeName === 'StationAvatar3d') &&
+    (rootFocused ||
+      routeName === 'StationAvatar3d' ||
+      routeName === 'StationContent') &&
     !isPostComposerOpen &&
     !requestComposerOpen &&
     !selectedMiaoTask &&
@@ -2496,6 +2515,11 @@ function RootScreen(): React.JSX.Element {
                             !miaoTask &&
                             !agentWorkspace
                           }
+                          pollAvatar3d={
+                            routeName === 'StationContent'
+                              ? stationVisible
+                              : undefined
+                          }
                           palette={palette}
                           language={session.language}
                           session={session}
@@ -2509,6 +2533,18 @@ function RootScreen(): React.JSX.Element {
                             navigationRef.navigate('StationProfileEdit')
                           }
                           onOpenAvatar3d={openStationAvatar3d}
+                          onOpenStationContent={entry => {
+                            if (
+                              session.user &&
+                              workspaceOwnerRef.current === workspaceOwner &&
+                              navigationRef.getCurrentRoute()?.name === 'Root'
+                            ) {
+                              navigationRef.navigate('StationContent', {
+                                entry,
+                                ownerId: session.user.id,
+                              });
+                            }
+                          }}
                           onCopyAIID={copyAIID}
                           onOpenQRCode={profileFlows.openQRCode}
                           onOpenAgentThread={openAgentThread}
@@ -3330,6 +3366,23 @@ function RootScreen(): React.JSX.Element {
         stationLocation={stationLocationElement}
         stationProfileEdit={stationProfileEditElement}
         stationAvatar3d={stationAvatar3dElement}
+        stationContent={{
+          session,
+          palette,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          voiceCallOverlay: screenCallOverlay,
+          onSaved: () => setSelectedStationTab('posts'),
+          onActionMessage: showToast,
+          onActionError: error =>
+            showToast(
+              appErrorText(
+                session.language,
+                error,
+                '操作失败',
+                'Action failed',
+              ),
+            ),
+        }}
         qrCode={qrCodeElement}
         createGroup={createGroupElement}
         search={searchElement}
@@ -3450,6 +3503,20 @@ function RootScreen(): React.JSX.Element {
                       }}
                     />
                     <Stack.Screen
+                      name="StationContent"
+                      component={StationContentNavScreen}
+                      options={{
+                        presentation:
+                          Platform.OS === 'android'
+                            ? 'transparentModal'
+                            : 'fullScreenModal',
+                        animation:
+                          Platform.OS === 'android' ? fadeAnimation : 'fade',
+                        gestureEnabled: false,
+                        statusBarStyle: 'light',
+                      }}
+                    />
+                    <Stack.Screen
                       name="CreateGroup"
                       component={CreateGroupNavScreen}
                       options={{ presentation: 'fullScreenModal' }}
@@ -3535,7 +3602,10 @@ function RootScreen(): React.JSX.Element {
               scope={`${workspaceOwner}:${callInAppWindow}`}
               onBlockingChange={setAppCallLayerBlocking}
               restoreKeyboardScope={
-                callInAppWindow ? assistRouteKey : undefined
+                callInAppWindow &&
+                (Platform.OS === 'android' || routeName === 'StationContent')
+                  ? assistRouteKey
+                  : undefined
               }
             >
               {callInAppWindow ? callPresentation : null}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, Modal, ScrollView, View, StyleSheet } from 'react-native';
+import { Dimensions, ScrollView, View, StyleSheet } from 'react-native';
 import {
   GestureStateManager,
   PointerType,
@@ -175,7 +175,7 @@ const session = {
   listMiaoPointLedger: asyncAction,
 } as unknown as ReturnType<typeof useMiaoxunSession>;
 
-function stationScreen(tab: StationTab, active = true) {
+function stationScreen(tab: StationTab, active = true, openContent = action) {
   return (
     <AIAssist.AIAssistProvider onAskButler={action} routeKey="station">
       <StationScreen
@@ -186,6 +186,7 @@ function stationScreen(tab: StationTab, active = true) {
         onCopyAIID={action}
         onOpenAgentThread={action}
         onOpenAvatar3d={action}
+        onOpenStationContent={openContent}
         onOpenLocation={action}
         onOpenQRCode={action}
         onSelectStationTab={action}
@@ -745,19 +746,13 @@ describe('Station tab lifecycle', () => {
   });
 
   it('opens the 3D agent conversation without creating a content page', async () => {
+    const openContent = jest.fn();
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(stationScreen('posts'));
+      renderer = ReactTestRenderer.create(
+        stationScreen('posts', true, openContent),
+      );
     });
-
-    const contentModal = () =>
-      renderer!.root
-        .findAllByType(Modal)
-        .find(
-          modal =>
-            modal.props.animationType === 'fade' &&
-            modal.props.presentationStyle === 'fullScreen',
-        );
-    expect(contentModal()?.props.visible).toBe(false);
+    expect(openContent).not.toHaveBeenCalled();
 
     measurePanel();
     const drag = headerDrag();
@@ -775,7 +770,7 @@ describe('Station tab lifecycle', () => {
         .props.onPress();
     });
 
-    expect(contentModal()?.props.visible).toBe(false);
+    expect(openContent).not.toHaveBeenCalled();
     expect(action).toHaveBeenCalledWith('model-3d');
   });
 });

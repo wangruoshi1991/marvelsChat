@@ -8,6 +8,7 @@
  */
 import React, { createContext, useContext } from 'react';
 import type { Palette } from '../shared/theme';
+import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 
 type RouteElementsContextValue = {
   /** The fully-wired tab shell (previous RootScreen JSX). */
@@ -19,6 +20,7 @@ type RouteElementsContextValue = {
   stationLocation: React.ReactNode;
   stationProfileEdit: React.ReactNode;
   stationAvatar3d: React.ReactNode;
+  stationContent: Omit<StationContentScreenProps, 'entry'>;
   qrCode: React.ReactNode;
   createGroup: React.ReactNode;
   search: React.ReactNode;

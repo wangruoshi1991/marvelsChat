@@ -24,10 +24,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { MoreHorizontal } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  pickStationPhotoFromLibrary,
-  takeStationPhoto,
-} from '../../services/stationMediaPicker';
 import { displayText, textFor } from '../../shared/i18n';
 import type { Avatar3DBootstrapDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
@@ -37,8 +33,6 @@ import { useAIAssist } from '../assist/AIAssistProvider';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { MiaoPointsScreen } from './MiaoPointsScreen';
-import { StationContentManageSheet } from './StationContentManageSheet';
-import { StationContentListScreen } from './StationContentListScreen';
 import { StationCreateSheet } from './StationCreateSheet';
 import type { StationCreatePayload } from './StationCreateSheet';
 import {
@@ -54,12 +48,7 @@ import {
   stationDisplayRegionLabel,
 } from './stationProfileIdentity';
 import { resolveStationColors } from './stationTheme';
-import type {
-  StationContentListKind,
-  StationCreateKind,
-  StationManageTarget,
-  StationTab,
-} from './stationTypes';
+import type { StationContentEntry, StationTab } from './stationTypes';
 import { useAvatar3d } from './useAvatar3d';
 
 type HeaderPoint = { x: number; y: number };
@@ -72,6 +61,7 @@ export type StationAvatar3dRequest = {
 
 export function StationScreen({
   active = true,
+  pollAvatar3d = active,
   palette,
   language,
   session,
@@ -81,6 +71,7 @@ export function StationScreen({
   onOpenLocation,
   onOpenProfileEdit,
   onOpenAvatar3d,
+  onOpenStationContent,
   onCopyAIID,
   onOpenQRCode,
   onOpenAgentThread,
@@ -88,6 +79,7 @@ export function StationScreen({
   onActionError,
 }: {
   active?: boolean;
+  pollAvatar3d?: boolean;
   palette: Palette;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
@@ -97,6 +89,7 @@ export function StationScreen({
   onOpenLocation: () => void;
   onOpenProfileEdit?: () => void;
   onOpenAvatar3d: (request: StationAvatar3dRequest) => void;
+  onOpenStationContent: (entry: StationContentEntry) => void;
   onCopyAIID: () => void;
   onOpenQRCode: () => void;
   onOpenAgentThread: (agentId: string) => void;
@@ -106,36 +99,13 @@ export function StationScreen({
   const { isActive: isAssistActive } = useAIAssist();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [isPointsOpen, setIsPointsOpen] = useState(false);
-  const [createKind, setCreateKind] = useState<StationCreateKind | null>(null);
-  const [contentListKind, setContentListKind] =
-    useState<StationContentListKind | null>(null);
-  const [contentListDetail, setContentListDetail] = useState<
-    | {
-        type: 'create';
-        kind: StationCreateKind;
-        returnTo: 'home' | 'list';
-      }
-    | {
-        type: 'detail';
-        target: StationManageTarget;
-        returnTo: 'home' | 'list';
-      }
-    | {
-        type: 'edit';
-        target: StationManageTarget;
-        returnTo: 'home' | 'list';
-        backTo: 'detail' | 'list';
-      }
-    | null
-  >(null);
-  const [isCreatingStationContent, setIsCreatingStationContent] =
-    useState(false);
-  const pendingStationCreation = useRef(false);
-  const [createProgressText, setCreateProgressText] = useState('');
+  const [outfitOpen, setOutfitOpen] = useState(false);
+  const [isSavingOutfit, setIsSavingOutfit] = useState(false);
+  const pendingOutfit = useRef(false);
   const [selectedAvatar3dModelId, setSelectedAvatar3dModelId] = useState<
     string | null
   >(null);
-  const avatar3d = useAvatar3d(session.token, active);
+  const avatar3d = useAvatar3d(session.token, pollAvatar3d);
   const refreshAvatar3d = avatar3d.refresh;
 
   const handleAvatar3dChanged = useCallback(() => {
@@ -169,129 +139,25 @@ export function StationScreen({
     onOpenAvatar3d,
   ]);
 
-  const createStationContent = async (payload: StationCreatePayload) => {
-    if (pendingStationCreation.current) {
-      return;
-    }
-    pendingStationCreation.current = true;
-    setIsCreatingStationContent(true);
+  const createOutfit = async (payload: StationCreatePayload) => {
+    if (payload.kind !== 'outfit' || pendingOutfit.current) return;
+    pendingOutfit.current = true;
+    setIsSavingOutfit(true);
     try {
-      if (payload.kind === 'diary') {
-        await session.createStationDiary({
-          title: payload.title,
-          body: payload.body,
-          mood: payload.mood,
-          visibility: payload.visibility,
-        });
-        onActionMessage(textFor(language, '日记已保存', 'Diary saved'));
-      } else if (payload.kind === 'album') {
-        const album = await session.createStationAlbum({
-          idempotencyKey: payload.idempotencyKey,
-          title: payload.title,
-          description: payload.description,
-          visibility: payload.visibility,
-        });
-        try {
-          for (let index = 0; index < payload.media.length; index += 1) {
-            const media = payload.media[index];
-            setCreateProgressText(`${index + 1}/${payload.media.length}`);
-            await session.createStationMediaAsset({
-              albumId: album.id,
-              kind: 'image',
-              originalFilename: media.originalFilename,
-              mimeType: media.mimeType,
-              byteSize: media.byteSize,
-              width: media.width,
-              height: media.height,
-              localMedia: media,
-            });
-          }
-        } catch (error) {
-          setContentListDetail({
-            type: 'detail',
-            target: { kind: 'album', id: album.id },
-            returnTo: contentListDetail?.returnTo ?? 'list',
-          });
-          onActionMessage(
-            textFor(
-              language,
-              '相册已保存，部分照片未完成上传。请在相册中检查后继续添加。',
-              'Album saved. Some photos were not uploaded. Review the album before adding more.',
-            ),
-          );
-          onActionError(error);
-          return false;
-        }
-        onActionMessage(textFor(language, '相册已创建', 'Album created'));
-      } else {
-        await session.createStationOutfit({
-          title: payload.title,
-          note: payload.note,
-          visibility: payload.visibility,
-        });
-        onActionMessage(textFor(language, '穿搭已保存', 'Outfit saved'));
-      }
-      onSelectStationTab('posts');
-      setCreateKind(null);
-      return true;
-    } catch (error) {
-      onActionError(error);
-      return false;
-    } finally {
-      pendingStationCreation.current = false;
-      setIsCreatingStationContent(false);
-      setCreateProgressText('');
-    }
-  };
-
-  const registerAlbumPhoto = async (
-    albumId: string,
-    source: 'camera' | 'library',
-  ) => {
-    try {
-      const media =
-        source === 'camera'
-          ? await takeStationPhoto()
-          : await pickStationPhotoFromLibrary();
-      if (!media) {
-        return;
-      }
-      await session.createStationMediaAsset({
-        albumId,
-        kind: 'image',
-        originalFilename: media.originalFilename,
-        mimeType: media.mimeType,
-        byteSize: media.byteSize,
-        width: media.width,
-        height: media.height,
-        localMedia: media,
+      await session.createStationOutfit({
+        title: payload.title,
+        note: payload.note,
+        visibility: payload.visibility,
       });
-      onActionMessage(textFor(language, '照片已上传', 'Photo uploaded'));
+      onActionMessage(textFor(language, '穿搭已保存', 'Outfit saved'));
+      onSelectStationTab('posts');
+      setOutfitOpen(false);
     } catch (error) {
       onActionError(error);
+    } finally {
+      pendingOutfit.current = false;
+      setIsSavingOutfit(false);
     }
-  };
-
-  const openAlbumMediaPicker = (albumId: string) => {
-    Alert.alert(
-      textFor(language, '添加照片', 'Add Photo'),
-      textFor(language, '选择照片来源', 'Choose a source'),
-      [
-        {
-          text: textFor(language, '拍照', 'Camera'),
-          onPress: () => {
-            registerAlbumPhoto(albumId, 'camera').catch(onActionError);
-          },
-        },
-        {
-          text: textFor(language, '从相册选择', 'Photo Library'),
-          onPress: () => {
-            registerAlbumPhoto(albumId, 'library').catch(onActionError);
-          },
-        },
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-      ],
-    );
   };
 
   /**
@@ -311,57 +177,6 @@ export function StationScreen({
       },
       { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
     ]);
-  };
-
-  const openStationCreate = (kind: StationCreateKind) => {
-    if (kind === 'outfit') {
-      setCreateKind(kind);
-      return;
-    }
-    setContentListKind(kind);
-    setContentListDetail({ type: 'create', kind, returnTo: 'home' });
-  };
-
-  const openDiaryDetail = (entryId: string) => {
-    setContentListKind('diary');
-    setContentListDetail({
-      type: 'detail',
-      target: { kind: 'diary', id: entryId },
-      returnTo: 'home',
-    });
-  };
-
-  const closeContentDetail = () => {
-    if (pendingStationCreation.current) return;
-    if (!contentListDetail) {
-      setContentListKind(null);
-      return;
-    }
-    if (contentListDetail.type === 'edit') {
-      setContentListDetail(
-        contentListDetail.backTo === 'detail'
-          ? {
-              type: 'detail',
-              target: contentListDetail.target,
-              returnTo: contentListDetail.returnTo,
-            }
-          : null,
-      );
-      return;
-    }
-    if (contentListDetail.returnTo === 'home') {
-      setContentListDetail(null);
-      setContentListKind(null);
-      return;
-    }
-    setContentListDetail(null);
-  };
-
-  const closeDeletedContent = () => {
-    if (contentListDetail?.returnTo === 'home') {
-      setContentListKind(null);
-    }
-    setContentListDetail(null);
   };
 
   // Keep profile geometry continuous while the panel scrolls. The header is a
@@ -544,8 +359,7 @@ export function StationScreen({
 
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
-  const isPanelActive =
-    active && !isPointsOpen && contentListKind === null && createKind === null;
+  const isPanelActive = active && !isPointsOpen && !outfitOpen;
 
   // Presence stays in the session model; its station entry awaits a final design location.
 
@@ -615,8 +429,10 @@ export function StationScreen({
                   selectedModelId={selectedAvatar3dModelId}
                   onOpenGenerator={openAvatar3d}
                   onOpenCoreAgent={() => onOpenAgentThread('model-3d')}
-                  onOpenOotd={() => openStationCreate('outfit')}
-                  onOpenDiary={() => openStationCreate('diary')}
+                  onOpenOotd={() => setOutfitOpen(true)}
+                  onOpenDiary={() =>
+                    onOpenStationContent({ type: 'create', kind: 'diary' })
+                  }
                   onOpenAgents={() => onSelectStationTab('agents')}
                   onOpenCallable={() => onSelectStationTab('agents')}
                 />
@@ -705,7 +521,12 @@ export function StationScreen({
             catalogRevision={session.catalogRevision}
             onOpenAgentThread={onOpenAgentThread}
             onSetAgentEnabled={session.setAgentEnabled}
-            onOpenDiaryDetail={openDiaryDetail}
+            onOpenDiaryDetail={id =>
+              onOpenStationContent({
+                type: 'detail',
+                target: { kind: 'diary', id },
+              })
+            }
             onDeletePost={session.deleteStationPost}
             onSetStationPostInteraction={session.setStationPostInteraction}
             onActionMessage={onActionMessage}
@@ -739,126 +560,22 @@ export function StationScreen({
         </SafeAreaProvider>
       </Modal>
       <Modal
-        animationType="fade"
-        presentationStyle="fullScreen"
-        visible={contentListKind !== null}
-        onRequestClose={closeContentDetail}
-      >
-        <SafeAreaProvider>
-          <SafeAreaView
-            edges={['top', 'bottom']}
-            style={[
-              styles.safeArea,
-              { backgroundColor: stationColors.surface },
-            ]}
-          >
-            {contentListDetail?.type === 'create' ? (
-              <StationCreateSheet
-                kind={contentListDetail.kind}
-                fullScreen
-                palette={palette}
-                language={language}
-                isSaving={isCreatingStationContent}
-                progressText={createProgressText}
-                onBack={closeContentDetail}
-                onActionError={onActionError}
-                onSubmit={async payload => {
-                  if (await createStationContent(payload)) {
-                    closeContentDetail();
-                  }
-                }}
-              />
-            ) : contentListDetail?.type === 'edit' ? (
-              <StationContentManageSheet
-                target={contentListDetail.target}
-                palette={palette}
-                language={language}
-                token={session.token}
-                stationContent={session.stationContent}
-                session={session}
-                onAddAlbumMedia={openAlbumMediaPicker}
-                mode="edit"
-                onBack={closeContentDetail}
-                onDeleted={closeDeletedContent}
-                onActionMessage={onActionMessage}
-                onActionError={onActionError}
-              />
-            ) : contentListDetail?.type === 'detail' ? (
-              <StationContentManageSheet
-                target={contentListDetail.target}
-                palette={palette}
-                language={language}
-                token={session.token}
-                stationContent={session.stationContent}
-                session={session}
-                onAddAlbumMedia={openAlbumMediaPicker}
-                mode="detail"
-                onEdit={() =>
-                  setContentListDetail({
-                    ...contentListDetail,
-                    type: 'edit',
-                    backTo: 'detail',
-                  })
-                }
-                onBack={closeContentDetail}
-                onDeleted={closeDeletedContent}
-                onActionMessage={onActionMessage}
-                onActionError={onActionError}
-              />
-            ) : contentListKind ? (
-              <StationContentListScreen
-                kind={contentListKind}
-                albums={session.stationContent.albums}
-                diaryEntries={session.stationContent.diaryEntries}
-                language={language}
-                mediaAssets={session.stationContent.mediaAssets}
-                onBack={() => setContentListKind(null)}
-                onCreate={() => {
-                  setContentListDetail({
-                    type: 'create',
-                    kind: contentListKind === 'diary' ? 'diary' : 'album',
-                    returnTo: 'list',
-                  });
-                }}
-                onOpen={target => {
-                  setContentListDetail({
-                    type: 'detail',
-                    target,
-                    returnTo: 'list',
-                  });
-                }}
-                onEdit={target => {
-                  setContentListDetail({
-                    type: 'edit',
-                    target,
-                    returnTo: 'list',
-                    backTo: 'list',
-                  });
-                }}
-                palette={palette}
-                token={session.token}
-              />
-            ) : null}
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </Modal>
-      <Modal
         animationType="slide"
         presentationStyle="pageSheet"
-        visible={createKind !== null}
-        onRequestClose={() => setCreateKind(null)}
+        visible={outfitOpen}
+        onRequestClose={() => setOutfitOpen(false)}
       >
         <SafeAreaView
           style={[styles.safeArea, { backgroundColor: palette.background }]}
         >
-          {createKind ? (
+          {outfitOpen ? (
             <StationCreateSheet
-              kind={createKind}
+              kind="outfit"
               palette={palette}
               language={language}
-              isSaving={isCreatingStationContent}
-              onBack={() => setCreateKind(null)}
-              onSubmit={createStationContent}
+              isSaving={isSavingOutfit}
+              onBack={() => setOutfitOpen(false)}
+              onSubmit={createOutfit}
             />
           ) : null}
         </SafeAreaView>

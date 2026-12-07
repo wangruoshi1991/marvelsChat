@@ -317,10 +317,15 @@ test('the Android overlay routes hardware Back and keyboard Escape to the call',
   expect(props.onDismiss).not.toHaveBeenCalled();
 });
 
-test.each([true, false])(
-  'Android restores the keyboard after the call exit only for the same scope: %s',
-  async sameScope => {
-    jest.replaceProperty(Platform, 'OS', 'android');
+test.each([
+  ['android', true],
+  ['android', false],
+  ['ios', true],
+  ['ios', false],
+] as const)(
+  '%s restores the keyboard after call exit only for the same scope: %s',
+  async (platform, sameScope) => {
+    jest.replaceProperty(Platform, 'OS', platform);
     AppState.currentState = 'active';
     jest.useFakeTimers();
     reducesMotion.mockReturnValue(false);
@@ -331,7 +336,7 @@ test.each([true, false])(
     const focusedInput = jest
       .spyOn(TextInput.State, 'currentlyFocusedInput')
       .mockReturnValue(field);
-    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(true);
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(platform === 'android');
     const dismissed = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
       focusedInput.mockReturnValue(null as unknown as typeof field);
     });

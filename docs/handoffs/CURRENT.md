@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 日记新建和详情窗口
+
+- 「我」里的漫画日记新建、动态日记详情和编辑由 `StationContent` 原生栈承载，详情和编辑仍复用同一管理组件。保留顶栏放弃确认、保存失败重试、编辑回详情及删除后回动态。新建保存期间仍拦截返回和重复提交，换号或离开旧页面后忽略旧回执。动态位置和已加载的 3D 舞台保持在下层，日记打开时仍轮询原有 3D 任务状态。
+- 通话面板覆盖日记，收起后返回原表单和草稿。Android 旧版舞台菜单不显示第 4 项「漫画日记」，离线验证显式调用原回调进入真实新建组件。动态详情和编辑从原正式入口打开。新窗口在键盘开启时先收键盘、保留当前编辑草稿，旧版一次 Back 会同时退出编辑。
+- iOS 26.5、27.2 各通过 3 项 XCUITest，覆盖真实舞台菜单新建、键盘与放弃确认、离线保存、编辑回详情再进入时的草稿，以及系统减动。34 对截图的内容区有 33 对逐像素一致，一对差异为闪烁的输入光标。减动开启时两版沿用 UIKit 淡出，同段均约 168ms。旧版关闭先清空正文，候选正文随窗口淡出。 [iOS 26.5](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/ios26-diary-window-candidate-checked.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/ios27-diary-window-candidate-checked.xcresult) · [截图](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/diary-static-pairs.txt) · [逐帧](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/diary-motion-summary.txt)
+- iOS 日记编辑时，通话展开按当前输入焦点收起键盘。通话最小化或结束后恢复同一日记的原输入框。两版 iOS 额外各通过 1 项 XCUITest，实际输入草稿、接听、静音、三轮收起和恢复、挂断并继续输入。27.2 的旧候选从浮条重开时仍可见键盘遮住挂断，复验确认已修复。 [iOS 26.5 通话](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/ios26-diary-window-candidate-call-final.xcresult) · [iOS 27.2 通话](/private/tmp/miaoxun-p6-diary-ios.s60RcgTD/ios27-diary-window-candidate-call-final.xcresult)
+- Android Pixel 7 API 36 验证创建与编辑草稿、Back/Escape 逐层返回、动态滚动位置和通话浮条。详情标题及正文坐标与旧版一致，部分边缘有 1px 取整差。进退场仍用 200ms 系统资源，录屏中的可见淡入段较长、淡出段较短。系统减动时改用无动画选项，两次进场均只采到单帧合成，退场直返动态。 [旧版新建](/private/tmp/miaoxun-p6-diary-android.rmAMS3rH/baseline-create/qa.log) · [候选功能](/private/tmp/miaoxun-p6-diary-android.rmAMS3rH/candidate/qa.log) · [截图](/private/tmp/miaoxun-p6-diary-android.rmAMS3rH/visual-frozen.txt) · [默认动效](/private/tmp/miaoxun-p6-diary-android.rmAMS3rH/fade-default-fixed.txt) · [系统减动](/private/tmp/miaoxun-p6-diary-android.rmAMS3rH/fade-reduced-fixed.txt)
+- 定向 Jest 验证失效的删除确认不会发请求，已确认的删除在编辑返回同一详情后仍按原路径关闭。通话回归验证换号后旧保存回执失效，并覆盖两端仅恢复当前页面的输入焦点。整仓自检通过，RN Jest 164 套、2,135 项，比上一组多 5 项，两轮均包含已有的列表草稿测试。 [App 导航 Jest](/private/tmp/miaoxun-p6-diary-delete-jest.r6SVj3/navigation-jest.log) · [日记与通话 Jest](/private/tmp/miaoxun-p6-diary-check.d7x27c/jest-navigation-final.log) · [整仓检查](/private/tmp/miaoxun-p6-diary-check.d7x27c/check-repository-verified.log)
+- 用户确认接受 Android 返回与模拟器录屏中的动效差异并授权本地提交。模拟器使用合成日记、进程内保存和离线通话。真实账号的保存与删除、真机读屏、键盘手感和实际通话留到统一 TestFlight 验收。下一项是「今日穿搭」窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-diary-check.d7x27c/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 3D 形象窗口
 
 - 底栏「我」的创建和编辑入口共用 `StationAvatar3d` 原生栈页面。返回后回到原舞台，刷新 3D 数据，选中的模型仍由舞台持有。顶栏返回继续清理未提交照片，Android 系统返回和 Escape 关闭页面并刷新。账号切换与重新打开会使旧页面回调失效。

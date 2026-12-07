@@ -4,6 +4,7 @@ import { Alert } from 'react-native';
 import { StationContentDTO, StationVisibility } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { Palette } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import {
   StationContentDetailView,
@@ -42,6 +43,9 @@ export function StationContentManageSheet({
   onActionMessage,
   onActionError,
 }: StationContentManageSheetProps) {
+  const isCurrent = useCurrentScope(
+    `${token}:${target.kind}:${target.id}:${mode}`,
+  );
   const diary = useMemo(
     () =>
       target.kind === 'diary'
@@ -95,7 +99,7 @@ export function StationContentManageSheet({
       : title.trim().length > 0;
 
   const save = async () => {
-    if (!canSave || isSaving || missing) {
+    if (!isCurrent() || !canSave || isSaving || missing) {
       return;
     }
     setIsSaving(true);
@@ -165,6 +169,7 @@ export function StationContentManageSheet({
           text: textFor(language, '删除', 'Delete'),
           style: 'destructive',
           onPress: () => {
+            if (!isCurrent()) return;
             setIsDeleting(true);
             const work =
               target.kind === 'diary'
@@ -204,6 +209,7 @@ export function StationContentManageSheet({
           text: textFor(language, '删除', 'Delete'),
           style: 'destructive',
           onPress: () => {
+            if (!isCurrent()) return;
             setDeletingAssetId(assetId);
             session
               .deleteStationMediaAsset(assetId)
