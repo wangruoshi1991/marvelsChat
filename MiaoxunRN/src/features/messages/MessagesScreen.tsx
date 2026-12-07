@@ -124,6 +124,10 @@ import {
 } from './ChatComposer';
 import { groupMentionsForSend, rebaseGroupMentions } from './groupMentions';
 import { ChatMessageItem } from './ChatMessageItem';
+import {
+  mergedForwardItemCount,
+  type MergedForwardEntry,
+} from './ChatMergedForward';
 import { ChatConversationImageViewer } from './ChatConversationImageViewer';
 import { ChatMessageMenu } from './ChatMessageMenu';
 import { ChatGroupPinBanner, ChatGroupPinSheet } from './ChatGroupMessagePin';
@@ -314,6 +318,9 @@ export function ChatScreen({
   onBack,
   routeFocused = true,
   renderBackGuard,
+  mergedForwardEntry,
+  onOpenMergedForward,
+  onInvalidateMergedForward,
   onSend,
   onDeleteMessage,
   onBatchDeleteMessages,
@@ -398,6 +405,9 @@ export function ChatScreen({
   onBack: () => void;
   routeFocused?: boolean;
   renderBackGuard?: (onBack: () => void) => React.ReactNode;
+  mergedForwardEntry?: MergedForwardEntry;
+  onOpenMergedForward?: (entry: MergedForwardEntry) => void;
+  onInvalidateMergedForward?: () => void;
   onSend: (
     content: string,
     retryMessageId?: string,
@@ -1115,6 +1125,28 @@ export function ChatScreen({
   );
   const isPinTargetUnavailable = (id: string) =>
     isReplyDeleted(id, historyRevision) || isReplyRecalled(id);
+  useEffect(() => {
+    if (!mergedForwardEntry) return;
+    const { threadId, messageId, count } = mergedForwardEntry;
+    const message = history.visibleMessages.find(item => item.id === messageId);
+    if (
+      threadId !== thread.id ||
+      !message ||
+      mergedForwardItemCount(message) !== count ||
+      isReplyDeleted(messageId, message.historyRevision ?? historyRevision) ||
+      isReplyRecalled(messageId)
+    ) {
+      onInvalidateMergedForward?.();
+    }
+  }, [
+    history.visibleMessages,
+    historyRevision,
+    isReplyDeleted,
+    isReplyRecalled,
+    mergedForwardEntry,
+    onInvalidateMergedForward,
+    thread.id,
+  ]);
   const groupPin = useGroupMessagePin({
     historyScope,
     threadId: thread.id,
@@ -2526,6 +2558,7 @@ export function ChatScreen({
         isDarkPalette={isDarkPalette}
         renderUserAvatar={renderUserAvatar}
         onOpenMessageMenu={openMessageMenu}
+        onOpenMergedForward={onOpenMergedForward}
         onOpenReplyMessage={
           canSearchHistory && !openUnreadMention
             ? id => {

@@ -38,23 +38,32 @@ import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
+import type {
+  ChatHistoryPage,
+  ChatHistoryRequest,
+} from '../src/features/messages/useChatHistory';
 import {
   emptyProfile,
   emptyRelationships,
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
-import type { ChatThread } from '../src/features/session/sessionTypes';
+import type {
+  ChatMessage,
+  ChatThread,
+} from '../src/features/session/sessionTypes';
 import { VoiceCallSheet } from '../src/features/voiceCalls/VoiceCallSheet';
 import { createVoiceCallController } from '../src/features/voiceCalls/voiceCallController';
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
 import type {
   Avatar3DBootstrapDTO,
+  MergedForwardItemDTO,
   PublicProfileDTO,
   StationDiaryEntryDTO,
   StationOutfitDTO,
   StationPostDTO,
 } from '../src/models/api';
 import { apiClient, MiaoxunApiError } from '../src/services/apiClient';
+import { messageApi } from '../src/services/api/messageApi';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -132,6 +141,20 @@ const second: ChatThread = {
   peerUserId: 'peer-2',
   peerAiId: 'A12345678902',
 };
+const mergedForwardMessage: ChatMessage = {
+  id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+  threadId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+  senderName: 'First peer',
+  senderType: 'user',
+  content: '聊天记录',
+  createdAt: '2026-12-07T01:00:00.000Z',
+  metadata: { forwarded: true, mergedForward: { itemCount: 2 } },
+};
+const mergedForwardThread = {
+  ...first,
+  id: mergedForwardMessage.threadId,
+  messages: [mergedForwardMessage],
+};
 const connected: VoiceCallDisplay = {
   peerName: first.title,
   phase: 'connected',
@@ -190,6 +213,11 @@ const sessionDefaults = {
   unreadNoticeCount: 0,
   chatVoiceCalls: { enabled: true, iceServers: [] },
   chatConversationManagementEnabled: false,
+  chatHistoryPaginationEnabled: false,
+  loadConversationHistory: jest.fn<
+    Promise<ChatHistoryPage>,
+    [string, ChatHistoryRequest?]
+  >(),
   hideConversation: jest.fn(async () => undefined),
   setActiveThreadId: jest.fn(),
   markThreadRead: jest.fn(),
@@ -789,6 +817,249 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   expect(chat().props.thread.id).toBe(first.id);
   expect(input().props.value).toBe('主页下方的聊天草稿');
 });
+
+test('a merged-forward card opens an authenticated route, keeps the chat draft through a call, and closes when recalled', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const message = mergedForwardMessage;
+  const { threadId } = message;
+  const items: MergedForwardItemDTO[] = [
+    {
+      senderName: 'Original author',
+      content: 'The original message',
+      createdAt: null,
+      attachments: [],
+    },
+    {
+      senderName: 'Another author',
+      content: 'The second message',
+      createdAt: null,
+      attachments: [
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          kind: 'image',
+          filename: 'record.jpg',
+          title: 'Original image',
+          mimeType: 'image/jpeg',
+          byteSize: 256,
+          durationMs: null,
+          downloadPath:
+            '/api/chat-attachments/cccccccc-cccc-4ccc-8ccc-cccccccccccc/content',
+          data: {},
+        },
+      ],
+    },
+  ];
+  let resolvePending!: (result: { items: MergedForwardItemDTO[] }) => void;
+  const read = jest
+    .spyOn(messageApi, 'mergedForwardDetails')
+    .mockResolvedValueOnce({ items })
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          resolvePending = resolve;
+        }),
+    );
+  mockSession.threads = [mergedForwardThread, second];
+  await renderApp();
+  await open(mergedForwardThread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('详情打开前的聊天草稿'));
+  expect(read).not.toHaveBeenCalled();
+  await publish(connected);
+  await press('voice-call-minimize');
+  act(() => jest.advanceTimersByTime(300));
+
+  const cardId = `chat-merged-forward-${message.id}`;
+  await press(cardId);
+  const route = navigation.getCurrentRoute();
+  expect(route).toMatchObject({
+    name: 'MergedForward',
+    params: {
+      threadId,
+      messageId: message.id,
+      count: 2,
+      ownerId: mockSession.user.id,
+    },
+  });
+  expect(JSON.stringify(route?.params)).not.toContain(mockSession.token);
+  expect(read).toHaveBeenNthCalledWith(
+    1,
+    threadId,
+    message.id,
+    mockSession.token,
+  );
+  expect(chat().props.receiptActive).toBe(false);
+  const detail = () =>
+    renderer.root.findByProps({ testID: 'stack-screen-MergedForward' });
+  expect(detail().props.screenOptions.animation).toBe('none');
+  await act(async () => detail().props.onTransitionEnd(false));
+  expect(detail().props.screenOptions.animation).toBe('fade');
+  expect(detail().findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  await press('chat-attachment-image');
+  expect(detail().findByType(Modal)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  await publish(null);
+  await publish(connected);
+  expectOwnedSheet();
+  expect(detail().findAllByType(VoiceCallSheet)).toHaveLength(0);
+  await press('voice-call-minimize');
+  act(() => jest.advanceTimersByTime(300));
+  await act(async () => detail().findByType(Modal).props.onRequestClose());
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(detail().findByType(VoiceCallBar)).toBeDefined();
+  await press('chat-merged-forward-close');
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(input().props.value).toBe('详情打开前的聊天草稿');
+
+  await press(cardId);
+  expect(detail().props.screenOptions.animation).toBe('none');
+  expect(read).toHaveBeenCalledTimes(2);
+  const recalled = {
+    ...message,
+    metadata: undefined,
+    recalledAt: '2026-12-07T01:10:00.000Z',
+  };
+  mockSession.threads = [
+    { ...mergedForwardThread, messages: [recalled] },
+    second,
+  ];
+  await act(async () => renderer.update(<App />));
+  await act(async () => resolvePending({ items }));
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-merged-forward-detail' }),
+  ).toHaveLength(0);
+  expect(input().props.value).toBe('详情打开前的聊天草稿');
+});
+
+test('a merged-forward card from an isolated quote history page returns to that page', async () => {
+  const record = mergedForwardMessage;
+  const quote = {
+    ...record,
+    id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+    content: '引用这条聊天记录',
+    metadata: {
+      replyTo: {
+        messageId: record.id,
+        senderName: record.senderName,
+        content: record.content,
+      },
+    },
+  };
+  const thread: ChatThread = {
+    ...mergedForwardThread,
+    messages: [quote],
+    historyRevision: 1,
+    historyPage: { historyRevision: 1, nextCursor: 'older' },
+  };
+  const cardId = `chat-merged-forward-${record.id}`;
+  const quoteId = `chat-message-open-quote-${quote.id}`;
+  mockSession = {
+    ...mockSession,
+    threads: [thread, second],
+    chatHistoryPaginationEnabled: true,
+  };
+  mockSession.loadConversationHistory.mockResolvedValueOnce({
+    historyRevision: 1,
+    items: [record],
+    nextCursor: null,
+    hasNewer: true,
+  });
+  const read = jest
+    .spyOn(messageApi, 'mergedForwardDetails')
+    .mockResolvedValue({
+      items: ['First original message', 'Second original message'].map(
+        content => ({
+          content,
+          senderName: 'Original author',
+          createdAt: null,
+          attachments: [],
+        }),
+      ),
+    });
+  await renderApp();
+  await open(thread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  expect(renderer.root.findAllByProps({ testID: cardId })).toHaveLength(0);
+
+  await press(quoteId);
+  expect(mockSession.loadConversationHistory).toHaveBeenCalledWith(
+    thread.id,
+    expect.objectContaining({ around: record.id }),
+  );
+  expect(read).not.toHaveBeenCalled();
+  expect(chat().props.thread.messages).toEqual([quote]);
+
+  await press(cardId);
+  expect(navigation.getCurrentRoute()?.name).toBe('MergedForward');
+  expect(read).toHaveBeenCalledWith(thread.id, record.id, mockSession.token);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-merged-forward-item-0' })
+      .length,
+  ).toBeGreaterThan(0);
+
+  await press('chat-merged-forward-close');
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: cardId }).length,
+  ).toBeGreaterThan(0);
+  await press('chat-history-return-latest');
+  expect(renderer.root.findAllByProps({ testID: cardId })).toHaveLength(0);
+  expect(
+    renderer.root.findAllByProps({ testID: quoteId }).length,
+  ).toBeGreaterThan(0);
+});
+
+test.each([
+  ['switching accounts', 'account-2', [second]],
+  [
+    'signing back into the same account',
+    sessionDefaults.user.id,
+    [mergedForwardThread, second],
+  ],
+] as const)(
+  '%s closes the pending merged-forward route without refetching',
+  async (_scenario, accountId, threads) => {
+    let resolvePending!: (result: { items: MergedForwardItemDTO[] }) => void;
+    const read = jest
+      .spyOn(messageApi, 'mergedForwardDetails')
+      .mockImplementation(
+        () =>
+          new Promise(resolve => {
+            resolvePending = resolve;
+          }),
+      );
+    mockSession.threads = [mergedForwardThread, second];
+    await renderApp();
+    await open(mergedForwardThread);
+    await press(`chat-merged-forward-${mergedForwardMessage.id}`);
+    const navigation = appNavigation(renderer);
+    expect(navigation.getCurrentRoute()?.name).toBe('MergedForward');
+    expect(read).toHaveBeenCalledTimes(1);
+
+    mockSession = {
+      ...mockSession,
+      token: 'replacement-session',
+      user: { id: accountId },
+      threads: [...threads],
+    };
+    await act(async () => renderer.update(<App />));
+    await act(async () => resolvePending({ items: [] }));
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-merged-forward-detail' }),
+    ).toHaveLength(0);
+  },
+);
 
 test('Android system Back and Escape close the 3D editor without invoking the header draft discard', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

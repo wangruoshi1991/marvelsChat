@@ -1,5 +1,8 @@
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
-import { ChatMergedForward } from './ChatMergedForward';
+import {
+  ChatMergedForward,
+  type MergedForwardEntry,
+} from './ChatMergedForward';
 import {
   ContextReference,
   type OpenContextReference,
@@ -100,6 +103,7 @@ export function ChatMessageItem({
   renderUserAvatar,
   onOpenMessageMenu,
   onOpenReplyMessage,
+  onOpenMergedForward,
   isReplySourceDeleted,
   onRetrySend,
   onEditFailedMention,
@@ -148,6 +152,7 @@ export function ChatMessageItem({
     measureSource?: MeasureMessageMenuSource,
   ) => void;
   onOpenReplyMessage?: (messageId: string) => void;
+  onOpenMergedForward?: (entry: MergedForwardEntry) => void;
   isReplySourceDeleted?: (messageId: string) => boolean;
   onRetrySend: (message: ChatMessage) => void;
   onEditFailedMention?: (message: ChatMessage) => void;
@@ -745,12 +750,13 @@ export function ChatMessageItem({
             palette={palette}
             language={language}
           />
-        ) : mergedForward && token ? (
+        ) : mergedForward && token && onOpenMergedForward ? (
           <ChatMergedForward
             message={item}
             token={token}
             palette={palette}
             language={language}
+            onOpen={onOpenMergedForward}
             onOpenMessageActions={openAttachmentTools}
           />
         ) : sticker ? (

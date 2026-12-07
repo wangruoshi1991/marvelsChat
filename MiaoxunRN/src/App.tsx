@@ -12,7 +12,14 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { AppState, Platform, StatusBar, StyleSheet, View } from 'react-native';
+import {
+  AppState,
+  Keyboard,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  View,
+} from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -70,6 +77,12 @@ import {
 } from './features/messages/MessagesScreen';
 import type { ComposerPreparationResult } from './features/messages/MessagesScreen';
 import { ChatGroupAnnouncementSheet } from './features/messages/ChatGroupAnnouncementSheet';
+import {
+  ChatMergedForwardDetail,
+  type MergedForwardEntry,
+} from './features/messages/ChatMergedForward';
+import { ChatPageVisibility } from './features/messages/ChatPageModal';
+import { useAndroidEscape } from './shared/overlay/useAndroidEscape';
 import type { ComposerTool } from './features/messages/ChatComposer';
 import type { ComposerToolTarget } from './features/messages/MessagesScreen';
 import { resolveMessagePalette } from './features/messages/messagePalette';
@@ -174,6 +187,7 @@ type RootStackParamList = {
   Root: undefined;
   Chat: undefined;
   Butler: undefined;
+  MergedForward: MergedForwardEntry & { ownerId: string };
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -246,6 +260,52 @@ function ChatNavScreen() {
         {chat}
       </SafeAreaView>
       {focused ? callOverlay : null}
+    </SafeAreaProvider>
+  );
+}
+function MergedForwardNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'MergedForward'>) {
+  const { mergedForward, palette, callOverlay } = useRouteElements();
+  const { ownerId, token, threadId, language, reduceMotion, callOwnsBack } =
+    mergedForward;
+  const openedWithToken = useRef(token).current;
+  const focused = useIsFocused();
+  const [openPreviews, setOpenPreviews] = useState(0);
+  const reportPreview = useCallback((change: 1 | -1) => {
+    setOpenPreviews(current => current + change);
+  }, []);
+  const ownsEntry =
+    Boolean(token) &&
+    token === openedWithToken &&
+    ownerId === route.params.ownerId &&
+    threadId === route.params.threadId;
+  const canClose = focused && ownsEntry && !callOwnsBack && openPreviews === 0;
+  const closeDetail = () => {
+    if (canClose && navigation.isFocused()) navigation.goBack();
+  };
+  usePreventRemove(callOwnsBack || openPreviews > 0, ({ data }) => {
+    if (mergedForward.allowRemoval() || data.action.type === 'RESET')
+      navigation.dispatch(data.action);
+  });
+  useAndroidEscape(canClose, closeDetail);
+  if (!ownsEntry) return null;
+  return (
+    <SafeAreaProvider>
+      <ChatPageVisibility.Provider value={reportPreview}>
+        <ChatMergedForwardDetail
+          scope={route.key}
+          {...route.params}
+          token={token}
+          palette={palette}
+          language={language}
+          reduceMotion={reduceMotion}
+          backGestureEnabled={canClose}
+          onClose={closeDetail}
+        />
+      </ChatPageVisibility.Provider>
+      {focused && !openPreviews ? callOverlay : null}
     </SafeAreaProvider>
   );
 }
@@ -450,8 +510,13 @@ function RootScreen(): React.JSX.Element {
   const focusedRoute = stackState?.routes[stackState.index];
   const routeName = focusedRoute?.name ?? 'Root';
   const isPostComposerOpen = routeName === 'StationPostComposer';
+  const mergedForwardRoute =
+    routeName === 'MergedForward' ? focusedRoute : undefined;
+  const [presentedMergedForwardKey, setPresentedMergedForwardKey] =
+    useState<string>();
   const taskSourceRoute =
-    (routeName === 'Task' || isPostComposerOpen) && stackState
+    (routeName === 'Task' || isPostComposerOpen || mergedForwardRoute) &&
+    stackState
       ? stackState.routes[stackState.index - 1]
       : focusedRoute;
   const rootFocused = routeName === 'Root';
@@ -2797,6 +2862,44 @@ function RootScreen(): React.JSX.Element {
         chatLocationEnabled={session.chatLocationEnabled}
         chatOriginalImageEnabled={session.chatOriginalImageEnabled}
         chatImageAIEnabled={session.chatImageAIEnabled}
+        mergedForwardEntry={
+          mergedForwardRoute?.params as
+            | RootStackParamList['MergedForward']
+            | undefined
+        }
+        onOpenMergedForward={entry => {
+          if (!navigationRef.isReady()) return;
+          const source = navigationRef.getCurrentRoute();
+          if (
+            !session.user ||
+            workspaceChatScopeRef.current !== workspaceChatScope ||
+            source?.key !== focusedRoute?.key ||
+            (source?.name !== 'Chat' && source?.name !== 'Butler') ||
+            entry.threadId !== openedThread.id ||
+            callExpanded ||
+            appCallLayerBlocking
+          ) {
+            return;
+          }
+          Keyboard.dismiss();
+          navigationRef.navigate('MergedForward', {
+            ...entry,
+            ownerId: session.user.id,
+          });
+        }}
+        onInvalidateMergedForward={() => {
+          if (
+            !mergedForwardRoute ||
+            navigationRef.getCurrentRoute()?.key !== mergedForwardRoute.key
+          )
+            return;
+          allowChatRemoval.current = true;
+          try {
+            goBackFrom('MergedForward');
+          } finally {
+            allowChatRemoval.current = false;
+          }
+        }}
         onStartVoiceCall={
           callController &&
           !voiceCallOpen &&
@@ -3391,6 +3494,15 @@ function RootScreen(): React.JSX.Element {
         messageActions={messageActionsElement}
         publicProfile={publicProfileElement}
         task={taskElement}
+        mergedForward={{
+          ownerId: session.user?.id,
+          token: session.token,
+          threadId: openedThread?.id,
+          language: session.language,
+          reduceMotion,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          allowRemoval: () => allowChatRemoval.current,
+        }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3447,6 +3559,28 @@ function RootScreen(): React.JSX.Element {
                         statusBarStyle: chatStatusBarStyle,
                         animationTypeForReplace:
                           routeName === 'Task' ? 'pop' : 'push',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="MergedForward"
+                      component={MergedForwardNavScreen}
+                      options={({ route }) => ({
+                        presentation:
+                          Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
+                        // The former iOS Modal opened before its motion preference resolved.
+                        animation:
+                          Platform.OS === 'ios' &&
+                          presentedMergedForwardKey !== route.key
+                            ? 'none'
+                            : fadeAnimation,
+                        gestureEnabled: false,
+                        statusBarStyle: chatStatusBarStyle,
+                      })}
+                      listeners={{
+                        transitionEnd: ({ data, target }) => {
+                          if (Platform.OS === 'ios' && !data.closing)
+                            setPresentedMergedForwardKey(target);
+                        },
                       }}
                     />
                     <Stack.Screen

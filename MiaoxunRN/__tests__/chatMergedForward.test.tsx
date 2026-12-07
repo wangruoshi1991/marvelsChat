@@ -1,8 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Modal, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
-import { ChatMergedForward } from '../src/features/messages/ChatMergedForward';
+import {
+  ChatMergedForward,
+  ChatMergedForwardDetail,
+  type MergedForwardEntry,
+} from '../src/features/messages/ChatMergedForward';
 import type { ChatMessage } from '../src/features/session/sessionTypes';
 import type {
   ChatAttachmentDTO,
@@ -59,6 +63,35 @@ const items: MergedForwardItemDTO[] = [
   },
 ];
 
+type CardProps = Omit<React.ComponentProps<typeof ChatMergedForward>, 'onOpen'>;
+
+function OpenRecord(props: CardProps) {
+  const [selection, setSelection] = useState<{
+    owner: string;
+    entry: MergedForwardEntry;
+  }>();
+  const { token, palette, language } = props;
+  const entry = selection?.owner === token ? selection.entry : undefined;
+  return (
+    <>
+      <ChatMergedForward
+        {...props}
+        onOpen={next => setSelection({ owner: token, entry: next })}
+      />
+      {entry ? (
+        <ChatMergedForwardDetail
+          {...entry}
+          scope={`${token}:${entry.threadId}:${entry.messageId}`}
+          token={token}
+          palette={palette}
+          language={language}
+          onClose={() => setSelection(undefined)}
+        />
+      ) : null}
+    </>
+  );
+}
+
 describe('merged conversation card', () => {
   let renderer: TestRenderer.ReactTestRenderer | undefined;
   const props = {
@@ -67,13 +100,9 @@ describe('merged conversation card', () => {
     palette: palettes.light,
     language: 'en' as const,
   };
-  const render = (
-    overrides: Partial<React.ComponentProps<typeof ChatMergedForward>> = {},
-  ) => {
+  const render = (overrides: Partial<CardProps> = {}) => {
     act(() => {
-      renderer = TestRenderer.create(
-        <ChatMergedForward {...props} {...overrides} />,
-      );
+      renderer = TestRenderer.create(<OpenRecord {...props} {...overrides} />);
     });
   };
   const button = (id: string) =>
@@ -119,8 +148,11 @@ describe('merged conversation card', () => {
     const media = renderer!.root.findByType(ChatMessageAttachments);
     expect(media.props.attachments).toEqual([image]);
     expect(media.props.token).toBe(props.token);
-    act(() => renderer!.root.findByType(Modal).props.onRequestClose());
     expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+    act(() => button('chat-merged-forward-close')!.props.onPress());
+    expect(renderer!.root.findAllByType(ChatMergedForwardDetail)).toHaveLength(
+      0,
+    );
   });
 
   it('shows retry for an unconfirmed fetch and a final unavailable state after a deletion', async () => {
@@ -149,11 +181,11 @@ describe('merged conversation card', () => {
     render();
     act(() => open());
     expect(textVisible('Loading chat record…')).toBe(true);
-    act(() =>
-      renderer!.update(<ChatMergedForward {...props} token="new-session" />),
-    );
+    act(() => renderer!.update(<OpenRecord {...props} token="new-session" />));
     await act(async () => resolve({ items }));
-    expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(ChatMergedForwardDetail)).toHaveLength(
+      0,
+    );
     expect(textVisible('Actual quoted text')).toBe(false);
   });
 

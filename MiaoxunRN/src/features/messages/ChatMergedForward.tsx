@@ -23,85 +23,80 @@ import { useReduceMotion } from '../../shared/useReduceMotion';
 import type { ChatMessage, Language } from '../session/sessionTypes';
 import { ChatMessageAttachments } from './ChatMessageAttachments';
 import { ChatMessageText } from './ChatMessageText';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageModal';
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { messageTimeText } from './messageUtils';
+
+export type MergedForwardEntry = {
+  threadId: string;
+  messageId: string;
+  count: number;
+};
 
 type Props = {
   message: ChatMessage;
   token: string;
   palette: Palette;
   language: Language;
+  onOpen: (entry: MergedForwardEntry) => void;
   onOpenMessageActions?: (event?: GestureResponderEvent) => void;
 };
+
+export function mergedForwardItemCount(message: ChatMessage) {
+  const count = (
+    message.metadata?.mergedForward as { itemCount?: number } | null
+  )?.itemCount;
+  return typeof count === 'number' &&
+    Number.isInteger(count) &&
+    count >= 2 &&
+    count <= maxMergedForwardMessages &&
+    !message.deletedAt &&
+    !message.recalledAt
+    ? count
+    : undefined;
+}
 
 export function ChatMergedForward({
   message,
   token,
   palette,
   language,
+  onOpen,
   onOpenMessageActions,
 }: Props) {
-  const count = (
-    message.metadata?.mergedForward as { itemCount?: number } | null
-  )?.itemCount;
-  const [openScope, setOpenScope] = useState<string | null>(null);
-  const scope = `${token}:${message.threadId}:${message.id}`;
-  if (
-    typeof count !== 'number' ||
-    !Number.isInteger(count) ||
-    count < 2 ||
-    count > maxMergedForwardMessages ||
-    message.deletedAt ||
-    message.recalledAt ||
-    !token
-  )
-    return null;
-
+  const count = mergedForwardItemCount(message);
+  if (!count || !token) return null;
   const title = textFor(language, '聊天记录', 'Chat record');
   const actionLabel = textFor(language, '妙讯工具', 'Miaoxun tools');
   const subtitle = textFor(language, `${count} 条消息`, `${count} messages`);
   return (
-    <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`${title} · ${subtitle}`}
-        accessibilityActions={
-          onOpenMessageActions
-            ? [{ name: 'message-actions', label: actionLabel }]
-            : undefined
-        }
-        onAccessibilityAction={event => {
-          if (event.nativeEvent.actionName === 'message-actions')
-            onOpenMessageActions?.();
-        }}
-        onPress={() => setOpenScope(scope)}
-        onLongPress={onOpenMessageActions}
-        delayLongPress={420}
-        style={s.card}
-        testID={`chat-merged-forward-${message.id}`}
-      >
-        <MessagesSquare color={palette.text} size={22} />
-        <View style={s.cardCopy}>
-          <Text style={[s.title, { color: palette.text }]}>{title}</Text>
-          <Text style={{ color: palette.secondaryText }}>{subtitle}</Text>
-        </View>
-        <ChevronRight color={palette.secondaryText} size={18} />
-      </Pressable>
-      {openScope === scope ? (
-        <ChatMergedForwardDetail
-          key={scope}
-          scope={scope}
-          threadId={message.threadId}
-          messageId={message.id}
-          count={count}
-          token={token}
-          palette={palette}
-          language={language}
-          onClose={() => setOpenScope(null)}
-        />
-      ) : null}
-    </>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title} · ${subtitle}`}
+      accessibilityActions={
+        onOpenMessageActions
+          ? [{ name: 'message-actions', label: actionLabel }]
+          : undefined
+      }
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === 'message-actions')
+          onOpenMessageActions?.();
+      }}
+      onPress={() =>
+        onOpen({ threadId: message.threadId, messageId: message.id, count })
+      }
+      onLongPress={onOpenMessageActions}
+      delayLongPress={420}
+      style={s.card}
+      testID={`chat-merged-forward-${message.id}`}
+    >
+      <MessagesSquare color={palette.text} size={22} />
+      <View style={s.cardCopy}>
+        <Text style={[s.title, { color: palette.text }]}>{title}</Text>
+        <Text style={{ color: palette.secondaryText }}>{subtitle}</Text>
+      </View>
+      <ChevronRight color={palette.secondaryText} size={18} />
+    </Pressable>
   );
 }
 
@@ -123,7 +118,7 @@ function recordTime(value: string | null, language: Language) {
     : `${month}/${day}/${year} ${time}`;
 }
 
-function ChatMergedForwardDetail({
+export function ChatMergedForwardDetail({
   scope,
   threadId,
   messageId,
@@ -132,18 +127,20 @@ function ChatMergedForwardDetail({
   palette,
   language,
   onClose,
-}: {
+  backGestureEnabled,
+  reduceMotion: reduceMotionOverride,
+}: MergedForwardEntry & {
   scope: string;
-  threadId: string;
-  messageId: string;
   token: string;
-  count: number;
   palette: Palette;
   language: Language;
   onClose: () => void;
+  backGestureEnabled?: boolean;
+  reduceMotion?: boolean;
 }) {
   const isCurrent = useCurrentScope(scope);
-  const reduceMotion = useReduceMotion();
+  const systemReduceMotion = useReduceMotion();
+  const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const [state, setState] = useState<DetailState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState('');
@@ -177,9 +174,11 @@ function ChatMergedForwardDetail({
   }, [attempt, count, isCurrent, messageId, threadId, token]);
 
   return (
-    <ChatPageModal
+    <ChatPageSurface
       backgroundColor={palette.background}
       onBack={onClose}
+      backGestureEnabled={backGestureEnabled}
+      reduceMotion={reduceMotion}
       testID="chat-merged-forward-detail"
     >
       <ChatHeader
@@ -285,7 +284,7 @@ function ChatMergedForwardDetail({
           ) : null}
         </View>
       )}
-    </ChatPageModal>
+    </ChatPageSurface>
   );
 }
 

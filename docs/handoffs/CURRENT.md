@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 合并转发详情
+
+- 聊天记录卡片打开原生 `MergedForward` 页面。路由只传会话、卡片、条数和用户标识。详情在打开后用当前会话鉴权读取，保留不可用提示和失败重试。卡片撤回、删除、换号或同账号重登时关闭旧详情并丢弃迟到结果。
+- 顶栏返回、iOS 左缘和 Android Back/Escape 回到原聊天或引用定位的原历史窗口。保留草稿。图片、视频和文件关闭后回到合并转发详情的原滚动位置。
+- 详情只承载一份前台通话浮条，根通话面板在退场结束前继续接管返回。Android 内层旧文件 Dialog 仍会遮住来电，关闭文件后通话面板出现在同一个详情页。 [Android 文件预览](/private/tmp/miaoxun-p6-merged-forward-android.8pqvV8/candidate-nested-call/qa.log)
+- iOS 26.5 和 27.2 的最终候选各通过 7 项 XCUITest，覆盖长记录滚动、附件关闭后保留同一锚点、AVKit 全屏往返、短拖和斜拖停留、长边缘滑动返回，以及文件预览上接听并逐层退出。常规模式沿用旧窗口实测的直接进场和 UIKit 淡出，开启减动后进出均直接切换。50 对内容截图中 31 对逐像素相同，其余包含夹具新增长记录出现在屏幕底部、通话浮条、进度指示和播放器时间。 [iOS 26.5](/private/tmp/miaoxun-p6-merged-forward-ios.786LQo/ios26-merged-forward-candidate-verified.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-merged-forward-ios.786LQo/ios27-merged-forward-candidate-verified.xcresult) · [逐帧记录](/private/tmp/miaoxun-p6-merged-forward-ios.786LQo/motion-summary.txt) · [截图](/private/tmp/miaoxun-p6-merged-forward-ios.786LQo/static-verified.txt)
+- Pixel 7 API 36 通过鉴权读取、404、503 重试、ExoPlayer 全屏逐层返回、滚动位置、Escape 退出后重开和通话优先级。新旧 APK 中的淡入淡出均使用同一份 200ms 时长和加速曲线，开启减动后均直接切换。截图中记录文字和附件坐标一致，差异集中在文件图标和播放器控制。 [Android 验证](/private/tmp/miaoxun-p6-merged-forward-android.8pqvV8/evidence-summary.txt) · [APK 动画资源](/private/tmp/miaoxun-p6-merged-forward-android.8pqvV8/fade-resources.txt)
+- 合并转发和通话导航定向 Jest 共 34 项通过，其他附件及通话回归 98 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,148 项，比任务窗口提交多 4 项。 [定向 Jest](/private/tmp/miaoxun-p6-merged-forward-check.kIuC1j/jest-final-targets.log) · [附件及通话](/private/tmp/miaoxun-p6-merged-forward-check.kIuC1j/jest-nested-viewers.log) · [整仓检查](/private/tmp/miaoxun-p6-merged-forward-check.kIuC1j/check-repository-final.log)
+- 模拟器使用真实组件、回环鉴权夹具和离线通话状态。真实账号、真机读屏、播放器和通话全链路留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对群公告窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-merged-forward-commit.jvBew7/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 iOS 任务窗口
 
 - iOS 移除旧任务 `Modal`，与 Android 共用 `Task` 原生路由。需求编辑、Agent 工作区和妙任务详情在同一窗口内切换，妙页卡片键盘入口继续原位编辑。关页返回原首页或原聊天，保留聊天草稿。打开原 Agent 对话后，任务页从返回栈移除。换账号回到讯页。

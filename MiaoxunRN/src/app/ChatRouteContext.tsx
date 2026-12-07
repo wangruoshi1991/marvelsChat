@@ -8,6 +8,7 @@
  */
 import React, { createContext, useContext } from 'react';
 import type { Palette } from '../shared/theme';
+import type { Language } from '../features/session/sessionTypes';
 import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
 import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
@@ -17,6 +18,15 @@ type RouteElementsContextValue = {
   shell: React.ReactNode;
   /** The fully-wired ChatScreen element, or null when no thread is open. */
   chat: React.ReactNode;
+  mergedForward: {
+    ownerId?: string;
+    token: string;
+    threadId?: string;
+    language: Language;
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
   settings: React.ReactNode;
   deleteAccount: React.ReactNode;
   stationLocation: React.ReactNode;

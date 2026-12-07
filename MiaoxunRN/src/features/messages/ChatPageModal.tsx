@@ -70,8 +70,6 @@ function OpenChatPageModal({
 }: Omit<ChatPageModalProps, 'visible'>) {
   const systemReduceMotion = useReduceMotion();
   const reduceMotion = reduceMotionOverride ?? systemReduceMotion;
-  const { width } = useWindowDimensions();
-  const translateX = useRef(new Animated.Value(0)).current;
   const [statusBarOverride, setStatusBarOverride] =
     useState<ModalStatusBarStyle>();
   const reportVisibility = useContext(ChatPageVisibility);
@@ -80,49 +78,16 @@ function OpenChatPageModal({
     reportVisibility(1);
     return () => reportVisibility(-1);
   }, [reportVisibility]);
-  const resetPosition = () => {
-    translateX.stopAnimation();
-    translateX.setValue(0);
-  };
-  const edgeBack = useIOSBackGesture({
-    enabled: backGestureEnabled,
-    reduceMotion,
-    translateX,
-    width,
-    onBack: () => {
-      resetPosition();
-      onBack();
-    },
-    onCancel: resetPosition,
-  });
-
-  useEffect(() => {
-    if (!backGestureEnabled || reduceMotion) {
-      translateX.stopAnimation();
-      translateX.setValue(0);
-    }
-  }, [backGestureEnabled, reduceMotion, translateX]);
-
   const content = (
-    <View style={[styles.frame, { backgroundColor }]}>
-      <Animated.View
-        accessibilityViewIsModal
-        onAccessibilityEscape={onBack}
-        style={[styles.frame, { transform: [{ translateX }] }]}
-      >
-        <SafeAreaView style={styles.frame} testID={testID}>
-          {children}
-          {Platform.OS === 'ios' && backGestureEnabled ? (
-            <View
-              {...edgeBack}
-              accessible={false}
-              importantForAccessibility="no"
-              style={iosBackEdge}
-            />
-          ) : null}
-        </SafeAreaView>
-      </Animated.View>
-    </View>
+    <ChatPageSurface
+      backgroundColor={backgroundColor}
+      onBack={onBack}
+      testID={testID}
+      backGestureEnabled={backGestureEnabled}
+      reduceMotion={reduceMotion}
+    >
+      {children}
+    </ChatPageSurface>
   );
 
   return (
@@ -152,6 +117,64 @@ function OpenChatPageModal({
         )}
       </SafeAreaProvider>
     </Modal>
+  );
+}
+
+export function ChatPageSurface({
+  backgroundColor,
+  children,
+  onBack,
+  testID,
+  backGestureEnabled = true,
+  reduceMotion,
+}: Omit<ChatPageModalProps, 'visible' | 'statusBarStyle' | 'reduceMotion'> & {
+  reduceMotion: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const translateX = useRef(new Animated.Value(0)).current;
+  const resetPosition = () => {
+    translateX.stopAnimation();
+    translateX.setValue(0);
+  };
+  const edgeBack = useIOSBackGesture({
+    enabled: backGestureEnabled,
+    reduceMotion,
+    translateX,
+    width,
+    onBack: () => {
+      resetPosition();
+      onBack();
+    },
+    onCancel: resetPosition,
+  });
+
+  useEffect(() => {
+    if (!backGestureEnabled || reduceMotion) {
+      translateX.stopAnimation();
+      translateX.setValue(0);
+    }
+  }, [backGestureEnabled, reduceMotion, translateX]);
+
+  return (
+    <View style={[styles.frame, { backgroundColor }]}>
+      <Animated.View
+        accessibilityViewIsModal
+        onAccessibilityEscape={onBack}
+        style={[styles.frame, { transform: [{ translateX }] }]}
+      >
+        <SafeAreaView style={styles.frame} testID={testID}>
+          {children}
+          {Platform.OS === 'ios' && backGestureEnabled ? (
+            <View
+              {...edgeBack}
+              accessible={false}
+              importantForAccessibility="no"
+              style={iosBackEdge}
+            />
+          ) : null}
+        </SafeAreaView>
+      </Animated.View>
+    </View>
   );
 }
 
