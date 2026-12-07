@@ -1,4 +1,4 @@
-import React, { createContext, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   useIsFocused,
   useNavigation,
@@ -12,26 +12,12 @@ import {
   Text,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import type { ChatAttachmentDTO } from '../../models/api';
 import { readChatAttachmentText } from '../../services/api/chatAttachmentApi';
 import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
-import type { Palette } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
-import type { Language } from '../session/sessionTypes';
+import type { ChatAttachmentPreviewProps } from './chatAttachmentPreviewContext';
 import { ChatPageSurface } from './ChatPageModal';
-
-export type ChatFilePreviewRequest = {
-  attachment: ChatAttachmentDTO;
-  token: string;
-  palette: Palette;
-  language: Language;
-  reduceMotion: boolean;
-};
-
-export const ChatFilePreviewContext = createContext<
-  ((request: ChatFilePreviewRequest) => void | (() => void)) | undefined
->(undefined);
 
 type FileState =
   | { status: 'loading' }
@@ -47,11 +33,7 @@ export function ChatFilePreviewScreen({
   callOwnsBack,
   allowRemoval,
   voiceCallOverlay,
-}: ChatFilePreviewRequest & {
-  callOwnsBack: boolean;
-  allowRemoval: () => boolean;
-  voiceCallOverlay?: React.ReactNode;
-}) {
+}: ChatAttachmentPreviewProps) {
   const navigation = useNavigation();
   const focused = useIsFocused();
   const closing = useRef(false);

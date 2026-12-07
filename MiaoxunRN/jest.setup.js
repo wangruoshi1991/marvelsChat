@@ -113,11 +113,15 @@ jest.mock('react-native-video', () => {
   return {
     __esModule: true,
     default: React.forwardRef((props, ref) => {
-      const seek = React.useRef(jest.fn()).current;
-      React.useImperativeHandle(ref, () => ({ seek }));
+      const video = React.useRef({
+        seek: jest.fn(),
+        pause: jest.fn(),
+        dismissFullscreenPlayer: jest.fn(),
+      }).current;
+      React.useImperativeHandle(ref, () => video);
       return React.createElement(View, {
         ...props,
-        seek,
+        ...video,
         testID: 'native-video',
       });
     }),

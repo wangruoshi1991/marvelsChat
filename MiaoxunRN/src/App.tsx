@@ -90,10 +90,11 @@ import {
 } from './features/messages/ChatMergedForward';
 import { ChatPageVisibility } from './features/messages/ChatPageModal';
 import {
-  ChatFilePreviewContext,
-  ChatFilePreviewScreen,
-  type ChatFilePreviewRequest,
-} from './features/messages/ChatFilePreview';
+  ChatAttachmentPreviewContext,
+  type ChatAttachmentPreviewRequest,
+} from './features/messages/chatAttachmentPreviewContext';
+import { ChatFilePreviewScreen } from './features/messages/ChatFilePreview';
+import { ChatVideoPreviewScreen } from './features/messages/ChatVideoMessage';
 import { ThreadSettingsScreen } from './features/messages/ThreadSettingsSheet';
 import { useAndroidEscape } from './shared/overlay/useAndroidEscape';
 import type { ComposerTool } from './features/messages/ChatComposer';
@@ -204,6 +205,7 @@ type RootStackParamList = {
   GroupAnnouncement: GroupAnnouncementEntry;
   ThreadSettings: { ownerId: string; threadId: string };
   ChatFilePreview: { sourceKey: string; attachmentId: string };
+  ChatVideoPreview: { sourceKey: string; attachmentId: string };
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -264,7 +266,8 @@ function RootNavScreen() {
 
 /** Renders the ChatScreen element built by RootScreen. */
 function ChatNavScreen({ route }: { route: { key: string } }) {
-  const { chat, palette, callOverlay, chatFilePreview } = useRouteElements();
+  const { chat, palette, callOverlay, chatAttachmentPreview } =
+    useRouteElements();
   const focused = useIsFocused();
   return (
     <SafeAreaProvider>
@@ -273,11 +276,11 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
         testID="chat-route-safe-area"
         style={[styles.safeArea, { backgroundColor: palette.background }]}
       >
-        <ChatFilePreviewContext.Provider
-          value={request => chatFilePreview.open(request, route.key)}
+        <ChatAttachmentPreviewContext.Provider
+          value={request => chatAttachmentPreview.open(request, route.key)}
         >
           {chat}
-        </ChatFilePreviewContext.Provider>
+        </ChatAttachmentPreviewContext.Provider>
       </SafeAreaView>
       {focused ? callOverlay : null}
     </SafeAreaProvider>
@@ -287,7 +290,7 @@ function MergedForwardNavScreen({
   navigation,
   route,
 }: NativeStackScreenProps<RootStackParamList, 'MergedForward'>) {
-  const { mergedForward, palette, callOverlay, chatFilePreview } =
+  const { mergedForward, palette, callOverlay, chatAttachmentPreview } =
     useRouteElements();
   const { ownerId, token, threadId, language, reduceMotion, callOwnsBack } =
     mergedForward;
@@ -315,8 +318,8 @@ function MergedForwardNavScreen({
   return (
     <SafeAreaProvider>
       <ChatPageVisibility.Provider value={reportPreview}>
-        <ChatFilePreviewContext.Provider
-          value={request => chatFilePreview.open(request, route.key)}
+        <ChatAttachmentPreviewContext.Provider
+          value={request => chatAttachmentPreview.open(request, route.key)}
         >
           <ChatMergedForwardDetail
             scope={route.key}
@@ -328,26 +331,35 @@ function MergedForwardNavScreen({
             backGestureEnabled={canClose}
             onClose={closeDetail}
           />
-        </ChatFilePreviewContext.Provider>
+        </ChatAttachmentPreviewContext.Provider>
       </ChatPageVisibility.Provider>
       {focused && !openPreviews ? callOverlay : null}
     </SafeAreaProvider>
   );
 }
-function ChatFilePreviewNavScreen({
+function ChatAttachmentPreviewNavScreen({
   navigation,
   route,
-}: NativeStackScreenProps<RootStackParamList, 'ChatFilePreview'>) {
-  const { chatFilePreview, callOverlay } = useRouteElements();
-  const { request, callOwnsBack, allowRemoval } = chatFilePreview;
+}: NativeStackScreenProps<
+  RootStackParamList,
+  'ChatFilePreview' | 'ChatVideoPreview'
+>) {
+  const { chatAttachmentPreview, callOverlay } = useRouteElements();
+  const { request, callOwnsBack, allowRemoval } = chatAttachmentPreview;
   const ownsRequest =
     request?.sourceKey === route.params.sourceKey &&
-    request.attachment.id === route.params.attachmentId;
+    request.attachment.id === route.params.attachmentId &&
+    request.attachment.kind ===
+      (route.name === 'ChatVideoPreview' ? 'video' : 'file');
   useEffect(() => {
     if (!ownsRequest && navigation.isFocused()) navigation.goBack();
   }, [navigation, ownsRequest]);
+  const Screen =
+    route.name === 'ChatVideoPreview'
+      ? ChatVideoPreviewScreen
+      : ChatFilePreviewScreen;
   return ownsRequest ? (
-    <ChatFilePreviewScreen
+    <Screen
       {...request}
       callOwnsBack={callOwnsBack}
       allowRemoval={allowRemoval}
@@ -602,11 +614,12 @@ function RootScreen(): React.JSX.Element {
   const focusedRoute = stackState?.routes[stackState.index];
   const routeName = focusedRoute?.name ?? 'Root';
   const isPostComposerOpen = routeName === 'StationPostComposer';
-  const filePreviewOpen = routeName === 'ChatFilePreview';
+  const attachmentPreviewOpen =
+    routeName === 'ChatFilePreview' || routeName === 'ChatVideoPreview';
   const mergedForwardRoute =
     routeName === 'MergedForward'
       ? focusedRoute
-      : filePreviewOpen &&
+      : attachmentPreviewOpen &&
         stackState?.routes[stackState.index - 1]?.name === 'MergedForward'
       ? stackState.routes[stackState.index - 1]
       : undefined;
@@ -620,10 +633,11 @@ function RootScreen(): React.JSX.Element {
       mergedForwardRoute ||
       groupAnnouncementRoute ||
       threadSettingsOpen ||
-      filePreviewOpen) &&
+      attachmentPreviewOpen) &&
     stackState
       ? stackState.routes[
-          stackState.index - (filePreviewOpen && mergedForwardRoute ? 2 : 1)
+          stackState.index -
+            (attachmentPreviewOpen && mergedForwardRoute ? 2 : 1)
         ]
       : focusedRoute;
   const rootFocused = routeName === 'Root';
@@ -680,14 +694,17 @@ function RootScreen(): React.JSX.Element {
     session.accountDeletionStatus === ('processing' as string);
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
-  type FilePreviewEntry = ChatFilePreviewRequest & {
+  type AttachmentPreviewEntry = ChatAttachmentPreviewRequest & {
     sourceKey: string;
     owner: string;
   };
-  const [filePreview, setFilePreview] = useState<FilePreviewEntry>();
-  const filePreviewRef = useRef<FilePreviewEntry | undefined>(undefined);
-  const activeFilePreview =
-    filePreview?.owner === workspaceOwner ? filePreview : undefined;
+  const [attachmentPreview, setAttachmentPreview] =
+    useState<AttachmentPreviewEntry>();
+  const attachmentPreviewRef = useRef<AttachmentPreviewEntry | undefined>(
+    undefined,
+  );
+  const activeAttachmentPreview =
+    attachmentPreview?.owner === workspaceOwner ? attachmentPreview : undefined;
   const [stationAvatar3d, setStationAvatar3d] = useState<
     (StationAvatar3dRequest & { owner: string }) | null
   >(null);
@@ -713,12 +730,15 @@ function RootScreen(): React.JSX.Element {
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
     if (
-      filePreviewRef.current &&
+      attachmentPreviewRef.current &&
       state &&
-      !state.routes.some(route => route.name === 'ChatFilePreview')
+      !state.routes.some(
+        route =>
+          route.name === 'ChatFilePreview' || route.name === 'ChatVideoPreview',
+      )
     ) {
-      filePreviewRef.current = undefined;
-      setFilePreview(undefined);
+      attachmentPreviewRef.current = undefined;
+      setAttachmentPreview(undefined);
     }
     const entry = stationAvatar3dRef.current;
     if (
@@ -841,8 +861,8 @@ function RootScreen(): React.JSX.Element {
     setRequestDraftState({ owner: workspaceOwner, text });
   useEffect(() => {
     setUnreadMentionEntry(null);
-    filePreviewRef.current = undefined;
-    setFilePreview(undefined);
+    attachmentPreviewRef.current = undefined;
+    setAttachmentPreview(undefined);
     setAccessDrafts({ owner: '', threads: {} });
     setRequestComposer(null);
     setMiaoVoiceRequest(null);
@@ -2102,8 +2122,8 @@ function RootScreen(): React.JSX.Element {
     if (taskOpen && !taskRouteInStack) navigationRef.navigate('Task');
     else if (!taskOpen && routeName === 'Task') goBackFrom('Task');
   }, [routeName, stackState, taskOpen, taskRouteInStack]);
-  const openChatFilePreview = (
-    request: ChatFilePreviewRequest,
+  const openChatAttachmentPreview = (
+    request: ChatAttachmentPreviewRequest,
     sourceKey: string,
   ) => {
     if (
@@ -2125,31 +2145,35 @@ function RootScreen(): React.JSX.Element {
     )
       return;
     const entry = { ...request, sourceKey: source.key, owner: workspaceOwner };
+    const destination =
+      request.attachment.kind === 'video'
+        ? 'ChatVideoPreview'
+        : 'ChatFilePreview';
     const params = {
       sourceKey: source.key,
       attachmentId: request.attachment.id,
     };
     Keyboard.dismiss();
-    filePreviewRef.current = entry;
-    setFilePreview(entry);
-    navigationRef.navigate('ChatFilePreview', params);
+    attachmentPreviewRef.current = entry;
+    setAttachmentPreview(entry);
+    navigationRef.navigate(destination, params);
     return () => {
-      if (filePreviewRef.current !== entry) return;
-      filePreviewRef.current = undefined;
-      setFilePreview(undefined);
+      if (attachmentPreviewRef.current !== entry) return;
+      attachmentPreviewRef.current = undefined;
+      setAttachmentPreview(undefined);
       if (!navigationRef.isReady()) return;
       const current = navigationRef.getCurrentRoute();
       const currentParams = current?.params as
         | RootStackParamList['ChatFilePreview']
         | undefined;
       if (
-        current?.name === 'ChatFilePreview' &&
+        current?.name === destination &&
         currentParams?.sourceKey === params.sourceKey &&
         currentParams.attachmentId === params.attachmentId
       ) {
         allowChatRemoval.current = true;
         try {
-          goBackFrom('ChatFilePreview');
+          goBackFrom(destination);
         } finally {
           allowChatRemoval.current = false;
         }
@@ -3090,8 +3114,7 @@ function RootScreen(): React.JSX.Element {
           if (
             sourceIndex < 0 ||
             (sourceIndex !== state.index &&
-              (sourceIndex !== state.index - 1 ||
-                state.routes[state.index]?.name !== 'ChatFilePreview'))
+              (sourceIndex !== state.index - 1 || !attachmentPreviewOpen))
           )
             return;
           allowChatRemoval.current = true;
@@ -3788,16 +3811,16 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
-        chatFilePreview={{
-          request: activeFilePreview
+        chatAttachmentPreview={{
+          request: activeAttachmentPreview
             ? {
-                ...activeFilePreview,
+                ...activeAttachmentPreview,
                 language: session.language,
                 palette: resolveMessagePalette(chatPalette),
                 reduceMotion,
               }
             : undefined,
-          open: openChatFilePreview,
+          open: openChatAttachmentPreview,
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
@@ -3888,7 +3911,7 @@ function RootScreen(): React.JSX.Element {
                     />
                     <Stack.Screen
                       name="ChatFilePreview"
-                      component={ChatFilePreviewNavScreen}
+                      component={ChatAttachmentPreviewNavScreen}
                       options={{
                         presentation:
                           Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
@@ -3896,6 +3919,17 @@ function RootScreen(): React.JSX.Element {
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
                       }}
+                    />
+                    <Stack.Screen
+                      name="ChatVideoPreview"
+                      component={ChatAttachmentPreviewNavScreen}
+                      options={({ route }) => ({
+                        ...chatPageOptions(route.key, chatStatusBarStyle),
+                        // Keep the source controller attached while AVKit closes fullscreen.
+                        presentation:
+                          Platform.OS === 'ios' ? 'transparentModal' : 'card',
+                      })}
+                      listeners={chatPageListeners}
                     />
                     <Stack.Screen
                       name="Settings"

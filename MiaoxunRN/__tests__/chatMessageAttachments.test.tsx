@@ -33,10 +33,8 @@ import {
   ChatMessageAttachments,
   ChatMessageAttachmentsHandle,
 } from '../src/features/messages/ChatMessageAttachments';
-import {
-  ChatFilePreviewContext,
-  ChatFilePreviewScreen,
-} from '../src/features/messages/ChatFilePreview';
+import { ChatFilePreviewScreen } from '../src/features/messages/ChatFilePreview';
+import { ChatAttachmentPreviewContext } from '../src/features/messages/chatAttachmentPreviewContext';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import type { Palette } from '../src/shared/theme';
@@ -100,7 +98,7 @@ function FilePreviewHarness({ children }: React.PropsWithChildren) {
   const [preview, setPreview] =
     React.useState<
       Parameters<
-        NonNullable<React.ContextType<typeof ChatFilePreviewContext>>
+        NonNullable<React.ContextType<typeof ChatAttachmentPreviewContext>>
       >[0]
     >();
   const currentPreview = React.useRef<typeof preview>(undefined);
@@ -124,7 +122,7 @@ function FilePreviewHarness({ children }: React.PropsWithChildren) {
   );
   return (
     <NavigationContainer ref={navigation}>
-      <ChatFilePreviewContext.Provider value={openPreview}>
+      <ChatAttachmentPreviewContext.Provider value={openPreview}>
         <FileTestStack.Navigator>
           <FileTestStack.Screen name="Source">
             {() => children}
@@ -147,7 +145,7 @@ function FilePreviewHarness({ children }: React.PropsWithChildren) {
             }
           </FileTestStack.Screen>
         </FileTestStack.Navigator>
-      </ChatFilePreviewContext.Provider>
+      </ChatAttachmentPreviewContext.Provider>
     </NavigationContainer>
   );
 }

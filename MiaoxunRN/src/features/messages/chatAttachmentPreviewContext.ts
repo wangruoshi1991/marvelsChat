@@ -1,0 +1,22 @@
+import { createContext } from 'react';
+import type { ChatAttachmentDTO } from '../../models/api';
+import type { Palette } from '../../shared/theme';
+import type { Language } from '../session/sessionTypes';
+
+export type ChatAttachmentPreviewRequest = {
+  attachment: ChatAttachmentDTO;
+  token: string;
+  palette: Palette;
+  language: Language;
+  reduceMotion: boolean;
+};
+
+export type ChatAttachmentPreviewProps = ChatAttachmentPreviewRequest & {
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+};
+
+export const ChatAttachmentPreviewContext = createContext<
+  ((request: ChatAttachmentPreviewRequest) => void | (() => void)) | undefined
+>(undefined);

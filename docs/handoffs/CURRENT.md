@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 聊天视频预览
+
+- 普通聊天与合并转发中的视频卡片使用原生 `ChatVideoPreview`，与文本文件共用预览来源校验。按需鉴权下载，默认暂停，失败后可重试。播放器全屏退出先回内嵌画面，再回原聊天草稿或原记录滚动位置。
+- 接收通话占用音频或 App 切后台时退出播放并清理临时下载。通话中仍提示先结束通话。Android 来电时先退出 ExoPlayer 全屏，再关闭预览，通话面板在来源页面可操作。
+- iOS 首轮复测复现全屏来电后收起通话时的黑屏，导航已回到合并记录。iOS 视频页现在让原生导航在 AVKit 退场时保留来源控制器，预览页沿用原有背景。iOS 26.5 和 27.2 的最终候选各通过 9 项 XCUITest，覆盖默认暂停、鉴权失败和重试、左缘返回、全屏切后台，以及两次全屏来电、接听并收起后恢复同一合并记录。关闭后已观察到临时视频清理。 [iOS 26.5](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/ios26-chat-video-candidate-transparent-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/ios27-chat-video-candidate-transparent-verified.xcresult) · [黑屏日志](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/native-final-26-first-call-detail.log) · [临时文件](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/native-temporary-files-transparent-final.log)
+- Pixel 7 API 36 通过鉴权下载、503 重试、默认暂停、旧结果隔离、合并转发滚动位置、全屏来电、全屏切后台和来源移除。移除来源后临时 MP4 已清理。原版全屏来电须先退出播放器，候选直接显示来电。播放器、进度条和播放按钮位置一致，少数截图原生控制项随播放器状态变化。 [Android 验证](/private/tmp/miaoxun-p6-chat-video-android.z7sGcu/evidence-summary.txt) · [来源移除](/private/tmp/miaoxun-p6-chat-video-android.z7sGcu/candidate-final-revoke/qa.log)
+- iOS 与旧窗口对照的 36 对截图中 32 对逐像素一致，其余涉及 AVKit 控件和视频画面的抓帧时点。默认退场标题同段约 183–187ms，旧版约 183–192ms，修正后的淡出直接露出来源页。Android 沿用 200ms 淡入淡出资源。开启减动后两端接近直接切换。 [iOS 截图](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/static-transparent-final.txt) · [iOS 逐帧](/private/tmp/miaoxun-p6-chat-video-ios.q1juyu/motion-transparent-final.txt) · [Android 减动](/private/tmp/miaoxun-p6-chat-video-android.z7sGcu/reduced-motion-summary.txt)
+- 视频附件和 App 导航定向 Jest 3 套、69 项通过。最终 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,158 项，比上一组多 3 项。新增验证后台关闭、通话资源占用和 Android 全屏退回回调。 [定向 Jest](/private/tmp/miaoxun-p6-chat-video-jest.aPci3R/final-targets.log) · [整仓检查](/private/tmp/miaoxun-p6-chat-video-final-check.kMNuGVgM/check-repository.log)
+- 模拟器使用真实播放器和附件组件、回环鉴权及离线通话。真实账号附件、实际通话和真机读屏按用户安排留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组为聊天图片预览。 [提交前整仓检查](/private/tmp/miaoxun-p6-chat-video-commit.4PSMeSYJ/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 聊天文本文件预览
 
 - 聊天消息卡片、消息菜单与合并转发详情共用 `ChatFilePreview` 原生页面。打开后才用当前会话鉴权读取；沿用文本类型、大小限制、原文选择和失败重试。路由只带来源和附件标识。

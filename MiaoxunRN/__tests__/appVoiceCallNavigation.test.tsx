@@ -72,6 +72,10 @@ import {
 import { messageApi } from '../src/services/api/messageApi';
 import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
+import {
+  releaseVoiceCallResources,
+  reserveVoiceCallResources,
+} from '../src/services/voiceCall/voiceCallResources';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -1577,6 +1581,95 @@ test('recalling a chat file closes its preview without presenting a late downloa
   expect(
     renderer.root.findAllByProps({ testID: 'chat-attachment-file-body' }),
   ).toHaveLength(0);
+});
+
+test('merged-forward video releases its file and yields to a call above the same record', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const video: ChatAttachmentDTO = {
+    ...textAttachment,
+    kind: 'video',
+    filename: 'archive.mp4',
+    title: 'archive.mp4',
+    mimeType: 'video/mp4',
+    durationMs: 2000,
+  };
+  jest.spyOn(messageApi, 'mergedForwardDetails').mockResolvedValue({
+    items: [
+      {
+        senderName: 'First author',
+        content: 'First message',
+        createdAt: null,
+        attachments: [video],
+      },
+      {
+        senderName: 'Second author',
+        content: 'Second message',
+        createdAt: null,
+        attachments: [],
+      },
+    ],
+  });
+  const download = jest
+    .spyOn(chatAttachmentsApi, 'downloadChatVideo')
+    .mockResolvedValue('file:///synthetic/archived-video.mp4');
+  const release = jest
+    .spyOn(chatAttachmentsApi, 'releaseChatVideo')
+    .mockImplementation(() => undefined);
+  mockSession.threads = [mergedForwardThread, second];
+  await renderApp();
+  await open(mergedForwardThread);
+  const navigation = appNavigation(renderer);
+  const chatKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('原会话的草稿'));
+  expect(download).not.toHaveBeenCalled();
+  await press(`chat-merged-forward-${mergedForwardMessage.id}`);
+  const recordKey = navigation.getCurrentRoute()?.key;
+  expect(download).not.toHaveBeenCalled();
+
+  await press('chat-video-attachment');
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('ChatVideoPreview');
+  expect(route?.params).toEqual({
+    attachmentId: video.id,
+    sourceKey: recordKey,
+  });
+  expect(download).toHaveBeenCalledTimes(1);
+  const key = download.mock.calls[0][2];
+  expect(download).toHaveBeenCalledWith(video.id, mockSession.token, key);
+  const preview = renderer.root.findByProps({
+    testID: 'stack-screen-ChatVideoPreview',
+  });
+  expect(preview.findAllByType(Modal)).toHaveLength(0);
+  const videoPlayer = preview
+    .findAllByProps({ testID: 'native-video' })
+    .find(node => typeof node.props.pause === 'function')!;
+  await act(async () => videoPlayer.props.onFullscreenPlayerWillPresent());
+
+  const call = {};
+  try {
+    await act(async () => {
+      reserveVoiceCallResources(call);
+      mockPublishDisplay(connected);
+    });
+    expect(videoPlayer.props.pause).toHaveBeenCalled();
+    expect(videoPlayer.props.dismissFullscreenPlayer).toHaveBeenCalled();
+    expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+    expect(release).not.toHaveBeenCalled();
+    await act(async () => videoPlayer.props.onFullscreenPlayerDidDismiss());
+    expect(navigation.getCurrentRoute()?.key).toBe(recordKey);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(key);
+    expectOwnedSheet();
+    await press('voice-call-minimize');
+    act(() => jest.advanceTimersByTime(300));
+    expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+    expect(navigation.getCurrentRoute()?.key).toBe(recordKey);
+    await press('chat-merged-forward-close');
+    expect(navigation.getCurrentRoute()?.key).toBe(chatKey);
+    expect(input().props.value).toBe('原会话的草稿');
+  } finally {
+    await act(async () => releaseVoiceCallResources(call));
+  }
 });
 
 test('Android system Back and Escape close the 3D editor without invoking the header draft discard', async () => {

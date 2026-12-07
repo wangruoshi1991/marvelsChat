@@ -24,7 +24,7 @@ import { FileText, MapPin, RotateCcw } from 'lucide-react-native';
 
 import { ChatVideoMessage } from './ChatVideoMessage';
 import { ChatVoiceMessage } from './ChatVoiceMessage';
-import { ChatFilePreviewContext } from './ChatFilePreview';
+import { ChatAttachmentPreviewContext } from './chatAttachmentPreviewContext';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { buildApiUrl } from '../../services/api/http';
@@ -154,7 +154,7 @@ export const ChatMessageAttachments = forwardRef<
   );
   const [viewerSelection, setViewerSelection] =
     useState<ImageViewerSelection | null>(null);
-  const openFileRoute = useContext(ChatFilePreviewContext);
+  const openFileRoute = useContext(ChatAttachmentPreviewContext);
   const invalidateFile = useRef<(() => void) | undefined>(undefined);
   const [imageFailures, setImageFailures] = useState<Set<string>>(
     () => new Set(),
@@ -662,6 +662,7 @@ export const ChatMessageAttachments = forwardRef<
           <ChatVideoMessage
             key={token + ':' + attachment.id}
             {...{ attachment, token, palette, language }}
+            reduceMotion={reduceMotion}
             standalone={standalone}
             focused={focused}
             onLongPress={
