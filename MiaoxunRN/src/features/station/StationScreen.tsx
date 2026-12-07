@@ -29,6 +29,7 @@ import {
   takeStationPhoto,
 } from '../../services/stationMediaPicker';
 import { displayText, textFor } from '../../shared/i18n';
+import type { Avatar3DBootstrapDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
 import { Palette } from '../../shared/theme';
 import { PageGradient } from '../../shared/PageGradient';
@@ -36,7 +37,6 @@ import { useAIAssist } from '../assist/AIAssistProvider';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { MiaoPointsScreen } from './MiaoPointsScreen';
-import { Avatar3DCreateScreen } from './Avatar3DCreateScreen';
 import { StationContentManageSheet } from './StationContentManageSheet';
 import { StationContentListScreen } from './StationContentListScreen';
 import { StationCreateSheet } from './StationCreateSheet';
@@ -64,6 +64,12 @@ import { useAvatar3d } from './useAvatar3d';
 
 type HeaderPoint = { x: number; y: number };
 
+export type StationAvatar3dRequest = {
+  initialBootstrap: Avatar3DBootstrapDTO;
+  onChanged: () => void;
+  onSelectModel: (modelId: string) => void;
+};
+
 export function StationScreen({
   active = true,
   palette,
@@ -74,6 +80,7 @@ export function StationScreen({
   renderUserAvatar,
   onOpenLocation,
   onOpenProfileEdit,
+  onOpenAvatar3d,
   onCopyAIID,
   onOpenQRCode,
   onOpenAgentThread,
@@ -89,6 +96,7 @@ export function StationScreen({
   renderUserAvatar: UserAvatarRenderer;
   onOpenLocation: () => void;
   onOpenProfileEdit?: () => void;
+  onOpenAvatar3d: (request: StationAvatar3dRequest) => void;
   onCopyAIID: () => void;
   onOpenQRCode: () => void;
   onOpenAgentThread: (agentId: string) => void;
@@ -98,7 +106,6 @@ export function StationScreen({
   const { isActive: isAssistActive } = useAIAssist();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [isPointsOpen, setIsPointsOpen] = useState(false);
-  const [isAvatar3dOpen, setIsAvatar3dOpen] = useState(false);
   const [createKind, setCreateKind] = useState<StationCreateKind | null>(null);
   const [contentListKind, setContentListKind] =
     useState<StationContentListKind | null>(null);
@@ -128,11 +135,15 @@ export function StationScreen({
   const [selectedAvatar3dModelId, setSelectedAvatar3dModelId] = useState<
     string | null
   >(null);
-  const avatar3d = useAvatar3d(session.token, active && !isAvatar3dOpen);
+  const avatar3d = useAvatar3d(session.token, active);
   const refreshAvatar3d = avatar3d.refresh;
 
+  const handleAvatar3dChanged = useCallback(() => {
+    refreshAvatar3d().catch(() => undefined);
+  }, [refreshAvatar3d]);
+
   const openAvatar3d = useCallback(() => {
-    if (avatar3d.status !== 'ready') {
+    if (avatar3d.status !== 'ready' || !avatar3d.bootstrap) {
       onActionMessage(
         avatar3d.errorMessage ||
           textFor(
@@ -143,17 +154,20 @@ export function StationScreen({
       );
       return;
     }
-    setIsAvatar3dOpen(true);
-  }, [avatar3d.errorMessage, avatar3d.status, language, onActionMessage]);
-
-  const closeAvatar3d = useCallback(() => {
-    setIsAvatar3dOpen(false);
-    refreshAvatar3d().catch(() => undefined);
-  }, [refreshAvatar3d]);
-
-  const handleAvatar3dChanged = useCallback(() => {
-    refreshAvatar3d().catch(() => undefined);
-  }, [refreshAvatar3d]);
+    onOpenAvatar3d({
+      initialBootstrap: avatar3d.bootstrap,
+      onChanged: handleAvatar3dChanged,
+      onSelectModel: setSelectedAvatar3dModelId,
+    });
+  }, [
+    avatar3d.bootstrap,
+    avatar3d.errorMessage,
+    avatar3d.status,
+    handleAvatar3dChanged,
+    language,
+    onActionMessage,
+    onOpenAvatar3d,
+  ]);
 
   const createStationContent = async (payload: StationCreatePayload) => {
     if (pendingStationCreation.current) {
@@ -531,11 +545,7 @@ export function StationScreen({
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
   const isPanelActive =
-    active &&
-    !isAvatar3dOpen &&
-    !isPointsOpen &&
-    contentListKind === null &&
-    createKind === null;
+    active && !isPointsOpen && contentListKind === null && createKind === null;
 
   // Presence stays in the session model; its station entry awaits a final design location.
 
@@ -703,37 +713,6 @@ export function StationScreen({
           />
         </View>
       </Animated.ScrollView>
-      {isAvatar3dOpen ? (
-        <Modal
-          animationType="slide"
-          presentationStyle="fullScreen"
-          visible
-          onRequestClose={closeAvatar3d}
-        >
-          <SafeAreaProvider>
-            <SafeAreaView
-              edges={['top', 'bottom']}
-              style={[
-                styles.safeArea,
-                { backgroundColor: stationColors.surface },
-              ]}
-            >
-              <Avatar3DCreateScreen
-                initialBootstrap={avatar3d.bootstrap}
-                language={language}
-                onBack={closeAvatar3d}
-                onChanged={handleAvatar3dChanged}
-                onSelectModel={modelId => {
-                  setSelectedAvatar3dModelId(modelId);
-                  closeAvatar3d();
-                }}
-                palette={palette}
-                token={session.token}
-              />
-            </SafeAreaView>
-          </SafeAreaProvider>
-        </Modal>
-      ) : null}
       <Modal
         animationType="slide"
         presentationStyle="fullScreen"

@@ -37,6 +37,7 @@ import {
   MessageActionsStackScreen,
   PublicProfileStackScreen,
   SearchStackScreen,
+  StationAvatar3dStackScreen,
 } from './app/AppStackScreens';
 import { QRCodeSheet } from './features/qr/QRCodeSheet';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
@@ -48,7 +49,7 @@ import { SessionProvider } from './app/SessionContext';
 import {
   AndroidTaskScreen,
   TaskModal,
-  androidTaskScreenOptions,
+  androidFullScreenSlideOptions,
 } from './app/TaskModal';
 import { LaunchAnimation } from './app/LaunchAnimation';
 import { RestoreErrorScreen } from './app/RestoreErrorScreen';
@@ -77,7 +78,12 @@ import { pendingButlerClarification } from './features/messages/butlerClarificat
 import { workspaceAssistContext } from './features/assist/workspaceAssistContext';
 import { useProfileFlows } from './features/profile/useProfileFlows';
 import { StationPostComposerScreen } from './features/station/StationPostComposerScreen';
-import { StationScreen } from './features/station/StationScreen';
+import {
+  StationScreen,
+  type StationAvatar3dRequest,
+} from './features/station/StationScreen';
+import { Avatar3DCreateScreen } from './features/station/Avatar3DCreateScreen';
+import { resolveStationColors } from './features/station/stationTheme';
 import type { ComicPublishDraft } from './models/chatContentPreview';
 import { StationTab } from './features/station/stationTypes';
 import { AvatarConfigDTO } from './models/api';
@@ -165,6 +171,7 @@ type RootStackParamList = {
   DeleteAccount: undefined;
   StationLocation: undefined;
   StationProfileEdit: undefined;
+  StationAvatar3d: undefined;
   QRCode: undefined;
   CreateGroup: undefined;
   Search: undefined;
@@ -271,6 +278,10 @@ function StationProfileEditNavScreen() {
       {focused ? callOverlay : null}
     </>
   );
+}
+function StationAvatar3dNavScreen() {
+  const { stationAvatar3d } = useRouteElements();
+  return <>{stationAvatar3d}</>;
 }
 function QRCodeNavScreen() {
   const { qrCode, callOverlay } = useRouteElements();
@@ -459,6 +470,42 @@ function RootScreen(): React.JSX.Element {
     session.accountDeletionStatus === ('processing' as string);
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
+  const [stationAvatar3d, setStationAvatar3d] = useState<
+    (StationAvatar3dRequest & { owner: string }) | null
+  >(null);
+  const stationAvatar3dRef = useRef(stationAvatar3d);
+  const activeStationAvatar3d =
+    stationAvatar3d?.owner === workspaceOwner ? stationAvatar3d : null;
+  const openStationAvatar3d = useCallback(
+    (request: StationAvatar3dRequest) => {
+      if (
+        workspaceOwnerRef.current !== workspaceOwner ||
+        !navigationRef.isReady() ||
+        navigationRef.getCurrentRoute()?.name !== 'Root'
+      ) {
+        return;
+      }
+      const entry = { ...request, owner: workspaceOwner };
+      stationAvatar3dRef.current = entry;
+      setStationAvatar3d(entry);
+      navigationRef.navigate('StationAvatar3d');
+    },
+    [workspaceOwner],
+  );
+  const updateStackState = useCallback((state: NavigationState | undefined) => {
+    setStackState(state);
+    const entry = stationAvatar3dRef.current;
+    if (
+      !entry ||
+      !state ||
+      state.routes.some(route => route.name === 'StationAvatar3d')
+    ) {
+      return;
+    }
+    stationAvatar3dRef.current = null;
+    setStationAvatar3d(null);
+    if (workspaceOwnerRef.current === entry.owner) entry.onChanged();
+  }, []);
   const [groupJoin, setGroupJoin] = useState<{
     owner: string;
     code?: string;
@@ -611,7 +658,7 @@ function RootScreen(): React.JSX.Element {
   // leave the 「我的 Agent」 panel showing the first bootstrap forever.
   const stationVisible =
     selectedTab === 'station' &&
-    rootFocused &&
+    (rootFocused || routeName === 'StationAvatar3d') &&
     !isPostComposerOpen &&
     !requestComposerOpen &&
     !selectedMiaoTask &&
@@ -2461,6 +2508,7 @@ function RootScreen(): React.JSX.Element {
                           onOpenProfileEdit={() =>
                             navigationRef.navigate('StationProfileEdit')
                           }
+                          onOpenAvatar3d={openStationAvatar3d}
                           onCopyAIID={copyAIID}
                           onOpenQRCode={profileFlows.openQRCode}
                           onOpenAgentThread={openAgentThread}
@@ -3205,6 +3253,42 @@ function RootScreen(): React.JSX.Element {
     </View>
   ) : null;
 
+  const ownsStationAvatar3d = useCallback(
+    () =>
+      activeStationAvatar3d !== null &&
+      stationAvatar3dRef.current === activeStationAvatar3d &&
+      workspaceOwnerRef.current === activeStationAvatar3d.owner,
+    [activeStationAvatar3d],
+  );
+  const closeStationAvatar3d = useCallback(() => {
+    if (ownsStationAvatar3d()) goBackFrom('StationAvatar3d');
+  }, [ownsStationAvatar3d]);
+  const refreshStationAvatar3d = useCallback(() => {
+    if (ownsStationAvatar3d()) activeStationAvatar3d?.onChanged();
+  }, [activeStationAvatar3d, ownsStationAvatar3d]);
+  const stationAvatar3dElement = activeStationAvatar3d ? (
+    <StationAvatar3dStackScreen
+      backgroundColor={resolveStationColors(palette).surface}
+      callOwnsBack={callExpanded || appCallLayerBlocking}
+      onBack={closeStationAvatar3d}
+      voiceCallOverlay={screenCallOverlay}
+    >
+      <Avatar3DCreateScreen
+        initialBootstrap={activeStationAvatar3d.initialBootstrap}
+        language={session.language}
+        onBack={closeStationAvatar3d}
+        onChanged={refreshStationAvatar3d}
+        onSelectModel={modelId => {
+          if (!ownsStationAvatar3d()) return;
+          activeStationAvatar3d.onSelectModel(modelId);
+          closeStationAvatar3d();
+        }}
+        palette={palette}
+        token={session.token}
+      />
+    </StationAvatar3dStackScreen>
+  ) : null;
+
   const createGroupElement = session.token ? (
     <SafeAreaProvider>
       <SafeAreaView
@@ -3245,6 +3329,7 @@ function RootScreen(): React.JSX.Element {
         deleteAccount={deleteAccountElement}
         stationLocation={stationLocationElement}
         stationProfileEdit={stationProfileEditElement}
+        stationAvatar3d={stationAvatar3dElement}
         qrCode={qrCodeElement}
         createGroup={createGroupElement}
         search={searchElement}
@@ -3275,7 +3360,7 @@ function RootScreen(): React.JSX.Element {
                 <NavigationContainer
                   ref={navigationRef}
                   onReady={() => setStackState(navigationRef.getRootState())}
-                  onStateChange={setStackState}
+                  onStateChange={updateStackState}
                 >
                   <Stack.Navigator
                     screenOptions={{
@@ -3341,6 +3426,20 @@ function RootScreen(): React.JSX.Element {
                         presentation: 'formSheet',
                         gestureEnabled: false,
                       }}
+                    />
+                    <Stack.Screen
+                      name="StationAvatar3d"
+                      component={StationAvatar3dNavScreen}
+                      options={
+                        Platform.OS === 'android'
+                          ? androidFullScreenSlideOptions(reduceMotion)
+                          : {
+                              presentation: 'fullScreenModal',
+                              animation: 'default',
+                              gestureEnabled: false,
+                              statusBarStyle: 'light',
+                            }
+                      }
                     />
                     <Stack.Screen
                       name="QRCode"
@@ -3413,7 +3512,7 @@ function RootScreen(): React.JSX.Element {
                         name="Task"
                         component={TaskNavScreen}
                         options={{
-                          ...androidTaskScreenOptions(reduceMotion),
+                          ...androidFullScreenSlideOptions(reduceMotion),
                           statusBarStyle: isChatRoute
                             ? chatStatusBarStyle
                             : rootStatusBarStyle,

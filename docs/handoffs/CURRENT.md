@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 3D 形象窗口
+
+- 底栏「我」的创建和编辑入口共用 `StationAvatar3d` 原生栈页面。返回后回到原舞台，刷新 3D 数据，选中的模型仍由舞台持有。顶栏返回继续清理未提交照片，Android 系统返回和 Escape 关闭页面并刷新。账号切换与重新打开会使旧页面回调失效。
+- 普通页面的通话层覆盖 3D 表单，收起通话后可继续填写，浮条在前台 3D 页面可操作。生成、验证照片和系统相册的业务调用沿用原入口。
+- iOS 26.5、27.2 各通过 4 项 XCUITest，覆盖创建、系统相册取消、长按编辑离线模型、通话结束后保留表单及系统减动。表单、管理页和白色状态栏与旧版对齐。开启减动仍沿用旧版 UIKit 滑动，同区段实测差约 1–3ms。 [iOS 26.5](/private/tmp/miaoxun-p6-avatar-ios.BRfT8lFQ/ios26-avatar-window-candidate-preserved-motion.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-avatar-ios.BRfT8lFQ/ios27-avatar-window-candidate-preserved-motion.xcresult) · [截图](/private/tmp/miaoxun-p6-avatar-ios.BRfT8lFQ/avatar-final-static-pairs.txt) · [逐帧](/private/tmp/miaoxun-p6-avatar-ios.BRfT8lFQ/motion-paired-final.txt)
+- Android Pixel 7 API 36 从真实舞台空态及长按「编辑」进入，复验系统相册取消、草稿保留、Back/Escape 重开、通话浮条与面板逐层返回。旧版和候选的标题、返回、安全区坐标相同。7 对截图中，相册图逐像素一致，资料页只差夹具按钮，其余表单的差异集中在三条单像素水平线。普通纵向转场沿用 Android 系统 200ms 资源，录屏的中间帧跨度有差异。关闭系统动效后两版均无中间位移帧。 [表单和通话](/private/tmp/miaoxun-p6-avatar3d-entry-android.kmN3eB/candidate-call/qa.log) · [舞台编辑](/private/tmp/miaoxun-p6-avatar3d-entry-android.kmN3eB/candidate-edit/qa.log) · [截图](/private/tmp/miaoxun-p6-avatar3d-entry-android.kmN3eB/visual-compare-final.txt) · [逐帧](/private/tmp/miaoxun-p6-avatar3d-entry-android.kmN3eB/motion-final-default.txt) · [减动](/private/tmp/miaoxun-p6-avatar3d-entry-android.kmN3eB/motion-final-reduced.txt)
+- 定向 Jest 覆盖两端通话保留表单、Android 返回与顶栏清理、旧关闭回调和换号。连同漫画回归复验共 7 套、60 项通过。`./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,130 项，比上一组多 4 项，两轮均包含原有小站列表草稿中的测试。 [定向 Jest](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/jest-related-final.log) · [整仓检查](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/check-repository-final-motion.log)
+- 用户确认本组本地提交。iOS 模拟器的模型编辑使用非交互条目。已加载 GLB 的 WebView 长按未能由脚本触发，退出 3D 表单后在「我」页的浮条点击仍待复验。真实账号的 3D 生成、实际通话、真机读屏和系统相册权限留到统一 TestFlight 验收。P6 下一处可达窗口是日记新建和详情共用的全屏窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/check-repository-avatar3d-precommit.log)
+
 #### 2026-12-07 P6 漫画画格查看器失焦回归
 
 - 整仓检查和定向 Jest 均复现聊天失焦后旧画格仍留在 `Sheet` 的退场层。改为仅在用户主动关闭时保留原淡出，失焦直接移除查看器。既有失焦用例显式开启常规动效，旧回调、关闭回焦与逐层返回一同复验通过。 [首次整仓检查](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/check-repository.log) · [定向 Jest](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/jest-related-final.log)

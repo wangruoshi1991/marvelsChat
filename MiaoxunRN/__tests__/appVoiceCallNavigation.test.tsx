@@ -22,6 +22,8 @@ import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
 import { StationPostComposerContent } from '../src/features/station/StationPostComposerContent';
+import { Avatar3DCreateScreen } from '../src/features/station/Avatar3DCreateScreen';
+import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
@@ -34,7 +36,8 @@ import type { ChatThread } from '../src/features/session/sessionTypes';
 import { VoiceCallSheet } from '../src/features/voiceCalls/VoiceCallSheet';
 import { createVoiceCallController } from '../src/features/voiceCalls/voiceCallController';
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
-import type { PublicProfileDTO } from '../src/models/api';
+import type { Avatar3DBootstrapDTO, PublicProfileDTO } from '../src/models/api';
+import { apiClient } from '../src/services/apiClient';
 
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
@@ -67,10 +70,16 @@ jest.mock('../src/features/station/StationScreen', () => {
   const NativeView = require('react-native').View;
   return {
     StationScreen: (props: unknown) =>
-      ReactModule.createElement(NativeView, {
-        ...(props as object),
-        testID: 'retained-station-screen',
-      }),
+      mockUseRealStation
+        ? ReactModule.createElement(
+            jest.requireActual('../src/features/station/StationScreen')
+              .StationScreen,
+            props,
+          )
+        : ReactModule.createElement(NativeView, {
+            ...(props as object),
+            testID: 'retained-station-screen',
+          }),
   };
 });
 jest.mock('../src/services/voiceCall/voiceCallMedia', () => ({
@@ -139,6 +148,7 @@ const sessionDefaults = {
   loadPublicProfileByAiId: jest.fn<Promise<PublicProfileDTO>, [string]>(),
 };
 let mockSession = sessionDefaults;
+let mockUseRealStation = false;
 let mockPublishDisplay: (display: VoiceCallDisplay | null) => void;
 const mockCallController = {
   start: jest.fn(async () => undefined),
@@ -155,6 +165,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   mockSession = { ...sessionDefaults, threads: [first, second] };
+  mockUseRealStation = false;
 });
 afterEach(async () => {
   await act(async () => renderer?.unmount());
@@ -205,6 +216,64 @@ const searchPage = () =>
   renderer.root.findByProps({ testID: 'app-modal-search' });
 const rootOverlay = () =>
   renderer.root.findByProps({ testID: 'app-overlay-host' });
+
+function readyAvatarStation() {
+  mockUseRealStation = true;
+  const bootstrap: Avatar3DBootstrapDTO = {
+    user: {
+      id: mockSession.user.id,
+      aiId: 'A12345678999',
+      email: 'avatar@example.test',
+      displayName: 'Avatar test',
+      role: 'user',
+    },
+    feature: {
+      enabled: true,
+      generationAvailable: true,
+      dailyLimit: 3,
+      retentionDays: 7,
+      costVersion: 'test',
+      referenceGenerationEstimatedCostFen: 200,
+      defaultQualityPreset: 'ultra',
+      qualityPresets: [
+        {
+          id: 'ultra',
+          label: '超精细',
+          description: '测试精度',
+          estimatedCostFen: 420,
+        },
+      ],
+    },
+    quota: { dailyUsed: 0, dailyRemaining: 3, hasActiveJob: false },
+    jobs: [],
+    activeJob: null,
+    models: [],
+  };
+  jest.spyOn(apiClient, 'avatar3dBootstrap').mockResolvedValue(bootstrap);
+  const discardDraft = jest.fn(async () => undefined);
+  const realWorkflow = avatar3dWorkflow.useAvatar3dWorkflow;
+  jest
+    .spyOn(avatar3dWorkflow, 'useAvatar3dWorkflow')
+    .mockImplementation(options => ({
+      ...realWorkflow(options),
+      discardDraft,
+    }));
+  return discardDraft;
+}
+
+const openAvatarEditor = async () => {
+  await act(async () =>
+    renderer.root.findByType(BottomBar).props.onSelectTab('station'),
+  );
+  await press('avatar3d-create-empty');
+};
+
+const avatarEditor = () => renderer.root.findByType(Avatar3DCreateScreen);
+const avatarDescription = () => avatarEditor().findByType(TextInput);
+const avatarHeaderBack = () =>
+  avatarEditor()
+    .findAllByProps({ accessibilityLabel: '返回' })
+    .find(node => typeof node.props.onPress === 'function')!;
 
 function expectToast(host: TestRenderer.ReactTestInstance, message: string) {
   const toast = host.findByProps({ testID: 'app-toast' });
@@ -550,6 +619,135 @@ test('a profile pushed over a chat owns call controls and pops back to the same 
   });
   expect(chat().props.thread.id).toBe(first.id);
   expect(input().props.value).toBe('主页下方的聊天草稿');
+});
+
+test('Android system Back and Escape close the 3D editor without invoking the header draft discard', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const discardDraft = readyAvatarStation();
+  await renderApp();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  await openAvatarEditor();
+  const route = navigation.getCurrentRoute();
+  expect(route?.name).toBe('StationAvatar3d');
+  expect(avatarEditor()).toBeDefined();
+  expect(
+    renderer.root
+      .findAllByType(Modal)
+      .some(modal => modal.findAllByType(Avatar3DCreateScreen).length > 0),
+  ).toBe(false);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(discardDraft).not.toHaveBeenCalled();
+
+  await openAvatarEditor();
+  const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+    .mock.lastCall?.[0];
+  expect(owner).toEqual(expect.any(String));
+  await act(async () => DeviceEventEmitter.emit('miaoxunOverlayEscape', owner));
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(discardDraft).not.toHaveBeenCalled();
+
+  await openAvatarEditor();
+  await act(async () => avatarHeaderBack().props.onPress());
+  expect(discardDraft).toHaveBeenCalledTimes(1);
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(renderer.root.findAllByType(Avatar3DCreateScreen)).toHaveLength(0);
+  expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe('station');
+
+  let finishDiscard!: () => void;
+  discardDraft.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishDiscard = () => resolve(undefined);
+      }),
+  );
+  await openAvatarEditor();
+  await act(async () => {
+    avatarHeaderBack().props.onPress();
+  });
+  await act(async () => navigation.goBack());
+  await openAvatarEditor();
+  const reopened = navigation.getCurrentRoute();
+  await act(async () => finishDiscard());
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(avatarEditor()).toBeDefined();
+});
+
+test.each(['ios', 'android'] as const)(
+  'on %s the 3D editor keeps its draft while the app call panel and its floating handle take turns',
+  async platform => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    const discardDraft = readyAvatarStation();
+    await renderApp();
+    await openAvatarEditor();
+    const navigation = appNavigation(renderer);
+    const route = navigation.getCurrentRoute();
+    expect(route?.name).toBe('StationAvatar3d');
+    const routeView = () =>
+      renderer.root.findByProps({ testID: 'stack-screen-StationAvatar3d' });
+    await act(async () =>
+      avatarDescription().props.onChangeText('通话期间保留的 3D 补充要求'),
+    );
+
+    const incoming: VoiceCallDisplay = {
+      peerName: '来电联系人',
+      phase: 'incoming',
+      muted: false,
+    };
+    await publish(incoming);
+    expect(sheet().props.display).toBe(incoming);
+    expect(
+      renderer.root
+        .findByProps({ testID: 'voice-call-overlay-host' })
+        .findByProps({ testID: 'voice-call-sheet' }),
+    ).toBeDefined();
+    expect(routeView().findAllByType(VoiceCallSheet)).toHaveLength(0);
+    await press('voice-call-accept');
+    expect(mockCallController.accept).toHaveBeenCalledTimes(1);
+    await publish(connected);
+    expectOwnedSheet();
+    await press('voice-call-minimize');
+    expect(routeView().findByType(VoiceCallBar)).toBeDefined();
+    expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+    await press('voice-call-bar');
+    expectOwnedSheet();
+    await press('voice-call-minimize');
+    expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+    expect(avatarDescription().props.value).toBe('通话期间保留的 3D 补充要求');
+    expect(discardDraft).not.toHaveBeenCalled();
+    expect(mockCallController.end).not.toHaveBeenCalled();
+  },
+);
+
+test('switching accounts removes the old 3D editor and its call controls', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const discardDraft = readyAvatarStation();
+  await renderApp();
+  await openAvatarEditor();
+  const navigation = appNavigation(renderer);
+  expect(navigation.getCurrentRoute()?.name).toBe('StationAvatar3d');
+  await act(async () => avatarDescription().props.onChangeText('旧账号草稿'));
+  await publish(connected);
+  expectOwnedSheet();
+
+  mockSession = {
+    ...mockSession,
+    token: 'second-avatar-account-token',
+    user: { id: 'second-avatar-account' },
+  };
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+  ]);
+  expect(renderer.root.findAllByType(Avatar3DCreateScreen)).toHaveLength(0);
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
+  expect(sheet().props.display).toBeNull();
+  expect(discardDraft).not.toHaveBeenCalled();
+  expect(mockCallController.dispose).toHaveBeenCalledTimes(1);
 });
 
 test('on Android Task, repeated Escape and Back during call exit keep the task route', async () => {

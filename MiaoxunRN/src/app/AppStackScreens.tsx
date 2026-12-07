@@ -1,5 +1,9 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { useNavigation, usePreventRemove } from '@react-navigation/native';
+import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
 import { View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ApplicantGroupJoinSheet } from '../features/messages/ApplicantGroupJoinSheet';
@@ -22,6 +26,7 @@ import { styles } from '../shared/styles';
 import { Palette } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
 import { isXunPalette, xunV3Palette } from '../shared/xunPalette';
+import { useAndroidEscape } from '../shared/overlay/useAndroidEscape';
 
 type ScreenProps = {
   palette: Palette;
@@ -39,6 +44,33 @@ type OpenFriendThread = (
   friendUserId: string,
   isProfileCurrent?: () => boolean,
 ) => Promise<void>;
+
+export function StationAvatar3dStackScreen({
+  backgroundColor,
+  callOwnsBack,
+  children,
+  onBack,
+  voiceCallOverlay,
+}: React.PropsWithChildren<{
+  backgroundColor: string;
+  callOwnsBack: boolean;
+  onBack: () => void;
+  voiceCallOverlay?: React.ReactNode;
+}>) {
+  const focused = useIsFocused();
+  useAndroidEscape(focused && !callOwnsBack, onBack);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        style={[styles.safeArea, { backgroundColor }]}
+      >
+        {children}
+      </SafeAreaView>
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
 
 export function GroupJoinStackScreen({
   palette,

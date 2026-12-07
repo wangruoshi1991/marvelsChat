@@ -18,6 +18,7 @@ type RouteElementsContextValue = {
   deleteAccount: React.ReactNode;
   stationLocation: React.ReactNode;
   stationProfileEdit: React.ReactNode;
+  stationAvatar3d: React.ReactNode;
   qrCode: React.ReactNode;
   createGroup: React.ReactNode;
   search: React.ReactNode;

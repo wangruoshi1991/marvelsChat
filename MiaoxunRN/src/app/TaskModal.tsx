@@ -41,12 +41,12 @@ type TaskScreenProps = Omit<Props, 'onShow'> & {
   callOwnsBack?: boolean;
 };
 
-export function androidTaskScreenOptions(
+export function androidFullScreenSlideOptions(
   reduceMotion: boolean,
 ): NativeStackNavigationOptions {
   return {
     presentation: 'transparentModal',
-    // The Android app resources supply the original Dialog's short slide for this option.
+    // Android uses the same short slide as the React Native Dialog.
     animation: reduceMotion ? 'none' : 'fade_from_bottom',
     gestureEnabled: false,
   };
