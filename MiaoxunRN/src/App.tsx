@@ -49,11 +49,7 @@ import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
 import { StationLocationScreen } from './features/station/StationLocationScreen';
 import { StationProfileEditScreen } from './features/station/StationProfileEditScreen';
 import { SessionProvider } from './app/SessionContext';
-import {
-  AndroidTaskScreen,
-  TaskModal,
-  androidFullScreenSlideOptions,
-} from './app/TaskModal';
+import { TaskScreen, androidFullScreenSlideOptions } from './app/TaskScreen';
 import { LaunchAnimation } from './app/LaunchAnimation';
 import { RestoreErrorScreen } from './app/RestoreErrorScreen';
 import {
@@ -1911,7 +1907,7 @@ function RootScreen(): React.JSX.Element {
         onPositionChange={setCallPosition}
       />
     ) : null;
-  const taskModalOpen = Boolean(
+  const taskOpen = Boolean(
     session.token &&
       !miaoKeyboardComposer &&
       (requestComposerOpen || miaoTask || agentWorkspace),
@@ -1921,17 +1917,13 @@ function RootScreen(): React.JSX.Element {
     route => route.name === 'Task',
   );
   useEffect(() => {
-    if (!taskModalOpen) setTaskCallHostReady(false);
-  }, [taskModalOpen]);
+    if (!taskOpen) setTaskCallHostReady(false);
+  }, [taskOpen]);
   useEffect(() => {
-    if (Platform.OS !== 'android' || !stackState) return;
-    if (taskModalOpen && !taskRouteInStack) navigationRef.navigate('Task');
-    else if (!taskModalOpen && routeName === 'Task') goBackFrom('Task');
-  }, [routeName, stackState, taskModalOpen, taskRouteInStack]);
-  // The iOS task Modal presents its call controls in the same controller.
-  const callHost = taskModalOpen ? 'task' : 'screen';
-  const callInAppWindow =
-    callHost === 'screen' || (Platform.OS === 'android' && callHost === 'task');
+    if (!stackState) return;
+    if (taskOpen && !taskRouteInStack) navigationRef.navigate('Task');
+    else if (!taskOpen && routeName === 'Task') goBackFrom('Task');
+  }, [routeName, stackState, taskOpen, taskRouteInStack]);
   const toast =
     toastMessage && !launchOverlayVisible ? (
       <Toast message={toastMessage} palette={palette} />
@@ -1956,7 +1948,7 @@ function RootScreen(): React.JSX.Element {
   const callOverlay = callBar
     ? React.cloneElement(callBar, {
         topInset:
-          callHost === 'screen' &&
+          !taskOpen &&
           (rootFocused ||
             chatFocused ||
             routeName === 'QRCode' ||
@@ -2030,7 +2022,7 @@ function RootScreen(): React.JSX.Element {
   };
   const taskBackgroundColor = workspacePalette(palette).background;
   const taskContent =
-    session.token && taskModalOpen ? (
+    session.token && taskOpen ? (
       <>
         {requestComposerOpen ? (
           requestComposerContent
@@ -2207,44 +2199,22 @@ function RootScreen(): React.JSX.Element {
         ) : null}
       </>
     ) : null;
-  const iosTaskModal =
-    Platform.OS === 'ios' && taskContent ? (
-      <TaskModal
+  const taskElement = (
+    <SessionProvider session={session}>
+      <TaskScreen
+        open={taskOpen}
+        owner={workspaceOwner}
         backgroundColor={taskBackgroundColor}
-        onShow={() => setTaskCallHostReady(true)}
+        allowRemoval={() => allowChatRemoval.current}
         onRequestClose={requestCloseTask}
         callExpanded={callExpanded}
-        callPresentation={
-          callHost === 'task' && taskCallHostReady ? (
-            <VoiceCallLayer withinScreen scope={workspaceOwner}>
-              {callPresentation}
-            </VoiceCallLayer>
-          ) : null
-        }
+        callOwnsBack={callExpanded || appCallLayerBlocking}
+        callOverlay={taskCallHostReady ? callOverlay : null}
       >
         {taskContent}
-        {callHost === 'task' && taskCallHostReady ? callOverlay : null}
-      </TaskModal>
-    ) : null;
-  const androidTask =
-    Platform.OS === 'android' ? (
-      <SessionProvider session={session}>
-        <AndroidTaskScreen
-          open={taskModalOpen}
-          owner={workspaceOwner}
-          backgroundColor={taskBackgroundColor}
-          allowRemoval={() => allowChatRemoval.current}
-          onRequestClose={requestCloseTask}
-          callExpanded={callExpanded}
-          callOwnsBack={callExpanded || appCallLayerBlocking}
-          callOverlay={
-            callHost === 'task' && taskCallHostReady ? callOverlay : null
-          }
-        >
-          {taskContent}
-        </AndroidTaskScreen>
-      </SessionProvider>
-    ) : null;
+      </TaskScreen>
+    </SessionProvider>
+  );
 
   const shellElement = (
     <SessionProvider session={session}>
@@ -2782,7 +2752,6 @@ function RootScreen(): React.JSX.Element {
                 />
               )}
 
-              {iosTaskModal}
               {announcementThread?.groupId && session.token ? (
                 <ChatGroupAnnouncementSheet
                   scope={`${workspaceOwner}:${announcementThread.id}`}
@@ -2805,7 +2774,7 @@ function RootScreen(): React.JSX.Element {
               ) : null}
             </SafeAreaView>
           </SafeAreaView>
-          {callHost === 'screen' && rootFocused ? callOverlay : null}
+          {!taskOpen && rootFocused ? callOverlay : null}
           {launchOverlayVisible ? (
             <LaunchAnimation
               showIntro={showLaunchAnimation}
@@ -3107,8 +3076,7 @@ function RootScreen(): React.JSX.Element {
         }
       />
     ) : null;
-  const screenCallOverlay =
-    callHost === 'screen' && !rootFocused ? callOverlay : null;
+  const screenCallOverlay = !taskOpen && !rootFocused ? callOverlay : null;
   const stackScreenProps = { palette, session };
   const searchElement = (
     <SearchStackScreen
@@ -3422,7 +3390,7 @@ function RootScreen(): React.JSX.Element {
         groupJoin={groupJoinElement}
         messageActions={messageActionsElement}
         publicProfile={publicProfileElement}
-        task={androidTask}
+        task={taskElement}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3637,23 +3605,27 @@ function RootScreen(): React.JSX.Element {
                           : rootStatusBarStyle,
                       }}
                     />
-                    {Platform.OS === 'android' ? (
-                      <Stack.Screen
-                        name="Task"
-                        component={TaskNavScreen}
-                        options={{
-                          ...androidFullScreenSlideOptions(reduceMotion),
-                          statusBarStyle: isChatRoute
-                            ? chatStatusBarStyle
-                            : rootStatusBarStyle,
-                        }}
-                        listeners={{
-                          transitionEnd: ({ data }) => {
-                            if (!data.closing) setTaskCallHostReady(true);
-                          },
-                        }}
-                      />
-                    ) : null}
+                    <Stack.Screen
+                      name="Task"
+                      component={TaskNavScreen}
+                      options={{
+                        ...(Platform.OS === 'android'
+                          ? androidFullScreenSlideOptions(reduceMotion)
+                          : {
+                              presentation: 'fullScreenModal' as const,
+                              animation: 'default' as const,
+                              gestureEnabled: false,
+                            }),
+                        statusBarStyle: isChatRoute
+                          ? chatStatusBarStyle
+                          : rootStatusBarStyle,
+                      }}
+                      listeners={{
+                        transitionEnd: ({ data }) => {
+                          if (!data.closing) setTaskCallHostReady(true);
+                        },
+                      }}
+                    />
                   </Stack.Navigator>
                 </NavigationContainer>
               </OverlayContent>
@@ -3662,19 +3634,19 @@ function RootScreen(): React.JSX.Element {
               </OverlayHost>
             </OverlayProvider>
             <VoiceCallLayer
-              scope={`${workspaceOwner}:${callInAppWindow}`}
+              scope={workspaceOwner}
               onBlockingChange={setAppCallLayerBlocking}
               restoreKeyboardScope={
-                callInAppWindow &&
-                (Platform.OS === 'android' ||
-                  routeName === 'StationContent' ||
-                  routeName === 'StationOutfit' ||
-                  isPostComposerOpen)
+                Platform.OS === 'android' ||
+                routeName === 'Task' ||
+                routeName === 'StationContent' ||
+                routeName === 'StationOutfit' ||
+                isPostComposerOpen
                   ? assistRouteKey
                   : undefined
               }
             >
-              {callInAppWindow ? callPresentation : null}
+              {callPresentation}
             </VoiceCallLayer>
           </KeyboardProvider>
         </GestureHandlerRootView>

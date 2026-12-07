@@ -60,12 +60,10 @@ export function VoiceCallSheet({ display, ...props }: Props) {
 /** The call stays above the ordinary sheets in the same window. */
 export function VoiceCallLayer({
   children,
-  withinScreen,
   scope,
   onBlockingChange,
   restoreKeyboardScope,
 }: React.PropsWithChildren<{
-  withinScreen?: boolean;
   scope?: string;
   onBlockingChange?: (blocking: boolean) => void;
   restoreKeyboardScope?: string;
@@ -112,7 +110,6 @@ export function VoiceCallLayer({
     <OverlayProvider scope={scope}>
       {children}
       <OverlayHost
-        withinScreen={withinScreen}
         testID="voice-call-overlay-host"
         onBlockingChange={updateBlocking}
       />

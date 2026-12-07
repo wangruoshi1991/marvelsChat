@@ -4,6 +4,17 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 iOS 任务窗口
+
+- iOS 移除旧任务 `Modal`，与 Android 共用 `Task` 原生路由。需求编辑、Agent 工作区和妙任务详情在同一窗口内切换，妙页卡片键盘入口继续原位编辑。关页返回原首页或原聊天，保留聊天草稿。打开原 Agent 对话后，任务页从返回栈移除。换账号回到讯页。
+- 图片、视频和鉴权建站文档继续由任务页面承载。普通返回优先关闭当前预览，Android 键盘打开时先收键盘。退场期间保留本账号刚退出的任务画面。
+- 全屏通话面板由根宿主统一承载，最小化时只显示当前页的一份浮条。通话层退场完成前继续拦截返回，退出通话后恢复同一任务表单的原输入框。
+- iOS 26.5、27.2 各通过 7 项原生 XCUITest。验证草稿重开、来电接听和回焦、妙任务详情、文档阅读与失败重试、图片与日记层级、系统减动。AVKit 暂停后进出全屏，退出视频回到原文档滚动位置，再关闭文档回到工作区。 [iOS 26.5](/private/tmp/miaoxun-p6-task-ios.6wUzImR4/ios26-task-window-candidate-checked.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-task-ios.6wUzImR4/ios27-task-window-candidate-checked.xcresult)
+- iOS 沿用 UIKit 的默认纵向滑动。常规首次进场的同段标题位移约 129–137ms。减动开启、键盘自动出现时，旧版同段约 134–138ms，候选约 184–185ms。两版自动弹键盘时都会重新布局，录屏中标题位移的时序有变化。46 对主体截图中 36 对逐像素一致，其余涉及文档停点、播放器进度和输入光标。旧版通话收起或挂断后要重新点输入框，候选回到原输入框并保留草稿。 [逐帧对照](/private/tmp/miaoxun-p6-task-ios.6wUzImR4/task-motion-summary.txt) · [截图对照](/private/tmp/miaoxun-p6-task-ios.6wUzImR4/task-static-pairs.txt)
+- Pixel 7 API 36 实测 ExoPlayer 全屏返回、鉴权文档及视频失败重试、图片和日记的阅读位置、妙任务详情、通话浮条和快速 Back/Escape。候选的返回顺序与旧版一致，源页草稿保留。21 对截图中 13 对状态栏下逐像素相同，其余涉及独立滑动后的停点和播放器帧。沿用原有 200ms 动画资源，录屏采到候选退场的更多中间帧。开启减动后两版均无中间位移帧。 [工作区](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/candidate/qa.log) · [妙任务](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/candidate-miao/qa.log) · [通话](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/candidate-call/qa.log) · [截图](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/visual-final.txt) · [默认动效](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/motion-default.txt) · [减动](/private/tmp/miaoxun-p6-task-host-android.n8Z2hD20/motion-reduced.txt)
+- 任务定向 Jest 23 项通过，覆盖从聊天与管家打开任务、任务内预览优先返回、原 Agent 对话和通话优先级。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,144 项，比上一组多 4 项，包含原有小站列表草稿的测试。 [定向 Jest](/private/tmp/miaoxun-p6-task-stack-jest.xk0qz2/task-navigation-targeted.log) · [整仓检查](/private/tmp/miaoxun-p6-task-check.oGXpCX/check-repository.log)
+- 模拟器使用真实任务组件、离线通话状态与回环鉴权夹具。真实账号、真机键盘与读屏、系统播放器和通话全链路留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组为 P6 聊天内的「合并转发详情」。 [提交前整仓检查](/tmp/miaoxun-p6-task-commit.OP7YiE/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 发帖窗口
 
 - 二楼发布与聊天、管家漫画的发布入口共用 `StationPostComposer` 原生栈。取消回到原二楼工具或同一聊天，保留原聊天草稿。普通动态默认公开，漫画草稿仍带原文字、已上传图片和仅自己可见的默认值。成功后仍更新底层「我 → 动态」，漫画来源保留原聊天在栈顶。

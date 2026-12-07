@@ -47,7 +47,7 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
-import { AndroidTaskScreen, TaskModal } from '../src/app/TaskModal';
+import { TaskScreen } from '../src/app/TaskScreen';
 import { SiteDocumentPreview } from '../src/features/site-document/SiteDocumentPreview';
 import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
 import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
@@ -694,36 +694,27 @@ test.each(['android', 'ios'] as const)(
     const navigation = createNavigationContainerRef();
     await act(async () => {
       tree = TestRenderer.create(
-        platform === 'android' ? (
-          <NavigationContainer
-            ref={navigation}
-            initialState={{ routes: [{ name: 'Root' }, { name: 'Task' }] }}
-          >
-            <stack.Navigator>
-              <stack.Screen name="Root">{() => null}</stack.Screen>
-              <stack.Screen name="Task">
-                {() => (
-                  <AndroidTaskScreen
-                    backgroundColor={backgroundColor}
-                    open
-                    owner={props.userId}
-                    allowRemoval={() => false}
-                    onRequestClose={closeTask}
-                  >
-                    {content}
-                  </AndroidTaskScreen>
-                )}
-              </stack.Screen>
-            </stack.Navigator>
-          </NavigationContainer>
-        ) : (
-          <TaskModal
-            backgroundColor={backgroundColor}
-            onRequestClose={closeTask}
-          >
-            {content}
-          </TaskModal>
-        ),
+        <NavigationContainer
+          ref={navigation}
+          initialState={{ routes: [{ name: 'Root' }, { name: 'Task' }] }}
+        >
+          <stack.Navigator>
+            <stack.Screen name="Root">{() => null}</stack.Screen>
+            <stack.Screen name="Task">
+              {() => (
+                <TaskScreen
+                  backgroundColor={backgroundColor}
+                  open
+                  owner={props.userId}
+                  allowRemoval={() => false}
+                  onRequestClose={closeTask}
+                >
+                  {content}
+                </TaskScreen>
+              )}
+            </stack.Screen>
+          </stack.Navigator>
+        </NavigationContainer>,
       );
     });
     const changeWorkspaceState = state;
@@ -734,11 +725,7 @@ test.each(['android', 'ios'] as const)(
           .find(node => typeof node.props.onPress === 'function')!
           .props.onPress();
       });
-    const back = () =>
-      act(async () => {
-        if (platform === 'android') navigation.goBack();
-        else tree.root.findByType(Modal).props.onRequestClose();
-      });
+    const back = () => act(async () => navigation.goBack());
     const settle = () =>
       act(async () => {
         jest.advanceTimersByTime(600);
@@ -756,9 +743,7 @@ test.each(['android', 'ios'] as const)(
       workspace.id,
       'video',
     );
-    expect(tree.root.findAllByType(Modal)).toHaveLength(
-      platform === 'ios' ? 1 : 0,
-    );
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
     const video = tree.root.findByProps({ testID: 'native-video' });
     await act(async () => video.props.onLoad({ duration: 10 }));
     expect(video.props.seek).toHaveBeenCalledWith(4.2);

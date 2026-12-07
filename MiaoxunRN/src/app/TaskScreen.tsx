@@ -5,9 +5,7 @@ import {
   usePreventRemove,
 } from '@react-navigation/native';
 import type { NativeStackNavigationOptions } from '@react-navigation/native-stack';
-// Keep the existing task window while its nested overlays move to Sheet.
-// eslint-disable-next-line no-restricted-imports
-import { BackHandler, Modal, StyleSheet } from 'react-native';
+import { BackHandler, Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {
   OverlayContent,
@@ -17,29 +15,16 @@ import {
 } from '../shared/overlay/OverlayHost';
 import { useAndroidEscape } from '../shared/overlay/useAndroidEscape';
 
-type Props = React.PropsWithChildren<{
+type TaskScreenProps = React.PropsWithChildren<{
   backgroundColor: string;
   onRequestClose: () => void;
-  onShow?: () => void;
-  callPresentation?: React.ReactNode;
   callExpanded?: boolean;
-}>;
-
-export function TaskModal(props: Props) {
-  return (
-    <OverlayProvider suspendSheets={props.callExpanded}>
-      <TaskModalWindow {...props} />
-    </OverlayProvider>
-  );
-}
-
-type TaskScreenProps = Omit<Props, 'onShow'> & {
   open: boolean;
   owner: string;
   allowRemoval: () => boolean;
   callOverlay?: React.ReactNode;
   callOwnsBack?: boolean;
-};
+}>;
 
 export function androidFullScreenSlideOptions(
   reduceMotion: boolean,
@@ -52,7 +37,7 @@ export function androidFullScreenSlideOptions(
   };
 }
 
-export function AndroidTaskScreen(props: TaskScreenProps) {
+export function TaskScreen(props: TaskScreenProps) {
   return (
     <OverlayProvider scope={props.owner} suspendSheets={props.callExpanded}>
       <TaskScreenContent {...props} />
@@ -85,7 +70,7 @@ function TaskScreenContent({
     closeRef.current = close;
   }, [close]);
   useLayoutEffect(() => {
-    if (!focused || callOwnsBack) return;
+    if (Platform.OS !== 'android' || !focused || callOwnsBack) return;
     const back = BackHandler.addEventListener('hardwareBackPress', () =>
       closeRef.current(),
     );
@@ -118,48 +103,15 @@ function TaskScreenContent({
   );
 }
 
-function TaskModalWindow({
-  backgroundColor,
-  children,
-  onRequestClose,
-  onShow,
-  callExpanded,
-  callPresentation,
-}: Props) {
-  const requestCloseSheet = useRequestCloseSheet();
-  return (
-    <Modal
-      visible
-      onShow={onShow}
-      animationType="slide"
-      presentationStyle="fullScreen"
-      onRequestClose={() => {
-        if (callExpanded) return;
-        if (!requestCloseSheet?.()) onRequestClose();
-      }}
-    >
-      <TaskSurface
-        backgroundColor={backgroundColor}
-        callExpanded={callExpanded}
-        callPresentation={callPresentation}
-      >
-        {children}
-      </TaskSurface>
-    </Modal>
-  );
-}
-
 function TaskSurface({
   children,
   backgroundColor,
   interactive = true,
   callExpanded,
-  callPresentation,
 }: React.PropsWithChildren<{
   backgroundColor: string;
   interactive?: boolean;
   callExpanded?: boolean;
-  callPresentation?: React.ReactNode;
 }>) {
   return (
     <SafeAreaProvider>
@@ -176,7 +128,6 @@ function TaskSurface({
         </SafeAreaView>
       </OverlayContent>
       <OverlayHost withinScreen />
-      {callPresentation}
     </SafeAreaProvider>
   );
 }

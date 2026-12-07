@@ -33,6 +33,7 @@ import { StationAvatarSpace } from '../src/features/station/StationAvatarSpace';
 import { StationContentEditorHeader } from '../src/features/station/StationContentEditorUi';
 import { StationContentManageSheet } from '../src/features/station/StationContentManageSheet';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
+import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
 import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
@@ -1389,6 +1390,77 @@ test('on Android Task, repeated Escape and Back during call exit keep the task r
   await act(async () => jest.advanceTimersByTime(300));
   await back();
   expect(navigation.getCurrentRoute()?.name).toBe('Root');
+});
+
+test('on iOS Task the root call overlay takes priority over the local video preview', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const workspace = agentWorkspace({
+    result: {
+      kind: 'media_selection',
+      title: '工作区视频',
+      assets: [
+        {
+          id: 'workspace-video-fixture',
+          version: '1',
+          kind: 'video',
+          matchedFrameTimestampMs: 4200,
+        },
+      ],
+      retrievalRunIds: ['run'],
+    },
+  });
+  jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+  jest.spyOn(agentWorkspaceApi, 'media').mockResolvedValue({
+    id: 'workspace-video-fixture',
+    userId: mockSession.user.id,
+    kind: 'video',
+    status: 'uploaded',
+    storageProvider: 'fixture',
+    storageKey: 'fixture-video.mp4',
+    originalFilename: 'fixture-video.mp4',
+    mimeType: 'video/mp4',
+    caption: '工作区视频',
+  });
+  await renderApp();
+  await act(async () =>
+    renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+  );
+  await act(async () =>
+    renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(workspace),
+  );
+  const navigation = appNavigation(renderer);
+  const task = navigation.getCurrentRoute();
+  expect(task?.name).toBe('Task');
+  const taskView = () =>
+    renderer.root.findByProps({ testID: 'stack-screen-Task' });
+  await act(async () => taskView().props.onTransitionEnd(false));
+  await press('workspace-media-workspace-video-fixture');
+  await act(async () => jest.advanceTimersByTime(600));
+  const preview = () => taskView().findByType(StationMediaPreviewScreen);
+  expect(preview().props.asset.id).toBe('workspace-video-fixture');
+
+  await publish(connected);
+  expectOwnedSheet();
+  expect(taskView().findAllByType(VoiceCallSheet)).toHaveLength(0);
+  await act(async () => navigation.goBack());
+  expectOwnedSheet();
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  await press('voice-call-minimize');
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  await act(async () => jest.advanceTimersByTime(300));
+  expect(preview().props.asset.id).toBe('workspace-video-fixture');
+  expect(taskView().findByType(VoiceCallBar)).toBeDefined();
+  await act(async () => navigation.goBack());
+  await act(async () => jest.advanceTimersByTime(600));
+  expect(taskView().findAllByType(StationMediaPreviewScreen)).toHaveLength(0);
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.name).toBe('Root');
+  expect(mockCallController.end).not.toHaveBeenCalled();
 });
 
 test('an Android call fading out consumes Escape before revealing the ordinary sheet keyboard controls', async () => {
