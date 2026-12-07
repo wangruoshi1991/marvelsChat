@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 今日穿搭窗口
+
+- 底栏「我」的 3D 舞台长按「更多 → 今日穿搭」进入 `StationOutfit` 原生栈。沿用原穿搭表单、私密默认值、可空备注和会话保存接口。保存失败保留表单，成功返回动态。保存中仍可用顶栏或系统返回离开，同账号重开等待原请求完成，旧回执无法关闭新开的表单，换号后忽略旧反馈。
+- 通话面板可覆盖穿搭表单，原输入、可见范围和通话浮条保留。当前表单保存成功但通话仍展开时，收起或结束通话后再退出表单。
+- iOS 26.5、27.2 各通过 3 项 XCUITest，覆盖真实舞台入口、备注与可见范围、保存失败及重试、短拉不关闭、长拉关闭及系统减动。页面和控件坐标与旧版一致，28 对截图的内容区中 27 对逐像素一致，一对差异来自输入光标。iOS 27.2 额外实测输入时接听、浮条反复恢复、挂断并回到备注继续输入。 [iOS 26.5](/private/tmp/miaoxun-p6-outfit-ios.cTo2SkvB/ios26-outfit-window-candidate-checked.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-outfit-ios.cTo2SkvB/ios27-outfit-window-candidate-checked.xcresult) · [iOS 通话](/private/tmp/miaoxun-p6-outfit-ios.cTo2SkvB/ios27-outfit-window-candidate-call.xcresult) · [截图](/private/tmp/miaoxun-p6-outfit-ios.cTo2SkvB/outfit-static-pairs.txt)
+- Android Pixel 7 API 36 实测舞台入口、可空备注、可见范围、保存失败重试、旧回执隔离、通话浮条、Back/Escape 与减动。旧版 Back 在键盘打开时同时关闭表单，候选先收起键盘并保留输入。旧版回执会关闭重开的表单，候选保留该表单并解除等待。标题与输入框坐标一致，表单截图差异集中在原生边缘。两版仍用 Android 系统 200ms 滑动资源，录屏采样中候选退场可见位移持续较长；开启减动后两版均无中间位移帧。 [旧版](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/baseline/qa.log) · [候选](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/candidate/qa.log) · [截图](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/visual-frozen.txt) · [默认动效](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/motion-default-frozen.txt) · [减动](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/motion-reduced-frozen.txt)
+- App 导航 Jest 23 项通过，新增 3 项覆盖舞台菜单、保存失败与重试、重复提交、重开与换号回执、通话存档回退。整仓自检通过，RN Jest 164 套、2,138 项，比上一组多 3 项，两轮均包含原有列表草稿中的用例。 [定向 Jest](/private/tmp/miaoxun-p6-outfit-navigation-jest.abD3yy/navigation-jest.log) · [整仓检查](/private/tmp/miaoxun-p6-outfit-check.xcyNOz/check-repository.log)
+- iOS 仍用 UIKit 滑动，正常和减动下新旧的同段进退场相差约 0–4ms。旧版退场先清空表单，候选表单随窗口滑出。Android 冻结候选再次验证保存与通话并发、以及旧回执不丢新表单备注和可见范围。 [iOS 逐帧](/private/tmp/miaoxun-p6-outfit-ios.cTo2SkvB/outfit-motion-summary.txt) · [Android 保存并发](/private/tmp/miaoxun-p6-outfit-android.X2doUjnD/candidate-save-final/qa.log)
+- 用户确认接受返回和动效差异并授权本地提交。模拟器使用合成数据和离线通话状态。真实账号保存、实际通话、真机下拉手感、键盘和读屏留到统一 TestFlight 验收。妙点弹窗在正式页面没有打开入口，下一组处理现有发帖窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-outfit-check.xcyNOz/check-repository-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 日记新建和详情窗口
 
 - 「我」里的漫画日记新建、动态日记详情和编辑由 `StationContent` 原生栈承载，详情和编辑仍复用同一管理组件。保留顶栏放弃确认、保存失败重试、编辑回详情及删除后回动态。新建保存期间仍拦截返回和重复提交，换号或离开旧页面后忽略旧回执。动态位置和已加载的 3D 舞台保持在下层，日记打开时仍轮询原有 3D 任务状态。

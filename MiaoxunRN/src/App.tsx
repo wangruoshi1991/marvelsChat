@@ -87,6 +87,10 @@ import {
 } from './features/station/StationScreen';
 import { Avatar3DCreateScreen } from './features/station/Avatar3DCreateScreen';
 import { StationContentScreen } from './features/station/StationContentScreen';
+import {
+  StationOutfitScreen,
+  useStationOutfitSave,
+} from './features/station/StationOutfitScreen';
 import { resolveStationColors } from './features/station/stationTheme';
 import type { ComicPublishDraft } from './models/chatContentPreview';
 import {
@@ -180,6 +184,7 @@ type RootStackParamList = {
   StationProfileEdit: undefined;
   StationAvatar3d: undefined;
   StationContent: { entry: StationContentEntry; ownerId: string };
+  StationOutfit: { ownerId: string };
   QRCode: undefined;
   CreateGroup: undefined;
   Search: undefined;
@@ -298,6 +303,16 @@ function StationContentNavScreen({
   return stationContent.session.token &&
     stationContent.session.user?.id === route.params.ownerId ? (
     <StationContentScreen {...stationContent} entry={route.params.entry} />
+  ) : null;
+}
+function StationOutfitNavScreen({
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'StationOutfit'>) {
+  const {
+    stationOutfit: { ownerId, ...outfit },
+  } = useRouteElements();
+  return outfit.owner && ownerId === route.params.ownerId ? (
+    <StationOutfitScreen {...outfit} />
   ) : null;
 }
 function QRCodeNavScreen() {
@@ -677,7 +692,8 @@ function RootScreen(): React.JSX.Element {
     selectedTab === 'station' &&
     (rootFocused ||
       routeName === 'StationAvatar3d' ||
-      routeName === 'StationContent') &&
+      routeName === 'StationContent' ||
+      routeName === 'StationOutfit') &&
     !isPostComposerOpen &&
     !requestComposerOpen &&
     !selectedMiaoTask &&
@@ -955,6 +971,15 @@ function RootScreen(): React.JSX.Element {
       setToastMessage(current => (current === message ? null : current));
     }, 1600);
   }, []);
+  const stationOutfitSave = useStationOutfitSave({
+    session,
+    onSaved: () => setSelectedStationTab('posts'),
+    onActionMessage: showToast,
+    onActionError: error =>
+      showToast(
+        appErrorText(session.language, error, '操作失败', 'Action failed'),
+      ),
+  });
 
   const openedGroupId = openedThread?.groupId;
   const announcementThread =
@@ -2516,7 +2541,8 @@ function RootScreen(): React.JSX.Element {
                             !agentWorkspace
                           }
                           pollAvatar3d={
-                            routeName === 'StationContent'
+                            routeName === 'StationContent' ||
+                            routeName === 'StationOutfit'
                               ? stationVisible
                               : undefined
                           }
@@ -2533,6 +2559,17 @@ function RootScreen(): React.JSX.Element {
                             navigationRef.navigate('StationProfileEdit')
                           }
                           onOpenAvatar3d={openStationAvatar3d}
+                          onOpenOutfit={() => {
+                            if (
+                              session.user &&
+                              workspaceOwnerRef.current === workspaceOwner &&
+                              navigationRef.getCurrentRoute()?.name === 'Root'
+                            ) {
+                              navigationRef.navigate('StationOutfit', {
+                                ownerId: session.user.id,
+                              });
+                            }
+                          }}
                           onOpenStationContent={entry => {
                             if (
                               session.user &&
@@ -3366,6 +3403,16 @@ function RootScreen(): React.JSX.Element {
         stationLocation={stationLocationElement}
         stationProfileEdit={stationProfileEditElement}
         stationAvatar3d={stationAvatar3dElement}
+        stationOutfit={{
+          ownerId: session.user?.id,
+          owner: session.token ? workspaceOwner : '',
+          palette,
+          language: session.language,
+          isSaving: stationOutfitSave.isSaving,
+          onSave: stationOutfitSave.save,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          voiceCallOverlay: screenCallOverlay,
+        }}
         stationContent={{
           session,
           palette,
@@ -3517,6 +3564,20 @@ function RootScreen(): React.JSX.Element {
                       }}
                     />
                     <Stack.Screen
+                      name="StationOutfit"
+                      component={StationOutfitNavScreen}
+                      options={
+                        Platform.OS === 'android'
+                          ? androidFullScreenSlideOptions(reduceMotion)
+                          : {
+                              presentation: 'pageSheet',
+                              animation: 'default',
+                              gestureEnabled: true,
+                              statusBarStyle: 'light',
+                            }
+                      }
+                    />
+                    <Stack.Screen
                       name="CreateGroup"
                       component={CreateGroupNavScreen}
                       options={{ presentation: 'fullScreenModal' }}
@@ -3603,7 +3664,9 @@ function RootScreen(): React.JSX.Element {
               onBlockingChange={setAppCallLayerBlocking}
               restoreKeyboardScope={
                 callInAppWindow &&
-                (Platform.OS === 'android' || routeName === 'StationContent')
+                (Platform.OS === 'android' ||
+                  routeName === 'StationContent' ||
+                  routeName === 'StationOutfit')
                   ? assistRouteKey
                   : undefined
               }

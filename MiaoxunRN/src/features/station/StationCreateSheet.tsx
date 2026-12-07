@@ -36,7 +36,7 @@ import { Palette } from '../../shared/theme';
 import { SegmentedControl, SheetHeader } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 import { StationContentEditorHeader } from './StationContentEditorUi';
-import { StationCreateKind } from './stationTypes';
+import { StationCreateKind, type StationOutfitPayload } from './stationTypes';
 import type { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 
 type StationCreatePayload =
@@ -55,12 +55,7 @@ type StationCreatePayload =
       visibility: StationVisibility;
       media: PickedStationMedia[];
     }
-  | {
-      kind: 'outfit';
-      title: string;
-      note: string;
-      visibility: StationVisibility;
-    };
+  | ({ kind: 'outfit' } & StationOutfitPayload);
 
 type StationCreateSheetProps = {
   kind: StationCreateKind;

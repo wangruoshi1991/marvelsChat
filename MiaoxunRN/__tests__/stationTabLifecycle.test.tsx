@@ -187,6 +187,7 @@ function stationScreen(tab: StationTab, active = true, openContent = action) {
         onOpenAgentThread={action}
         onOpenAvatar3d={action}
         onOpenStationContent={openContent}
+        onOpenOutfit={action}
         onOpenLocation={action}
         onOpenQRCode={action}
         onSelectStationTab={action}

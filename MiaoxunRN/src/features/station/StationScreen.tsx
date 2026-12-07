@@ -33,8 +33,6 @@ import { useAIAssist } from '../assist/AIAssistProvider';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { MiaoPointsScreen } from './MiaoPointsScreen';
-import { StationCreateSheet } from './StationCreateSheet';
-import type { StationCreatePayload } from './StationCreateSheet';
 import {
   STATION_COLLAPSE_SCROLL_DISTANCE,
   STATION_EXPAND_SCROLL_DISTANCE,
@@ -72,6 +70,7 @@ export function StationScreen({
   onOpenProfileEdit,
   onOpenAvatar3d,
   onOpenStationContent,
+  onOpenOutfit,
   onCopyAIID,
   onOpenQRCode,
   onOpenAgentThread,
@@ -90,6 +89,7 @@ export function StationScreen({
   onOpenProfileEdit?: () => void;
   onOpenAvatar3d: (request: StationAvatar3dRequest) => void;
   onOpenStationContent: (entry: StationContentEntry) => void;
+  onOpenOutfit: () => void;
   onCopyAIID: () => void;
   onOpenQRCode: () => void;
   onOpenAgentThread: (agentId: string) => void;
@@ -99,9 +99,6 @@ export function StationScreen({
   const { isActive: isAssistActive } = useAIAssist();
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [isPointsOpen, setIsPointsOpen] = useState(false);
-  const [outfitOpen, setOutfitOpen] = useState(false);
-  const [isSavingOutfit, setIsSavingOutfit] = useState(false);
-  const pendingOutfit = useRef(false);
   const [selectedAvatar3dModelId, setSelectedAvatar3dModelId] = useState<
     string | null
   >(null);
@@ -138,27 +135,6 @@ export function StationScreen({
     onActionMessage,
     onOpenAvatar3d,
   ]);
-
-  const createOutfit = async (payload: StationCreatePayload) => {
-    if (payload.kind !== 'outfit' || pendingOutfit.current) return;
-    pendingOutfit.current = true;
-    setIsSavingOutfit(true);
-    try {
-      await session.createStationOutfit({
-        title: payload.title,
-        note: payload.note,
-        visibility: payload.visibility,
-      });
-      onActionMessage(textFor(language, '穿搭已保存', 'Outfit saved'));
-      onSelectStationTab('posts');
-      setOutfitOpen(false);
-    } catch (error) {
-      onActionError(error);
-    } finally {
-      pendingOutfit.current = false;
-      setIsSavingOutfit(false);
-    }
-  };
 
   /**
    * Prototype `.me-profile` holds only kicker / name / ID / bio / location, and
@@ -359,7 +335,7 @@ export function StationScreen({
 
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
-  const isPanelActive = active && !isPointsOpen && !outfitOpen;
+  const isPanelActive = active && !isPointsOpen;
 
   // Presence stays in the session model; its station entry awaits a final design location.
 
@@ -429,7 +405,7 @@ export function StationScreen({
                   selectedModelId={selectedAvatar3dModelId}
                   onOpenGenerator={openAvatar3d}
                   onOpenCoreAgent={() => onOpenAgentThread('model-3d')}
-                  onOpenOotd={() => setOutfitOpen(true)}
+                  onOpenOotd={onOpenOutfit}
                   onOpenDiary={() =>
                     onOpenStationContent({ type: 'create', kind: 'diary' })
                   }
@@ -558,27 +534,6 @@ export function StationScreen({
             />
           </SafeAreaView>
         </SafeAreaProvider>
-      </Modal>
-      <Modal
-        animationType="slide"
-        presentationStyle="pageSheet"
-        visible={outfitOpen}
-        onRequestClose={() => setOutfitOpen(false)}
-      >
-        <SafeAreaView
-          style={[styles.safeArea, { backgroundColor: palette.background }]}
-        >
-          {outfitOpen ? (
-            <StationCreateSheet
-              kind="outfit"
-              palette={palette}
-              language={language}
-              isSaving={isSavingOutfit}
-              onBack={() => setOutfitOpen(false)}
-              onSubmit={createOutfit}
-            />
-          ) : null}
-        </SafeAreaView>
       </Modal>
     </View>
   );

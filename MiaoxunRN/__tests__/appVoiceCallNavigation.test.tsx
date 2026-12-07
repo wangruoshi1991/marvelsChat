@@ -13,9 +13,12 @@ import {
 import { FullWindowOverlay } from 'react-native-screens';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
-import { BottomBar } from '../src/shared/ui';
+import { BottomBar, SegmentedControl, SheetHeader } from '../src/shared/ui';
+import { SettingsActionButton } from '../src/shared/settingsUi';
 import { appNavigation } from '../__fixtures__/appNavigation';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
+import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
+import type { AIAssistAction } from '../src/features/assist/aiAssistTypes';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
@@ -45,6 +48,7 @@ import type {
   Avatar3DBootstrapDTO,
   PublicProfileDTO,
   StationDiaryEntryDTO,
+  StationOutfitDTO,
 } from '../src/models/api';
 import { apiClient, MiaoxunApiError } from '../src/services/apiClient';
 
@@ -140,6 +144,15 @@ const diary: StationDiaryEntryDTO = {
   source: 'manual',
   createdAt: '2026-12-07T01:00:00.000Z',
 };
+const outfit: StationOutfitDTO = {
+  id: 'outfit-1',
+  userId: 'account-1',
+  title: '12/7 今日穿搭',
+  note: '',
+  avatarConfig: emptyProfile.avatarConfig,
+  visibility: 'private',
+  source: 'manual',
+};
 const sessionDefaults = {
   token: 'unit-test-token',
   user: { id: 'account-1' },
@@ -168,6 +181,7 @@ const sessionDefaults = {
   createStationDiary: jest.fn(async () => diary),
   updateStationDiary: jest.fn(async () => diary),
   deleteStationDiary: jest.fn(async () => undefined),
+  createStationOutfit: jest.fn(async () => outfit),
 };
 let mockSession = sessionDefaults;
 let mockUseRealStation = false;
@@ -299,18 +313,49 @@ const avatarHeaderBack = () =>
     .findAllByProps({ accessibilityLabel: '返回' })
     .find(node => typeof node.props.onPress === 'function')!;
 
-function readyDiaryStation() {
+function readyStationWithoutAvatar() {
   mockUseRealStation = true;
-  mockSession.stationContent = {
-    ...emptyStationContent,
-    diaryEntries: [diary],
-  };
   jest
     .spyOn(apiClient, 'avatar3dBootstrap')
     .mockRejectedValue(
       new MiaoxunApiError('Unavailable in this fixture', { status: 404 }),
     );
 }
+
+function readyDiaryStation() {
+  readyStationWithoutAvatar();
+  mockSession.stationContent = {
+    ...emptyStationContent,
+    diaryEntries: [diary],
+  };
+}
+
+function readyOutfitStation() {
+  readyStationWithoutAvatar();
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+}
+
+async function openOutfitComposer() {
+  const stage = renderer.root
+    .findByType(StationAvatarSpace)
+    .findByType(AIAssistGestureSurface);
+  const actions: AIAssistAction[] = stage.props.actions;
+  const more = actions.find(action => action.direction === 'left');
+  expect(more?.label).toBe('更多');
+  await act(async () => more!.onSelect(stage.props.object));
+  const [title, , buttons] = jest.mocked(Alert.alert).mock.lastCall!;
+  expect(title).toBe('更多');
+  expect(buttons?.[0].text).toBe('今日穿搭');
+  await act(async () => buttons![0].onPress!());
+}
+
+const outfitComposer = () => renderer.root.findByType(StationCreateSheet);
+const outfitNote = () => outfitComposer().findByType(TextInput);
+const outfitVisibility = () => outfitComposer().findByType(SegmentedControl);
+const outfitAction = (title: string) =>
+  outfitComposer()
+    .findAllByType(SettingsActionButton)
+    .find(button => button.props.title === title)!;
 
 const openDiaryComposer = () =>
   act(async () =>
@@ -1013,6 +1058,206 @@ test('the diary draft survives a call and an old save cannot affect the next acc
   expect(navigation.getCurrentRoute()?.key).toBe(newRoute?.key);
   expect(diaryBody().props.value).toBe('第二账号的新草稿');
   expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+});
+
+test('Android outfit keeps the original form, save feedback, and Back and Escape behavior', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  readyOutfitStation();
+  await renderApp();
+  await selectStation();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  const timeline = renderer.root
+    .findAllByProps({ testID: 'station-posts-retained' })
+    .at(-1);
+  await openOutfitComposer();
+  expect(navigation.getCurrentRoute()?.name).toBe('StationOutfit');
+  expect(outfitComposer().props.kind).toBe('outfit');
+  expect(outfitComposer().props.fullScreen).not.toBe(true);
+  expect(outfitComposer().findByType(SheetHeader).props.title).toBe('保存穿搭');
+  expect(outfitVisibility().props.value).toBe('private');
+  expect(outfitNote().props.value).toBe('');
+  expect(outfitNote().props.maxLength).toBe(500);
+  expect(outfitAction('保存').props.disabled).toBe(false);
+  expect(
+    renderer.root
+      .findAllByType(Modal)
+      .some(modal => modal.findAllByType(StationCreateSheet).length > 0),
+  ).toBe(false);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+
+  await openOutfitComposer();
+  await act(async () => outfitNote().props.onChangeText('关闭时丢弃的备注'));
+  const escapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+  ).mock.lastCall?.[0];
+  expect(escapeOwner).toEqual(expect.any(String));
+  await act(async () =>
+    DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+
+  const save = mockSession.createStationOutfit;
+  save.mockRejectedValueOnce(new Error('这次穿搭没有保存'));
+  await openOutfitComposer();
+  expect(outfitNote().props.value).toBe('');
+  const route = navigation.getCurrentRoute();
+  await act(async () => outfitNote().props.onChangeText('  今天穿浅色夹克  '));
+  await act(async () => outfitAction('保存').props.onPress());
+  expect(save).toHaveBeenLastCalledWith({
+    title: expect.stringMatching(/今日穿搭$/),
+    note: '今天穿浅色夹克',
+    visibility: 'private',
+  });
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(outfitNote().props.value).toBe('  今天穿浅色夹克  ');
+  expectToast(rootOverlay(), '这次穿搭没有保存');
+  await act(async () => outfitVisibility().props.onChange('friends'));
+  await act(async () => outfitAction('保存').props.onPress());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenLastCalledWith({
+    title: expect.stringMatching(/今日穿搭$/),
+    note: '今天穿浅色夹克',
+    visibility: 'friends',
+  });
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: 'station-posts-retained' }).at(-1),
+  ).toBe(timeline);
+  expectToast(rootOverlay(), '穿搭已保存');
+});
+
+test('closing a saving outfit keeps the same-account save lock and protects the reopened form', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  readyOutfitStation();
+  let finishSave!: (result: StationOutfitDTO) => void;
+  const save = mockSession.createStationOutfit;
+  save.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishSave = resolve;
+      }),
+  );
+  await renderApp();
+  await selectStation();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  await openOutfitComposer();
+  const pressSave = outfitAction('保存').props.onPress;
+  await act(async () => {
+    pressSave();
+    pressSave();
+  });
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenLastCalledWith({
+    title: expect.stringMatching(/今日穿搭$/),
+    note: '',
+    visibility: 'private',
+  });
+  expect(outfitAction('取消').props.disabled).toBe(true);
+  await act(async () =>
+    outfitComposer().findByType(SheetHeader).props.onBack(),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+
+  await openOutfitComposer();
+  const reopened = navigation.getCurrentRoute();
+  await act(async () => outfitNote().props.onChangeText('重新打开的穿搭备注'));
+  expect(outfitAction('保存中').props.disabled).toBe(true);
+  await act(async () => outfitAction('保存中').props.onPress());
+  expect(save).toHaveBeenCalledTimes(1);
+  await act(async () => finishSave(outfit));
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(outfitNote().props.value).toBe('重新打开的穿搭备注');
+  expect(outfitAction('保存').props.disabled).toBe(false);
+  await act(async () => outfitAction('保存').props.onPress());
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+});
+
+test('the outfit form survives a call and an older account cannot complete the new account’s save', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(true);
+  readyOutfitStation();
+  const save = mockSession.createStationOutfit;
+  let finishFirst!: (result: StationOutfitDTO) => void;
+  let finishSecond!: (result: StationOutfitDTO) => void;
+  save.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishFirst = resolve;
+      }),
+  );
+  save.mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finishSecond = resolve;
+      }),
+  );
+  await renderApp();
+  await selectStation();
+  await openOutfitComposer();
+  const navigation = appNavigation(renderer);
+  const route = navigation.getCurrentRoute();
+  await act(async () =>
+    outfitNote().props.onChangeText('通话期间保留的穿搭备注'),
+  );
+  await act(async () => outfitVisibility().props.onChange('friends'));
+  await publish(connected);
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  const routeView = renderer.root.findByProps({
+    testID: 'stack-screen-StationOutfit',
+  });
+  expect(routeView.findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  await press('voice-call-bar');
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+  expect(outfitNote().props.value).toBe('通话期间保留的穿搭备注');
+  expect(outfitVisibility().props.value).toBe('friends');
+  await act(async () => outfitAction('保存').props.onPress());
+
+  mockSession = {
+    ...mockSession,
+    token: 'second-outfit-account-token',
+    user: { id: 'second-outfit-account' },
+  };
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+    'Root',
+  ]);
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(0);
+  await selectStation();
+  await openOutfitComposer();
+  const reopened = navigation.getCurrentRoute();
+  expect(outfitNote().props.value).toBe('');
+  expect(outfitVisibility().props.value).toBe('private');
+  await act(async () =>
+    outfitNote().props.onChangeText('第二个账号的穿搭备注'),
+  );
+  await act(async () => outfitAction('保存').props.onPress());
+  expect(save).toHaveBeenCalledTimes(2);
+  await act(async () => finishFirst(outfit));
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(outfitNote().props.value).toBe('第二个账号的穿搭备注');
+  expect(outfitAction('保存中').props.disabled).toBe(true);
+  expect(renderer.root.findAllByProps({ testID: 'app-toast' })).toHaveLength(0);
+
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () =>
+    finishSecond({ ...outfit, userId: mockSession.user.id }),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(reopened?.key);
+  expect(outfitAction('保存中').props.disabled).toBe(true);
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  expect(navigation.getCurrentRoute()?.name).toBe('Root');
 });
 
 test('on Android Task, repeated Escape and Back during call exit keep the task route', async () => {
