@@ -261,6 +261,7 @@ function OpenComicImageViewer({
   );
   const [saving, setSaving] = useState(false);
   const saveRequest = useRef<symbol | null>(null);
+  const requestedClose = useRef(false);
   const [saveMessage, setSaveMessage] = useState('');
   const frames = useMemo(
     () =>
@@ -301,6 +302,7 @@ function OpenComicImageViewer({
     };
   }, [current?.frameIndex, currentAsset, task?.id, token]);
   const close = () => {
+    requestedClose.current = true;
     saveRequest.current = null;
     onClose();
   };
@@ -316,6 +318,7 @@ function OpenComicImageViewer({
     <Sheet
       enterDuration={enterDuration}
       exitDuration={exitDuration}
+      animateExit={() => requestedClose.current}
       onRequestClose={close}
       onDismiss={onDismiss}
       onShow={() => {

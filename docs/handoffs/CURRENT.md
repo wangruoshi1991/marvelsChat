@@ -4,6 +4,11 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 P6 漫画画格查看器失焦回归
+
+- 整仓检查和定向 Jest 均复现聊天失焦后旧画格仍留在 `Sheet` 的退场层。改为仅在用户主动关闭时保留原淡出，失焦直接移除查看器。既有失焦用例显式开启常规动效，旧回调、关闭回焦与逐层返回一同复验通过。 [首次整仓检查](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/check-repository.log) · [定向 Jest](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/jest-related-final.log)
+- 用户确认此修复单独本地提交。真机读屏及在实际聊天切换时的画格关闭留到统一 TestFlight 验收。 [提交前整仓检查](/private/tmp/miaoxun-p6-avatar3d-check.wki3me/check-repository-comic-precommit.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 通话面板
 
 - 普通页面和 Android 任务页共用 Activity 上方的通话 `Sheet`。iOS 原生任务和发帖窗口各自挂同窗通话层，同一时刻由当前窗口承载。通话展开时优先于普通面板，收起后恢复原面板和草稿。浮条仍由当前页面承载，沿用原有拖动和位置。WebRTC、通话控制器和音频路由未改动。

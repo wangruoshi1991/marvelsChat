@@ -6,6 +6,7 @@ import {
   OverlayContent,
   OverlayHost,
   OverlayProvider,
+  Sheet,
 } from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 
@@ -13,6 +14,9 @@ jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaProvider: View, SafeAreaView: View };
 });
+jest.mock('../src/shared/useReduceMotion', () => ({
+  useReduceMotion: () => false,
+}));
 
 const proposal = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -97,6 +101,7 @@ test('a frame opens from the chat card and losing focus clears its viewer', asyn
       .find(node => typeof node.props.onPress === 'function')!.props.onPress;
   const staleOpen = framePress('comic-frame-4');
   await act(async () => staleOpen());
+  expect(tree.root.findByType(Sheet).props.exitDuration).toBeGreaterThan(0);
   expect(
     tree.root.findByProps({ testID: 'comic-image-viewer-next' }).props.disabled,
   ).toBe(true);
