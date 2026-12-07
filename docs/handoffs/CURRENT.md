@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 聊天文本文件预览
+
+- 聊天消息卡片、消息菜单与合并转发详情共用 `ChatFilePreview` 原生页面。打开后才用当前会话鉴权读取；沿用文本类型、大小限制、原文选择和失败重试。路由只带来源和附件标识。
+- 关闭回到原聊天草稿或合并转发详情的原滚动位置。换号、来源消息撤回或附件失效时停止展示并忽略在途响应。合并转发卡片撤回时同时关闭文件和聊天记录详情。
+- 根通话面板可覆盖文件。收起通话后恢复原文件，退场期间的连续 Back/Escape 由通话层接管。
+- iOS 26.5 和 27.2 各通过 7 项 XCUITest，覆盖普通和合并转发文件、UTF-8、失败重试、无权限、慢响应、左缘返回、滚动锚点及来电。初轮 42 对截图中 36 对逐像素一致，其余涉及滚动停点、加载转圈和新增可见浮条。加入路由清理后，两版各复验 2 项默认和减动。正常退场正文连续淡出，录屏未见空白帧。 [iOS 26.5](/private/tmp/miaoxun-p6-file-preview-ios.rZzAL6/ios26-file-preview-candidate-verified.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-file-preview-ios.rZzAL6/ios27-file-preview-candidate-verified.xcresult) · [退场逐帧](/private/tmp/miaoxun-p6-file-preview-ios.rZzAL6/motion-body-summary.txt)
+- Android Pixel 7 API 36 验证 503 重试、关闭后旧响应隔离、Back/Escape、合并转发滚动位置和两个来源的通话。旧窗口需先关闭文件才能看到来电，候选在当前文件显示来电。APK 保留 Android 200ms 淡入淡出，系统减动直切。标题、正文和重试控件位置一致，返回控件边缘有 1 个物理像素差异。 [主流程](/private/tmp/miaoxun-p6-file-preview-android.mqBaAo/candidate-final/qa.log) · [嵌套来电](/private/tmp/miaoxun-p6-file-preview-android.mqBaAo/candidate-final-call/qa.log) · [动画资源](/private/tmp/miaoxun-p6-file-preview-android.mqBaAo/fade-resources.txt)
+- 文件预览和 App 导航定向 Jest 2 套、64 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,155 项，比上一组多 2 项。 [定向 Jest](/private/tmp/miaoxun-p6-chat-file-preview-jest.PYnIBM/final-0.log) · [整仓检查](/private/tmp/miaoxun-p6-file-preview-check.W2bEaj/check-repository.log)
+- 模拟器使用真实预览组件、回环附件和离线通话。真机读屏、系统文本选择手感、真实账号附件及实际通话留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对聊天视频预览窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-file-preview-commit.qvONqm/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 会话设置窗口
 
 - 单聊、群聊的「聊天设置」改为 `ThreadSettings` 原生页面。同一聊天继续持有草稿、历史定位、群回执偏好和成员状态。点击搜索结果回到原聊天定位，查看公开主页后也回原聊天。已退出或移除的群聊仍可按原权限搜索既有记录。

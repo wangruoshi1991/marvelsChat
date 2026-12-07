@@ -57,6 +57,7 @@ import { createVoiceCallController } from '../src/features/voiceCalls/voiceCallC
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
 import type {
   Avatar3DBootstrapDTO,
+  ChatAttachmentDTO,
   MergedForwardItemDTO,
   PublicProfileDTO,
   StationDiaryEntryDTO,
@@ -69,6 +70,7 @@ import {
   type GroupAnnouncementState,
 } from '../src/services/api/groupAnnouncementApi';
 import { messageApi } from '../src/services/api/messageApi';
+import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
 
 jest.mock('react-native-safe-area-context', () => {
@@ -160,6 +162,18 @@ const mergedForwardThread = {
   ...first,
   id: mergedForwardMessage.threadId,
   messages: [mergedForwardMessage],
+};
+const textAttachment: ChatAttachmentDTO = {
+  id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+  kind: 'file',
+  filename: 'details.txt',
+  title: 'details.txt',
+  mimeType: 'text/plain',
+  byteSize: 42,
+  durationMs: null,
+  downloadPath:
+    '/api/chat-attachments/cccccccc-cccc-4ccc-8ccc-cccccccccccc/content',
+  data: {},
 };
 const announcementThread: ChatThread = {
   ...first,
@@ -1406,6 +1420,164 @@ test.each([
     ).toHaveLength(0);
   },
 );
+
+test('Android merged-forward text preview owns one call bar and returns to the same record and draft', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  jest.spyOn(messageApi, 'mergedForwardDetails').mockResolvedValue({
+    items: [
+      {
+        senderName: 'First author',
+        content: 'One message',
+        createdAt: null,
+        attachments: [],
+      },
+      {
+        senderName: 'Second author',
+        content: 'Another message',
+        createdAt: null,
+        attachments: [textAttachment],
+      },
+    ],
+  });
+  const read = jest
+    .spyOn(chatAttachmentsApi, 'readChatAttachmentText')
+    .mockResolvedValue('合成的转发文件内容');
+  mockSession.threads = [mergedForwardThread, second];
+  await renderApp();
+  await open(mergedForwardThread);
+  const navigation = appNavigation(renderer);
+  const chatKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('文件预览中的原会话草稿'));
+  await press(`chat-merged-forward-${mergedForwardMessage.id}`);
+  const detailKey = navigation.getCurrentRoute()?.key;
+  expect(read).not.toHaveBeenCalled();
+  await press('chat-attachment-file');
+  const fileRoute = navigation.getCurrentRoute();
+  expect(fileRoute).toMatchObject({
+    name: 'ChatFilePreview',
+    params: { attachmentId: textAttachment.id, sourceKey: detailKey },
+  });
+  expect(Object.keys(fileRoute?.params ?? {}).sort()).toEqual([
+    'attachmentId',
+    'sourceKey',
+  ]);
+  expect(read).toHaveBeenCalledWith({
+    attachment: textAttachment,
+    token: mockSession.token,
+  });
+  const fileScreen = () =>
+    renderer.root.findByProps({ testID: 'stack-screen-ChatFilePreview' });
+  expect(fileScreen().props.screenOptions.animation).toBe('fade');
+  expect(fileScreen().findAllByType(Modal)).toHaveLength(0);
+  expect(
+    fileScreen().findByProps({ testID: 'chat-attachment-file-body' }).props
+      .children,
+  ).toBe('合成的转发文件内容');
+
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(fileRoute?.key);
+  await press('voice-call-minimize');
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(fileRoute?.key);
+  act(() => jest.advanceTimersByTime(300));
+  expect(fileScreen().findByType(VoiceCallBar)).toBeDefined();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+    .mock.lastCall?.[0];
+  expect(owner).toEqual(expect.any(String));
+  await act(async () => DeviceEventEmitter.emit('miaoxunOverlayEscape', owner));
+  expect(navigation.getCurrentRoute()?.key).toBe(detailKey);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-attachment-file-body' }),
+  ).toHaveLength(0);
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  await press('chat-merged-forward-close');
+  expect(navigation.getCurrentRoute()?.key).toBe(chatKey);
+  expect(input().props.value).toBe('文件预览中的原会话草稿');
+
+  await press(`chat-merged-forward-${mergedForwardMessage.id}`);
+  await press('chat-attachment-file');
+  expect(navigation.getCurrentRoute()?.name).toBe('ChatFilePreview');
+  mockSession.threads = [
+    {
+      ...mergedForwardThread,
+      messages: [
+        {
+          ...mergedForwardMessage,
+          metadata: undefined,
+          recalledAt: '2026-12-07T01:10:00.000Z',
+        },
+      ],
+    },
+    second,
+  ];
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getCurrentRoute()?.key).toBe(chatKey);
+  expect(
+    navigation
+      .getRootState()
+      ?.routes.some(route => route.name === 'MergedForward'),
+  ).toBe(false);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-attachment-file-body' }),
+  ).toHaveLength(0);
+});
+
+test('recalling a chat file closes its preview without presenting a late download', async () => {
+  const message: ChatMessage = {
+    ...mergedForwardMessage,
+    id: 'direct-file-message',
+    threadId: first.id,
+    content: '',
+    metadata: { attachments: [textAttachment] },
+  };
+  const thread: ChatThread = { ...first, messages: [message] };
+  let resolveRead!: (value: string) => void;
+  const read = jest
+    .spyOn(chatAttachmentsApi, 'readChatAttachmentText')
+    .mockImplementation(
+      () =>
+        new Promise(resolve => {
+          resolveRead = resolve;
+        }),
+    );
+  mockSession.threads = [thread, second];
+  await renderApp();
+  await open(thread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await press('chat-attachment-file');
+  expect(navigation.getCurrentRoute()?.name).toBe('ChatFilePreview');
+  expect(read).toHaveBeenCalledTimes(1);
+
+  mockSession.threads = [
+    {
+      ...thread,
+      messages: [
+        {
+          ...message,
+          metadata: undefined,
+          recalledAt: '2026-12-07T01:10:00.000Z',
+        },
+      ],
+    },
+    second,
+  ];
+  await act(async () => renderer.update(<App />));
+  await act(async () => resolveRead('已撤回文件的迟到正文'));
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-attachment-file-preview' }),
+  ).toHaveLength(0);
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-attachment-file-body' }),
+  ).toHaveLength(0);
+});
 
 test('Android system Back and Escape close the 3D editor without invoking the header draft discard', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

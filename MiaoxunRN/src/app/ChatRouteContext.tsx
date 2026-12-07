@@ -14,6 +14,7 @@ import type { StationOutfitScreenProps } from '../features/station/StationOutfit
 import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
 import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGroupAnnouncementSheet';
 import type { createThreadSettingsSource } from './threadSettingsSource';
+import type { ChatFilePreviewRequest } from '../features/messages/ChatFilePreview';
 
 export type GroupAnnouncementEntry = {
   ownerId: string;
@@ -47,6 +48,15 @@ type RouteElementsContextValue = {
     source: ReturnType<typeof createThreadSettingsSource>;
     ownerId?: string;
     reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatFilePreview: {
+    request: (ChatFilePreviewRequest & { sourceKey: string }) | undefined;
+    open: (
+      request: ChatFilePreviewRequest,
+      sourceKey: string,
+    ) => void | (() => void);
     callOwnsBack: boolean;
     allowRemoval: () => boolean;
   };

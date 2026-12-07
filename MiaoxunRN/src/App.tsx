@@ -89,6 +89,11 @@ import {
   type MergedForwardEntry,
 } from './features/messages/ChatMergedForward';
 import { ChatPageVisibility } from './features/messages/ChatPageModal';
+import {
+  ChatFilePreviewContext,
+  ChatFilePreviewScreen,
+  type ChatFilePreviewRequest,
+} from './features/messages/ChatFilePreview';
 import { ThreadSettingsScreen } from './features/messages/ThreadSettingsSheet';
 import { useAndroidEscape } from './shared/overlay/useAndroidEscape';
 import type { ComposerTool } from './features/messages/ChatComposer';
@@ -198,6 +203,7 @@ type RootStackParamList = {
   MergedForward: MergedForwardEntry & { ownerId: string };
   GroupAnnouncement: GroupAnnouncementEntry;
   ThreadSettings: { ownerId: string; threadId: string };
+  ChatFilePreview: { sourceKey: string; attachmentId: string };
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -257,8 +263,8 @@ function RootNavScreen() {
 }
 
 /** Renders the ChatScreen element built by RootScreen. */
-function ChatNavScreen() {
-  const { chat, palette, callOverlay } = useRouteElements();
+function ChatNavScreen({ route }: { route: { key: string } }) {
+  const { chat, palette, callOverlay, chatFilePreview } = useRouteElements();
   const focused = useIsFocused();
   return (
     <SafeAreaProvider>
@@ -267,7 +273,11 @@ function ChatNavScreen() {
         testID="chat-route-safe-area"
         style={[styles.safeArea, { backgroundColor: palette.background }]}
       >
-        {chat}
+        <ChatFilePreviewContext.Provider
+          value={request => chatFilePreview.open(request, route.key)}
+        >
+          {chat}
+        </ChatFilePreviewContext.Provider>
       </SafeAreaView>
       {focused ? callOverlay : null}
     </SafeAreaProvider>
@@ -277,7 +287,8 @@ function MergedForwardNavScreen({
   navigation,
   route,
 }: NativeStackScreenProps<RootStackParamList, 'MergedForward'>) {
-  const { mergedForward, palette, callOverlay } = useRouteElements();
+  const { mergedForward, palette, callOverlay, chatFilePreview } =
+    useRouteElements();
   const { ownerId, token, threadId, language, reduceMotion, callOwnsBack } =
     mergedForward;
   const openedWithToken = useRef(token).current;
@@ -304,20 +315,45 @@ function MergedForwardNavScreen({
   return (
     <SafeAreaProvider>
       <ChatPageVisibility.Provider value={reportPreview}>
-        <ChatMergedForwardDetail
-          scope={route.key}
-          {...route.params}
-          token={token}
-          palette={palette}
-          language={language}
-          reduceMotion={reduceMotion}
-          backGestureEnabled={canClose}
-          onClose={closeDetail}
-        />
+        <ChatFilePreviewContext.Provider
+          value={request => chatFilePreview.open(request, route.key)}
+        >
+          <ChatMergedForwardDetail
+            scope={route.key}
+            {...route.params}
+            token={token}
+            palette={palette}
+            language={language}
+            reduceMotion={reduceMotion}
+            backGestureEnabled={canClose}
+            onClose={closeDetail}
+          />
+        </ChatFilePreviewContext.Provider>
       </ChatPageVisibility.Provider>
       {focused && !openPreviews ? callOverlay : null}
     </SafeAreaProvider>
   );
+}
+function ChatFilePreviewNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'ChatFilePreview'>) {
+  const { chatFilePreview, callOverlay } = useRouteElements();
+  const { request, callOwnsBack, allowRemoval } = chatFilePreview;
+  const ownsRequest =
+    request?.sourceKey === route.params.sourceKey &&
+    request.attachment.id === route.params.attachmentId;
+  useEffect(() => {
+    if (!ownsRequest && navigation.isFocused()) navigation.goBack();
+  }, [navigation, ownsRequest]);
+  return ownsRequest ? (
+    <ChatFilePreviewScreen
+      {...request}
+      callOwnsBack={callOwnsBack}
+      allowRemoval={allowRemoval}
+      voiceCallOverlay={callOverlay}
+    />
+  ) : null;
 }
 function GroupAnnouncementNavScreen({
   navigation,
@@ -566,8 +602,14 @@ function RootScreen(): React.JSX.Element {
   const focusedRoute = stackState?.routes[stackState.index];
   const routeName = focusedRoute?.name ?? 'Root';
   const isPostComposerOpen = routeName === 'StationPostComposer';
+  const filePreviewOpen = routeName === 'ChatFilePreview';
   const mergedForwardRoute =
-    routeName === 'MergedForward' ? focusedRoute : undefined;
+    routeName === 'MergedForward'
+      ? focusedRoute
+      : filePreviewOpen &&
+        stackState?.routes[stackState.index - 1]?.name === 'MergedForward'
+      ? stackState.routes[stackState.index - 1]
+      : undefined;
   const groupAnnouncementRoute =
     routeName === 'GroupAnnouncement' ? focusedRoute : undefined;
   const threadSettingsOpen = routeName === 'ThreadSettings';
@@ -577,9 +619,12 @@ function RootScreen(): React.JSX.Element {
       isPostComposerOpen ||
       mergedForwardRoute ||
       groupAnnouncementRoute ||
-      threadSettingsOpen) &&
+      threadSettingsOpen ||
+      filePreviewOpen) &&
     stackState
-      ? stackState.routes[stackState.index - 1]
+      ? stackState.routes[
+          stackState.index - (filePreviewOpen && mergedForwardRoute ? 2 : 1)
+        ]
       : focusedRoute;
   const rootFocused = routeName === 'Root';
   const chatFocused = routeName === 'Chat' || routeName === 'Butler';
@@ -635,6 +680,14 @@ function RootScreen(): React.JSX.Element {
     session.accountDeletionStatus === ('processing' as string);
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
+  type FilePreviewEntry = ChatFilePreviewRequest & {
+    sourceKey: string;
+    owner: string;
+  };
+  const [filePreview, setFilePreview] = useState<FilePreviewEntry>();
+  const filePreviewRef = useRef<FilePreviewEntry | undefined>(undefined);
+  const activeFilePreview =
+    filePreview?.owner === workspaceOwner ? filePreview : undefined;
   const [stationAvatar3d, setStationAvatar3d] = useState<
     (StationAvatar3dRequest & { owner: string }) | null
   >(null);
@@ -659,6 +712,14 @@ function RootScreen(): React.JSX.Element {
   );
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
+    if (
+      filePreviewRef.current &&
+      state &&
+      !state.routes.some(route => route.name === 'ChatFilePreview')
+    ) {
+      filePreviewRef.current = undefined;
+      setFilePreview(undefined);
+    }
     const entry = stationAvatar3dRef.current;
     if (
       !entry ||
@@ -780,6 +841,8 @@ function RootScreen(): React.JSX.Element {
     setRequestDraftState({ owner: workspaceOwner, text });
   useEffect(() => {
     setUnreadMentionEntry(null);
+    filePreviewRef.current = undefined;
+    setFilePreview(undefined);
     setAccessDrafts({ owner: '', threads: {} });
     setRequestComposer(null);
     setMiaoVoiceRequest(null);
@@ -2039,6 +2102,60 @@ function RootScreen(): React.JSX.Element {
     if (taskOpen && !taskRouteInStack) navigationRef.navigate('Task');
     else if (!taskOpen && routeName === 'Task') goBackFrom('Task');
   }, [routeName, stackState, taskOpen, taskRouteInStack]);
+  const openChatFilePreview = (
+    request: ChatFilePreviewRequest,
+    sourceKey: string,
+  ) => {
+    if (
+      !openedThread ||
+      request.token !== session.token ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      !navigationRef.isReady() ||
+      callExpanded ||
+      appCallLayerBlocking
+    )
+      return;
+    const source = navigationRef.getCurrentRoute();
+    if (
+      !source ||
+      source.key !== sourceKey ||
+      (source.name !== 'Chat' &&
+        source.name !== 'Butler' &&
+        source.name !== 'MergedForward')
+    )
+      return;
+    const entry = { ...request, sourceKey: source.key, owner: workspaceOwner };
+    const params = {
+      sourceKey: source.key,
+      attachmentId: request.attachment.id,
+    };
+    Keyboard.dismiss();
+    filePreviewRef.current = entry;
+    setFilePreview(entry);
+    navigationRef.navigate('ChatFilePreview', params);
+    return () => {
+      if (filePreviewRef.current !== entry) return;
+      filePreviewRef.current = undefined;
+      setFilePreview(undefined);
+      if (!navigationRef.isReady()) return;
+      const current = navigationRef.getCurrentRoute();
+      const currentParams = current?.params as
+        | RootStackParamList['ChatFilePreview']
+        | undefined;
+      if (
+        current?.name === 'ChatFilePreview' &&
+        currentParams?.sourceKey === params.sourceKey &&
+        currentParams.attachmentId === params.attachmentId
+      ) {
+        allowChatRemoval.current = true;
+        try {
+          goBackFrom('ChatFilePreview');
+        } finally {
+          allowChatRemoval.current = false;
+        }
+      }
+    };
+  };
   const openGroupAnnouncement = (thread: ChatThread) => {
     if (
       !session.token ||
@@ -2963,14 +3080,25 @@ function RootScreen(): React.JSX.Element {
           });
         }}
         onInvalidateMergedForward={() => {
+          const state = navigationRef.isReady()
+            ? navigationRef.getRootState()
+            : undefined;
+          if (!mergedForwardRoute || !state) return;
+          const sourceIndex = state.routes.findIndex(
+            item => item.key === mergedForwardRoute.key,
+          );
           if (
-            !mergedForwardRoute ||
-            navigationRef.getCurrentRoute()?.key !== mergedForwardRoute.key
+            sourceIndex < 0 ||
+            (sourceIndex !== state.index &&
+              (sourceIndex !== state.index - 1 ||
+                state.routes[state.index]?.name !== 'ChatFilePreview'))
           )
             return;
           allowChatRemoval.current = true;
           try {
-            goBackFrom('MergedForward');
+            navigationRef.dispatch(
+              StackActions.pop(state.index - sourceIndex + 1),
+            );
           } finally {
             allowChatRemoval.current = false;
           }
@@ -3660,6 +3788,19 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
+        chatFilePreview={{
+          request: activeFilePreview
+            ? {
+                ...activeFilePreview,
+                language: session.language,
+                palette: resolveMessagePalette(chatPalette),
+                reduceMotion,
+              }
+            : undefined,
+          open: openChatFilePreview,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          allowRemoval: () => allowChatRemoval.current,
+        }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -3744,6 +3885,17 @@ function RootScreen(): React.JSX.Element {
                         chatPageOptions(route.key, chatStatusBarStyle)
                       }
                       listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="ChatFilePreview"
+                      component={ChatFilePreviewNavScreen}
+                      options={{
+                        presentation:
+                          Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
+                        animation: fadeAnimation,
+                        gestureEnabled: false,
+                        statusBarStyle: chatStatusBarStyle,
+                      }}
                     />
                     <Stack.Screen
                       name="Settings"

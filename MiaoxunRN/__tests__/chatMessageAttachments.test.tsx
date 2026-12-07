@@ -23,11 +23,20 @@ import {
 import { getAnimatedStyle } from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import TestRenderer, { act } from 'react-test-renderer';
+import {
+  NavigationContainer,
+  createNavigationContainerRef,
+} from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import {
   ChatMessageAttachments,
   ChatMessageAttachmentsHandle,
 } from '../src/features/messages/ChatMessageAttachments';
+import {
+  ChatFilePreviewContext,
+  ChatFilePreviewScreen,
+} from '../src/features/messages/ChatFilePreview';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import type { Palette } from '../src/shared/theme';
@@ -75,6 +84,73 @@ const file: ChatAttachmentDTO = {
     '/api/chat-attachments/123e4567-e89b-12d3-a456-426614174000/content',
   data: {},
 };
+
+const FileTestStack = createNativeStackNavigator<{
+  Source: undefined;
+  ChatFilePreview: undefined;
+}>();
+
+function FilePreviewHarness({ children }: React.PropsWithChildren) {
+  const [navigation] = React.useState(() =>
+    createNavigationContainerRef<{
+      Source: undefined;
+      ChatFilePreview: undefined;
+    }>(),
+  );
+  const [preview, setPreview] =
+    React.useState<
+      Parameters<
+        NonNullable<React.ContextType<typeof ChatFilePreviewContext>>
+      >[0]
+    >();
+  const currentPreview = React.useRef<typeof preview>(undefined);
+  const openPreview = React.useCallback(
+    (request: NonNullable<typeof preview>) => {
+      currentPreview.current = request;
+      setPreview(request);
+      navigation.navigate('ChatFilePreview');
+      return () => {
+        if (currentPreview.current !== request) return;
+        currentPreview.current = undefined;
+        setPreview(undefined);
+        if (
+          navigation.isReady() &&
+          navigation.getCurrentRoute()?.name === 'ChatFilePreview'
+        )
+          navigation.goBack();
+      };
+    },
+    [navigation],
+  );
+  return (
+    <NavigationContainer ref={navigation}>
+      <ChatFilePreviewContext.Provider value={openPreview}>
+        <FileTestStack.Navigator>
+          <FileTestStack.Screen name="Source">
+            {() => children}
+          </FileTestStack.Screen>
+          <FileTestStack.Screen
+            name="ChatFilePreview"
+            options={{
+              presentation: 'fullScreenModal',
+              animation: preview?.reduceMotion ? 'none' : 'fade',
+            }}
+          >
+            {() =>
+              preview ? (
+                <ChatFilePreviewScreen
+                  {...preview}
+                  callOwnsBack={false}
+                  allowRemoval={() => currentPreview.current !== preview}
+                />
+              ) : null
+            }
+          </FileTestStack.Screen>
+        </FileTestStack.Navigator>
+      </ChatFilePreviewContext.Provider>
+    </NavigationContainer>
+  );
+}
 
 const photoTouch = (dx = 0, dy = 0, id = 1): TouchData => ({
   id,
@@ -873,15 +949,20 @@ describe('chat message attachments', () => {
       const ref = React.createRef<ChatMessageAttachmentsHandle>();
       await act(async () => {
         tree = TestRenderer.create(
-          <ChatMessageAttachments
-            ref={ref}
-            attachments={[image('123e4567-e89b-12d3-a456-426614174001'), file]}
-            token="token"
-            palette={palette}
-            language="en"
-            reduceMotion={reduceMotion}
-            onActionMessage={jest.fn()}
-          />,
+          <FilePreviewHarness>
+            <ChatMessageAttachments
+              ref={ref}
+              attachments={[
+                image('123e4567-e89b-12d3-a456-426614174001'),
+                file,
+              ]}
+              token="token"
+              palette={palette}
+              language="en"
+              reduceMotion={reduceMotion}
+              onActionMessage={jest.fn()}
+            />
+          </FilePreviewHarness>,
         );
       });
       const expectVisiblePage = () => {
@@ -893,7 +974,21 @@ describe('chat message attachments', () => {
       act(() => ref.current?.openImageViewer());
       expectVisiblePage();
       await act(async () => ref.current?.openFilePreview(file.id));
-      expectVisiblePage();
+      const screen = tree.root.findByProps({
+        testID: 'stack-screen-ChatFilePreview',
+      });
+      expect(screen.props.screenOptions.animation).toBe(
+        reduceMotion ? 'none' : 'fade',
+      );
+      expect(screen.findAllByType(Modal)).toHaveLength(0);
+      await act(async () =>
+        screen
+          .findByProps({ testID: 'chat-attachment-file-back' })
+          .props.onPress(),
+      );
+      expect(
+        tree.root.findAllByProps({ testID: 'stack-screen-ChatFilePreview' }),
+      ).toHaveLength(0);
       act(() => tree.unmount());
     },
   );
@@ -934,24 +1029,47 @@ describe('chat message attachments', () => {
   });
 
   it('loads file text only when opened and exposes explicit error state', async () => {
+    const read = jest
+      .mocked(chatAttachmentApi.readChatAttachmentText)
+      .mockRejectedValueOnce(new Error('Temporary file error'))
+      .mockResolvedValueOnce('hello attachment');
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(
-        <ChatMessageAttachments
-          attachments={[file]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={jest.fn()}
-        />,
+        <FilePreviewHarness>
+          <ChatMessageAttachments
+            attachments={[file]}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={jest.fn()}
+          />
+        </FilePreviewHarness>,
       );
     });
     const open = tree.root.findByProps({ testID: 'chat-attachment-file' });
+    expect(read).not.toHaveBeenCalled();
     await act(async () => open.props.onPress());
-    expect(chatAttachmentApi.readChatAttachmentText).toHaveBeenCalledWith({
+    expect(read).toHaveBeenCalledWith({
       attachment: file,
       token: 'token',
     });
+    const screen = tree.root.findByProps({
+      testID: 'stack-screen-ChatFilePreview',
+    });
+    expect(
+      screen.findByProps({ accessibilityRole: 'alert' }).props.children,
+    ).toBe('Temporary file error');
+    const retry = screen
+      .findAllByProps({ accessibilityRole: 'button' })
+      .find(
+        node =>
+          typeof node.props.onPress === 'function' &&
+          node.findAllByProps({ children: 'Retry' }).length > 0,
+      );
+    expect(retry).toBeDefined();
+    await act(async () => retry?.props.onPress());
+    expect(read).toHaveBeenCalledTimes(2);
     expect(
       tree.root.findByProps({ testID: 'chat-attachment-file-body' }).props
         .children,
@@ -1027,13 +1145,15 @@ describe('chat message attachments', () => {
       let tree!: TestRenderer.ReactTestRenderer;
       act(() => {
         tree = TestRenderer.create(
-          <ChatMessageAttachments
-            attachments={[file, secondFile]}
-            token="token"
-            palette={palette}
-            language="en"
-            onActionMessage={jest.fn()}
-          />,
+          <FilePreviewHarness>
+            <ChatMessageAttachments
+              attachments={[file, secondFile]}
+              token="token"
+              palette={palette}
+              language="en"
+              onActionMessage={jest.fn()}
+            />
+          </FilePreviewHarness>,
         );
       });
       await act(async () =>
@@ -1081,13 +1201,15 @@ describe('chat message attachments', () => {
       );
     let tree!: TestRenderer.ReactTestRenderer;
     const render = (token: string) => (
-      <ChatMessageAttachments
-        attachments={[file]}
-        token={token}
-        palette={palette}
-        language="en"
-        onActionMessage={jest.fn()}
-      />
+      <FilePreviewHarness>
+        <ChatMessageAttachments
+          attachments={[file]}
+          token={token}
+          palette={palette}
+          language="en"
+          onActionMessage={jest.fn()}
+        />
+      </FilePreviewHarness>
     );
     act(() => {
       tree = TestRenderer.create(render('account-a'));
