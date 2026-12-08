@@ -26,6 +26,9 @@ import {
   SheetHeader,
 } from '../src/shared/ui';
 import { SettingsActionButton } from '../src/shared/settingsUi';
+import { ThemeProvider } from '../src/shared/theme/ThemeProvider';
+import { SettingsScreen } from '../src/features/settings/SettingsScreen';
+import { AuthScreen } from '../src/features/auth/AuthScreen';
 import { appNavigation } from '../__fixtures__/appNavigation';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
@@ -551,6 +554,99 @@ function expectToast(host: TestRenderer.ReactTestInstance, message: string) {
   ).toHaveLength(1);
 }
 
+function themeScope(node: TestRenderer.ReactTestInstance) {
+  let parent = node.parent;
+  while (parent && parent.type !== ThemeProvider) parent = parent.parent;
+  if (!parent) throw new Error('Expected a scoped theme');
+  return parent.props.scheme;
+}
+
+function routeTheme(name: string) {
+  const route = renderer.root.findByProps({ testID: `stack-screen-${name}` });
+  const scheme = route.props.screenOptions.themeScheme;
+  expect(route.findAllByType(ThemeProvider)[0].props.scheme).toBe(scheme);
+  return scheme;
+}
+
+test('retains the inbox theme under chat settings and scopes call controls separately', async () => {
+  await renderApp();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute()!.key;
+  const inbox = renderer.root.findByType(ThreadListScreen);
+  await open(first);
+  await act(async () => input().props.onChangeText('主题切换保留草稿'));
+  const composer = chat().findByType(ChatComposer);
+  await openThreadSettings();
+
+  expect(routeTheme('Root')).toBe('xunV3');
+  expect(routeTheme('Chat')).toBe('xun');
+  expect(routeTheme('ThreadSettings')).toBe('xun');
+  expect(themeScope(inbox)).toBe('xunV3');
+  expect(chat().props.palette.background).toBe('#f3f6f9');
+  await publish(connected);
+  expect(themeScope(sheet())).toBe('xunV3');
+  await press('voice-call-minimize');
+  expect(themeScope(renderer.root.findByType(VoiceCallBar))).toBe('xunV3');
+  await publish(null);
+  await act(async () => jest.advanceTimersByTime(300));
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+  expect(chat().findByType(ChatComposer)).toBe(composer);
+  expect(input().props.value).toBe('主题切换保留草稿');
+  await closeChat();
+  expect(navigation.getCurrentRoute()?.key).toBe(root);
+  expect(renderer.root.findByType(ThreadListScreen)).toBe(inbox);
+});
+
+test('keeps the inbox beneath the floor while its settings inherit the floor theme', async () => {
+  await renderApp();
+  const inbox = renderer.root.findByType(ThreadListScreen);
+  const bottom = () => renderer.root.findByType(BottomBar);
+  await act(async () =>
+    inbox.props.onSecondFloorPreviewChange({
+      direction: 'down',
+      reduceMotion: false,
+      distance: 45,
+    }),
+  );
+  expect(routeTheme('Root')).toBe('xunV3');
+  expect(themeScope(renderer.root.findByType(SecondFloorScreen))).toBe('floor');
+  await act(async () => inbox.props.onOpenSecondFloor());
+  const floor = renderer.root.findByType(SecondFloorScreen);
+  expect(routeTheme('Root')).toBe('floor');
+  expect(themeScope(floor)).toBe('floor');
+  expect(themeScope(inbox)).toBe('xunV3');
+  expect(themeScope(bottom())).toBe('xunV3');
+
+  await act(async () => floor.props.onOpenSettings());
+  expect(routeTheme('Settings')).toBe('floor');
+  const settings = renderer.root.findByType(SettingsScreen);
+  expect(settings.props.palette.background).toBe('#f3f6f9');
+  await act(async () => settings.props.onBack());
+  expect(renderer.root.findByType(SecondFloorScreen)).toBe(floor);
+  await act(async () => floor.props.onClose());
+  expect(routeTheme('Root')).toBe('xunV3');
+  expect(renderer.root.findByType(ThreadListScreen)).toBe(inbox);
+  await act(async () => bottom().props.onSelectTab('agents'));
+  expect(routeTheme('Root')).toBe('miao');
+  await selectStation();
+  expect(routeTheme('Root')).toBe('station');
+});
+
+test('uses the signed-out appearance and resets to the new account inbox theme', async () => {
+  mockSession = { ...mockSession, token: '', appearance: 'dark' };
+  await renderApp();
+  const auth = renderer.root.findByType(AuthScreen);
+  expect(routeTheme('Root')).toBe('auth');
+  expect(themeScope(auth)).toBe('auth');
+  expect(auth.props.palette.background).toBe('#0e100f');
+
+  mockSession = { ...sessionDefaults, token: 'next-test-token' };
+  await act(async () => renderer.update(<App />));
+  expect(routeTheme('Root')).toBe('xunV3');
+  expect(themeScope(renderer.root.findByType(ThreadListScreen))).toBe('xunV3');
+});
+
 test('minimized calls retain the owner while chats, drafts and root navigation remain usable', async () => {
   await renderApp();
   await open(first);
@@ -1075,6 +1171,7 @@ test('the conversation-list announcement reads directly from the root and only c
     'Root',
     'GroupAnnouncement',
   ]);
+  expect(routeTheme('GroupAnnouncement')).toBe('xunV3');
   expect(JSON.stringify(navigation.getCurrentRoute()?.params)).not.toContain(
     mockSession.token,
   );
@@ -1138,6 +1235,7 @@ test('the in-chat announcement stays open through a call and preserves the origi
   await press('chat-group-announcement-banner');
   const detailRoute = navigation.getCurrentRoute();
   expect(detailRoute?.name).toBe('GroupAnnouncement');
+  expect(routeTheme('GroupAnnouncement')).toBe('xun');
   expect(chat().props.receiptActive).toBe(false);
   await publish(connected);
   expectOwnedSheet();
@@ -3030,6 +3128,7 @@ test('the Android personal QR sheet preserves the timer through a call and retur
   await act(async () => openQR());
   await act(async () => jest.advanceTimersByTime(450));
   const qr = () => rootOverlay().findByType(QRCodeSheet);
+  expect(themeScope(qr())).toBe('station');
   expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
   expect(rootOverlay().findAllByType(QRCodeSheet)).toHaveLength(1);
   expect(qr().props.aiId).toBe(user.aiId);

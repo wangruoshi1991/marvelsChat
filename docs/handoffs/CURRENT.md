@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P8 路由主题上下文
+
+- 主题 token 首组已按用户确认本地提交 `204611a`，提交前 RN Jest 166 套、2,209 项通过。 [提交前整仓检查](/private/tmp/miaoxun-p8-theme-tokens-commit.snB6uIKT/check-repository.log)
+- 28 个原生栈路由在 React Navigation 的页面选项声明主题归属，`screenLayout` 为每个页面提供 `ThemeProvider`。Root 按鉴权状态、页签和二楼状态选择主题，聊天与合并转发从页面上下文读颜色。群公告按实际来源区分讯页与聊天，设置、任务等共享页面沿用各自现有配色来源。
+- 二楼预览与正式打开继续各用原有配色，底层会话列表和底栏保留讯页主题。通话面板和浮条固定 `xunV3`，个人二维码和讯页操作菜单沿用自己的范围。共享 Sheet 将来源主题传至独立窗口宿主及退出内容，无新增原生视图或样式值。
+- 新增 3 项 App Jest，覆盖聊天设置和草稿、二楼预览及设置、登录主题与账号切换。现有用例补验群公告的两个来源及二维码的窗口宿主。定向复验 3 套、111 项通过。整仓检查全绿，RN Jest 166 套、2,212 项，比 `204611a` 多 3 项，两轮均含原 P5 草稿测试。初次整仓 ESLint 报告内联 `screenLayout`，移为模块级回调后通过。 [定向复验](/private/tmp/miaoxun-p8-route-theme.8JuuMgkl/focused-verified.log) · [整仓检查](/private/tmp/miaoxun-p8-route-theme.8JuuMgkl/check-repository.log)
+- iOS 26.5、27.2 的基线与最终候选都通过真实 App 的 4 条导航链路。覆盖聊天设置、二楼账号设置、我页资料和二维码、妙页协作卡进入管家及逐级返回。36 对应用区截图中 34 对逐像素一致，另两对只差随过期时间变化的二维码绘制区域。妙页补验完善了回环协作贡献 DTO，两版均显示对应的贡献。 [iOS 验收](/private/tmp/miaoxun-p8-root-theme-ios.9aurZE0g/evidence-summary.txt) · [妙与管家截图](/private/tmp/miaoxun-p8-root-theme-ios.9aurZE0g/final-miao-comparison.txt)
+- Android Pixel 7 API 36 的真实 App 基线与最终候选均通过 5 项。覆盖聊天历史搜索、二楼下拉及设置、我页与妙页切换、通话面板和浮条跨页。对齐通话计时后，27 对应用区截图逐像素一致。通话状态由测试夹具提供。 [Android 验收](/private/tmp/miaoxun-p8-route-theme-android.PIJjHoY1/evidence-summary.txt)
+- 本组按用户确认完成本地提交。真机状态栏转场、读屏、显示缩放和实际通话留到统一设备验收。下一组逐域用 `theme.scheme` 替换按颜色推断的主题判定，再增加颜色字面量规则。 [提交前整仓检查](/private/tmp/miaoxun-p8-route-theme-commit.310T6fTu/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P8 主题 token 首组
 
 - 用户确认暂缓 P7 旧小站内容列表、任务收件箱及 Expo 图片迁移，进入 P8。P7 照片选择列表已本地提交 `6310ce9`，旧 P5 左滑草稿继续保留在工作树中。

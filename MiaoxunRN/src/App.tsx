@@ -156,8 +156,10 @@ import {
   Toast,
 } from './shared/overlay/OverlayHost';
 import { styles } from './shared/styles';
+import type { Appearance } from './shared/theme';
 import { useReduceMotion } from './shared/useReduceMotion';
-import { paletteForScheme } from './shared/theme/tokens';
+import { ThemeProvider, useTheme } from './shared/theme/ThemeProvider';
+import { paletteForScheme, type ThemeScheme } from './shared/theme/tokens';
 import { BottomBar, RootTab } from './shared/ui';
 import { AIAssistProvider } from './features/assist/AIAssistProvider';
 import {
@@ -254,6 +256,92 @@ type RootStackParamList = {
   Task: undefined;
 };
 type RootStackRoute = keyof RootStackParamList;
+type RouteTheme =
+  | ThemeScheme
+  | 'root'
+  | 'chat'
+  | 'announcement'
+  | 'search'
+  | 'photoSource';
+type ThemedScreenOptions = NativeStackNavigationOptions & {
+  themeScheme: ThemeScheme;
+  themeAppearance: Appearance;
+};
+
+const rootTabThemes = {
+  agents: 'miao',
+  messages: 'xunV3',
+  station: 'station',
+} as const satisfies Record<RootTab, ThemeScheme>;
+
+const routeThemes = {
+  Root: 'root',
+  Chat: 'chat',
+  Butler: 'chat',
+  MergedForward: 'chat',
+  GroupAnnouncement: 'announcement',
+  ThreadSettings: 'chat',
+  ChatForward: 'chat',
+  ChatAttachmentReview: 'chat',
+  ChatPhotoAlbum: 'chat',
+  ChatFilePreview: 'chat',
+  ChatImagePreview: 'chat',
+  ChatVideoPreview: 'chat',
+  StationPhotoPreview: 'photoSource',
+  Settings: 'root',
+  DeleteAccount: 'root',
+  StationLocation: 'station',
+  StationProfileEdit: 'station',
+  StationAvatar3d: 'station',
+  StationContent: 'station',
+  StationOutfit: 'station',
+  StationPostComposer: 'root',
+  CreateGroup: 'root',
+  Search: 'search',
+  GroupJoin: 'root',
+  Scan: 'root',
+  PublicProfile: 'root',
+  Task: 'root',
+} as const satisfies Record<RootStackRoute, RouteTheme>;
+
+function routeThemeScheme(
+  route: RootStackRoute,
+  source: string | undefined,
+  root: ThemeScheme,
+  chat: ThemeScheme,
+): ThemeScheme {
+  const theme = routeThemes[route];
+  switch (theme) {
+    case 'root':
+      return root;
+    case 'chat':
+      return chat;
+    case 'announcement':
+      return source === 'Root' ? 'xunV3' : chat;
+    case 'search':
+      return root === 'floor' || root === 'xun' ? 'xunV3' : root;
+    case 'photoSource':
+      return source === 'Task' ? root : chat;
+    default:
+      return theme;
+  }
+}
+
+function renderThemedRoute({
+  options,
+  children,
+}: {
+  options: NativeStackNavigationOptions;
+  children: React.ReactElement;
+}) {
+  const { themeScheme, themeAppearance } = options as ThemedScreenOptions;
+  return (
+    <ThemeProvider scheme={themeScheme} appearance={themeAppearance}>
+      {children}
+    </ThemeProvider>
+  );
+}
+
 type ChatMediaPage =
   | { name: 'ChatAttachmentReview'; source: ChatAttachmentReviewSource }
   | { name: 'ChatPhotoAlbum'; source: ChatPhotoAlbumSource };
@@ -315,7 +403,6 @@ function RootNavScreen() {
 function ChatNavScreen({ route }: { route: { key: string } }) {
   const {
     chat,
-    palette,
     callOverlay,
     chatAttachmentPreview,
     chatAttachmentReview,
@@ -323,6 +410,7 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
     chatPhotoAlbum,
     stationPhotoPreview,
   } = useRouteElements();
+  const { palette } = useTheme();
   const focused = useIsFocused();
   return (
     <SafeAreaProvider>
@@ -363,8 +451,9 @@ function MergedForwardNavScreen({
   navigation,
   route,
 }: NativeStackScreenProps<RootStackParamList, 'MergedForward'>) {
-  const { mergedForward, palette, callOverlay, chatAttachmentPreview } =
+  const { mergedForward, callOverlay, chatAttachmentPreview } =
     useRouteElements();
+  const { palette } = useTheme();
   const { ownerId, token, threadId, language, reduceMotion, callOwnsBack } =
     mergedForward;
   const openedWithToken = useRef(token).current;
@@ -808,16 +897,17 @@ function RootScreen(): React.JSX.Element {
     () => paletteForScheme('floor', appearance),
     [appearance],
   );
-  const palette = session.token
-    ? selectedTab === 'agents' || selectedTab === 'station'
-      ? paletteForScheme(
-          selectedTab === 'agents' ? 'miao' : 'station',
-          appearance,
-        )
-      : secondFloorOpen
+  const rootThemeScheme = !session.token
+    ? 'auth'
+    : selectedTab === 'messages' && secondFloorOpen
+    ? 'floor'
+    : rootTabThemes[selectedTab];
+  const palette =
+    rootThemeScheme === 'xunV3'
+      ? conversationPalette
+      : rootThemeScheme === 'floor'
       ? floorPalette
-      : conversationPalette
-    : paletteForScheme('auth', appearance);
+      : paletteForScheme(rootThemeScheme, appearance);
   const messagePalette = resolveMessagePalette(palette);
   // The app opens on 讯 (messages): the conversations are what the user comes
   // back to, and the prototype's first tab is 妙 only because the sheet lays
@@ -2526,6 +2616,10 @@ function RootScreen(): React.JSX.Element {
   };
 
   const isChatRoute = Boolean(openedThread) && chatInStack;
+  const chatThemeScheme =
+    isChatRoute || (rootThemeScheme === 'auth' && appearance === 'light')
+      ? 'xun'
+      : rootThemeScheme;
   const chatPalette = isChatRoute
     ? paletteForScheme('xun', appearance)
     : messagePalette;
@@ -2812,20 +2906,23 @@ function RootScreen(): React.JSX.Element {
     if (notice) showToast(notice);
   };
   const callPresentation = (
-    <VoiceCallSheet
-      display={callExpanded && !launchOverlayVisible ? callDisplay : null}
-      onMinimize={() => setCallMinimized(true)}
-      palette={conversationPalette}
-      language={session.language}
-      onAccept={() => callController?.accept()}
-      onDecline={endCall}
-      onEnd={endCall}
-      onToggleMute={() => callController?.mute()}
-      onDismiss={() => callController?.dismiss()}
-    />
+    <ThemeProvider scheme="xunV3" appearance={appearance}>
+      <VoiceCallSheet
+        display={callExpanded && !launchOverlayVisible ? callDisplay : null}
+        onMinimize={() => setCallMinimized(true)}
+        palette={conversationPalette}
+        language={session.language}
+        onAccept={() => callController?.accept()}
+        onDecline={endCall}
+        onEnd={endCall}
+        onToggleMute={() => callController?.mute()}
+        onDismiss={() => callController?.dismiss()}
+      />
+    </ThemeProvider>
   );
-  const callOverlay = callBar
-    ? React.cloneElement(callBar, {
+  const callOverlay = callBar ? (
+    <ThemeProvider scheme="xunV3" appearance={appearance}>
+      {React.cloneElement(callBar, {
         topInset:
           stationPhotoPreviewOpen ||
           (!taskOpen &&
@@ -2834,8 +2931,9 @@ function RootScreen(): React.JSX.Element {
               qrOpen ||
               Boolean(activeMessageMenu) ||
               routeName === 'Scan')),
-      })
-    : null;
+      })}
+    </ThemeProvider>
+  ) : null;
 
   const requestComposerContent =
     session.token && requestComposerOpen ? (
@@ -3226,138 +3324,149 @@ function RootScreen(): React.JSX.Element {
                           secondFloorOpen ? 'no-hide-descendants' : 'auto'
                         }
                       >
-                        <MessagesScreen
-                          token={session.token}
-                          chatSyncFailed={session.chatSyncFailed}
-                          onRetryChatSync={session.incrementalSync}
-                          active={
-                            !secondFloorOpen &&
-                            !isChatRoute &&
-                            rootFocused &&
-                            !isPostComposerOpen &&
-                            !requestComposerOpen &&
-                            !miaoTask &&
-                            !agentWorkspace
-                          }
-                          onOpenTask={openTask}
-                          onOpenWorkspace={workspace => {
-                            if (workspaceOwnerRef.current !== workspaceOwner)
-                              return;
-                            setSelectedWorkspace({
-                              owner: workspaceOwner,
-                              workspace,
-                            });
-                          }}
-                          onOpenAgentParticipant={openAgentWorkspaceParticipant}
-                          onOpenSecondFloor={openSecondFloor}
-                          secondFloorProgress={secondFloorProgress}
-                          secondFloorViewport={secondFloorViewport}
-                          onSecondFloorPreviewChange={setSecondFloorPreview}
-                          uiPreferences={session.uiPreferences}
-                          messageActionsOpen={
-                            Boolean(activeMessageMenu) || miaoVoiceExpanded
-                          }
-                          palette={conversationPalette}
-                          language={session.language}
-                          threads={session.threads}
-                          agents={session.agents}
-                          notices={session.notices}
-                          unreadNoticeCount={session.unreadNoticeCount}
-                          selectedMessageTab={selectedMessageTab}
-                          renderUserAvatar={renderUserAvatar}
-                          onOpenThread={openThread}
-                          onOpenGroupAnnouncement={
-                            session.chatGroupAnnouncementReadEnabled
-                              ? openGroupAnnouncement
-                              : undefined
-                          }
-                          onOpenUnreadMention={
-                            session.chatGroupUnreadMentionNavigationEnabled &&
-                            session.chatHistoryPaginationEnabled
-                              ? openUnreadMention
-                              : undefined
-                          }
-                          onManageConversation={
-                            session.chatConversationManagementEnabled
-                              ? async (thread, action) => {
-                                  if (action === 'hide')
-                                    return session.hideConversation(thread.id);
-                                  if (action === 'clear')
-                                    return session.clearConversationHistory(
-                                      thread.id,
-                                    );
-                                  if (action === 'pin')
-                                    return session.setConversationPreferences(
-                                      thread.id,
-                                      { pinned: !thread.pinned },
-                                    );
-                                  if (action === 'mute')
-                                    return session.setConversationPreferences(
-                                      thread.id,
-                                      { muted: !thread.muted },
-                                    );
-                                  return thread.unreadCount ||
-                                    thread.manualUnread
-                                    ? session.markConversationRead(thread.id)
-                                    : session.setConversationPreferences(
+                        <ThemeProvider scheme="xunV3" appearance={appearance}>
+                          <MessagesScreen
+                            token={session.token}
+                            chatSyncFailed={session.chatSyncFailed}
+                            onRetryChatSync={session.incrementalSync}
+                            active={
+                              !secondFloorOpen &&
+                              !isChatRoute &&
+                              rootFocused &&
+                              !isPostComposerOpen &&
+                              !requestComposerOpen &&
+                              !miaoTask &&
+                              !agentWorkspace
+                            }
+                            onOpenTask={openTask}
+                            onOpenWorkspace={workspace => {
+                              if (workspaceOwnerRef.current !== workspaceOwner)
+                                return;
+                              setSelectedWorkspace({
+                                owner: workspaceOwner,
+                                workspace,
+                              });
+                            }}
+                            onOpenAgentParticipant={
+                              openAgentWorkspaceParticipant
+                            }
+                            onOpenSecondFloor={openSecondFloor}
+                            secondFloorProgress={secondFloorProgress}
+                            secondFloorViewport={secondFloorViewport}
+                            onSecondFloorPreviewChange={setSecondFloorPreview}
+                            uiPreferences={session.uiPreferences}
+                            messageActionsOpen={
+                              Boolean(activeMessageMenu) || miaoVoiceExpanded
+                            }
+                            palette={conversationPalette}
+                            language={session.language}
+                            threads={session.threads}
+                            agents={session.agents}
+                            notices={session.notices}
+                            unreadNoticeCount={session.unreadNoticeCount}
+                            selectedMessageTab={selectedMessageTab}
+                            renderUserAvatar={renderUserAvatar}
+                            onOpenThread={openThread}
+                            onOpenGroupAnnouncement={
+                              session.chatGroupAnnouncementReadEnabled
+                                ? openGroupAnnouncement
+                                : undefined
+                            }
+                            onOpenUnreadMention={
+                              session.chatGroupUnreadMentionNavigationEnabled &&
+                              session.chatHistoryPaginationEnabled
+                                ? openUnreadMention
+                                : undefined
+                            }
+                            onManageConversation={
+                              session.chatConversationManagementEnabled
+                                ? async (thread, action) => {
+                                    if (action === 'hide')
+                                      return session.hideConversation(
                                         thread.id,
-                                        { manualUnread: true },
                                       );
-                                }
-                              : undefined
-                          }
-                          onOpenMessageActions={openMessageMenu}
-                          onOpenSearch={() => {
-                            setSearchQuery('');
-                            navigationRef.navigate('Search');
-                          }}
-                          onSelectMessageTab={setSelectedMessageTab}
-                          onMarkNotificationRead={session.markNotificationRead}
-                          onAcceptFriendRequest={async requestId => {
-                            try {
-                              await session.acceptFriendRequest(requestId);
-                              await session.refreshBootstrap(undefined, false);
-                              showToast(
-                                textFor(
-                                  session.language,
-                                  '已通过好友申请',
-                                  'Friend request accepted',
-                                ),
-                              );
-                            } catch (error) {
-                              showToast(
-                                appErrorText(
-                                  session.language,
-                                  error,
-                                  '操作失败',
-                                  'Action failed',
-                                ),
-                              );
+                                    if (action === 'clear')
+                                      return session.clearConversationHistory(
+                                        thread.id,
+                                      );
+                                    if (action === 'pin')
+                                      return session.setConversationPreferences(
+                                        thread.id,
+                                        { pinned: !thread.pinned },
+                                      );
+                                    if (action === 'mute')
+                                      return session.setConversationPreferences(
+                                        thread.id,
+                                        { muted: !thread.muted },
+                                      );
+                                    return thread.unreadCount ||
+                                      thread.manualUnread
+                                      ? session.markConversationRead(thread.id)
+                                      : session.setConversationPreferences(
+                                          thread.id,
+                                          { manualUnread: true },
+                                        );
+                                  }
+                                : undefined
                             }
-                          }}
-                          onRejectFriendRequest={async requestId => {
-                            try {
-                              await session.rejectFriendRequest(requestId);
-                              await session.refreshNotifications();
-                              showToast(
-                                textFor(
-                                  session.language,
-                                  '已拒绝好友申请',
-                                  'Friend request rejected',
-                                ),
-                              );
-                            } catch (error) {
-                              showToast(
-                                appErrorText(
-                                  session.language,
-                                  error,
-                                  '操作失败',
-                                  'Action failed',
-                                ),
-                              );
+                            onOpenMessageActions={openMessageMenu}
+                            onOpenSearch={() => {
+                              setSearchQuery('');
+                              navigationRef.navigate('Search');
+                            }}
+                            onSelectMessageTab={setSelectedMessageTab}
+                            onMarkNotificationRead={
+                              session.markNotificationRead
                             }
-                          }}
-                        />
+                            onAcceptFriendRequest={async requestId => {
+                              try {
+                                await session.acceptFriendRequest(requestId);
+                                await session.refreshBootstrap(
+                                  undefined,
+                                  false,
+                                );
+                                showToast(
+                                  textFor(
+                                    session.language,
+                                    '已通过好友申请',
+                                    'Friend request accepted',
+                                  ),
+                                );
+                              } catch (error) {
+                                showToast(
+                                  appErrorText(
+                                    session.language,
+                                    error,
+                                    '操作失败',
+                                    'Action failed',
+                                  ),
+                                );
+                              }
+                            }}
+                            onRejectFriendRequest={async requestId => {
+                              try {
+                                await session.rejectFriendRequest(requestId);
+                                await session.refreshNotifications();
+                                showToast(
+                                  textFor(
+                                    session.language,
+                                    '已拒绝好友申请',
+                                    'Friend request rejected',
+                                  ),
+                                );
+                              } catch (error) {
+                                showToast(
+                                  appErrorText(
+                                    session.language,
+                                    error,
+                                    '操作失败',
+                                    'Action failed',
+                                  ),
+                                );
+                              }
+                            }}
+                          />
+                        </ThemeProvider>
                       </View>
                     ) : null}
                     {stationVisited || selectedTab === 'station' ? (
@@ -3376,74 +3485,76 @@ function RootScreen(): React.JSX.Element {
                             : 'no-hide-descendants'
                         }
                       >
-                        <StationScreen
-                          key={session.user?.id}
-                          active={
-                            selectedTab === 'station' &&
-                            !isChatRoute &&
-                            rootFocused &&
-                            !isPostComposerOpen &&
-                            !requestComposerOpen &&
-                            !miaoTask &&
-                            !agentWorkspace
-                          }
-                          pollAvatar3d={
-                            routeName === 'StationContent' ||
-                            routeName === 'StationOutfit'
-                              ? stationVisible
-                              : undefined
-                          }
-                          palette={palette}
-                          language={session.language}
-                          session={session}
-                          selectedStationTab={selectedStationTab}
-                          onSelectStationTab={setSelectedStationTab}
-                          renderUserAvatar={renderUserAvatar}
-                          onOpenLocation={() =>
-                            navigationRef.navigate('StationLocation')
-                          }
-                          onOpenProfileEdit={() =>
-                            navigationRef.navigate('StationProfileEdit')
-                          }
-                          onOpenAvatar3d={openStationAvatar3d}
-                          onOpenOutfit={() => {
-                            if (
-                              session.user &&
-                              workspaceOwnerRef.current === workspaceOwner &&
-                              navigationRef.getCurrentRoute()?.name === 'Root'
-                            ) {
-                              navigationRef.navigate('StationOutfit', {
-                                ownerId: session.user.id,
-                              });
+                        <ThemeProvider scheme="station" appearance={appearance}>
+                          <StationScreen
+                            key={session.user?.id}
+                            active={
+                              selectedTab === 'station' &&
+                              !isChatRoute &&
+                              rootFocused &&
+                              !isPostComposerOpen &&
+                              !requestComposerOpen &&
+                              !miaoTask &&
+                              !agentWorkspace
                             }
-                          }}
-                          onOpenStationContent={entry => {
-                            if (
-                              session.user &&
-                              workspaceOwnerRef.current === workspaceOwner &&
-                              navigationRef.getCurrentRoute()?.name === 'Root'
-                            ) {
-                              navigationRef.navigate('StationContent', {
-                                entry,
-                                ownerId: session.user.id,
-                              });
+                            pollAvatar3d={
+                              routeName === 'StationContent' ||
+                              routeName === 'StationOutfit'
+                                ? stationVisible
+                                : undefined
                             }
-                          }}
-                          onCopyAIID={copyAIID}
-                          onOpenQRCode={profileFlows.openQRCode}
-                          onOpenAgentThread={openAgentThread}
-                          onActionMessage={showToast}
-                          onActionError={error =>
-                            showToast(
-                              appErrorText(
-                                session.language,
-                                error,
-                                '操作失败',
-                                'Action failed',
-                              ),
-                            )
-                          }
-                        />
+                            palette={palette}
+                            language={session.language}
+                            session={session}
+                            selectedStationTab={selectedStationTab}
+                            onSelectStationTab={setSelectedStationTab}
+                            renderUserAvatar={renderUserAvatar}
+                            onOpenLocation={() =>
+                              navigationRef.navigate('StationLocation')
+                            }
+                            onOpenProfileEdit={() =>
+                              navigationRef.navigate('StationProfileEdit')
+                            }
+                            onOpenAvatar3d={openStationAvatar3d}
+                            onOpenOutfit={() => {
+                              if (
+                                session.user &&
+                                workspaceOwnerRef.current === workspaceOwner &&
+                                navigationRef.getCurrentRoute()?.name === 'Root'
+                              ) {
+                                navigationRef.navigate('StationOutfit', {
+                                  ownerId: session.user.id,
+                                });
+                              }
+                            }}
+                            onOpenStationContent={entry => {
+                              if (
+                                session.user &&
+                                workspaceOwnerRef.current === workspaceOwner &&
+                                navigationRef.getCurrentRoute()?.name === 'Root'
+                              ) {
+                                navigationRef.navigate('StationContent', {
+                                  entry,
+                                  ownerId: session.user.id,
+                                });
+                              }
+                            }}
+                            onCopyAIID={copyAIID}
+                            onOpenQRCode={profileFlows.openQRCode}
+                            onOpenAgentThread={openAgentThread}
+                            onActionMessage={showToast}
+                            onActionError={error =>
+                              showToast(
+                                appErrorText(
+                                  session.language,
+                                  error,
+                                  '操作失败',
+                                  'Action failed',
+                                ),
+                              )
+                            }
+                          />
+                        </ThemeProvider>
                       </View>
                     ) : null}
 
@@ -3464,19 +3575,26 @@ function RootScreen(): React.JSX.Element {
                           : 'auto'
                       }
                     >
-                      <BottomBar
-                        palette={
-                          selectedTab === 'messages'
-                            ? conversationPalette
-                            : palette
+                      <ThemeProvider
+                        scheme={
+                          selectedTab === 'messages' ? 'xunV3' : rootThemeScheme
                         }
-                        language={session.language}
-                        selectedTab={selectedTab}
-                        onSelectTab={tab => {
-                          closeSecondFloor();
-                          setSelectedTab(tab);
-                        }}
-                      />
+                        appearance={appearance}
+                      >
+                        <BottomBar
+                          palette={
+                            selectedTab === 'messages'
+                              ? conversationPalette
+                              : palette
+                          }
+                          language={session.language}
+                          selectedTab={selectedTab}
+                          onSelectTab={tab => {
+                            closeSecondFloor();
+                            setSelectedTab(tab);
+                          }}
+                        />
+                      </ThemeProvider>
                     </View>
                     {selectedTab === 'messages' && !secondFloorOpen ? (
                       <VoiceShortcutDock
@@ -3537,57 +3655,59 @@ function RootScreen(): React.JSX.Element {
                         preview={secondFloorPreview}
                         viewport={secondFloorViewport}
                       >
-                        <SecondFloorScreen
-                          progress={secondFloorProgress}
-                          active={
-                            secondFloorOpen &&
-                            !isChatRoute &&
-                            rootFocused &&
-                            !isPostComposerOpen &&
-                            !requestComposerOpen
-                          }
-                          onToolChange={
-                            secondFloorOpen ? setSecondFloorTool : undefined
-                          }
-                          key={workspaceOwner}
-                          palette={floorPalette}
-                          language={session.language}
-                          session={session}
-                          onClose={closeSecondFloor}
-                          onOpenFriendThread={openFriendThread}
-                          onOpenProfile={profileFlows.openPublicProfileByAiId}
-                          onOpenSettings={() =>
-                            navigationRef.navigate('Settings')
-                          }
-                          onOpenDeleteAccount={() =>
-                            navigationRef.navigate('DeleteAccount')
-                          }
-                          onOpenPostComposer={() => openPostComposer()}
-                          onOpenNotices={() => {
-                            closeSecondFloor();
-                            setSelectedMessageTab('notice');
-                          }}
-                          onOpenFileAgent={reference => {
-                            const thread = session.threads.find(
-                              item => item.agentId === 'file-preprocessor',
-                            );
-                            if (!thread) {
-                              openAgentThread('file-preprocessor');
-                              return;
+                        <ThemeProvider scheme="floor" appearance={appearance}>
+                          <SecondFloorScreen
+                            progress={secondFloorProgress}
+                            active={
+                              secondFloorOpen &&
+                              !isChatRoute &&
+                              rootFocused &&
+                              !isPostComposerOpen &&
+                              !requestComposerOpen
                             }
-                            setAccessDrafts({
-                              owner: workspaceOwner,
-                              threads: {
-                                [thread.id]: {
-                                  text: '',
-                                  references: [reference],
-                                  agentContextReset: true,
+                            onToolChange={
+                              secondFloorOpen ? setSecondFloorTool : undefined
+                            }
+                            key={workspaceOwner}
+                            palette={floorPalette}
+                            language={session.language}
+                            session={session}
+                            onClose={closeSecondFloor}
+                            onOpenFriendThread={openFriendThread}
+                            onOpenProfile={profileFlows.openPublicProfileByAiId}
+                            onOpenSettings={() =>
+                              navigationRef.navigate('Settings')
+                            }
+                            onOpenDeleteAccount={() =>
+                              navigationRef.navigate('DeleteAccount')
+                            }
+                            onOpenPostComposer={() => openPostComposer()}
+                            onOpenNotices={() => {
+                              closeSecondFloor();
+                              setSelectedMessageTab('notice');
+                            }}
+                            onOpenFileAgent={reference => {
+                              const thread = session.threads.find(
+                                item => item.agentId === 'file-preprocessor',
+                              );
+                              if (!thread) {
+                                openAgentThread('file-preprocessor');
+                                return;
+                              }
+                              setAccessDrafts({
+                                owner: workspaceOwner,
+                                threads: {
+                                  [thread.id]: {
+                                    text: '',
+                                    references: [reference],
+                                    agentContextReset: true,
+                                  },
                                 },
-                              },
-                            });
-                            openThread(thread);
-                          }}
-                        />
+                              });
+                              openThread(thread);
+                            }}
+                          />
+                        </ThemeProvider>
                       </SecondFloorEntranceLayer>
                     ) : null}
                   </View>
@@ -4459,7 +4579,6 @@ function RootScreen(): React.JSX.Element {
           ...chatMediaRouteOptions,
         }}
         callOverlay={screenCallOverlay}
-        palette={chatPalette}
       >
         <GestureHandlerRootView style={styles.safeArea}>
           <KeyboardProvider>
@@ -4484,11 +4603,28 @@ function RootScreen(): React.JSX.Element {
                   onStateChange={updateStackState}
                 >
                   <Stack.Navigator
-                    screenOptions={{
-                      headerShown: false,
-                      animation: 'slide_from_right',
-                      statusBarStyle: rootStatusBarStyle,
+                    screenOptions={({
+                      route,
+                      navigation,
+                    }): ThemedScreenOptions => {
+                      const routes = navigation.getState().routes;
+                      const index = routes.findIndex(
+                        item => item.key === route.key,
+                      );
+                      return {
+                        headerShown: false,
+                        animation: 'slide_from_right',
+                        statusBarStyle: rootStatusBarStyle,
+                        themeAppearance: appearance,
+                        themeScheme: routeThemeScheme(
+                          route.name,
+                          routes[index - 1]?.name,
+                          rootThemeScheme,
+                          chatThemeScheme,
+                        ),
+                      };
                     }}
+                    screenLayout={renderThemedRoute}
                   >
                     <Stack.Screen
                       name="Root"
@@ -4776,75 +4912,79 @@ function RootScreen(): React.JSX.Element {
                 </NavigationContainer>
               </OverlayContent>
               {activeMessageMenu ? (
-                <MessageActionsOverlay
-                  palette={palette}
-                  language={session.language}
-                  anchorTop={activeMessageMenu.anchorTop}
-                  pullHintVisible={activeMessageMenu.pullHintVisible}
-                  reduceMotion={reduceMotion}
-                  callOverlay={callOverlay}
-                  animateExit={() =>
-                    dismissingMessageMenu.current?.entry ===
-                      activeMessageMenu &&
-                    messageMenuSourceIsCurrent(activeMessageMenu)
-                  }
-                  onDismiss={() => onMessageMenuDismiss(activeMessageMenu)}
-                  onBack={() =>
-                    handleMessageMenuAction(activeMessageMenu, 'close')
-                  }
-                  onStartChat={() =>
-                    handleMessageMenuAction(activeMessageMenu, 'search')
-                  }
-                  onCreateGroup={() =>
-                    handleMessageMenuAction(activeMessageMenu, 'create-group')
-                  }
-                  onScanQRCode={() =>
-                    handleMessageMenuAction(activeMessageMenu, 'scan')
-                  }
-                  onOpenGroupJoinRequests={
-                    session.chatGroupJoinApprovalEnabled
-                      ? () =>
-                          handleMessageMenuAction(
-                            activeMessageMenu,
-                            'join-requests',
-                          )
-                      : undefined
-                  }
-                />
+                <ThemeProvider scheme="xunV3" appearance={appearance}>
+                  <MessageActionsOverlay
+                    palette={palette}
+                    language={session.language}
+                    anchorTop={activeMessageMenu.anchorTop}
+                    pullHintVisible={activeMessageMenu.pullHintVisible}
+                    reduceMotion={reduceMotion}
+                    callOverlay={callOverlay}
+                    animateExit={() =>
+                      dismissingMessageMenu.current?.entry ===
+                        activeMessageMenu &&
+                      messageMenuSourceIsCurrent(activeMessageMenu)
+                    }
+                    onDismiss={() => onMessageMenuDismiss(activeMessageMenu)}
+                    onBack={() =>
+                      handleMessageMenuAction(activeMessageMenu, 'close')
+                    }
+                    onStartChat={() =>
+                      handleMessageMenuAction(activeMessageMenu, 'search')
+                    }
+                    onCreateGroup={() =>
+                      handleMessageMenuAction(activeMessageMenu, 'create-group')
+                    }
+                    onScanQRCode={() =>
+                      handleMessageMenuAction(activeMessageMenu, 'scan')
+                    }
+                    onOpenGroupJoinRequests={
+                      session.chatGroupJoinApprovalEnabled
+                        ? () =>
+                            handleMessageMenuAction(
+                              activeMessageMenu,
+                              'join-requests',
+                            )
+                        : undefined
+                    }
+                  />
+                </ThemeProvider>
               ) : null}
               {activeQR ? (
-                <PersonalQRCodeOverlay
-                  aiId={activeQR.aiId}
-                  payload={activeQR.payload}
-                  palette={palette}
-                  language={session.language}
-                  callOverlay={callOverlay}
-                  onBack={() => {
-                    if (
-                      qrEntryRef.current !== activeQR ||
-                      callExpanded ||
-                      appCallLayerBlocking
-                    )
-                      return;
-                    dismissedQR.current = activeQR;
-                    qrEntryRef.current = undefined;
-                    setQREntry(undefined);
-                  }}
-                  animateExit={() =>
-                    dismissedQR.current === activeQR &&
-                    workspaceOwnerRef.current === activeQR.owner
-                  }
-                  onDismiss={() => {
-                    if (dismissedQR.current !== activeQR) return;
-                    dismissedQR.current = undefined;
-                    if (
-                      workspaceOwnerRef.current === activeQR.owner &&
-                      navigationRef.getCurrentRoute()?.key ===
-                        activeQR.sourceKey
-                    )
-                      activeQR.restoreFocus?.();
-                  }}
-                />
+                <ThemeProvider scheme="station" appearance={appearance}>
+                  <PersonalQRCodeOverlay
+                    aiId={activeQR.aiId}
+                    payload={activeQR.payload}
+                    palette={palette}
+                    language={session.language}
+                    callOverlay={callOverlay}
+                    onBack={() => {
+                      if (
+                        qrEntryRef.current !== activeQR ||
+                        callExpanded ||
+                        appCallLayerBlocking
+                      )
+                        return;
+                      dismissedQR.current = activeQR;
+                      qrEntryRef.current = undefined;
+                      setQREntry(undefined);
+                    }}
+                    animateExit={() =>
+                      dismissedQR.current === activeQR &&
+                      workspaceOwnerRef.current === activeQR.owner
+                    }
+                    onDismiss={() => {
+                      if (dismissedQR.current !== activeQR) return;
+                      dismissedQR.current = undefined;
+                      if (
+                        workspaceOwnerRef.current === activeQR.owner &&
+                        navigationRef.getCurrentRoute()?.key ===
+                          activeQR.sourceKey
+                      )
+                        activeQR.restoreFocus?.();
+                    }}
+                  />
+                </ThemeProvider>
               ) : null}
               <OverlayHost handleAndroidBack={!appCallLayerBlocking}>
                 {toast}

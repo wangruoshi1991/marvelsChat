@@ -34,6 +34,7 @@ import { FullWindowOverlay } from 'react-native-screens';
 import { scheduleOnRN } from 'react-native-worklets';
 import { styles } from '../styles';
 import type { Palette } from '../theme';
+import { ThemeProvider, useOptionalTheme } from '../theme/ThemeProvider';
 import { useAndroidEscape } from './useAndroidEscape';
 
 type SheetProps = {
@@ -243,7 +244,26 @@ export function OverlayContent({
 /** Registers content with its owning scope without adding a native window. */
 export function Sheet({ id, ...props }: SheetProps) {
   const { store } = useOverlayContext();
-  useOverlayRegistration(store, { ...props, kind: 'sheet' }, id);
+  const theme = useOptionalTheme();
+  // The window host renders this content outside its original route tree.
+  const themed = (content: React.ReactNode) =>
+    theme && content !== undefined ? (
+      <ThemeProvider scheme={theme.scheme} appearance={theme.appearance}>
+        {content}
+      </ThemeProvider>
+    ) : (
+      content
+    );
+  useOverlayRegistration(
+    store,
+    {
+      ...props,
+      kind: 'sheet',
+      children: themed(props.children),
+      exitContent: themed(props.exitContent),
+    },
+    id,
+  );
   return null;
 }
 

@@ -7,7 +7,6 @@
  * without prop-drilling. All state stays in App.
  */
 import React, { createContext, useContext } from 'react';
-import type { Palette } from '../shared/theme';
 import type { Language } from '../features/session/sessionTypes';
 import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
@@ -120,7 +119,6 @@ type RouteElementsContextValue = {
   publicProfile: React.ReactNode;
   task: React.ReactNode;
   callOverlay: React.ReactNode;
-  palette: Palette;
 };
 
 const RouteElementsContext = createContext<RouteElementsContextValue | null>(
