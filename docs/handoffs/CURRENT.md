@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 群聊邀请成员列表
+
+- 群聊资料的「邀请好友」列表迁到 FlashList v2。每页仍是 40 位好友，保留手动加载、原游标重试、排除已有成员、跨页勾选和按勾选顺序提交。好友行按 ID 复用，按压中的旧行换成另一人时取消旧按压。
+- Android 初版的独立列表底部按钮在分页失败重试后偶尔漏触发。加层叠顺序或只启用滚动结束事件仍能复现。最终用独立类型的末行渲染加载、重试和空态，分页按键在列表的正常测量及触摸区域内。
+- 新增 3 项 Jest，覆盖翻页失败后保留勾选和带群版本的提交、首批好友全是成员时仍能翻页，以及复用行时不误选。定向检查 2 套、18 项通过。整仓检查全绿，RN Jest 165 套、2,186 项，比 `8f3a27f` 多 3 项。两次整仓检查均包含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-group-invite-check.lwr4pBU2/focused-page-end.log) · [整仓检查](/private/tmp/miaoxun-p7-group-invite-check.lwr4pBU2/check-repository-page-end.log)
+- iOS 26.5 和 27.2 各通过 3 项，覆盖三页 97 位好友、名额和已有成员过滤、分页与提交失败重试、返回后清空勾选。26 对应用区截图中 24 对逐像素一致，其余两对按同一行对齐后差异只在滚动条。 [iOS 验收](/private/tmp/miaoxun-p7-group-invite-ios.pgJNCprj/evidence-summary.txt)
+- Android Pixel 7 API 36 最终源码通过 7 项，原漏触发场景用同一触摸位置和时序额外复跑两次通过。首屏至第 13 行的边界与 FlatList 基线累计相差 6 个物理像素，分页按钮点击区域和空态保持一致。 [Android 最终结果](/private/tmp/miaoxun-p7-group-invite-android.R8AB9quV/final-terminal-status.log) · [复验一](/private/tmp/miaoxun-p7-group-invite-android.R8AB9quV/final-terminal-strict-1-retry-page.log) · [复验二](/private/tmp/miaoxun-p7-group-invite-android.R8AB9quV/final-terminal-strict-2-retry-page.log)
+- 妙卡任务流已按用户确认本地提交 `8f3a27f`。模拟器使用真实邀请选择页、回环好友读取和本地提交回执。真机读屏、真实好友分页和群邀请写入留到统一 TestFlight 验收。本组按用户确认完成本地提交。下一组为聊天记录搜索列表 `ChatHistorySearch`。 [提交前整仓检查](/private/tmp/miaoxun-p7-group-invite-commit.tIICWaYL/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 妙卡任务流
 
 - `MiaoTaskFeed` 接入 FlashList v2，复用现有单双列分组和卡片身份。保留任务与协作各 30 项的查询上限、单列和双列间距、大字单列、展开占整行和失败重试。轮询保持滚动和卡片展开状态，下拉刷新沿用系统控件。
