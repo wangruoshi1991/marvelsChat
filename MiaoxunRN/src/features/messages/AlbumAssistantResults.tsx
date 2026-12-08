@@ -24,11 +24,11 @@ import type { Language } from '../session/sessionTypes';
 import { RetrievalResultCard } from '../media-retrieval/RetrievalResultCard';
 import { MediaRetrievalSearchResult } from '../media-retrieval/mediaRetrievalTypes';
 import { assertRetrievalResults } from '../media-retrieval/mediaRetrievalContract';
-import { StationPhotoViewer } from '../station/StationPhotoViewer';
+import { useStationPhotoPreview } from '../station/StationPhotoPreview';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import type { AIContextReference } from '../../models/aiTask';
 import { Action } from './ContentPreviewMessageCard';
-import { ChatPageVisibility } from './ChatPageModal';
+import { ChatPageVisibility } from './ChatPageSurface';
 
 type ResultPreview = {
   result: MediaRetrievalSearchResult;
@@ -62,6 +62,13 @@ export function AlbumAssistantResults({
     [token, threadId, messageId, previewActive],
   );
   const isCurrentScope = useCurrentScope(scope);
+  const photoScope = useMemo(
+    () => ({ token, threadId, messageId, attempt }),
+    [token, threadId, messageId, attempt],
+  );
+  const isCurrentPhotoScope = useCurrentScope(photoScope);
+  const { open: openPhoto, dismiss: dismissPhoto } =
+    useStationPhotoPreview(photoScope);
   const generation = useRef(0);
   const selectingRef = useRef(false);
   const [selecting, setSelecting] = useState(false);
@@ -240,7 +247,36 @@ export function AlbumAssistantResults({
                     asset.status !== 'uploaded'
                   )
                     throw new Error('素材已更新，请重新查找');
-                  if (result.kind === 'video') Keyboard.dismiss();
+                  if (result.kind === 'image') {
+                    openPhoto({
+                      origin: { threadId },
+                      initialId: result.mediaAssetId,
+                      photos: results
+                        .filter(item => item.kind === 'image')
+                        .map(item => ({
+                          id: item.mediaAssetId,
+                          filename:
+                            item.summary ||
+                            textFor(
+                              language,
+                              '检索到的图片',
+                              'Retrieved image',
+                            ),
+                        })),
+                      token,
+                      language,
+                      restoreFocus,
+                      onUnavailable: assetId => {
+                        if (!isCurrentPhotoScope()) return;
+                        dismissPhoto();
+                        setResults(current =>
+                          current.filter(item => item.mediaAssetId !== assetId),
+                        );
+                      },
+                    });
+                    return;
+                  }
+                  Keyboard.dismiss();
                   setPreview({
                     result,
                     generation: currentGeneration,
@@ -268,24 +304,6 @@ export function AlbumAssistantResults({
           ) : null}
         </View>
       ))}
-      {currentPreview?.result.kind === 'image' ? (
-        <StationPhotoViewer
-          key={currentPreview.generation}
-          initialId={currentPreview.result.mediaAssetId}
-          photos={results
-            .filter(result => result.kind === 'image')
-            .map(result => ({
-              id: result.mediaAssetId,
-              filename:
-                result.summary ||
-                textFor(language, '检索到的图片', 'Retrieved image'),
-            }))}
-          token={token}
-          language={language}
-          onClose={() => closePreview(currentPreview)}
-          onUnavailable={assetId => removeUnavailable(currentPreview, assetId)}
-        />
-      ) : null}
       {videoPreview ? (
         <Sheet
           needsViewController

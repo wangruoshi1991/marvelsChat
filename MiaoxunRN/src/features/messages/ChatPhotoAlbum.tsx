@@ -67,7 +67,7 @@ import {
   ChatPageStatusBar,
   ChatPageSurface,
   useChatPageStatusBarOverride,
-} from './ChatPageModal';
+} from './ChatPageSurface';
 import { ChatPhotoEditor } from './ChatPhotoEditor';
 
 const columns = 3;

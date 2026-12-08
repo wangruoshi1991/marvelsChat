@@ -32,7 +32,7 @@ import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { messageTimeText } from './messageUtils';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 
 type Props = {
   scope: string;

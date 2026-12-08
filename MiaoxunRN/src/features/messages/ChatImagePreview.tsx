@@ -76,19 +76,30 @@ export function ChatImagePreviewRegistration(props: RegistrationProps) {
 
 export function ChatImagePreviewScreen({
   imagePreview,
-  callOwnsBack,
-  allowRemoval,
-  voiceCallOverlay,
+  ...page
 }: {
   imagePreview: ChatImagePreviewSource;
-  callOwnsBack: boolean;
-  allowRemoval: () => boolean;
-  voiceCallOverlay?: React.ReactNode;
-}) {
+} & Omit<ImagePreviewScreenProps, 'children'>) {
   const render = useSyncExternalStore(
     imagePreview.subscribe,
     imagePreview.getSnapshot,
   );
+  return <ImagePreviewScreen {...page}>{render}</ImagePreviewScreen>;
+}
+
+type ImagePreviewScreenProps = {
+  children: (onClose: () => void) => React.ReactNode;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+};
+
+export function ImagePreviewScreen({
+  children,
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+}: ImagePreviewScreenProps) {
   const navigation = useNavigation();
   const focused = useIsFocused();
   const closing = useRef(false);
@@ -108,7 +119,7 @@ export function ChatImagePreviewScreen({
   useAndroidEscape(focused && !callOwnsBack, close);
   return (
     <SafeAreaProvider>
-      {render(close)}
+      {children(close)}
       {focused ? voiceCallOverlay : null}
     </SafeAreaProvider>
   );

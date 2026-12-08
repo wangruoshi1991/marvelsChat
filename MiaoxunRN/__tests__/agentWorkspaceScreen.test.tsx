@@ -57,6 +57,7 @@ import { WorkspaceButton } from '../src/shared/workspaceUi';
 import { palettes } from '../src/shared/theme';
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import { StationPhotoPreviewHost } from '../__fixtures__/stationPhotoPreviewHost';
 import {
   AgentWorkspace,
   WorkspaceContinuationAttempt,
@@ -143,7 +144,9 @@ const mount = async (
   api.get.mockResolvedValue(workspace);
   await act(async () => {
     tree = TestRenderer.create(
-      <AgentWorkspaceScreen {...props} workspace={workspace} {...extra} />,
+      <StationPhotoPreviewHost>
+        <AgentWorkspaceScreen {...props} workspace={workspace} {...extra} />
+      </StationPhotoPreviewHost>,
     );
   });
 };

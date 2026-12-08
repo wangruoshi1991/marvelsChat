@@ -17,7 +17,7 @@ import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatHeader } from '../../shared/ui';
 import type { ChatAttachmentPreviewProps } from './chatAttachmentPreviewContext';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 
 type FileState =
   | { status: 'loading' }

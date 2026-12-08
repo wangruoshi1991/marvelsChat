@@ -35,7 +35,7 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatHeader } from '../../shared/ui';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 import {
   ChatAttachmentPreviewContext,
   type ChatAttachmentPreviewProps,

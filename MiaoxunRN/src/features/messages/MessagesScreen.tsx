@@ -1,7 +1,7 @@
 import { ChatDeleteSheet } from './ChatDeleteSheet';
 import { getCurrentLocation } from '../../services/location';
 import { isChatLocation } from '../../services/chatLocation';
-import { ChatPageVisibility } from './ChatPageModal';
+import { ChatPageVisibility } from './ChatPageSurface';
 import {
   ChatSelectionBar,
   SelectableChatMessage,

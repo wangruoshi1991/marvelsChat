@@ -23,7 +23,7 @@ import { useReduceMotion } from '../../shared/useReduceMotion';
 import type { ChatMessage, Language } from '../session/sessionTypes';
 import { ChatMessageAttachments } from './ChatMessageAttachments';
 import { ChatMessageText } from './ChatMessageText';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { messageTimeText } from './messageUtils';
 

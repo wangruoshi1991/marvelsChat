@@ -27,7 +27,7 @@ import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 
 type Origin = {
   messageId: string;
@@ -357,7 +357,6 @@ export function ChatConversationImageViewer({
   );
   return (
     <ChatAttachmentViewer
-      nativePage
       {...{ language, reduceMotion, index, sourceFor, onClose, pagingStatus }}
       images={photos}
       saving={saving.includes(photo.attachment.id)}

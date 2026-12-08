@@ -748,7 +748,6 @@ export const ChatMessageAttachments = forwardRef<
         >
           {onClose => (
             <ChatAttachmentViewer
-              nativePage
               images={images}
               index={viewerIndex}
               language={language}

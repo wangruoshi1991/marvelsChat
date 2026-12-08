@@ -22,7 +22,7 @@ import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
 import type { Palette } from '../../shared/theme';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
 import { groupMuteStateFromError } from '../../services/api/groupChatApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';

@@ -51,7 +51,7 @@ import { profileApi } from '../../services/api/profileApi';
 import { chatLocationDetails } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
 import { isXunPalette } from '../../shared/xunPalette';
-import { ChatPageStatusBar, ChatPageSurface } from './ChatPageModal';
+import { ChatPageStatusBar, ChatPageSurface } from './ChatPageSurface';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatLocationMapPicker } from './ChatLocationMapPicker';
 import { androidKeyboardOverlap } from './keyboardGeometry';

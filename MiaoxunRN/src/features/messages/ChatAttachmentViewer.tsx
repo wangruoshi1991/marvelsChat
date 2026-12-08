@@ -38,7 +38,7 @@ import { Ellipsis, RotateCcw, X } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
-import { ChatPageModal, ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 
 type ViewerPhotoItem = { id: string; filename: string };
 
@@ -57,7 +57,6 @@ type ViewerProps<Photo extends ViewerPhotoItem> = {
   pagingStatus?: React.ReactNode;
   hasMorePhotos?: boolean;
   onPagingChange?: (paging: boolean) => void;
-  nativePage?: boolean;
 };
 
 const white = '#FFFFFF';
@@ -82,7 +81,6 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
   pagingStatus,
   hasMorePhotos,
   onPagingChange,
-  nativePage = false,
 }: ViewerProps<Photo>) {
   const window = useWindowDimensions();
   const [layout, setLayout] = useState({ width: 0, height: 0 });
@@ -159,15 +157,13 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
   };
 
   const Viewport = isAndroid ? GestureHandlerRootView : View;
-  const Page = nativePage ? ChatPageSurface : ChatPageModal;
   return (
-    <Page
+    <ChatPageSurface
       backgroundColor="#000000"
       reduceMotion={reduceMotion}
       onBack={onClose}
       testID="chat-attachment-viewer"
       backGestureEnabled={false}
-      {...(!nativePage && { statusBarStyle: 'light' as const })}
     >
       {isAndroid ? <StatusBar barStyle="light-content" /> : null}
       <Viewport
@@ -347,7 +343,7 @@ export function ChatAttachmentViewer<Photo extends ViewerPhotoItem>({
           </Pressable>
         </View>
       </Viewport>
-    </Page>
+    </ChatPageSurface>
   );
 }
 

@@ -41,7 +41,7 @@ import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import { chatLayoutStyles } from '../src/features/messages/chatLayoutStyles';
 import { WorkspaceContextCard } from '../src/features/messages/WorkspaceContextCard';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
-import { ChatPageSurface } from '../src/features/messages/ChatPageModal';
+import { ChatPageSurface } from '../src/features/messages/ChatPageSurface';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import { WorkspaceContributionCard } from '../src/features/messages/WorkspaceContributionCard';
 import { ChatMessage, ChatThread } from '../src/features/session/sessionTypes';

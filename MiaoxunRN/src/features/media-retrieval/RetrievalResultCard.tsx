@@ -30,7 +30,7 @@ export function RetrievalResultCard({
   const [imageFailed, setImageFailed] = useState(false);
   const [photoRatio, setPhotoRatio] = useState(4 / 3);
   const button = useRef<View>(null);
-  const openVideo = () =>
+  const openWithFocusReturn = () =>
     onPress(() => {
       if (button.current)
         AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
@@ -59,11 +59,12 @@ export function RetrievalResultCard({
   if (inlinePhoto) {
     return (
       <Pressable
+        ref={button}
         testID="album-chat-photo"
         accessibilityRole="button"
         accessibilityLabel={openLabel}
         disabled={disabled}
-        onPress={() => onPress()}
+        onPress={openWithFocusReturn}
         style={[
           styles.inlinePhoto,
           { backgroundColor: c.soft, aspectRatio: photoRatio },
@@ -108,7 +109,7 @@ export function RetrievalResultCard({
       accessibilityRole="button"
       accessibilityLabel={openLabel}
       disabled={disabled}
-      onPress={result.kind === 'video' ? openVideo : () => onPress()}
+      onPress={result.kind === 'video' ? openWithFocusReturn : () => onPress()}
       style={[
         styles.result,
         { borderColor: c.border, backgroundColor: c.surface },

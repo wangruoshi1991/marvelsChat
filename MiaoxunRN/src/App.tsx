@@ -88,13 +88,21 @@ import {
   ChatMergedForwardDetail,
   type MergedForwardEntry,
 } from './features/messages/ChatMergedForward';
-import { ChatPageVisibility } from './features/messages/ChatPageModal';
+import { ChatPageVisibility } from './features/messages/ChatPageSurface';
 import {
   ChatAttachmentPreviewContext,
   type ChatAttachmentPreviewRequest,
 } from './features/messages/chatAttachmentPreviewContext';
 import { ChatFilePreviewScreen } from './features/messages/ChatFilePreview';
-import { ChatImagePreviewScreen } from './features/messages/ChatImagePreview';
+import {
+  ChatImagePreviewScreen,
+  ImagePreviewScreen,
+} from './features/messages/ChatImagePreview';
+import {
+  StationPhotoPreviewContext,
+  type StationPhotoPreviewRequest,
+} from './features/station/StationPhotoPreview';
+import { StationPhotoViewer } from './features/station/StationPhotoViewer';
 import { ChatAttachmentReviewScreen } from './features/messages/ChatAttachmentReview';
 import { ChatPhotoAlbumScreen } from './features/messages/ChatPhotoAlbum';
 import {
@@ -226,6 +234,7 @@ type RootStackParamList = {
   ChatFilePreview: { sourceKey: string; attachmentId: string };
   ChatImagePreview: { sourceKey: string; attachmentId: string };
   ChatVideoPreview: { sourceKey: string; attachmentId: string };
+  StationPhotoPreview: { sourceKey: string; assetId: string };
   Settings: undefined;
   DeleteAccount: undefined;
   StationLocation: undefined;
@@ -297,6 +306,7 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
     chatAttachmentReview,
     chatForward,
     chatPhotoAlbum,
+    stationPhotoPreview,
   } = useRouteElements();
   const focused = useIsFocused();
   return (
@@ -318,7 +328,13 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
               <ChatPhotoAlbumContext.Provider
                 value={source => chatPhotoAlbum.open(source, route.key)}
               >
-                {chat}
+                <StationPhotoPreviewContext.Provider
+                  value={request =>
+                    stationPhotoPreview.open(request, route.key)
+                  }
+                >
+                  {chat}
+                </StationPhotoPreviewContext.Provider>
               </ChatPhotoAlbumContext.Provider>
             </ChatAttachmentReviewContext.Provider>
           </ChatForwardContext.Provider>
@@ -421,6 +437,30 @@ function ChatAttachmentPreviewNavScreen({
       allowRemoval={allowRemoval}
       voiceCallOverlay={callOverlay}
     />
+  );
+}
+function StationPhotoPreviewNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'StationPhotoPreview'>) {
+  const { stationPhotoPreview, callOverlay } = useRouteElements();
+  const { request, callOwnsBack, allowRemoval } = stationPhotoPreview;
+  const focused = useIsFocused();
+  const ownsRequest =
+    request?.sourceKey === route.params.sourceKey &&
+    request.initialId === route.params.assetId;
+  useEffect(() => {
+    if (!ownsRequest && focused) navigation.goBack();
+  }, [focused, navigation, ownsRequest]);
+  if (!ownsRequest) return null;
+  return (
+    <ImagePreviewScreen
+      callOwnsBack={callOwnsBack}
+      allowRemoval={allowRemoval}
+      voiceCallOverlay={callOverlay}
+    >
+      {close => <StationPhotoViewer {...request} onClose={close} />}
+    </ImagePreviewScreen>
   );
 }
 function GroupAnnouncementNavScreen({
@@ -701,9 +741,15 @@ function PublicProfileNavScreen() {
   return <>{publicProfile}</>;
 }
 
-function TaskNavScreen() {
-  const { task } = useRouteElements();
-  return <>{task}</>;
+function TaskNavScreen({ route }: { route: { key: string } }) {
+  const { task, stationPhotoPreview } = useRouteElements();
+  return (
+    <StationPhotoPreviewContext.Provider
+      value={request => stationPhotoPreview.open(request, route.key)}
+    >
+      {task}
+    </StationPhotoPreviewContext.Provider>
+  );
 }
 
 function App(): React.JSX.Element {
@@ -787,6 +833,10 @@ function RootScreen(): React.JSX.Element {
     routeName === 'ChatFilePreview' ||
     routeName === 'ChatImagePreview' ||
     routeName === 'ChatVideoPreview';
+  const stationPhotoPreviewOpen = routeName === 'StationPhotoPreview';
+  const workspacePhotoOpen =
+    stationPhotoPreviewOpen &&
+    stackState?.routes[stackState.index - 1]?.name === 'Task';
   const mergedForwardRoute =
     routeName === 'MergedForward'
       ? focusedRoute
@@ -810,11 +860,14 @@ function RootScreen(): React.JSX.Element {
       chatForwardOpen ||
       chatAttachmentReviewOpen ||
       chatPhotoAlbumOpen ||
-      attachmentPreviewOpen) &&
+      attachmentPreviewOpen ||
+      stationPhotoPreviewOpen) &&
     stackState
       ? stackState.routes[
           stackState.index -
-            (attachmentPreviewOpen && mergedForwardRoute ? 2 : 1)
+            ((attachmentPreviewOpen && mergedForwardRoute) || workspacePhotoOpen
+              ? 2
+              : 1)
         ]
       : focusedRoute;
   const rootFocused = routeName === 'Root';
@@ -882,6 +935,17 @@ function RootScreen(): React.JSX.Element {
   );
   const activeAttachmentPreview =
     attachmentPreview?.owner === workspaceOwner ? attachmentPreview : undefined;
+  type StationPhotoPreviewEntry = StationPhotoPreviewRequest & {
+    owner: string;
+    sourceKey: string;
+  };
+  const [stationPhotoPreview, setStationPhotoPreview] =
+    useState<StationPhotoPreviewEntry>();
+  const stationPhotoPreviewRef = useRef<StationPhotoPreviewEntry>(undefined);
+  const photoFocusOnReturn =
+    useRef<
+      Pick<StationPhotoPreviewEntry, 'owner' | 'sourceKey' | 'restoreFocus'>
+    >(undefined);
   type ChatForwardEntry = ChatForwardSource & {
     sourceKey: string;
     owner: string;
@@ -920,6 +984,24 @@ function RootScreen(): React.JSX.Element {
   );
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
+    const photo = stationPhotoPreviewRef.current;
+    if (
+      photo &&
+      state &&
+      !state.routes.some(route => route.name === 'StationPhotoPreview')
+    ) {
+      stationPhotoPreviewRef.current = undefined;
+      setStationPhotoPreview(undefined);
+      photo.onRemoved?.();
+      if (
+        photo.restoreFocus &&
+        photo.owner === workspaceOwnerRef.current &&
+        state.routes[state.index]?.key === photo.sourceKey
+      ) {
+        const { owner, sourceKey, restoreFocus } = photo;
+        photoFocusOnReturn.current = { owner, sourceKey, restoreFocus };
+      }
+    }
     const media = chatMediaPageRef.current;
     if (
       media &&
@@ -1114,6 +1196,7 @@ function RootScreen(): React.JSX.Element {
     groupJoinRef.current = null;
     setGroupJoin(null);
     pendingScan.current = null;
+    photoFocusOnReturn.current = undefined;
     setSearchQuery('');
     if (navigationRef.isReady() && navigationRef.canGoBack()) {
       allowChatRemoval.current = true;
@@ -2397,6 +2480,49 @@ function RootScreen(): React.JSX.Element {
       }
     };
   };
+  const openStationPhotoPreview = (
+    request: StationPhotoPreviewRequest,
+    sourceKey: string,
+  ) => {
+    const source = navigationRef.isReady()
+      ? navigationRef.getCurrentRoute()
+      : undefined;
+    if (
+      !request.token ||
+      request.token !== session.token ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      source?.key !== sourceKey ||
+      stationPhotoPreviewRef.current ||
+      callExpanded ||
+      appCallLayerBlocking ||
+      ('workspaceId' in request.origin
+        ? source.name !== 'Task' ||
+          agentWorkspace?.id !== request.origin.workspaceId
+        : (source.name !== 'Chat' && source.name !== 'Butler') ||
+          openedThread?.id !== request.origin.threadId)
+    )
+      return;
+    const entry = { ...request, sourceKey, owner: workspaceOwner };
+    photoFocusOnReturn.current = undefined;
+    stationPhotoPreviewRef.current = entry;
+    setStationPhotoPreview(entry);
+    Keyboard.dismiss();
+    navigationRef.navigate('StationPhotoPreview', {
+      sourceKey,
+      assetId: request.initialId,
+    });
+    return () => {
+      if (stationPhotoPreviewRef.current !== entry) return;
+      stationPhotoPreviewRef.current = undefined;
+      setStationPhotoPreview(undefined);
+      allowChatRemoval.current = true;
+      try {
+        goBackFrom('StationPhotoPreview');
+      } finally {
+        allowChatRemoval.current = false;
+      }
+    };
+  };
   const openGroupAnnouncement = (thread: ChatThread) => {
     if (
       !session.token ||
@@ -2515,12 +2641,13 @@ function RootScreen(): React.JSX.Element {
   const callOverlay = callBar
     ? React.cloneElement(callBar, {
         topInset:
-          !taskOpen &&
-          (rootFocused ||
-            chatFocused ||
-            routeName === 'QRCode' ||
-            routeName === 'MessageActions' ||
-            routeName === 'Scan'),
+          stationPhotoPreviewOpen ||
+          (!taskOpen &&
+            (rootFocused ||
+              chatFocused ||
+              routeName === 'QRCode' ||
+              routeName === 'MessageActions' ||
+              routeName === 'Scan')),
       })
     : null;
 
@@ -3692,7 +3819,8 @@ function RootScreen(): React.JSX.Element {
         }
       />
     ) : null;
-  const screenCallOverlay = !taskOpen && !rootFocused ? callOverlay : null;
+  const screenCallOverlay =
+    (!taskOpen || workspacePhotoOpen) && !rootFocused ? callOverlay : null;
   const stackScreenProps = { palette, session };
   const searchElement = (
     <SearchStackScreen
@@ -3939,6 +4067,13 @@ function RootScreen(): React.JSX.Element {
     chatMediaPage.threadId === openedThread?.id
       ? chatMediaPage
       : undefined;
+  const activeStationPhotoPreview =
+    stationPhotoPreview?.owner === workspaceOwner &&
+    ('workspaceId' in stationPhotoPreview.origin
+      ? stationPhotoPreview.origin.workspaceId === agentWorkspace?.id
+      : stationPhotoPreview.origin.threadId === openedThread?.id)
+      ? stationPhotoPreview
+      : undefined;
   const chatMediaRouteOptions = {
     reduceMotion,
     callOwnsBack: callExpanded || appCallLayerBlocking,
@@ -3969,6 +4104,24 @@ function RootScreen(): React.JSX.Element {
       if (Platform.OS === 'ios' && !data.closing)
         setPresentedChatPageKey(target);
     },
+  };
+  const restorePhotoSourceFocus = ({
+    data,
+    target,
+  }: {
+    data: { closing: boolean };
+    target?: string;
+  }) => {
+    const photo = photoFocusOnReturn.current;
+    if (data.closing || !photo || photo.sourceKey !== target) return;
+    photoFocusOnReturn.current = undefined;
+    if (
+      photo.owner === workspaceOwnerRef.current &&
+      navigationRef.getCurrentRoute()?.key === target &&
+      !callExpanded &&
+      !appCallLayerBlocking
+    )
+      photo.restoreFocus?.();
   };
 
   return (
@@ -4115,6 +4268,11 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
+        stationPhotoPreview={{
+          request: activeStationPhotoPreview,
+          open: openStationPhotoPreview,
+          ...chatMediaRouteOptions,
+        }}
         chatForward={{
           request:
             forwardRequest?.owner === workspaceOwner &&
@@ -4196,6 +4354,7 @@ function RootScreen(): React.JSX.Element {
                     <Stack.Screen
                       name="Chat"
                       component={ChatNavScreen}
+                      listeners={{ transitionEnd: restorePhotoSourceFocus }}
                       options={{
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
@@ -4206,6 +4365,7 @@ function RootScreen(): React.JSX.Element {
                     <Stack.Screen
                       name="Butler"
                       component={ChatNavScreen}
+                      listeners={{ transitionEnd: restorePhotoSourceFocus }}
                       options={{
                         gestureEnabled: false,
                         statusBarStyle: chatStatusBarStyle,
@@ -4295,6 +4455,14 @@ function RootScreen(): React.JSX.Element {
                         presentation:
                           Platform.OS === 'ios' ? 'transparentModal' : 'card',
                       })}
+                      listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="StationPhotoPreview"
+                      component={StationPhotoPreviewNavScreen}
+                      options={({ route }) =>
+                        chatPageOptions(route.key, 'light')
+                      }
                       listeners={chatPageListeners}
                     />
                     <Stack.Screen
@@ -4469,8 +4637,9 @@ function RootScreen(): React.JSX.Element {
                           : rootStatusBarStyle,
                       }}
                       listeners={{
-                        transitionEnd: ({ data }) => {
-                          if (!data.closing) setTaskCallHostReady(true);
+                        transitionEnd: event => {
+                          restorePhotoSourceFocus(event);
+                          if (!event.data.closing) setTaskCallHostReady(true);
                         },
                       }}
                     />

@@ -28,7 +28,7 @@ import {
   type ChatHistoryShortcutKind,
 } from './ChatHistorySearch';
 import type { MessageDTO } from '../../models/api';
-import { ChatPageSurface } from './ChatPageModal';
+import { ChatPageSurface } from './ChatPageSurface';
 import { ConversationConfirmation } from './ConversationActionsSheet';
 
 type SettingsPage =

@@ -46,6 +46,8 @@ import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
+import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
+import { RetrievalResultCard } from '../src/features/media-retrieval/RetrievalResultCard';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type {
   ChatHistoryPage,
@@ -78,6 +80,8 @@ import {
   type GroupAnnouncementState,
 } from '../src/services/api/groupAnnouncementApi';
 import { messageApi } from '../src/services/api/messageApi';
+import * as http from '../src/services/api/http';
+import { stationContentApi } from '../src/services/api/stationContentApi';
 import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
 import * as chatPhotoLibrary from '../src/services/chatPhotoLibrary';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
@@ -2794,6 +2798,158 @@ test('on iOS Task the root call overlay takes priority over the local video prev
   await act(async () => navigation.goBack());
   expect(navigation.getCurrentRoute()?.name).toBe('Root');
   expect(mockCallController.end).not.toHaveBeenCalled();
+});
+
+test('a retrieved chat photo keeps its gallery and draft under a call, then removes a revoked photo', async () => {
+  const thread: ChatThread = {
+    ...first,
+    kind: 'agent',
+    agentId: 'album-manager',
+    messages: [
+      {
+        id: 'album-result-message',
+        threadId: first.id,
+        senderType: 'agent',
+        senderName: '相册管理',
+        content: '找到符合条件的素材。',
+        createdAt: '2026-12-08T00:00:00Z',
+        metadata: { albumAssistant: { outcome: 'found' } },
+      },
+    ],
+  };
+  mockSession.threads = [thread];
+  const request = http.request;
+  const resultPath = `/api/threads/${thread.id}/messages/album-result-message/media-results`;
+  jest.spyOn(http, 'request').mockImplementation((path, options) =>
+    path === resultPath
+      ? Promise.resolve(
+          ['first-photo', 'second-photo'].map(id => ({
+            mediaAssetId: id,
+            kind: 'image',
+            matchedFrameTimestampMs: null,
+            summary: id,
+            matchReasons: [],
+            scoreBucket: 'high',
+          })) as never,
+        )
+      : request(path, options),
+  );
+  const asset = jest
+    .spyOn(stationContentApi, 'stationMediaAsset')
+    .mockImplementation(async (_token, id) => ({
+      id,
+      userId: mockSession.user.id,
+      kind: 'image',
+      status: 'uploaded',
+      storageProvider: 'fixture',
+      storageKey: `${id}.jpg`,
+      originalFilename: `${id}.jpg`,
+      mimeType: 'image/jpeg',
+    }));
+  await renderApp();
+  await open(thread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('保留相册聊天草稿'));
+  await press('album-chat-photo');
+  const preview = navigation.getCurrentRoute();
+  expect(preview).toMatchObject({
+    name: 'StationPhotoPreview',
+    params: { sourceKey: source?.key, assetId: 'first-photo' },
+  });
+  expect(Object.keys(preview?.params ?? {})).toHaveLength(2);
+  const page = () =>
+    renderer.root.findByProps({ testID: 'stack-screen-StationPhotoPreview' });
+  const viewer = () => page().findByType(ChatAttachmentViewer);
+  await act(async () => viewer().props.onSelect(1));
+  await publish(connected);
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(preview?.key);
+  await press('voice-call-minimize');
+  await act(async () => jest.advanceTimersByTime(300));
+  expect(viewer().props.index).toBe(1);
+  expect(page().findAllByType(VoiceCallBar)).toHaveLength(1);
+
+  asset.mockRejectedValueOnce(new MiaoxunApiError('已撤权', { status: 404 }));
+  await act(async () => viewer().props.onImageError(viewer().props.images[1]));
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(input().props.value).toBe('保留相册聊天草稿');
+  expect(
+    chat().findAllByProps({ accessibilityLabel: '打开图片：second-photo' }),
+  ).toHaveLength(0);
+  const restoreFocus = jest.fn();
+  await act(async () =>
+    chat().findByType(RetrievalResultCard).props.onPress(restoreFocus),
+  );
+  expect(viewer().props.images.map(({ id }: { id: string }) => id)).toEqual([
+    'first-photo',
+  ]);
+  await act(async () => viewer().props.onClose());
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(restoreFocus).not.toHaveBeenCalled();
+  await act(async () =>
+    renderer.root
+      .findByProps({ testID: 'stack-screen-Chat' })
+      .props.onTransitionEnd(false),
+  );
+  expect(restoreFocus).toHaveBeenCalledTimes(1);
+});
+
+test('an Android workspace photo returns to the same Task and closes on authorization loss', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const id = 'workspace-photo-fixture';
+  const workspace = agentWorkspace({
+    result: {
+      kind: 'media_selection',
+      title: '工作区照片',
+      assets: [
+        { id, version: '1', kind: 'image', matchedFrameTimestampMs: null },
+      ],
+      retrievalRunIds: ['run'],
+    },
+  });
+  const load = jest
+    .spyOn(agentWorkspaceApi, 'get')
+    .mockResolvedValue(workspace);
+  jest.spyOn(agentWorkspaceApi, 'media').mockResolvedValue({
+    id,
+    userId: mockSession.user.id,
+    kind: 'image',
+    status: 'uploaded',
+    storageProvider: 'fixture',
+    storageKey: `${id}.jpg`,
+    originalFilename: `${id}.jpg`,
+    mimeType: 'image/jpeg',
+    caption: '工作区照片',
+  });
+  await renderApp();
+  await act(async () =>
+    renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+  );
+  await act(async () =>
+    renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(workspace),
+  );
+  const navigation = appNavigation(renderer);
+  const task = navigation.getCurrentRoute();
+  await press(`workspace-media-${id}`);
+  expect(navigation.getCurrentRoute()).toMatchObject({
+    name: 'StationPhotoPreview',
+    params: { sourceKey: task?.key, assetId: id },
+  });
+  expect(renderer.root.findByType(ChatAttachmentViewer).props.index).toBe(0);
+  await act(async () =>
+    DeviceEventEmitter.emit(
+      'miaoxunOverlayEscape',
+      jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner).mock
+        .lastCall?.[0],
+    ),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  await press(`workspace-media-${id}`);
+  load.mockRejectedValueOnce(new MiaoxunApiError('已撤权', { status: 403 }));
+  await act(async () => jest.advanceTimersByTime(3500));
+  expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
+  expect(renderer.root.findAllByType(ChatAttachmentViewer)).toHaveLength(0);
 });
 
 test('an Android call fading out consumes Escape before revealing the ordinary sheet keyboard controls', async () => {

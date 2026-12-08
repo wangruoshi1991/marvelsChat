@@ -1,7 +1,7 @@
 import React from 'react';
 import { Modal } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ChatPageSurface } from '../src/features/messages/ChatPageModal';
+import { ChatPageSurface } from '../src/features/messages/ChatPageSurface';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import { groupChatApi } from '../src/services/api/groupChatApi';
 import { messageApi } from '../src/services/api/messageApi';

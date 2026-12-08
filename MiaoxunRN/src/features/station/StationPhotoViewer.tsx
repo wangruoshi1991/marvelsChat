@@ -12,6 +12,15 @@ import type { Language } from '../session/sessionTypes';
 
 type Photo = { id: string; filename: string };
 
+export type StationPhotoViewerProps = {
+  photos: Photo[];
+  initialId: string;
+  token: string;
+  language: Language;
+  onClose: () => void;
+  onUnavailable: (id: string) => void;
+};
+
 export function StationPhotoViewer({
   photos,
   initialId,
@@ -19,14 +28,7 @@ export function StationPhotoViewer({
   language,
   onClose,
   onUnavailable,
-}: {
-  photos: Photo[];
-  initialId: string;
-  token: string;
-  language: Language;
-  onClose: () => void;
-  onUnavailable: (id: string) => void;
-}) {
+}: StationPhotoViewerProps) {
   const reduceMotion = useReduceMotion();
   const scope = useMemo(() => ({ token, initialId }), [token, initialId]);
   const isCurrentScope = useCurrentScope(scope);

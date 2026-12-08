@@ -47,7 +47,7 @@ import { ContextReference } from '../ai/AIInteraction';
 import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
-import { StationPhotoViewer } from '../station/StationPhotoViewer';
+import { useStationPhotoPreview } from '../station/StationPhotoPreview';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { agentScopeListLabel } from '../agents/agentPresentation';
 import { workspaceStatusLabel } from './workspacePresentation';
@@ -160,15 +160,20 @@ function WorkspaceScreen({
   const pending = useRef(false);
   const sequence = useRef(0);
   const mediaSequence = useRef(0);
-  const closeMedia = useCallback((expected?: MediaPreview) => {
-    if (expected && mediaRef.current !== expected) return false;
-    mediaSequence.current += 1;
-    mediaRef.current = null;
-    setMedia(null);
-    setDidDismissFullscreen(false);
-    setVideoShown(false);
-    return true;
-  }, []);
+  const { open: openPhoto, dismiss: dismissPhoto } = useStationPhotoPreview();
+  const closeMedia = useCallback(
+    (expected?: MediaPreview) => {
+      if (expected && mediaRef.current !== expected) return false;
+      dismissPhoto();
+      mediaSequence.current += 1;
+      mediaRef.current = null;
+      setMedia(null);
+      setDidDismissFullscreen(false);
+      setVideoShown(false);
+      return true;
+    },
+    [dismissPhoto],
+  );
   const accept = useCallback((next: AgentWorkspace) => {
     if (!current.current || next.revision >= current.current.revision) {
       current.current = next;
@@ -547,6 +552,30 @@ function WorkspaceScreen({
           timestampMs: selected.matchedFrameTimestampMs,
           restoreFocus,
         };
+        if (
+          asset.kind === 'image' &&
+          !openPhoto({
+            origin: { workspaceId: initial.id },
+            initialId: asset.id,
+            photos: [
+              {
+                id: asset.id,
+                filename:
+                  asset.caption ||
+                  asset.originalFilename ||
+                  textFor(language, '检索到的图片', 'Retrieved image'),
+              },
+            ],
+            token,
+            language,
+            restoreFocus: () => {
+              if (alive.current && foregroundRef.current) restoreFocus();
+            },
+            onRemoved: () => closeMedia(next),
+            onUnavailable: () => closeUnavailableMedia(next),
+          })
+        )
+          return;
         mediaRef.current = next;
         setMedia(next);
       }
@@ -1584,25 +1613,6 @@ function WorkspaceScreen({
             if (button)
               AccessibilityInfo.sendAccessibilityEvent(button, 'focus');
           }}
-        />
-      ) : null}
-      {media?.asset.kind === 'image' && foreground ? (
-        <StationPhotoViewer
-          key={media.asset.id}
-          photos={[
-            {
-              id: media.asset.id,
-              filename:
-                media.asset.caption ||
-                media.asset.originalFilename ||
-                textFor(language, '检索到的图片', 'Retrieved image'),
-            },
-          ]}
-          initialId={media.asset.id}
-          token={token}
-          language={language}
-          onClose={() => closeMedia(media)}
-          onUnavailable={() => closeUnavailableMedia(media)}
         />
       ) : null}
       {media?.asset.kind === 'video' && foreground ? (

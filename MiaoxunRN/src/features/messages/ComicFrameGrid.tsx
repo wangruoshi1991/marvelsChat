@@ -24,7 +24,7 @@ import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Language } from '../session/sessionTypes';
-import { ChatPageVisibility } from './ChatPageModal';
+import { ChatPageVisibility } from './ChatPageSurface';
 
 export function ComicFrameGrid({
   token,

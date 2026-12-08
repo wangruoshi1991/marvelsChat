@@ -18,6 +18,7 @@ import type { ChatAttachmentPreviewRequest } from '../features/messages/chatAtta
 import type { ChatAttachmentReviewSource } from '../features/messages/ChatAttachmentReviewRegistration';
 import type { ChatPhotoAlbumSource } from '../features/messages/ChatPhotoAlbumRegistration';
 import type { ChatForwardSource } from '../features/messages/ChatForwardRegistration';
+import type { StationPhotoPreviewRequest } from '../features/station/StationPhotoPreview';
 
 export type GroupAnnouncementEntry = {
   ownerId: string;
@@ -60,6 +61,15 @@ type RouteElementsContextValue = {
       request: ChatAttachmentPreviewRequest,
       sourceKey: string,
     ) => void | (() => void);
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  stationPhotoPreview: {
+    request: (StationPhotoPreviewRequest & { sourceKey: string }) | undefined;
+    open: (
+      request: StationPhotoPreviewRequest,
+      sourceKey: string,
+    ) => (() => void) | undefined;
     callOwnsBack: boolean;
     allowRemoval: () => boolean;
   };

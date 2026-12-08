@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 相册助手与工作区图片预览
+
+- 相册助手检索图和 Agent 工作区素材图共用 `StationPhotoPreview` 原生路由，路由只带来源页面和素材 ID。保留相册翻页、工作区单图、鉴权加载、图片操作和素材失效后的回源。通话面板接管返回，收起后保留当前图片。关闭预览返回原聊天草稿或原工作区，并在来源页转场结束时请求恢复原控件焦点。
+- iOS 26.5 和 27.2 各通过 6 项 XCUITest，覆盖两个来源、翻页、下拉关闭、图片操作与保存回执、失效素材和通话恢复。28 对稳态截图中 26 对的应用区逐像素一致，其余两对显示了收起后的通话浮条。预览内容的退场采样为 183–188 ms，旧版为 182–187 ms，减弱动态效果时直接切换。候选黑底出现后，系统时钟稳定为白色约需 315–332 ms，旧版首个黑底画面即为白色。设置 `statusBarAnimation: 'none'` 和复用旧状态栏宿主的临时实验均未消除差异。 [iOS 验收](/private/tmp/miaoxun-p6-station-photo-ios.gZv1jaPF/evidence-summary.txt) · [状态栏逐帧对照](/private/tmp/miaoxun-p6-station-photo-ios.gZv1jaPF/status-motion-exact.txt)
+- Android Pixel 7 API 36 通过两个来源、翻页、Back、Escape、失效素材、原有保存提示和通话恢复。两个入口返回后的应用区、状态栏和导航栏均与进入前逐像素一致。相册预览关闭图标的边缘渲染相差约半个像素，按钮范围一致。沿用系统 200 ms 淡入淡出资源，减弱动态效果时直接切换。 [Android 通话与返回](/private/tmp/miaoxun-p6-result-photo-android.H2X6i287/candidate-explicit-status.log) · [系统栏截图对照](/private/tmp/miaoxun-p6-result-photo-android.H2X6i287/candidate-explicit-system-bars.txt) · [动效](/private/tmp/miaoxun-p6-result-photo-android.H2X6i287/motion-summary.txt)
+- 整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,167 项，比上一组多 2 项。App 用例验证了两个正式入口、原草稿与工作区保留、Android Escape、鉴权失效关闭，以及来源页转场完成后才请求恢复焦点。 [整仓检查](/private/tmp/miaoxun-p6-station-photo-check.z4U4CJTf/check-repository-final.log)
+- 模拟器使用真实组件和原生导航，素材与通话走回环或本地夹具。真机读屏、PhotoKit 实际保存、真实账号和通话留到统一 TestFlight 验收。用户确认接受 iOS 系统状态栏过渡与 Android 图标渲染差异，授权本组本地提交。下一组核对「我的二维码」共用面板迁移。 [提交前整仓检查](/private/tmp/miaoxun-p6-station-photo-commit.GY35Qlyy/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 聊天独立系统相册
 
 - 聊天输入栏的系统相册进入 `ChatPhotoAlbum` 原生路由，路由只带来源和会话标识。保留相册分组、多选、预览、编辑、原图授权及取消后释放临时照片。附件确认页内的「继续选择」仍由原页承载。

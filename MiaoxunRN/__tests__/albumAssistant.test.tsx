@@ -8,6 +8,7 @@ import {
   Text,
 } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import { StationPhotoPreviewHost } from '../__fixtures__/stationPhotoPreviewHost';
 import {
   albumAssistantConsent,
   albumAssistantConsentRequirement,
@@ -16,7 +17,7 @@ import {
 import { StationPhotoViewer } from '../src/features/station/StationPhotoViewer';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { AlbumAssistantResults } from '../src/features/messages/AlbumAssistantResults';
-import { ChatPageVisibility } from '../src/features/messages/ChatPageModal';
+import { ChatPageVisibility } from '../src/features/messages/ChatPageSurface';
 import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
 import { AlbumAssistantStatus } from '../src/features/messages/AlbumAssistantStatus';
 import { Action } from '../src/features/messages/ContentPreviewMessageCard';
@@ -639,13 +640,15 @@ test('inline photo opens the tapped result in the authenticated swipeable galler
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
     renderer = TestRenderer.create(
-      <AlbumAssistantResults
-        token="owner"
-        threadId="thread"
-        messageId="message"
-        palette={palettes.light}
-        language="zh"
-      />,
+      <StationPhotoPreviewHost>
+        <AlbumAssistantResults
+          token="owner"
+          threadId="thread"
+          messageId="message"
+          palette={palettes.light}
+          language="zh"
+        />
+      </StationPhotoPreviewHost>,
     );
   });
   const last = renderer.root.findAllByType(RetrievalResultCard)[2];
