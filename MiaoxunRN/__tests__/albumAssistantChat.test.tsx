@@ -5,6 +5,7 @@ import {
   AppStateStatus,
   BackHandler,
   DeviceEventEmitter,
+  Image,
   NativeModules,
   Platform,
   View,
@@ -17,6 +18,7 @@ import { mergeMessages } from '../src/features/session/sessionMappers';
 import { useMessageActions } from '../src/features/session/useMessageActions';
 import { apiClient } from '../src/services/apiClient';
 import type { MessageDTO } from '../src/models/api';
+import { AlbumPhotoPickerSheet } from '../src/features/messages/AlbumPhotoPickerSheet';
 import { AlbumScopePickerSheet } from '../src/features/messages/AlbumScopePickerSheet';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
@@ -394,6 +396,75 @@ test('photo and private album pickers preserve both explicit references until se
       albumRef,
     ],
   ]);
+});
+
+test('recycling a Station photo row discards the old press and thumbnail failure', async () => {
+  const original = {
+    id: 'photo-1',
+    userId: 'owner',
+    originalFilename: 'one.jpg',
+  };
+  const replacement = {
+    ...original,
+    id: 'photo-2',
+    originalFilename: 'two.jpg',
+  };
+  jest
+    .spyOn(stationContentApi, 'listRecentOwnedPhotos')
+    .mockResolvedValueOnce([original])
+    .mockResolvedValueOnce([replacement]);
+  const props = {
+    token: 'owner-token',
+    userId: 'owner',
+    currentPhotoId: original.id,
+    palette: palettes.light,
+    language: 'zh' as const,
+    onSelect: jest.fn(),
+    onClose: jest.fn(),
+  };
+  await act(async () => {
+    renderer = create(<AlbumPhotoPickerSheet {...props} />);
+  });
+  const confirm = () => control('album-photo-confirm');
+  expect(confirm().props.disabled).toBe(false);
+  const originalId = `album-photo-item-${original.id}`;
+  const cell = control(originalId).parent;
+  const responder = renderer.root
+    .findAllByProps({ testID: originalId })
+    .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  const oldImageError = renderer.root.findByType(Image).props.onError;
+  await act(async () => {
+    responder.onResponderGrant(touch);
+    oldImageError();
+  });
+  expect(renderer.root.findAllByType(Image)).toHaveLength(0);
+
+  await act(async () => {
+    renderer.update(
+      <AlbumPhotoPickerSheet {...props} token="refreshed-token" />,
+    );
+  });
+  const replacementId = `album-photo-item-${replacement.id}`;
+  expect(control(replacementId).parent).toBe(cell);
+  await act(async () => {
+    responder.onResponderRelease(touch);
+    oldImageError();
+  });
+  expect(confirm().props.disabled).toBe(true);
+  expect(renderer.root.findByType(Image).props.source).toEqual({
+    uri: expect.stringContaining(`/media-assets/${replacement.id}/file`),
+    headers: { Authorization: 'Bearer refreshed-token' },
+  });
+
+  await press(replacementId);
+  await press('album-photo-confirm');
+  expect(props.onSelect).toHaveBeenCalledTimes(1);
+  expect(props.onSelect).toHaveBeenCalledWith(replacement);
 });
 
 test('cancel restores focus, preserves the album draft and rejects stale picker callbacks', async () => {

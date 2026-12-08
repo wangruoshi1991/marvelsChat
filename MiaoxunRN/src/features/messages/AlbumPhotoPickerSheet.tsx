@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import type { Language } from '../session/sessionTypes';
 import type { Palette } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
@@ -9,6 +10,64 @@ import {
 } from '../../services/api/stationContentApi';
 import { Action } from './ContentPreviewMessageCard';
 import { PrivateReferenceImage } from './PrivateReferenceImage';
+
+const photoKey = (photo: OwnedPhoto) => photo.id;
+const photoContentPosition = { disabled: true };
+
+function PhotoSeparator() {
+  return <View style={s.separator} />;
+}
+
+const PhotoRow = React.memo(function AlbumPhotoRow({
+  photo,
+  checked,
+  token,
+  palette,
+  language,
+  onChoose,
+}: {
+  photo: OwnedPhoto;
+  checked: boolean;
+  token: string;
+  palette: Palette;
+  language: Language;
+  onChoose: (id: string) => void;
+}) {
+  const filename =
+    photo.originalFilename || textFor(language, '未命名照片', 'Unnamed photo');
+
+  return (
+    <Pressable
+      // Recycled cells must discard the previous press and thumbnail state.
+      key={photo.id}
+      testID={`album-photo-item-${photo.id}`}
+      accessibilityRole="radio"
+      accessibilityLabel={filename}
+      accessibilityState={{ checked }}
+      onPress={() => onChoose(photo.id)}
+      style={[
+        s.row,
+        {
+          backgroundColor: checked ? palette.soft : palette.surface,
+          borderColor: checked ? palette.mint : palette.border,
+        },
+      ]}
+    >
+      <PrivateReferenceImage
+        token={token}
+        mediaAssetId={photo.id}
+        label={filename}
+        palette={palette}
+        language={language}
+        style={s.thumbnail}
+      />
+      <Text style={[s.filename, { color: palette.text }]}>{filename}</Text>
+      <Text accessible={false} style={{ color: palette.secondaryText }}>
+        {checked ? '✓' : '○'}
+      </Text>
+    </Pressable>
+  );
+});
 
 export function AlbumPhotoPickerSheet({
   token,
@@ -35,6 +94,19 @@ export function AlbumPhotoPickerSheet({
   const [selectedId, setSelectedId] = useState(currentPhotoId);
   const selected = photos.find(photo => photo.id === selectedId);
   const t = (zh: string, en: string) => textFor(language, zh, en);
+  const renderPhoto = useCallback<ListRenderItem<OwnedPhoto>>(
+    ({ item }) => (
+      <PhotoRow
+        photo={item}
+        checked={selectedId === item.id}
+        token={token}
+        palette={palette}
+        language={language}
+        onChoose={setSelectedId}
+      />
+    ),
+    [selectedId, token, palette, language],
+  );
   useEffect(() => {
     let current = true;
     stationContentApi
@@ -75,48 +147,14 @@ export function AlbumPhotoPickerSheet({
           'Choose from your recent uploads. Find and select older photos in the chat.',
         )}
       </Text>
-      <FlatList
+      <FlashList
         data={photos}
-        keyExtractor={item => item.id}
+        keyExtractor={photoKey}
         style={s.list}
-        removeClippedSubviews={false}
+        maintainVisibleContentPosition={photoContentPosition}
         contentContainerStyle={s.body}
-        renderItem={({ item }) => {
-          const checked = selectedId === item.id;
-          const filename =
-            item.originalFilename || t('未命名照片', 'Unnamed photo');
-          return (
-            <Pressable
-              testID={`album-photo-item-${item.id}`}
-              accessibilityRole="radio"
-              accessibilityLabel={filename}
-              accessibilityState={{ checked }}
-              onPress={() => setSelectedId(item.id)}
-              style={[
-                s.row,
-                {
-                  backgroundColor: checked ? palette.soft : palette.surface,
-                  borderColor: checked ? palette.mint : palette.border,
-                },
-              ]}
-            >
-              <PrivateReferenceImage
-                token={token}
-                mediaAssetId={item.id}
-                label={filename}
-                palette={palette}
-                language={language}
-                style={s.thumbnail}
-              />
-              <Text style={[s.filename, { color: palette.text }]}>
-                {filename}
-              </Text>
-              <Text accessible={false} style={{ color: palette.secondaryText }}>
-                {checked ? '✓' : '○'}
-              </Text>
-            </Pressable>
-          );
-        }}
+        ItemSeparatorComponent={PhotoSeparator}
+        renderItem={renderPhoto}
         ListEmptyComponent={
           <View style={s.status}>
             <Text
@@ -172,7 +210,8 @@ const s = StyleSheet.create({
   title: { flex: 1, fontWeight: '600', fontSize: 20 },
   note: { marginHorizontal: 16, marginBottom: 8, lineHeight: 21 },
   list: { flex: 1 },
-  body: { padding: 16, gap: 10 },
+  body: { padding: 16 },
+  separator: { height: 10 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

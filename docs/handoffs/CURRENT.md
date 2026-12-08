@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 小站照片选择列表
+
+- 相册助手聊天里的 `AlbumPhotoPickerSheet` 改用 FlashList v2。沿用最近 80 条上传记录的接口、16pt 列表内边距、10pt 行间距、58pt 鉴权缩略图和底部固定确认区。确认只将本人照片写入聊天草稿引用。行回收时按照片 ID 重新挂载按压区域和缩略图，阻止旧手势误选和迟到的加载失败影响当前行。
+- 定向 `albumAssistantChat` 和 `albumChangePreview` 共 29 项通过。新增一项回归覆盖同一行更换照片后的旧手势、旧缩略图失败及新图请求鉴权。临时副本去掉照片键后，旧手势会使确认按钮错误启用。整仓检查全部通过，RN Jest 165 套、2,194 项，比 `35028ae` 多 1 项。两轮均含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-album-picker-check.Kgr8hGna/focused.log) · [反向验证](/private/tmp/miaoxun-p7-album-picker-check.Kgr8hGna/without-row-key.log) · [整仓检查](/private/tmp/miaoxun-p7-album-picker-check.Kgr8hGna/check-repository.log)
+- iOS 26.5 和 27.2 的基线与候选各通过 4 项，覆盖 76 张有效照片、鉴权缩略图、503 后重试、拒绝非本人数据、确认和取消。20 对应用区截图逐像素一致，首尾行和固定确认按钮的原生坐标一致。末行在旧缩略图测试响应释放前后均显示正确图片。 [iOS 验收](/private/tmp/miaoxun-p7-station-photo-picker-ios.leaEC5S9/evidence-summary.txt)
+- Android Pixel 7 API 36 的基线与候选各通过 11 项。覆盖滚动回收、预选、空态、列表重试、拒绝重复 ID 和非本人数据、缩略图 404 后重新打开加载同一张图、系统返回。延迟返回尾部缩略图时抽查 6 行未显示旧图，返回后末行解码和确认 ID 正确。空态及错误态应用区逐像素一致。首行和固定区坐标一致，首屏后续行边界最多相差 5 个物理像素，末屏最多相差 2 个。 [Android 验收](/private/tmp/miaoxun-p7-album-picker-android.IYXTWYJe/evidence-summary.txt)
+- 聊天转发列表已按用户确认本地提交 `35028ae`。本组按用户确认完成本地提交，使用真实选择器、鉴权图片请求和回环测试数据。真机读屏、真实账号私有照片及持续滚动性能留到统一设备验收。下一组按 P7 顺序核对小站内容列表的现有入口及草稿。 [提交前整仓检查](/private/tmp/miaoxun-p7-album-picker-commit.kloUPk3x/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 聊天转发目标列表
 
 - `ChatForwardSheet` 的目标列表接入 FlashList v2，保留 16pt 内边距、8pt 行间距、随列表滚动的消息摘要及转发模式，以及固定的搜索和确认区。候选按会话 ID 复用，正在按压的行换成另一会话时取消旧按压。沿用逐条或合并转发、禁言提示和失败项重试。
