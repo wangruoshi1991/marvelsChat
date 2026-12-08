@@ -157,7 +157,7 @@ import {
 } from './shared/overlay/OverlayHost';
 import { styles } from './shared/styles';
 import { useReduceMotion } from './shared/useReduceMotion';
-import { palettes } from './shared/theme';
+import { paletteForScheme } from './shared/theme/tokens';
 import { BottomBar, RootTab } from './shared/ui';
 import { AIAssistProvider } from './features/assist/AIAssistProvider';
 import {
@@ -173,8 +173,8 @@ import {
 import { AgentWorkspaceScreen } from './features/workspaces/AgentWorkspaceScreen';
 import { WorkspaceSubmissionRecovery } from './features/workspaces/WorkspaceSubmission';
 import { MiaoTaskFeed } from './features/miao/MiaoTaskFeed';
-import { isV6Palette, v6Palette } from './shared/v6Palette';
-import { isXunPalette, xunPalette, xunV3Palette } from './shared/xunPalette';
+import { isV6Palette } from './shared/v6Palette';
+import { isXunPalette } from './shared/xunPalette';
 import { MiaoTaskWorkspace } from './features/miao/MiaoTaskWorkspace';
 import {
   AIRequestComposer,
@@ -799,19 +799,25 @@ function RootScreen(): React.JSX.Element {
     setSecondFloorPreview(null);
     setSecondFloorOpen(true);
   }, [secondFloorProgress]);
-  const basePalette = palettes[session.appearance];
+  const appearance = session.appearance;
   const conversationPalette = useMemo(
-    () => xunV3Palette(basePalette),
-    [basePalette],
+    () => paletteForScheme('xunV3', appearance),
+    [appearance],
   );
-  const floorPalette = useMemo(() => xunPalette(basePalette), [basePalette]);
+  const floorPalette = useMemo(
+    () => paletteForScheme('floor', appearance),
+    [appearance],
+  );
   const palette = session.token
     ? selectedTab === 'agents' || selectedTab === 'station'
-      ? v6Palette(basePalette)
+      ? paletteForScheme(
+          selectedTab === 'agents' ? 'miao' : 'station',
+          appearance,
+        )
       : secondFloorOpen
       ? floorPalette
       : conversationPalette
-    : basePalette;
+    : paletteForScheme('auth', appearance);
   const messagePalette = resolveMessagePalette(palette);
   // The app opens on 讯 (messages): the conversations are what the user comes
   // back to, and the prototype's first tab is 妙 only because the sheet lays
@@ -2520,7 +2526,9 @@ function RootScreen(): React.JSX.Element {
   };
 
   const isChatRoute = Boolean(openedThread) && chatInStack;
-  const chatPalette = isChatRoute ? xunPalette(basePalette) : messagePalette;
+  const chatPalette = isChatRoute
+    ? paletteForScheme('xun', appearance)
+    : messagePalette;
   const isRootTabRoute = Boolean(session.token) && !isChatRoute;
   const voiceDockBottomOffset = navigationHeight + 102;
   const rootBackgroundColor = isChatRoute

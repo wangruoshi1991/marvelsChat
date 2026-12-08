@@ -1,10 +1,11 @@
 import { spacing } from './theme';
+import { fontSizes } from './theme/tokens';
 
 export const messageStyles = {
   messageContent: { flex: 1 },
   threadList: { paddingHorizontal: 23, paddingTop: 2 },
   threadMain: { flex: 1, gap: 8, justifyContent: 'center' },
-  threadTitle: { fontSize: 15, fontWeight: '900' },
+  threadTitle: { fontSize: fontSizes.size15, fontWeight: '900' },
   unread: {
     alignItems: 'center',
     borderRadius: 999,
@@ -27,18 +28,30 @@ export const messageStyles = {
     paddingBottom: 2,
     paddingTop: 4,
   },
-  messageTimeSeparatorText: { fontSize: 11, fontWeight: '800', opacity: 0.72 },
+  messageTimeSeparatorText: {
+    fontSize: fontSizes.size11,
+    fontWeight: '800',
+    opacity: 0.72,
+  },
   messageMetaRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
   messageMetaRowMine: { justifyContent: 'flex-end' },
-  messageStatus: { fontSize: 11, fontWeight: '700', opacity: 0.72 },
-  messageStatusFailed: { color: '#dc2626', fontSize: 11, fontWeight: '800' },
+  messageStatus: {
+    fontSize: fontSizes.size11,
+    fontWeight: '700',
+    opacity: 0.72,
+  },
+  messageStatusFailed: {
+    color: '#dc2626',
+    fontSize: fontSizes.size11,
+    fontWeight: '800',
+  },
   recalledMessageWrap: { alignItems: 'center', paddingVertical: 4 },
-  recalledMessageText: { fontSize: 12, fontWeight: '800' },
-  replyPreviewName: { fontSize: 11, fontWeight: '900' },
-  replyPreviewContent: { fontSize: 12, fontWeight: '700' },
+  recalledMessageText: { fontSize: fontSizes.size12, fontWeight: '800' },
+  replyPreviewName: { fontSize: fontSizes.size11, fontWeight: '900' },
+  replyPreviewContent: { fontSize: fontSizes.size12, fontWeight: '700' },
   bubble: {
     borderRadius: 18,
-    fontSize: 16,
+    fontSize: fontSizes.size16,
     lineHeight: 22,
     overflow: 'hidden',
     paddingHorizontal: 14,
@@ -83,11 +96,11 @@ export const messageStyles = {
     paddingVertical: 4,
   },
   messageInlineActionText: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '600',
     textAlign: 'center',
   },
-  messageActionText: { fontSize: 13, fontWeight: '900' },
+  messageActionText: { fontSize: fontSizes.size13, fontWeight: '900' },
   composer: {
     borderTopWidth: 0.5,
     gap: 8,
@@ -111,7 +124,7 @@ export const messageStyles = {
   input: {
     borderRadius: 18,
     flex: 1,
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     maxHeight: 112,
     minHeight: 44,
     paddingHorizontal: 12,
@@ -187,7 +200,7 @@ export const messageStyles = {
     width: 26,
   },
   actionSheetCopy: { flex: 1, gap: 4 },
-  actionSheetRowTitle: { fontSize: 13, fontWeight: '900' },
+  actionSheetRowTitle: { fontSize: fontSizes.size13, fontWeight: '900' },
   xunActionSheetRow: {
     backgroundColor: 'transparent',
     borderRadius: 0,
@@ -197,11 +210,11 @@ export const messageStyles = {
     paddingHorizontal: 0,
     paddingVertical: 0,
   },
-  xunActionSheetRowTitle: { fontSize: 15, fontWeight: '500' },
+  xunActionSheetRowTitle: { fontSize: fontSizes.size15, fontWeight: '500' },
   xunActionSheetIcon: { width: 18, alignItems: 'center' },
   xunActionSheetSymbol: {
     color: '#cbdee4',
-    fontSize: 23,
+    fontSize: fontSizes.size23,
     lineHeight: 25,
     fontWeight: '400',
   },
@@ -236,9 +249,9 @@ export const messageStyles = {
     gap: 8,
     justifyContent: 'space-between',
   },
-  noticeTitle: { flex: 1, fontSize: 15, fontWeight: '900' },
-  noticeStatus: { fontSize: 12, fontWeight: '800' },
-  noticeMessage: { fontSize: 12, lineHeight: 18 },
+  noticeTitle: { flex: 1, fontSize: fontSizes.size15, fontWeight: '900' },
+  noticeStatus: { fontSize: fontSizes.size12, fontWeight: '800' },
+  noticeMessage: { fontSize: fontSizes.size12, lineHeight: 18 },
   noticeActionRow: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -255,5 +268,9 @@ export const messageStyles = {
   },
   noticeSecondaryAction: { borderWidth: 1 },
   noticeActionContent: { alignItems: 'center', flexDirection: 'row', gap: 7 },
-  noticeActionText: { color: '#ffffff', fontSize: 12, fontWeight: '900' },
+  noticeActionText: {
+    color: '#ffffff',
+    fontSize: fontSizes.size12,
+    fontWeight: '900',
+  },
 } as const;

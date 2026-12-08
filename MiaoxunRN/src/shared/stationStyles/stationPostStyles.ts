@@ -1,4 +1,5 @@
 import { productColors } from '../theme';
+import { fontSizes } from '../theme/tokens';
 
 export const stationPostStyles = {
   postComposerScreen: { flex: 1 },
@@ -17,7 +18,7 @@ export const stationPostStyles = {
   postComposerBackIcon: { height: 22, width: 22 },
   postComposerTitle: {
     flex: 1,
-    fontSize: 16,
+    fontSize: fontSizes.size16,
     fontWeight: '600',
     textAlign: 'center',
   },
@@ -36,7 +37,7 @@ export const stationPostStyles = {
   },
   postComposerPublishText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     fontWeight: '600',
   },
   postComposerPublishProgress: {
@@ -46,7 +47,7 @@ export const stationPostStyles = {
   },
   postComposerPublishProgressText: {
     color: '#FFFFFF',
-    fontSize: 10,
+    fontSize: fontSizes.size10,
     fontWeight: '600',
   },
   postComposerError: {
@@ -63,7 +64,7 @@ export const stationPostStyles = {
   postComposerErrorText: {
     color: '#A61E34',
     flex: 1,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 17,
   },
   postComposerErrorDismiss: {
@@ -83,7 +84,7 @@ export const stationPostStyles = {
     overflow: 'hidden',
   },
   postComposerInput: {
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     lineHeight: 20,
     padding: 0,
     paddingBottom: 12,
@@ -142,7 +143,7 @@ export const stationPostStyles = {
   },
   postComposerVideoEntryIcon: { height: 58, width: 58 },
   postComposerVideoName: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 17,
     maxWidth: '90%',
     textAlign: 'center',
@@ -163,18 +164,21 @@ export const stationPostStyles = {
     justifyContent: 'center',
   },
   postComposerMediaActionIcon: { height: 16, width: 16 },
-  postComposerMediaActionText: { fontSize: 12, fontWeight: '500' },
+  postComposerMediaActionText: {
+    fontSize: fontSizes.size12,
+    fontWeight: '500',
+  },
   postComposerSectionCard: {
     borderRadius: 4,
     padding: 16,
   },
   postComposerSectionTitle: {
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '600',
     lineHeight: 21,
   },
   postComposerSectionDescription: {
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 16,
     marginTop: 2,
   },
@@ -191,8 +195,14 @@ export const stationPostStyles = {
   },
   postComposerAttachmentIcon: { height: 46, width: 46 },
   postComposerAttachmentCopy: { flex: 1, gap: 3, minWidth: 0 },
-  postComposerAttachmentTitle: { fontSize: 14, fontWeight: '600' },
-  postComposerAttachmentDescription: { fontSize: 11, lineHeight: 16 },
+  postComposerAttachmentTitle: {
+    fontSize: fontSizes.size14,
+    fontWeight: '600',
+  },
+  postComposerAttachmentDescription: {
+    fontSize: fontSizes.size11,
+    lineHeight: 16,
+  },
   postComposerAgentHeader: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -201,7 +211,7 @@ export const stationPostStyles = {
   },
   postComposerAgentHint: {
     flexShrink: 1,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 16,
     textAlign: 'right',
   },
@@ -223,12 +233,12 @@ export const stationPostStyles = {
   },
   postComposerAgentChipText: {
     flexShrink: 1,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '500',
   },
   postComposerAgentChipTextSelected: { color: '#FFFFFF' },
   postComposerAgentEmpty: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 18,
     marginTop: 10,
   },
@@ -246,10 +256,10 @@ export const stationPostStyles = {
   postComposerSettingTitle: {
     flex: 1,
     flexShrink: 1,
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     fontWeight: '500',
   },
-  postComposerSettingValue: { fontSize: 12, fontWeight: '400' },
+  postComposerSettingValue: { fontSize: fontSizes.size12, fontWeight: '400' },
   postComposerSettingDivider: { height: 1, marginLeft: 44 },
   stationFeedStack: { gap: 8 },
   stationLifeComposer: {
@@ -272,8 +282,11 @@ export const stationPostStyles = {
     width: 46,
   },
   stationLifeComposerCopy: { flex: 1, gap: 4 },
-  stationLifeComposerTitle: { fontSize: 16, fontWeight: '900' },
-  stationLifeComposerSubtitle: { fontSize: 12, fontWeight: '600' },
+  stationLifeComposerTitle: { fontSize: fontSizes.size16, fontWeight: '900' },
+  stationLifeComposerSubtitle: {
+    fontSize: fontSizes.size12,
+    fontWeight: '600',
+  },
   stationLifeComposerButton: {
     alignItems: 'center',
     height: 40,
@@ -288,7 +301,7 @@ export const stationPostStyles = {
     minHeight: 170,
     padding: 24,
   },
-  stationFeedEmptyTitle: { fontSize: 16, fontWeight: '600' },
+  stationFeedEmptyTitle: { fontSize: fontSizes.size16, fontWeight: '600' },
   stationFeedCard: {
     borderRadius: 8,
     overflow: 'hidden',
@@ -308,14 +321,18 @@ export const stationPostStyles = {
     gap: 5,
     minHeight: 18,
   },
-  stationDiaryMetaText: { fontSize: 11, fontWeight: '700' },
+  stationDiaryMetaText: { fontSize: fontSizes.size11, fontWeight: '700' },
   stationDiaryTitle: {
-    fontSize: 16,
+    fontSize: fontSizes.size16,
     fontWeight: '800',
     lineHeight: 22,
     marginTop: 7,
   },
-  stationDiaryBody: { fontSize: 12, lineHeight: 19, marginTop: 4 },
+  stationDiaryBody: {
+    fontSize: fontSizes.size12,
+    lineHeight: 19,
+    marginTop: 4,
+  },
   stationFeedContextContent: { gap: 8 },
   // Prototype `me-post-body` plus the author row it contains.
   stationFeedBody: { paddingBottom: 12, paddingHorizontal: 14, paddingTop: 13 },
@@ -331,19 +348,19 @@ export const stationPostStyles = {
     width: 34,
   },
   stationFeedAuthorCopy: { flex: 1, minWidth: 0 },
-  stationFeedAuthorName: { fontSize: 13, fontWeight: '700' },
-  stationFeedAuthorMeta: { fontSize: 11, marginTop: 3 },
+  stationFeedAuthorName: { fontSize: fontSizes.size13, fontWeight: '700' },
+  stationFeedAuthorMeta: { fontSize: fontSizes.size11, marginTop: 3 },
   stationFeedKindPill: {
     borderRadius: 99,
     flexShrink: 0,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '700',
     overflow: 'hidden',
     paddingHorizontal: 7,
     paddingVertical: 4,
   },
   stationFeedBodyText: {
-    fontSize: 14,
+    fontSize: fontSizes.size14,
     lineHeight: 22,
     marginTop: 11,
   },
@@ -353,7 +370,11 @@ export const stationPostStyles = {
     gap: 8,
   },
   stationFeedDateCopy: { flex: 1, gap: 2, minWidth: 0 },
-  stationFeedDay: { fontSize: 18, fontWeight: '600', lineHeight: 25 },
+  stationFeedDay: {
+    fontSize: fontSizes.size18,
+    fontWeight: '600',
+    lineHeight: 25,
+  },
   stationFeedMetaRow: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -367,7 +388,7 @@ export const stationPostStyles = {
     gap: 3,
   },
   stationFeedMetaIcon: { height: 11, width: 11 },
-  stationFeedMetaText: { fontSize: 10, lineHeight: 14 },
+  stationFeedMetaText: { fontSize: fontSizes.size10, lineHeight: 14 },
   stationFeedMore: {
     alignItems: 'center',
     height: 32,
@@ -380,7 +401,7 @@ export const stationPostStyles = {
     flexDirection: 'row',
     gap: 4,
   },
-  stationFeedLocationText: { flexShrink: 1, fontSize: 11 },
+  stationFeedLocationText: { flexShrink: 1, fontSize: fontSizes.size11 },
   stationFeedMediaGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -409,7 +430,7 @@ export const stationPostStyles = {
   },
   stationFeedMediaMoreText: {
     color: '#FFFFFF',
-    fontSize: 18,
+    fontSize: fontSizes.size18,
     fontWeight: '600',
   },
   stationFeedVideo: {
@@ -427,7 +448,7 @@ export const stationPostStyles = {
     paddingLeft: 3,
     width: 52,
   },
-  stationFeedVideoText: { fontSize: 12 },
+  stationFeedVideoText: { fontSize: fontSizes.size12 },
   stationFeedAgents: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   stationFeedAgentChip: {
     alignItems: 'center',
@@ -437,7 +458,7 @@ export const stationPostStyles = {
     paddingHorizontal: 7,
     paddingVertical: 4,
   },
-  stationFeedAgentText: { fontSize: 11, fontWeight: '500' },
+  stationFeedAgentText: { fontSize: fontSizes.size11, fontWeight: '500' },
   stationFeedActions: {
     alignItems: 'center',
     borderTopWidth: 1,
@@ -461,5 +482,5 @@ export const stationPostStyles = {
   },
   stationFeedActionPressed: { backgroundColor: '#FFF0F2' },
   stationFeedActionIcon: { height: 17, width: 17 },
-  stationFeedActionText: { fontSize: 11.5 },
+  stationFeedActionText: { fontSize: fontSizes.size11_5 },
 } as const;

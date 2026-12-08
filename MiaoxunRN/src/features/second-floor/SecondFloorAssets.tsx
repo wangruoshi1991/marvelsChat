@@ -30,6 +30,7 @@ import { isXunPalette } from '../../shared/xunPalette';
 import { Language } from '../session/sessionTypes';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
+import { fontSizes } from '../../shared/theme/tokens';
 
 export function SecondFloorAssets({
   header,
@@ -378,14 +379,14 @@ const s = StyleSheet.create({
     gap: 12,
   },
   pageHeader: { gap: 4, paddingBottom: 2 },
-  pageTitle: { fontSize: 23, lineHeight: 29, fontWeight: '700' },
-  pageHint: { fontSize: 13, lineHeight: 22 },
+  pageTitle: { fontSize: fontSizes.size23, lineHeight: 29, fontWeight: '700' },
+  pageHint: { fontSize: fontSizes.size13, lineHeight: 22 },
   name: workspaceTokens.typography.title,
   entryTitle: { ...workspaceTokens.typography.title, flex: 1 },
   body: workspaceTokens.typography.caption,
-  metaXun: { fontSize: 11, lineHeight: 19 },
-  amount: { fontSize: 49, lineHeight: 55, fontWeight: '700' },
-  amountUnit: { fontSize: 13, lineHeight: 22, fontWeight: '400' },
+  metaXun: { fontSize: fontSizes.size11, lineHeight: 19 },
+  amount: { fontSize: fontSizes.size49, lineHeight: 55, fontWeight: '700' },
+  amountUnit: { fontSize: fontSizes.size13, lineHeight: 22, fontWeight: '400' },
   balance: {
     borderColor: 'transparent',
     borderRadius: 23,
@@ -405,15 +406,15 @@ const s = StyleSheet.create({
   },
   balanceDecoration: {
     color: 'rgba(0,143,149,0.09)',
-    fontSize: 120,
+    fontSize: fontSizes.size120,
     fontWeight: '400',
     lineHeight: 120,
     position: 'absolute',
     right: -15,
     top: 0,
   },
-  balanceLabel: { fontSize: 13, lineHeight: 22 },
-  balanceEcho: { fontSize: 11, lineHeight: 19 },
+  balanceLabel: { fontSize: fontSizes.size13, lineHeight: 22 },
+  balanceEcho: { fontSize: fontSizes.size11, lineHeight: 19 },
   heading: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -430,7 +431,7 @@ const s = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 2,
   },
-  refreshLabel: { fontSize: 13, lineHeight: 20 },
+  refreshLabel: { fontSize: fontSizes.size13, lineHeight: 20 },
   ledgerList: { gap: 0 },
   ledgerCards: { gap: workspaceTokens.space.sm },
   ledgerRow: {

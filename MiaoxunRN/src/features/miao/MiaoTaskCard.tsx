@@ -32,6 +32,7 @@ import {
   uiFontSize,
   uiRowGap,
 } from '../ui/uiPreferences';
+import { fontSizes } from '../../shared/theme/tokens';
 
 /** Single tasks and collaborations share the same content and gesture surface. */
 export function MiaoTaskCard({
@@ -552,16 +553,16 @@ const s = StyleSheet.create({
     gap: 4,
     justifyContent: 'flex-end',
   },
-  status: { fontSize: 11, lineHeight: 16, maxWidth: 90 },
+  status: { fontSize: fontSizes.size11, lineHeight: 16, maxWidth: 90 },
   // In a two-column card, status must not take the avatar viewport's width.
   gridStatus: { maxWidth: '100%' },
   description: {
-    fontSize: 15.5,
+    fontSize: fontSizes.size15_5,
     lineHeight: 24,
     fontWeight: '600',
   },
-  taskNumber: { fontSize: 18, fontWeight: '800' },
-  detail: { fontSize: 13, lineHeight: 20 },
+  taskNumber: { fontSize: fontSizes.size18, fontWeight: '800' },
+  detail: { fontSize: fontSizes.size13, lineHeight: 20 },
   agentCount: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -569,6 +570,6 @@ const s = StyleSheet.create({
     justifyContent: 'center',
     maxWidth: '100%',
   },
-  agentCountText: { fontSize: 11, lineHeight: 16, flexShrink: 1 },
+  agentCountText: { fontSize: fontSizes.size11, lineHeight: 16, flexShrink: 1 },
   topRightActions: { alignItems: 'flex-end', alignSelf: 'stretch' },
 });

@@ -4,6 +4,23 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P8 主题 token 首组
+
+- 用户确认暂缓 P7 旧小站内容列表、任务收件箱及 Expo 图片迁移，进入 P8。P7 照片选择列表已本地提交 `6310ce9`，旧 P5 左滑草稿继续保留在工作树中。
+- `theme/tokens.ts` 汇总既有基础、V6、讯及工作区颜色角色，提供 `miao`、`xun`、`xunV3`、`floor`、`station`、`auth` 六套查询。`App` 原有的页签和聊天分支调用此查询。二楼外壳、二楼内容及保留在背景的讯页继续使用各自原有颜色，通话、原生状态栏和弹层沿用现有入口与优先级。
+- 从正式 RN 源码核对到 28 个静态字号，含 11.5、15.5。共享样式、妙卡和二楼工具采用同值 token，逐项规范化对照 250 处字号替换及其余代码。工作区的间距、圆角、44pt 触区和文字行高沿用既有值。字号偏好及动态缩放仍走当前计算。 [样式等值核对](/private/tmp/miaoxun-p8-theme-tokens.zvCDbhsr/style-equivalence.log)
+- 新增 15 项 Jest，按浅色和深色分别比较每套主题的 11 个颜色角色，并核对二楼内容、工作区、字号与间距。连同 App 导航、妙页、二楼、我页和字号偏好的定向检查共 6 套、167 项通过。整仓检查全部通过，RN Jest 166 套、2,209 项，比 P7 照片选择器提交前多 15 项，两轮均包含原有 P5 草稿测试。 [定向检查](/private/tmp/miaoxun-p8-theme-tokens.zvCDbhsr/focused.log) · [整仓检查](/private/tmp/miaoxun-p8-theme-tokens.zvCDbhsr/check-repository.log)
+- iOS 26.5 与 27.2 的基线和候选四轮各通过 7 项，覆盖六套主题的 12 个稳态场景。24 对应用区截图中 18 对逐像素一致，余下 6 对均只差二楼同一物理像素，每通道最大差值为 1，基线截图间也有同样波动。候选夹具调用正式主题查询并渲染真实组件，App 根导航由 Jest 和源码对照覆盖。 [iOS 验收](/private/tmp/miaoxun-p8-theme-ios.NCaqYCAg/evidence-summary.txt)
+- Android Pixel 7 API 36 的基线与候选各通过 7 项。12 对应用区截图初次有 11 对逐像素一致，妙页一对只差相对更新时间。待基线标签与候选相同后补拍，该对应用区亦逐像素一致。 [Android 验收](/private/tmp/miaoxun-p8-theme-android.Z8eqeH9h/evidence-summary.txt) · [妙页复验](/private/tmp/miaoxun-p8-theme-android.Z8eqeH9h/miao-matched-time-diff.log)
+- 本组按用户确认完成本地提交。下一组实现由路由或入口声明的主题上下文，再逐域替换按色值推断的主题判定并加入颜色 ESLint 规则。两端模拟器覆盖已实现页面的代表场景，完整 33 项设计状态、真机读屏与显示缩放仍待验收，历史清单包含缺少实际产品实现或真实数据的状态。 [提交前整仓检查](/private/tmp/miaoxun-p8-theme-tokens-commit.snB6uIKT/check-repository.log) · [设计状态清单](../design-state-checklist.md)
+
+#### 2026-12-08 移动端基础架构迁移 P7 旧内容列表核对与图片预检
+
+- 小站照片选择列表在整仓检查通过后按用户确认本地提交 `6310ce9`。RN Jest 165 套、2,194 项。 [提交前整仓检查](/private/tmp/miaoxun-p7-album-picker-commit.kloUPk3x/check-repository.log)
+- 从根导航核对 `StationContent` 的调用。正式「我」页传入日记新建或详情，编辑关闭回详情，新建和详情关闭回原页。旧「更多日记／相册」在仅由测试挂载的 `StationHome`。`StationContentListScreen` 当前无正式入口，P7 这一项暂缓，P5 的左滑源码和测试继续留在原工作树的未提交草稿中。 [正式调用](../../MiaoxunRN/src/features/station/StationScreen.tsx#L422) · [返回逻辑](../../MiaoxunRN/src/features/station/StationContentScreen.tsx#L111)
+- 两份计划的列表范围有一处差异。仓库计划列了讯页 `AITaskInbox`，实施说明 4.5 未列。现有任务收件箱仍用 `SectionList`，任务与协作各读取最近 30 项。用户确认暂缓 P7 剩余项。 [仓库计划](../plans/2026-12-01-mobile-foundation-migration.md#p7-列表与图片) · [现有任务列表](../../MiaoxunRN/src/features/ai/AITaskInbox.tsx#L127)
+- 图片迁移停在只读预检。npm 发布包 `expo@58.1.1` 的版本表对应 RN 0.88.1、React 19.3.0 和 `expo-image ~58.0.19`。项目仍为 RN 0.87.1、React 19.2.3，默认安装器没有 RN 0.87 的 SDK 映射。`expo-image@58.0.19` 最低要求 iOS 16.4，现有目标是 15.1。安装器和构建均未运行，模拟器与真机的图片链路待验。P1b 明确排除 RN 升级，用户确认暂缓 P7 剩余项并继续 P8。 [项目依赖](../../MiaoxunRN/package.json#L23) · [iOS 目标](../../MiaoxunRN/ios/MiaoxunRN.xcodeproj/project.pbxproj#L357) · [Expo 安装说明](https://docs.expo.dev/bare/installing-expo-modules/)
+
 #### 2026-12-08 移动端基础架构迁移 P7 小站照片选择列表
 
 - 相册助手聊天里的 `AlbumPhotoPickerSheet` 改用 FlashList v2。沿用最近 80 条上传记录的接口、16pt 列表内边距、10pt 行间距、58pt 鉴权缩略图和底部固定确认区。确认只将本人照片写入聊天草稿引用。行回收时按照片 ID 重新挂载按压区域和缩略图，阻止旧手势误选和迟到的加载失败影响当前行。

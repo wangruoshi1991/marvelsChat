@@ -11,22 +11,11 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Palette } from './theme';
+import { workspaceTokens } from './theme/tokens';
 import { isV6Palette, v6Colors } from './v6Palette';
 import { isXunPalette } from './xunPalette';
 
-// Shared by task workspaces and second-floor tools. Feature-specific layouts
-// stay in their screens; these tokens define the controls inside those layouts.
-export const workspaceTokens = {
-  space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 },
-  radius: { control: 8, panel: 12 },
-  minTouch: 44,
-  typography: {
-    caption: { fontSize: 12, lineHeight: 18 },
-    body: { fontSize: 13, lineHeight: 20 },
-    title: { fontSize: 14, lineHeight: 20, fontWeight: '600' as const },
-    heading: { fontSize: 17, lineHeight: 24, fontWeight: '600' as const },
-  },
-};
+export { workspaceTokens } from './theme/tokens';
 
 export type WorkspaceButtonProps = {
   palette: Palette;

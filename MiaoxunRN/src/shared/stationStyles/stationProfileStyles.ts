@@ -1,4 +1,5 @@
 import { spacing } from '../theme';
+import { fontSizes } from '../theme/tokens';
 
 export const stationProfileStyles = {
   // Prototype `.me-profile`: 12px radius, 18px padding. Its `min-height:
@@ -12,7 +13,7 @@ export const stationProfileStyles = {
   // own `#15938e`, not the product accent.
   stationIdentityKicker: {
     color: '#15938E',
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '700',
     letterSpacing: 0.9,
     marginBottom: 8,
@@ -68,7 +69,11 @@ export const stationProfileStyles = {
   },
   stationIdentityCopy: { flex: 1, gap: 0, minWidth: 0 },
   // Prototype `.me-identity h1`: 1.35rem, tight tracking.
-  stationIdentityName: { fontSize: 21, fontWeight: '700', lineHeight: 25 },
+  stationIdentityName: {
+    fontSize: fontSizes.size21,
+    fontWeight: '700',
+    lineHeight: 25,
+  },
   // Prototype `.me-id`: a 99px pill, not bare text.
   stationIdentityIdPill: {
     alignSelf: 'flex-start',
@@ -78,7 +83,7 @@ export const stationProfileStyles = {
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  stationIdentityId: { fontSize: 12, lineHeight: 16 },
+  stationIdentityId: { fontSize: fontSizes.size12, lineHeight: 16 },
   // Prototype `.me-location`: 6px gap, 10px above, muted small text.
   stationIdentityLocation: {
     alignItems: 'center',
@@ -91,13 +96,13 @@ export const stationProfileStyles = {
   // Prototype `.me-location`: `#8d8d94`.
   stationIdentityLocationText: {
     color: '#8D8D94',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 16,
   },
   // Prototype `.me-bio`: 12px above, 0.9rem, 1.55 line height, `#4f4f56`.
   stationIdentityBio: {
     color: '#4F4F56',
-    fontSize: 14,
+    fontSize: fontSizes.size14,
     lineHeight: 22,
     marginTop: 12,
   },
@@ -114,7 +119,7 @@ export const stationProfileStyles = {
     paddingVertical: 4,
   },
   stationIdentityTagText: {
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 15,
   },
   // Prototype `.me-switch`: 2 equal segments in one rounded trough, sitting
@@ -153,7 +158,7 @@ export const stationProfileStyles = {
   stationSwitchButtonSelectedV6: { backgroundColor: '#3A4257' },
   // Prototype `.me-switch-button:active { transform: scale(.97) }`.
   stationSwitchButtonPressed: { transform: [{ scale: 0.97 }] },
-  stationSwitchText: { fontSize: 14, fontWeight: '700' },
+  stationSwitchText: { fontSize: fontSizes.size14, fontWeight: '700' },
   stationNavSettings: {
     alignItems: 'center',
     justifyContent: 'center',
@@ -167,10 +172,10 @@ export const stationProfileStyles = {
     paddingHorizontal: 10,
     paddingVertical: 9,
   },
-  profileDataTitle: { fontSize: 12, fontWeight: '700' },
+  profileDataTitle: { fontSize: fontSizes.size12, fontWeight: '700' },
   profileDataValue: {
     flex: 1,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '800',
     textAlign: 'right',
   },
@@ -184,9 +189,13 @@ export const stationProfileStyles = {
     shadowOpacity: 1,
     shadowRadius: 16,
   },
-  locationHeroTitle: { fontSize: 24, fontWeight: '900' },
-  locationHeroDetail: { fontSize: 14, fontWeight: '800' },
-  locationStatusText: { fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  locationHeroTitle: { fontSize: fontSizes.size24, fontWeight: '900' },
+  locationHeroDetail: { fontSize: fontSizes.size14, fontWeight: '800' },
+  locationStatusText: {
+    fontSize: fontSizes.size12,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
   locationSection: {
     borderRadius: spacing.cardRadius,
     borderWidth: 1,
@@ -194,7 +203,7 @@ export const stationProfileStyles = {
     marginHorizontal: 14,
     padding: 12,
   },
-  locationSectionTitle: { fontSize: 12, fontWeight: '900' },
+  locationSectionTitle: { fontSize: fontSizes.size12, fontWeight: '900' },
   locationCandidate: {
     alignItems: 'center',
     borderRadius: spacing.cardRadius,
@@ -206,8 +215,12 @@ export const stationProfileStyles = {
     paddingVertical: 9,
   },
   locationCandidateCopy: { flex: 1, gap: 3 },
-  locationCandidateName: { fontSize: 14, fontWeight: '900' },
-  locationCandidateDetail: { fontSize: 11, fontWeight: '700' },
+  locationCandidateName: { fontSize: fontSizes.size14, fontWeight: '900' },
+  locationCandidateDetail: { fontSize: fontSizes.size11, fontWeight: '700' },
   locationSelectedDot: { borderRadius: 999, height: 10, width: 10 },
-  locationEmptyText: { fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  locationEmptyText: {
+    fontSize: fontSizes.size12,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
 } as const;

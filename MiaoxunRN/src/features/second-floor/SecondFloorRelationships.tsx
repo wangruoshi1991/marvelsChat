@@ -28,6 +28,7 @@ import { isV6Palette } from '../../shared/v6Palette';
 import { isXunPalette } from '../../shared/xunPalette';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
+import { fontSizes } from '../../shared/theme/tokens';
 
 export function SecondFloorRelationships({
   header,
@@ -399,11 +400,11 @@ const s = StyleSheet.create({
     gap: 12,
   },
   pageHeader: { gap: 4, paddingBottom: 2 },
-  pageTitle: { fontSize: 23, lineHeight: 29, fontWeight: '700' },
-  pageHint: { fontSize: 13, lineHeight: 22 },
+  pageTitle: { fontSize: fontSizes.size23, lineHeight: 29, fontWeight: '700' },
+  pageHint: { fontSize: fontSizes.size13, lineHeight: 22 },
   introLabel: {
     alignSelf: 'flex-start',
-    fontSize: 10,
+    fontSize: fontSizes.size10,
     lineHeight: 16,
     color: '#007c82',
     backgroundColor: '#e0f5f3',
@@ -412,7 +413,7 @@ const s = StyleSheet.create({
     paddingVertical: 4,
   },
   introTitle: {
-    fontSize: 25,
+    fontSize: fontSizes.size25,
     lineHeight: 31,
     fontWeight: '700',
     color: '#173d48',
@@ -421,7 +422,7 @@ const s = StyleSheet.create({
   connectionsHeader: { gap: 2, marginTop: 2 },
   introDecoration: {
     color: 'rgba(0,142,150,0.063)',
-    fontSize: 120,
+    fontSize: fontSizes.size120,
     fontWeight: '400',
     lineHeight: 120,
     position: 'absolute',
@@ -456,7 +457,7 @@ const s = StyleSheet.create({
     paddingVertical: 18,
     borderWidth: 1,
   },
-  count: { fontSize: 28, lineHeight: 34, fontWeight: '700' },
+  count: { fontSize: fontSizes.size28, lineHeight: 34, fontWeight: '700' },
   section: { gap: workspaceTokens.space.sm },
   peopleXun: {
     borderRadius: 23,
@@ -467,7 +468,7 @@ const s = StyleSheet.create({
   },
   person: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1 },
   lastPerson: { borderBottomWidth: 0 },
-  personName: { fontSize: 14, lineHeight: 20, flexShrink: 1 },
+  personName: { fontSize: fontSizes.size14, lineHeight: 20, flexShrink: 1 },
   name: {
     flex: 1,
     flexDirection: 'row',
@@ -487,6 +488,6 @@ const s = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 2,
   },
-  refreshLabel: { fontSize: 13, lineHeight: 20 },
+  refreshLabel: { fontSize: fontSizes.size13, lineHeight: 20 },
   chatXun: { marginLeft: 12, paddingHorizontal: 12, paddingVertical: 6 },
 });
