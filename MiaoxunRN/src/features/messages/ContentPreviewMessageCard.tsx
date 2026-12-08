@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { ContentPreview } from '../../models/chatContentPreview';
 import { ComicRenderTaskDTO } from '../../models/comicRender';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language } from '../session/sessionTypes';
@@ -41,7 +41,7 @@ export function ContentPreviewMessageCard({
   preview?: ContentPreview;
   task?: ComicRenderTaskDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   busy: boolean;
   error?: string;
@@ -312,7 +312,7 @@ export function Action({
   buttonRef,
 }: {
   label: string;
-  palette: Palette;
+  palette: ThemeColors;
   onPress: () => void;
   disabled?: boolean;
   primary?: boolean;

@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, { useRef } from 'react';
 import {
   AccessibilityInfo,
@@ -15,10 +16,9 @@ import {
 
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { IconComponent } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
-import { isXunPalette } from '../../shared/xunPalette';
 import { iosModalEasing, Sheet } from '../../shared/overlay/OverlayHost';
 
 export function resolveMessageMenuAnchor(
@@ -32,7 +32,7 @@ export function resolveMessageMenuAnchor(
 }
 
 type MessageActionSheetProps = {
-  palette: Palette;
+  palette: ThemeColors;
   anchorTop?: number;
   pullHintVisible?: boolean;
   language: Language;
@@ -100,7 +100,7 @@ export function MessageActionSheet({
   onOpenGroupJoinRequests,
   firstActionRef,
 }: MessageActionSheetProps) {
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   // The V15 prototype omits the pull hint while state 04 is open. The
   // native list can keep that hint mounted under the menu, so
   // compensate for its 23pt height when anchoring the menu to the plus.
@@ -204,7 +204,7 @@ function ActionSheetRow({
   buttonRef?: React.Ref<View>;
   icon: IconComponent;
   symbol?: XunMenuSymbol;
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   onPress?: () => void;
   xunTheme?: boolean;

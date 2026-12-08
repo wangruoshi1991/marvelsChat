@@ -16,7 +16,7 @@ import { stationContentApi } from '../../services/api/stationContentApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Header } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 
@@ -39,7 +39,7 @@ export function StationMediaPreviewScreen({
   asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
   token: string;
   timestampMs: number | null;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   mountVideo?: boolean;
   titleRef?: React.Ref<Text>;

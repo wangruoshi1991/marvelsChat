@@ -6,7 +6,7 @@ import {
   ContentPreview,
 } from '../../models/chatContentPreview';
 import { chatContentApi } from '../../services/api/chatContentApi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Header } from '../../shared/ui';
 import {
@@ -37,7 +37,7 @@ export function ComicDetailScreen({
   token: string;
   comicId?: string;
   preview?: ContentPreview;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   titleRef?: React.Ref<Text>;
   onBack: () => void;

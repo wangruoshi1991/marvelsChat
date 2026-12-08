@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { styles } from '../../shared/styles';
 import {
   iosBackEdge,
@@ -32,7 +32,7 @@ export function PublicProfilePage({
   backLabel: string;
   voiceCallOverlay?: React.ReactNode;
   onBack: () => void;
-  palette: Palette;
+  palette: ThemeColors;
   reduceMotion: boolean;
   title: string;
 }>) {

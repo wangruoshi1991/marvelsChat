@@ -13,7 +13,7 @@ import { WorkspaceArtifact } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 
@@ -25,7 +25,7 @@ type Props = {
   revision: number;
   foreground: boolean;
   disabled: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: (
     artifact: MediaSelection,

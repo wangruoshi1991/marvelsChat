@@ -21,7 +21,7 @@ import { contactIconAssets, pointIconAssets } from '../../assets/icons';
 import { MiaoPointLedgerEntryDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 
 export function MiaoPointsScreen({
@@ -32,7 +32,7 @@ export function MiaoPointsScreen({
   onBack,
   onLoadEntries,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isDark: boolean;
   miaoPoints: number;
@@ -276,7 +276,7 @@ function PointLedgerRow({
   isDark,
 }: {
   entry: MiaoPointLedgerEntryDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isDark: boolean;
 }) {

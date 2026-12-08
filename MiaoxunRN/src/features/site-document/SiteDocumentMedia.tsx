@@ -12,7 +12,7 @@ import { Play } from 'lucide-react-native';
 import { StationMediaAssetDTO } from '../../models/api';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState, workspaceTokens } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 
@@ -27,7 +27,7 @@ export function SiteDocumentMedia({
   asset: Pick<StationMediaAssetDTO, 'id' | 'kind'> &
     Partial<Pick<StationMediaAssetDTO, 'caption' | 'originalFilename'>>;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: (restoreFocus: () => void) => void;
   onReadinessChange?: (ready: boolean) => void;

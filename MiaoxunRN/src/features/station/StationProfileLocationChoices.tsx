@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { LocationCandidateDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { resolveStationColors } from './stationTheme';
 
 export function StationProfileLocationChoices({
@@ -17,7 +17,7 @@ export function StationProfileLocationChoices({
   candidates: LocationCandidateDTO[];
   selected: string;
   disabled: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   onSelect: (name: string) => void;
 }) {
   const colors = resolveStationColors(palette);

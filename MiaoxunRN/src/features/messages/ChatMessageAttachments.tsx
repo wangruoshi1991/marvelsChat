@@ -36,7 +36,7 @@ import {
   isChatLocationAttachment,
   openChatLocationInMaps,
 } from '../../services/chatLocation';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
@@ -56,7 +56,7 @@ export type ChatMessageAttachmentsHandle = {
 export type ChatMessageAttachmentsProps = {
   attachments: ChatAttachmentDTO[];
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   reduceMotion?: boolean;
   onActionMessage: (message: string) => void;

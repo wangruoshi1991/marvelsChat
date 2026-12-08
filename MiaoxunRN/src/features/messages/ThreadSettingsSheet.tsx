@@ -13,7 +13,7 @@ import {
   SettingsSection,
   SettingsSwitchRow,
 } from '../../shared/settingsUi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -40,7 +40,7 @@ export type ThreadSettingsProps = {
   visible: boolean;
   threadId: string;
   muted: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onSetMuted: (muted: boolean) => Promise<void>;

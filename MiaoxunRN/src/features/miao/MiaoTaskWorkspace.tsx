@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -13,7 +14,7 @@ import { AITaskDTO } from '../../models/aiTask';
 import { aiTaskApi, AITaskEvent } from '../../services/api/aiTaskApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspacePanel,
@@ -25,14 +26,13 @@ import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isXunPalette } from '../../shared/xunPalette';
 import { taskAgentDisplayName } from './MiaoTaskAgent';
 
 type Props = {
   token: string;
   task: AITaskDTO;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onOpenSource: (task: AITaskDTO) => void;
@@ -303,7 +303,7 @@ function TaskWorkspaceContent({
       <View
         style={[
           s.header,
-          isXunPalette(palette) && s.headerXun,
+          isXunScheme(palette.scheme) && s.headerXun,
           { borderBottomColor: colors.border },
         ]}
       >
@@ -313,7 +313,7 @@ function TaskWorkspaceContent({
           label={textFor(language, '返回妙页', 'Back to Miao')}
           icon={
             <ArrowLeft
-              size={isXunPalette(palette) ? 20 : 22}
+              size={isXunScheme(palette.scheme) ? 20 : 22}
               color={colors.text}
             />
           }
@@ -335,7 +335,7 @@ function TaskWorkspaceContent({
           onPress={refresh}
           icon={
             <RefreshCw
-              size={isXunPalette(palette) ? 18 : 19}
+              size={isXunScheme(palette.scheme) ? 18 : 19}
               color={colors.secondaryText}
             />
           }
@@ -376,7 +376,7 @@ function TaskWorkspaceContent({
                     }
                   }
                   palette={colors}
-                  variant={isXunPalette(palette) ? 'xun' : undefined}
+                  variant={isXunScheme(palette.scheme) ? 'xun' : undefined}
                 />
                 <Text style={[s.agentName, { color: colors.secondaryText }]}>
                   {taskAgentDisplayName(agent, language)}

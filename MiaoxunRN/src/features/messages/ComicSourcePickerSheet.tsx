@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AIContextReference } from '../../models/aiTask';
 import { StationAlbumDTO, StationMediaAssetDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
 import { Action } from './ContentPreviewMessageCard';
@@ -22,7 +22,7 @@ export function ComicSourcePickerSheet({
   albums: StationAlbumDTO[];
   mediaAssets: StationMediaAssetDTO[];
   references: AIContextReference[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   titleRef?: React.Ref<Text>;
   onSelect: (refs: AIContextReference[]) => void;

@@ -1,3 +1,4 @@
+import { isV6Scheme, isXunScheme } from '../../shared/theme/schemes';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -24,7 +25,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
 import {
@@ -34,8 +35,6 @@ import {
   startSpeechRecognition,
 } from '../../services/speechToText';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { triggerAIAssistHaptic } from '../assist/assistHaptics';
 import {
@@ -169,7 +168,7 @@ function ShortcutIcon({
 }
 
 type Props = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   bottomOffset?: number;
   active?: boolean;
@@ -201,7 +200,7 @@ export function VoiceShortcutDock({
   const statusColors =
     tone === 'miao'
       ? miaoShortcutCardColors(palette)
-      : isV6Palette(palette) || isXunPalette(palette)
+      : isV6Scheme(palette.scheme) || isXunScheme(palette.scheme)
       ? {
           surface: '#FFFFFF',
           text: '#10121E',

@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check, Forward, Trash2 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export function SelectableChatMessage({
@@ -20,7 +20,7 @@ export function SelectableChatMessage({
   id: string;
   label: string;
   onPress: () => void;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
   return (
     <Pressable
@@ -64,7 +64,7 @@ export function ChatSelectionBar({
   onDelete,
   deleteButtonRef,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   count: number;
   onForward?: () => void;

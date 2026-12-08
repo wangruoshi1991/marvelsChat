@@ -13,7 +13,7 @@ import QRCode from 'react-native-qrcode-svg';
 
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { iosModalEasing, Sheet } from '../../shared/overlay/OverlayHost';
 
@@ -81,7 +81,7 @@ const qrDiyStyleFor = (value: string) => {
 };
 
 type QRCodeSheetProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   aiId: string;
   payload: string;

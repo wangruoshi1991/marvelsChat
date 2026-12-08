@@ -16,7 +16,7 @@ import {
   messageApi,
 } from '../../services/api/messageApi';
 import { displayText, textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useReduceMotion } from '../../shared/useReduceMotion';
@@ -36,7 +36,7 @@ export type MergedForwardEntry = {
 type Props = {
   message: ChatMessage;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: (entry: MergedForwardEntry) => void;
   onOpenMessageActions?: (event?: GestureResponderEvent) => void;
@@ -132,7 +132,7 @@ export function ChatMergedForwardDetail({
 }: MergedForwardEntry & {
   scope: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   backGestureEnabled?: boolean;

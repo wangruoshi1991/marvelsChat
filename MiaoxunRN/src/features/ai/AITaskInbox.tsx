@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -19,8 +20,7 @@ import {
 } from '../workspaces/workspacePresentation';
 import { workspaceAssistContext } from '../assist/workspaceAssistContext';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { ThemeColors } from '../../shared/theme';
 import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { Language } from '../session/sessionTypes';
 import { taskAgentDisplayName } from '../miao/MiaoTaskAgent';
@@ -32,7 +32,7 @@ import { XunTaskCard } from './XunTaskCard';
 type AITaskInboxProps = {
   token: string;
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agents: AgentDTO[];
   onOpenTask: (task: AITaskDTO) => void;
@@ -86,7 +86,7 @@ export function AITaskInbox({
     active: active && Boolean(onOpenWorkspace),
   });
   const error = legacy.error || collaboration.error;
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const loading =
     legacy.loading ||
     Boolean(onOpenWorkspace && !collaboration.loaded && !error);

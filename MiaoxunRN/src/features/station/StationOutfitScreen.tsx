@@ -12,7 +12,7 @@ import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationCreateSheet } from './StationCreateSheet';
 import type { StationOutfitPayload } from './stationTypes';
@@ -60,7 +60,7 @@ export function useStationOutfitSave({
 
 export type StationOutfitScreenProps = {
   owner: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isSaving: boolean;
   onSave: (payload: StationOutfitPayload) => Promise<boolean>;

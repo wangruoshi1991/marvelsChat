@@ -34,7 +34,7 @@ import {
   type ChatPlace,
 } from '../../services/api/chatLocationApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import {
@@ -49,7 +49,7 @@ import {
 type LocationPickerProps = {
   token: string;
   location: ChatLocation;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   locked: boolean;
   onSelect: (location: ChatLocation) => void;

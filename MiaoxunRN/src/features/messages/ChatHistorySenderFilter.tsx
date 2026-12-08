@@ -19,7 +19,7 @@ import {
   type ChatHistorySearchSender,
 } from '../../services/api/messageApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
@@ -46,7 +46,7 @@ export function ChatHistorySenderFilter({
 }: {
   threadId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selected?: ChatHistorySearchSender;
   onChoose: (value?: ChatHistorySearchSender) => void;
@@ -245,7 +245,7 @@ const SenderRow = React.memo(function SenderOption({
 }: {
   sender: ChatHistorySearchSender;
   selected: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   onChoose: (sender: ChatHistorySearchSender) => void;
 }) {
   return (

@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import {
   ChatMergedForward,
@@ -41,8 +42,7 @@ import {
 } from './WorkspaceMessageAction';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette, productColors } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { ThemeColors, productColors } from '../../shared/theme';
 import {
   AIAssistGestureSurface,
   AIAssistGestureHandle,
@@ -133,7 +133,7 @@ export function ChatMessageItem({
   groupReceipt?: GroupMessageReceipt;
   item: ChatMessage;
   previousMessage: ChatMessage | null;
-  palette: Palette;
+  palette: ThemeColors;
   reduceMotion?: boolean;
   language: Language;
   currentUserId: string;
@@ -569,7 +569,7 @@ export function ChatMessageItem({
     else openTools(event, target);
   };
 
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const cardBackground = isDarkPalette
     ? isMine
       ? palette.soft

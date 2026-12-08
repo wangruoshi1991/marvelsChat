@@ -1,3 +1,4 @@
+import { isV6Scheme, isXunScheme } from './theme/schemes';
 import React from 'react';
 import {
   Image,
@@ -22,9 +23,7 @@ import { contactIconAssets } from '../assets/icons';
 import { Language } from '../features/session/useMiaoxunSession';
 import { textFor } from './i18n';
 import { styles } from './styles';
-import { isLightPalette, Palette, workspaceColors } from './theme';
-import { isV6Palette } from './v6Palette';
-import { isXunPalette } from './xunPalette';
+import { isLightPalette, ThemeColors, workspaceColors } from './theme';
 
 export type IconComponent = LucideIcon;
 export type RootTab = 'agents' | 'messages' | 'station';
@@ -90,7 +89,7 @@ export function SegmentedControl<T extends string>({
   onChange,
 }: {
   fill?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   value: T;
   options: Array<{ label: string; value: T; badge?: number }>;
   onChange: (value: T) => void;
@@ -162,7 +161,7 @@ export function ChatHeader({
   onStartVoiceCall,
   onOpenSettings,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   title: string;
   subtitle?: string;
@@ -174,7 +173,7 @@ export function ChatHeader({
   onStartVoiceCall?: () => void;
   onOpenSettings?: () => void;
 }) {
-  const xun = isXunPalette(palette);
+  const xun = isXunScheme(palette.scheme);
   return (
     <View
       style={[
@@ -286,7 +285,7 @@ export function SheetHeader({
   onBack,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   onBack: () => void;
 }) {
   return (
@@ -315,13 +314,13 @@ export function Header({
   onBack,
   backAccessibilityLabel,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   titleRef?: React.Ref<Text>;
   onBack: () => void;
   backAccessibilityLabel?: string;
 }) {
-  const xun = isXunPalette(palette);
+  const xun = isXunScheme(palette.scheme);
   return (
     <View style={[styles.header, { borderBottomColor: palette.border }]}>
       <Pressable
@@ -358,14 +357,14 @@ export function BottomBar({
   selectedTab,
   onSelectTab,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selectedTab: RootTab;
   onSelectTab: (tab: RootTab) => void;
 }) {
   const light = isLightPalette(palette);
-  const v6 = isV6Palette(palette);
-  const xun = isXunPalette(palette);
+  const v6 = isV6Scheme(palette.scheme);
+  const xun = isXunScheme(palette.scheme);
   const lightNav = v6 || xun;
   const backgroundColor = lightNav ? '#FFFFFF' : palette.surface;
   const color = lightNav
@@ -484,7 +483,7 @@ export function MessageInlineAction({
 }: {
   icon?: IconComponent;
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   danger?: boolean;
   onPress: () => void;
   accessibilityLabel?: string;

@@ -4,6 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P8 主题判定与检查
+
+- 二楼显式主题已本地提交 `c74e21d`，提交前整仓通过，RN Jest 166 套、2,213 项。 [检查日志](/private/tmp/miaoxun-p8-floor-commit.Aelyuxlf/check-repository.log)
+- 将剩余 39 处 Xun/V6 判断切换到明确的 scheme。颜色数据改名为 `ThemeColors`，在跨组件传递派生颜色时保留 scheme，站点文档的三个自定义主题明确使用文档控件样式。未调整颜色值、布局、手势或动画。
+- `src/features` 的 ESLint 守卫拦截新增的十六进制或 `rgba` 字面量。基线按文件、颜色和出现次数记录 53 个文件的 512 处现有用法，减少现有字面量时同步收窄记录。
+- 整仓检查通过，RN Jest 167 套、2,218 项，较二楼组多 5 项。Android 真实 App 四条流程通过，25 对截图的应用区域逐像素一致。iOS 26.5、27.2 的真实 App 通过聊天设置、二楼账号设置及我页资料与二维码流程。完整 33 态设计对照和真机验收仍待统一安排。下一阶段接入 P9 查询和会话数据层。 [整仓检查](/private/tmp/miaoxun-p8-theme-close.6qDAcrYJ/check-repository.log) · [Android 验收](/private/tmp/miaoxun-p8-scheme-android.SrySzEEW/evidence-summary.txt) · [iOS 验收](/private/tmp/miaoxun-p8-final-ios.Xp7LuAXE/evidence-summary.txt)
+
 #### 2026-12-08 移动端基础架构迁移 P8 二楼显式主题
 
 - 路由主题上下文已按用户确认本地提交 `8680209`，提交前 RN Jest 166 套、2,212 项通过。 [提交前整仓检查](/private/tmp/miaoxun-p8-route-theme-commit.310T6fTu/check-repository.log)

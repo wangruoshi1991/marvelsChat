@@ -1,3 +1,5 @@
+import type { ThemeColorScheme } from './theme/schemes';
+
 export type Appearance = 'light' | 'dark';
 
 // Product colors live here; screen palettes compose these roles rather than
@@ -118,7 +120,7 @@ export function avatarPlateColor(seed: string): string {
 }
 
 /** True for the light theme, the only one the page gradient applies to. */
-export function isLightPalette(palette: Palette): boolean {
+export function isLightPalette(palette: ThemeColors): boolean {
   // Xun 3.0 uses a cool light canvas with its own ink values rather than the
   // legacy mint page roles, so text equality alone is not sufficient here.
   return (
@@ -128,7 +130,8 @@ export function isLightPalette(palette: Palette): boolean {
   );
 }
 
-export type Palette = {
+export type ThemeColors = {
+  scheme: ThemeColorScheme;
   background: string;
   surface: string;
   soft: string;
@@ -142,8 +145,9 @@ export type Palette = {
   input: string;
 };
 
-export const palettes: Record<Appearance, Palette> = {
+export const palettes: Record<Appearance, ThemeColors> = {
   light: {
+    scheme: 'auth',
     background: productColors.background,
     surface: productColors.surface,
     soft: productColors.soft,
@@ -157,6 +161,7 @@ export const palettes: Record<Appearance, Palette> = {
     input: productColors.surface,
   },
   dark: {
+    scheme: 'auth',
     background: '#0e100f',
     surface: '#202321',
     soft: '#303733',

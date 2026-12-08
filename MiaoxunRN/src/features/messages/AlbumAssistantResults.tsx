@@ -16,7 +16,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { request } from '../../services/api/http';
 import { stationContentApi } from '../../services/api/stationContentApi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -48,7 +48,7 @@ export function AlbumAssistantResults({
   token: string;
   threadId: string;
   messageId: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   previewActive?: boolean;
   onSelectPhoto?: (reference: AIContextReference) => void;

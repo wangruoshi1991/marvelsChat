@@ -1,12 +1,12 @@
+import { isV6Scheme } from '../../shared/theme/schemes';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { Palette } from '../../shared/theme';
-import { isV6Palette } from '../../shared/v6Palette';
+import type { ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
 
-export function miaoShortcutCardColors(palette: Palette) {
-  return isV6Palette(palette)
+export function miaoShortcutCardColors(palette: ThemeColors) {
+  return isV6Scheme(palette.scheme)
     ? {
         surface: '#FFFFFF',
         text: '#10121E',
@@ -19,7 +19,7 @@ export function MiaoShortcutCard({
   palette,
   style,
   ...props
-}: React.ComponentProps<typeof Animated.View> & { palette: Palette }) {
+}: React.ComponentProps<typeof Animated.View> & { palette: ThemeColors }) {
   return (
     <Animated.View
       {...props}

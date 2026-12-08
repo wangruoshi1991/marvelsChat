@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import type { Language } from '../session/sessionTypes';
 
@@ -51,7 +51,7 @@ export function ChatHistoryDateFilter({
   onClose,
 }: {
   value?: HistoryDateRange;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onApply: (value?: HistoryDateRange) => void;
   onClose: () => void;

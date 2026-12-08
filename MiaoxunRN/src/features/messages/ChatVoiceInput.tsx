@@ -21,7 +21,7 @@ import {
 import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { triggerHaptic } from '../../shared/haptics';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { ChatVoiceControls } from './useChatVoice';
 import { useRecordingPreview } from './useVoicePlayback';
@@ -76,7 +76,7 @@ export function ChatVoiceDraft({
   disabled,
 }: {
   controls: VoiceComposerControls;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   borderColor: string;
   disabled: boolean;
@@ -112,7 +112,7 @@ function VoiceDraft({
   recordingId: string;
   durationMs: number;
   status: VoiceComposerControls['status'];
-  palette: Palette;
+  palette: ThemeColors;
   t: (zh: string, en: string) => string;
   border: { backgroundColor: string; borderColor: string };
   disabled: boolean;
@@ -242,7 +242,7 @@ export function ChatVoiceInput({
   disabled,
 }: {
   controls: VoiceComposerControls;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   borderColor: string;
   disabled: boolean;

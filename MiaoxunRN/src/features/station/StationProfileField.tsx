@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { resolveStationColors } from './stationTheme';
 
 export function StationProfileField({
@@ -21,7 +21,7 @@ export function StationProfileField({
   numeric?: boolean;
   disabled?: boolean;
   placeholder?: string;
-  palette: Palette;
+  palette: ThemeColors;
   onChangeText: (value: string) => void;
 }) {
   const colors = resolveStationColors(palette);

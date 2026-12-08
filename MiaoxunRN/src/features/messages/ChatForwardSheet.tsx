@@ -21,7 +21,7 @@ import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
 
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatPageSurface } from './ChatPageSurface';
 import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
 import { groupMuteStateFromError } from '../../services/api/groupChatApi';
@@ -55,7 +55,7 @@ export type ChatForwardSheetProps = {
   sourcesAvailable?: boolean;
   threads: ChatThread[];
   requestKeys: Map<string, string>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: (didForward: boolean, remainingMessageIds?: string[]) => void;
   onSuccess?: () => void;
@@ -91,7 +91,7 @@ const DestinationRow = React.memo(function ForwardDestinationRow({
 }: {
   thread: ChatThread;
   checked: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onChoose: (id: string) => void;
 }) {

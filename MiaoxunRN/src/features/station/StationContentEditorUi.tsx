@@ -3,7 +3,7 @@ import { Image, Pressable, Text, View } from 'react-native';
 
 import { contactIconAssets } from '../../assets/icons';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 
 export function StationContentEditorHeader({
   title,
@@ -16,7 +16,7 @@ export function StationContentEditorHeader({
   title: string;
   action: string;
   actionDisabled?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   onBack: () => void;
   onAction: () => void;
 }) {
@@ -70,7 +70,7 @@ export function StationContentEditorSection({
   children,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   children: React.ReactNode;
 }) {
   return (
@@ -94,7 +94,7 @@ export function StationContentEditorField({
   children,
 }: {
   label: string;
-  palette: Palette;
+  palette: ThemeColors;
   children: React.ReactNode;
 }) {
   return (

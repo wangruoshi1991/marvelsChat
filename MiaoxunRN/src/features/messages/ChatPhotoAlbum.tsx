@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, {
   memo,
   useCallback,
@@ -57,9 +58,8 @@ import {
   type ChatPhotoPermission,
 } from '../../services/chatPhotoLibrary';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { isXunPalette } from '../../shared/xunPalette';
 import { ChatHeader } from '../../shared/ui';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { Language } from '../session/sessionTypes';
@@ -82,7 +82,7 @@ type PreviewDrag = {
   active: boolean;
 };
 export type ChatPhotoAlbumProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   limit: number;
   originalEnabled?: boolean;
@@ -111,7 +111,7 @@ export function ChatPhotoAlbumScreen({
   const focused = useIsFocused();
   const closing = useRef(false);
   const back = useRef<(() => void) | undefined>(undefined);
-  const baseStatusBar = isXunPalette(props.palette) ? 'dark' : 'light';
+  const baseStatusBar = isXunScheme(props.palette.scheme) ? 'dark' : 'light';
   const setStatusBar = useCallback(
     (style?: 'dark' | 'light') => {
       if (Platform.OS === 'ios')

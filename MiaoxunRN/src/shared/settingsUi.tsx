@@ -11,7 +11,7 @@ import { ChevronRight } from 'lucide-react-native';
 
 import { IconComponent } from './ui';
 import { styles } from './styles';
-import { Palette } from './theme';
+import { ThemeColors } from './theme';
 
 export function SettingsSection({
   title,
@@ -19,7 +19,7 @@ export function SettingsSection({
   children,
 }: {
   title?: string;
-  palette: Palette;
+  palette: ThemeColors;
   children: React.ReactNode;
 }) {
   return (
@@ -77,7 +77,7 @@ export function SettingsLinkRow({
   valueTestID?: string;
   valueNumberOfLines?: number;
   description?: string;
-  palette: Palette;
+  palette: ThemeColors;
   onPress?: () => void;
   disabled?: boolean;
   expanded?: boolean;
@@ -155,7 +155,7 @@ export function SettingGroup({
   children,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   children: React.ReactNode;
 }) {
   return (
@@ -180,7 +180,7 @@ export function SettingsSegmentRow({
   children,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   inline?: boolean;
   children: React.ReactNode;
 }) {
@@ -220,7 +220,7 @@ export function SettingsActionButton({
   onPress,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   primary?: boolean;
   disabled?: boolean;
   onPress: () => void;
@@ -257,7 +257,7 @@ export function SettingsRow({
 }: {
   title: string;
   value: string;
-  palette: Palette;
+  palette: ThemeColors;
   icon?: IconComponent;
 }) {
   return (
@@ -287,7 +287,7 @@ export function SettingsSwitchRow({
 }: {
   title: string;
   value: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   disabled?: boolean;
   onChange: (value: boolean) => void;
   testID?: string;

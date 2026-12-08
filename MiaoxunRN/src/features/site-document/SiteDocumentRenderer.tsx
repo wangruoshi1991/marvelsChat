@@ -16,7 +16,7 @@ import {
 import { StationDiaryEntryDTO } from '../../models/api';
 import { SiteDocumentView } from '../../models/siteDocument';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspacePanel,
@@ -33,7 +33,7 @@ import { useSystemReduceMotion } from '../../shared/useReduceMotion';
 export type SiteDocumentRendererProps = {
   view: SiteDocumentView | null;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onReadinessChange?: (ready: boolean) => void;
 };
@@ -492,7 +492,7 @@ function DiaryContent({
   language,
 }: {
   entry: StationDiaryEntryDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 }) {
   return (

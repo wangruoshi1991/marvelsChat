@@ -21,7 +21,7 @@ import { contactIconAssets } from '../../assets/icons';
 import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationPostComposerContent } from './StationPostComposerContent';
@@ -33,7 +33,7 @@ import {
 export type StationPostComposerScreenProps = {
   voiceCallOverlay?: React.ReactNode;
   callOwnsBack?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   initialDraft?: StationPostInitialDraft;

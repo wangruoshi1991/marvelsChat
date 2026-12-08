@@ -1,4 +1,4 @@
-import type { Palette } from './theme';
+import type { ThemeColors } from './theme';
 
 /** The light roles shared by V15 Xun and its second-floor states. */
 export const xunColors = {
@@ -16,23 +16,18 @@ export const xunColors = {
   input: '#ffffff',
 } as const;
 
-export function xunPalette(palette: Palette): Palette {
+export function xunPalette(
+  palette: ThemeColors,
+  scheme: 'xun' | 'floor' = 'xun',
+): ThemeColors {
   return {
     ...palette,
     ...xunColors,
+    scheme,
   };
 }
 
 /** States 03-09 use xun-v3; second-floor xun-light keeps the shared canvas. */
-export function xunV3Palette(palette: Palette): Palette {
-  return { ...xunPalette(palette), background: '#f4f6f9' };
-}
-
-export function isXunPalette(palette: Palette): boolean {
-  return (
-    (palette.background === xunColors.background ||
-      palette.background === '#f4f6f9') &&
-    palette.surface === xunColors.surface &&
-    (palette.text === xunColors.text || palette.text === '#172333')
-  );
+export function xunV3Palette(palette: ThemeColors): ThemeColors {
+  return { ...xunPalette(palette), scheme: 'xunV3', background: '#f4f6f9' };
 }

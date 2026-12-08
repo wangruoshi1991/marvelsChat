@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AgentDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
@@ -20,7 +20,7 @@ export function MiaoTaskAgent({
 }: {
   agentId: string;
   agent?: AgentDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   compact?: boolean;
   /** V20 feed cards use 33px footer avatars; workspace rows keep their 44px size. */

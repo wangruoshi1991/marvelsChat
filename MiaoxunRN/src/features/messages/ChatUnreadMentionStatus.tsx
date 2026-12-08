@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { useUnreadMentionNavigation } from './useUnreadMentionNavigation';
 
@@ -19,7 +19,7 @@ export function ChatUnreadMentionStatus({
   onLocate,
   onRetryRead,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   status: ReturnType<typeof useUnreadMentionNavigation>['status'];
   hasMore: boolean;

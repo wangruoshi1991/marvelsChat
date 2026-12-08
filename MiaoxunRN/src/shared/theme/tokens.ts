@@ -1,39 +1,26 @@
-import { palettes, type Appearance, type Palette } from '../theme';
+import { palettes, type Appearance, type ThemeColors } from '../theme';
 import { v6Palette } from '../v6Palette';
 import { xunPalette, xunV3Palette } from '../xunPalette';
+import type { ThemeScheme } from './schemes';
 
 export { palettes, productColors, spacing, workspaceColors } from '../theme';
 export { v6Colors } from '../v6Palette';
 export { xunColors } from '../xunPalette';
 
-export type ThemeScheme =
-  | 'miao'
-  | 'xun'
-  | 'xunV3'
-  | 'floor'
-  | 'station'
-  | 'auth';
-
-export function isV6Scheme(scheme: ThemeScheme): boolean {
-  return scheme === 'miao' || scheme === 'station';
-}
-
-export function isXunScheme(scheme: ThemeScheme): boolean {
-  return scheme === 'xun' || scheme === 'xunV3' || scheme === 'floor';
-}
+export { isV6Scheme, isXunScheme, type ThemeScheme } from './schemes';
 
 export function paletteForScheme(
   scheme: ThemeScheme,
   appearance: Appearance,
-): Palette {
+): ThemeColors {
   const base = palettes[appearance];
   switch (scheme) {
     case 'miao':
     case 'station':
-      return v6Palette(base);
+      return v6Palette(base, scheme);
     case 'xun':
     case 'floor':
-      return xunPalette(base);
+      return xunPalette(base, scheme);
     case 'xunV3':
       return xunV3Palette(base);
     case 'auth':

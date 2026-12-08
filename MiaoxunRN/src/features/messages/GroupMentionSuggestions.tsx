@@ -13,7 +13,7 @@ import {
   type GroupChatDetailsDTO,
 } from '../../services/api/groupChatApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export type MentionMember = GroupChatDetailsDTO['members'][number];
@@ -37,7 +37,7 @@ export function GroupMentionSuggestions({
   revision?: number;
   self: string;
   query: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onSelect: (member: Pick<MentionMember, 'id' | 'name'>) => void;
   onClose: () => void;

@@ -9,7 +9,7 @@ import {
 } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationAvatarSpace } from './StationAvatarSpace';
 import {
@@ -28,7 +28,7 @@ import { Avatar3DLoadState } from './useAvatar3d';
 
 type StationHomeProps = {
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   profile: ReturnType<typeof useMiaoxunSession>['profile'];

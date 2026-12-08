@@ -2,7 +2,7 @@ import React from 'react';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { ContextReference } from '../src/features/ai/AIInteraction';
-import type { Palette } from '../src/shared/theme';
+import type { ThemeColors } from '../src/shared/theme';
 
 const palette = {
   background: '#fff',
@@ -14,7 +14,7 @@ const palette = {
   mint: '#0a8',
   rose: '#c33',
   shadow: '#000',
-} as unknown as Palette;
+} as unknown as ThemeColors;
 
 describe('context reference presentation', () => {
   it('shows an authorized station photo as a thumbnail instead of a text-only material row', () => {

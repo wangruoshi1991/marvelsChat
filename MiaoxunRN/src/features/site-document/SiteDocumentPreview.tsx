@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { SiteDocumentView } from '../../models/siteDocument';
 import { stationAgentApi } from '../../services/api/stationAgentApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspaceState,
@@ -45,7 +45,7 @@ export function SiteDocumentPreview({
   draftId: string;
   token: string;
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   expected?: { documentHash: string; resourcesHash: string };
   onReviewed?: () => void;

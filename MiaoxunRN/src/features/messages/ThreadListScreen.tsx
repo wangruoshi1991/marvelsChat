@@ -1,3 +1,4 @@
+import { isV6Scheme, isXunScheme } from '../../shared/theme/schemes';
 import React, {
   useCallback,
   useEffect,
@@ -58,10 +59,8 @@ import Svg, { Circle, Path } from 'react-native-svg';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
 import {
   ChatThread,
   Language,
@@ -154,7 +153,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   listTouches: SharedValue<ListTouchState>;
   touchObserver: ManualGesture;
   thread: ChatThread;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agents: AgentDTO[];
   renderUserAvatar: UserAvatarRenderer;
@@ -174,8 +173,8 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
         AccessibilityInfo.sendAccessibilityEvent(row.current, 'focus');
     });
   };
-  const v6Theme = isV6Palette(palette);
-  const xunTheme = isXunPalette(palette);
+  const v6Theme = isV6Scheme(palette.scheme);
+  const xunTheme = isXunScheme(palette.scheme);
   const badgeText = v6Theme ? '#092f32' : palette.surface;
   const agent = agents.find(item => item.key === thread.agentId);
   const latestMessage = thread.messages[thread.messages.length - 1];
@@ -810,7 +809,7 @@ export function ThreadListScreen({
 }: {
   token?: string;
   active?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   threads: ChatThread[];
   agents: AgentDTO[];
@@ -848,8 +847,8 @@ export function ThreadListScreen({
   uiPreferences?: UIPreferences;
 }) {
   const assist = useAIAssist();
-  const v6Theme = isV6Palette(palette);
-  const xunTheme = isXunPalette(palette);
+  const v6Theme = isV6Scheme(palette.scheme);
+  const xunTheme = isXunScheme(palette.scheme);
   const colors = useMemo(
     () => (v6Theme || xunTheme ? palette : workspacePalette(palette)),
     [palette, v6Theme, xunTheme],

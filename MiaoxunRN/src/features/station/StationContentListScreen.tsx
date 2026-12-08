@@ -26,7 +26,7 @@ import {
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Language } from '../session/useMiaoxunSession';
 import type {
@@ -50,7 +50,7 @@ export function StationContentListScreen({
   onEdit,
 }: {
   kind: StationContentListKind;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   diaryEntries: StationDiaryEntryDTO[];
@@ -252,7 +252,7 @@ function StationContentSwipeRow({
 }: {
   kind: StationContentListKind;
   item: StationDiaryEntryDTO | StationAlbumDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   mediaAssets: StationMediaAssetDTO[];

@@ -13,7 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { ChatBatchDeleteResult } from '../../services/api/messageApi';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { ChatMessage, Language } from '../session/sessionTypes';
 import { forwardMessageLabel } from './chatMessageSelection';
@@ -31,7 +31,7 @@ export function ChatDeleteSheet({
 }: {
   scope: string;
   messages: ChatMessage[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   reduceMotion: boolean;
   onClose: () => void;

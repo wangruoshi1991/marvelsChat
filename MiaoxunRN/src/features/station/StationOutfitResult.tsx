@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AvatarConfigDTO, StationMediaAssetDTO } from '../../models/api';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState } from '../../shared/workspaceUi';
 import { MiaoShowAvatar } from '../avatar/AvatarViews';
 import { normalizeAvatarConfig } from '../avatar/avatarConfig';
@@ -22,7 +22,7 @@ export function StationOutfitResult({
   avatarConfig: AvatarConfigDTO;
   mediaAssetId: string | null;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 }) {
   const { width } = useWindowDimensions();
@@ -64,7 +64,7 @@ function OutfitMedia({
 }: {
   assetId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 }) {
   const [asset, setAsset] = useState<Pick<

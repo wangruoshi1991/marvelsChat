@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { resolveStationColors } from './stationTheme';
 import { profileEditStyles as styles } from './stationProfileEditStyles';
@@ -16,7 +16,7 @@ export function StationProfileEditorHeader({
   onBack,
   onSave,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isSaving: boolean;
   isLocating: boolean;

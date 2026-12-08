@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -34,8 +35,7 @@ import {
 } from '../../models/api';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { VoiceShortcutDock } from '../agents/VoiceShortcutDock';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 import { UserAvatarRenderer } from '../messages/messageTypes';
@@ -59,9 +59,9 @@ function SearchHistoryChip({
   onDelete: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
   onPress: () => void;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   return (
     <View
       onLayout={onLayout}
@@ -114,14 +114,14 @@ function SectionHeader({
   onAction,
   resultHeader = false,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   action?: string;
   onAction?: () => void;
   resultHeader?: boolean;
 }) {
   const lightPalette = isLightPalette(palette);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const titleColor = palette.text;
   const actionColor = onAction
     ? lightPalette
@@ -193,7 +193,7 @@ export function SearchScreen({
   onAssistantExpandedChange,
   active = true,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   query: string;
   threads: ChatThread[];
@@ -238,7 +238,7 @@ export function SearchScreen({
     onItemLayout: handleSearchHistoryLayout,
   } = useSearchHistoryLayout(searchHistory);
   const lightPalette = isLightPalette(palette);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const contactTitleColor = palette.text;
   const contactBodyColor = lightPalette
     ? xunTheme

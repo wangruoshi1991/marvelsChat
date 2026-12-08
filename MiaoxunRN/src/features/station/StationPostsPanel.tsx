@@ -39,7 +39,7 @@ import {
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { resolveStationColors } from './stationTheme';
@@ -60,7 +60,7 @@ export function StationPostsPanel({
   onActionError,
   onOpenDiaryDetail,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   stationContent: StationContentDTO;
   profile: ProfileDTO;
@@ -169,7 +169,7 @@ function StationDiaryCard({
 }: {
   entry: StationDiaryEntryDTO;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   onOpen: () => void;
 }) {
   const colors = resolveStationColors(palette);
@@ -256,7 +256,7 @@ function StationPostCard({
   agents?: AgentDTO[];
   language: Language;
   ownedAgents: OwnedAgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   post: StationPostDTO;
   profile: ProfileDTO;
   renderUserAvatar: UserAvatarRenderer;
@@ -591,7 +591,7 @@ function PostMetric({
   value,
 }: {
   icon: ImageSourcePropType;
-  palette: Palette;
+  palette: ThemeColors;
   value: number;
 }) {
   const colors = resolveStationColors(palette);
@@ -624,7 +624,7 @@ function PostMetricButton({
   icon: ImageSourcePropType;
   label: string;
   onPress: () => void;
-  palette: Palette;
+  palette: ThemeColors;
   value: number;
 }) {
   // The prototype defines no like animation, so this is our own lightweight

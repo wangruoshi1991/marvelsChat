@@ -33,7 +33,7 @@ import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { ChatHeader } from '../../shared/ui';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import {
   ChatHistoryDateFilter,
@@ -109,7 +109,7 @@ function SearchChip({
   onPress,
   icon: Icon,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   label: string;
   testID: string;
   selected?: boolean;
@@ -157,7 +157,7 @@ export function ChatHistorySearch({
 }: {
   threadId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   searchFiltersEnabled?: boolean;
   enableSenderFilter?: boolean;
@@ -545,7 +545,7 @@ const SearchResultRow = React.memo(function ResultRow({
   keyword: string;
   kind?: HistorySearchKind;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   onOpen: (message: MessageDTO) => void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);

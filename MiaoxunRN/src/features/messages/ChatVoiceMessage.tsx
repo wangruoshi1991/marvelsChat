@@ -11,7 +11,7 @@ import { Pause, Play, RotateCcw } from 'lucide-react-native';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { AIAssistPoint } from '../assist/aiAssistTypes';
 import { chatLayoutStyles } from './chatLayoutStyles';
@@ -43,7 +43,7 @@ export function ChatVoiceMessage({
 }: {
   attachment: ChatAttachmentDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onActionMessage: (message: string) => void;
   standalone?: boolean;

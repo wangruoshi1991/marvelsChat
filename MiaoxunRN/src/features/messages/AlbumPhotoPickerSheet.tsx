@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import type { Language } from '../session/sessionTypes';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {
   OwnedPhoto,
@@ -29,7 +29,7 @@ const PhotoRow = React.memo(function AlbumPhotoRow({
   photo: OwnedPhoto;
   checked: boolean;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onChoose: (id: string) => void;
 }) {
@@ -82,7 +82,7 @@ export function AlbumPhotoPickerSheet({
   token: string;
   userId: string;
   currentPhotoId?: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onSelect: (photo: OwnedPhoto) => void;
   onClose: () => void;

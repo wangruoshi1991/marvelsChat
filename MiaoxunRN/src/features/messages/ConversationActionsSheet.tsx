@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { displayText, textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { ChatThread, Language } from '../session/sessionTypes';
 
 export type ConversationAction = 'pin' | 'unread' | 'mute' | 'hide' | 'clear';
@@ -64,7 +64,7 @@ export function ConversationActionsSheet({
   busy: boolean;
   error: string;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   reduceMotion: boolean;
   onClose: () => void;
   onAction: (action: ConversationAction) => void;
@@ -170,7 +170,7 @@ type ConfirmationActionsProps = {
   busy: boolean;
   error: string;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   onClose: () => void;
   onConfirm?: () => void;
   confirmLabel?: string;

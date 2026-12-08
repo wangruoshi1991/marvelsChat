@@ -22,7 +22,7 @@ import { Avatar3DBootstrapDTO } from '../../models/api';
 import { avatar3dModelThumbnailUrl } from '../../services/api/avatar3dApi';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette, productColors } from '../../shared/theme';
+import { ThemeColors, productColors } from '../../shared/theme';
 import {
   AIAssistGestureHandle,
   AIAssistGestureSurface,
@@ -56,7 +56,7 @@ export function StationAvatarSpace({
   /** Embedded mode drops the standalone card chrome so the stage can sit
    *  inside the profile card as a ~35% height region. */
   embedded?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   avatar3d: Avatar3DBootstrapDTO | null;

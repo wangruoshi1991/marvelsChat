@@ -1,3 +1,4 @@
+import { isV6Scheme, isXunScheme } from './shared/theme/schemes';
 import type { AIContextReference, AITaskDTO } from './models/aiTask';
 import {
   missingContextScopes,
@@ -175,8 +176,6 @@ import {
 import { AgentWorkspaceScreen } from './features/workspaces/AgentWorkspaceScreen';
 import { WorkspaceSubmissionRecovery } from './features/workspaces/WorkspaceSubmission';
 import { MiaoTaskFeed } from './features/miao/MiaoTaskFeed';
-import { isV6Palette } from './shared/v6Palette';
-import { isXunPalette } from './shared/xunPalette';
 import { MiaoTaskWorkspace } from './features/miao/MiaoTaskWorkspace';
 import {
   AIRequestComposer,
@@ -2636,7 +2635,7 @@ function RootScreen(): React.JSX.Element {
   const bottomSafeAreaColor =
     session.token && selectedTab === 'messages' && secondFloorOpen
       ? workspacePalette(palette).background
-      : isV6Palette(palette)
+      : isV6Scheme(rootThemeScheme)
       ? '#FFFFFF'
       : palette.surface;
   const chatVisible =
@@ -4322,10 +4321,11 @@ function RootScreen(): React.JSX.Element {
   ) : null;
 
   const rootStatusBarStyle =
-    isV6Palette(palette) || (!session.token && session.appearance === 'dark')
+    isV6Scheme(rootThemeScheme) ||
+    (rootThemeScheme === 'auth' && appearance === 'dark')
       ? 'light'
       : 'dark';
-  const chatStatusBarStyle = isXunPalette(chatPalette) ? 'dark' : 'light';
+  const chatStatusBarStyle = isXunScheme(chatThemeScheme) ? 'dark' : 'light';
   const activeChatMediaPage =
     chatMediaPage?.owner === workspaceOwner &&
     chatMediaPage.threadId === openedThread?.id

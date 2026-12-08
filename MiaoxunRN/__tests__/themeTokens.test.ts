@@ -1,5 +1,6 @@
 import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
-import type { Appearance, Palette } from '../src/shared/theme';
+import { siteDocumentTheme } from '../src/features/site-document/siteDocumentTheme';
+import type { Appearance, ThemeColors } from '../src/shared/theme';
 import {
   fontSizes,
   paletteForScheme,
@@ -20,7 +21,7 @@ const schemes: ThemeScheme[] = [
 ];
 
 // Captured from the legacy palettes before the scheme lookup was introduced.
-const base: Record<Appearance, Palette> = {
+const base: Record<Appearance, Omit<ThemeColors, 'scheme'>> = {
   light: {
     background: '#E6F4F0',
     surface: '#FFFFFF',
@@ -75,7 +76,7 @@ const xun = {
   input: '#ffffff',
 };
 
-const schemeOverrides: Record<ThemeScheme, Partial<Palette>> = {
+const schemeOverrides: Record<ThemeScheme, Partial<ThemeColors>> = {
   miao: v6,
   station: v6,
   xun,
@@ -89,6 +90,7 @@ describe.each(appearances)('%s appearance', appearance => {
     expect(paletteForScheme(scheme, appearance)).toStrictEqual({
       ...base[appearance],
       ...schemeOverrides[scheme],
+      scheme,
     });
   });
 });
@@ -98,6 +100,7 @@ it('keeps the distinct floor content and workspace roles', () => {
   expect(workspacePalette(floor)).toBe(floor);
   expect(secondFloorTheme('floor', 'light').colors).toStrictEqual({
     ...xun,
+    scheme: 'floor',
     soft: '#e6edf3',
     text: '#172333',
     secondaryText: '#748293',
@@ -106,12 +109,14 @@ it('keeps the distinct floor content and workspace roles', () => {
   });
   expect(workspacePalette(paletteForScheme('auth', 'light'))).toStrictEqual({
     ...base.light,
+    scheme: 'auth',
     text: '#151515',
     secondaryText: '#66666F',
     mint: '#151515',
   });
   expect(workspacePalette(paletteForScheme('auth', 'dark'))).toStrictEqual({
     ...base.dark,
+    scheme: 'auth',
     mint: '#f0f6f0',
   });
 });
@@ -129,7 +134,7 @@ it('uses explicit schemes for the distinct second-floor styles', () => {
     scheme: 'miao',
     v6: true,
     xun: false,
-    colors: { ...base.light, ...v6 },
+    colors: { ...base.light, ...v6, scheme: 'miao' },
     accent: '#00c7cb',
   });
   expect(secondFloorTheme('auth', 'light')).toMatchObject({
@@ -143,6 +148,18 @@ it('uses explicit schemes for the distinct second-floor styles', () => {
     xun: false,
     accent: '#f0f6f0',
     colors: { background: '#0e100f', surface: '#202321', input: '#0e100f' },
+  });
+});
+
+it('keeps custom site document controls independent of the originating theme', () => {
+  const xunV3 = paletteForScheme('xunV3', 'light');
+  expect(siteDocumentTheme('clean', xunV3).colors.scheme).toBe('xunV3');
+  for (const variant of ['warm', 'gallery', 'portfolio'] as const) {
+    expect(siteDocumentTheme(variant, xunV3).colors.scheme).toBe('document');
+  }
+  expect(siteDocumentTheme('warm', xunV3).colors).toMatchObject({
+    soft: '#F1E7DA',
+    surface: '#FFFDFA',
   });
 });
 

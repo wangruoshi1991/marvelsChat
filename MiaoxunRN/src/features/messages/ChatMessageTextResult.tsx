@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { ChatMessageTextOutput } from './useChatMessageText';
 
@@ -19,7 +19,7 @@ export function ChatMessageTextResult({
   output: ChatMessageTextOutput;
   translation?: ChatMessageTextOutput;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   onRetry: () => void;
   onTranslateTranscript?: () => void;
   onTranscribeAgain: () => void;

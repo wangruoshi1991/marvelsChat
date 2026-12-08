@@ -22,7 +22,7 @@ import {
 import type { CustomStickerDTO } from '../../models/api';
 import { buildApiUrl } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 const emojiCategories = [
@@ -142,7 +142,7 @@ export function ChatComposerPanels({
   onDeleteCustomSticker,
 }: {
   panel: 'emoji' | 'tools';
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isSending: boolean;
   token: string;

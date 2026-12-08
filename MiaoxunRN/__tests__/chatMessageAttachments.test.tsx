@@ -31,7 +31,7 @@ import {
 } from '../src/features/messages/ChatMessageAttachments';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import type { ChatAttachmentDTO } from '../src/models/api';
-import type { Palette } from '../src/shared/theme';
+import type { ThemeColors } from '../src/shared/theme';
 import * as chatMedia from '../src/services/chatMediaLibrary';
 import * as chatAttachmentApi from '../src/services/api/chatAttachmentApi';
 
@@ -50,7 +50,7 @@ const palette = {
   mint: '#0a8',
   rose: '#c33',
   shadow: '#000',
-} as unknown as Palette;
+} as unknown as ThemeColors;
 
 const image = (id: string): ChatAttachmentDTO => ({
   id,

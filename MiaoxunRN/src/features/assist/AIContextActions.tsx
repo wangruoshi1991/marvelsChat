@@ -8,7 +8,7 @@ import {
   Pencil,
 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 import { AIAssistGestureSurface } from './AIAssistGestureSurface';
 import { useAIAssist } from './AIAssistProvider';
@@ -16,7 +16,7 @@ import { AIAssistAction, AIAssistObjectReference } from './aiAssistTypes';
 
 type AIContextActionsProps = {
   object: AIAssistObjectReference;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: () => void;
   openLabel: string;

@@ -20,7 +20,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { MicOff, Phone, RotateCw } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import {
   canMinimizeVoiceCall,
@@ -124,7 +124,7 @@ export function VoiceCallBar({
   topInset = true,
 }: {
   display: VoiceCallDisplay | null;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onRestore: () => void;
   position?: VoiceCallPosition;

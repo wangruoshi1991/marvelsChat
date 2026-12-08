@@ -10,20 +10,19 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Palette } from './theme';
+import { ThemeColors } from './theme';
 import {
   isV6Scheme,
   isXunScheme,
   workspaceTokens,
   type ThemeScheme,
 } from './theme/tokens';
-import { isV6Palette, v6Colors } from './v6Palette';
-import { isXunPalette } from './xunPalette';
+import { v6Colors } from './v6Palette';
 
 export { workspaceTokens } from './theme/tokens';
 
 export type WorkspaceButtonProps = {
-  palette: Palette;
+  palette: ThemeColors;
   scheme?: ThemeScheme;
   label: string;
   onPress?: () => void;
@@ -60,8 +59,8 @@ export function WorkspaceButton({
   style,
 }: WorkspaceButtonProps) {
   const unavailable = disabled || busy || !onPress;
-  const xun = scheme ? isXunScheme(scheme) : isXunPalette(palette);
-  const v6 = scheme ? isV6Scheme(scheme) : isV6Palette(palette);
+  const xun = isXunScheme(scheme ?? palette.scheme);
+  const v6 = isV6Scheme(scheme ?? palette.scheme);
   const primaryBackground = v6 || xun ? palette.mint : palette.text;
   const foreground =
     variant === 'primary'
@@ -140,7 +139,7 @@ export function WorkspaceState({
   onRetry,
   retryLabel = '重试',
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   description?: string;
   tone?: 'neutral' | 'error';
@@ -197,13 +196,13 @@ export function WorkspacePanel({
   style,
   testID,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   scheme?: ThemeScheme;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
-  const xun = scheme ? isXunScheme(scheme) : isXunPalette(palette);
+  const xun = isXunScheme(scheme ?? palette.scheme);
   return (
     <View
       testID={testID}

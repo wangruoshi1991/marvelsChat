@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import type { AIContextReference } from '../../models/aiTask';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
 import {
@@ -27,8 +28,7 @@ import {
 
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette, productColors } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { isLightPalette, ThemeColors, productColors } from '../../shared/theme';
 import { ChatMessage, Language } from '../session/useMiaoxunSession';
 import type { CustomStickerDTO, GroupMentionInput } from '../../models/api';
 import { chatLayoutStyles } from './chatLayoutStyles';
@@ -70,7 +70,7 @@ function ChatQuickCommandRow({
 }: {
   quickCommands: string[];
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   inputBorder: string;
   xunTheme: boolean;
   onQuickCommand?: (command: string) => void;
@@ -257,7 +257,7 @@ export function ChatComposer({
   customStickerDeletingIds = [],
 }: {
   ref?: React.Ref<ChatComposerHandle>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   threadTitle: string;
   draft: string;
@@ -438,7 +438,7 @@ export function ChatComposer({
     !contextAccessWarning &&
     !attachmentBlockReason;
   const canSend = canSubmitDraft(draft);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const isLight = isLightPalette(palette);
   const accent = xunTheme || !isLight ? palette.mint : productColors.accent;
   const inputBorder = xunTheme

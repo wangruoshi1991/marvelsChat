@@ -13,7 +13,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useAIAssist } from './AIAssistProvider';
 import {
   AIAssistAction,
@@ -56,7 +56,7 @@ export const AIAssistGestureSurface = forwardRef<
   {
     object: AIAssistObjectReference;
     actions: AIAssistAction[];
-    palette: Palette;
+    palette: ThemeColors;
     children: React.ReactNode;
     onActiveChange?: (active: boolean) => void;
     onPress?: (event: GestureResponderEvent) => void;

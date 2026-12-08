@@ -12,7 +12,7 @@ import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 import { ChevronDown, ChevronUp, MoreHorizontal } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
@@ -64,7 +64,7 @@ export function MiaoTaskCard({
   updatedLabel?: string;
   participantIds: string[];
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   grid: boolean;
   failed: boolean;

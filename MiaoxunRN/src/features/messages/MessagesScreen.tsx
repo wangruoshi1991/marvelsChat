@@ -103,7 +103,7 @@ import { voiceCallConflictCopy } from '../../services/voiceCall/voiceCallResourc
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { displayText, publicPresenceText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useAIAssist } from '../assist/AIAssistProvider';
 import { groupMembershipForThread } from '../session/sessionMappers';
@@ -402,7 +402,7 @@ export function ChatScreen({
   typingParticipants?: readonly { userId: string; displayName: string }[];
   onTypingChange?: (active: boolean) => void;
   onAuthorizeAlbumAI?: () => Promise<unknown>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   currentUserId: string;
   currentUserName: string;

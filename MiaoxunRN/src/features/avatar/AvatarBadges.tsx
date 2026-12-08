@@ -3,7 +3,7 @@ import { Image, Text, View } from 'react-native';
 
 import { AvatarConfigDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
-import { avatarPlateColor, Palette } from '../../shared/theme';
+import { avatarPlateColor, ThemeColors } from '../../shared/theme';
 
 /**
  * The prototype renders identity avatars as a letter on a tinted disc —
@@ -26,7 +26,7 @@ export function UserAvatar({
   /** An uploaded avatar beats the generated default whenever it exists. */
   imageUrl?: string | null;
   config?: AvatarConfigDTO;
-  palette: Palette;
+  palette: ThemeColors;
   small?: boolean;
   size?: number;
 }) {

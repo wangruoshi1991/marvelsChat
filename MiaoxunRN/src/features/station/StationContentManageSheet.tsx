@@ -3,7 +3,7 @@ import { choose, confirm } from '../../shared/dialog';
 
 import { StationContentDTO, StationVisibility } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import {
@@ -14,7 +14,7 @@ import type { StationManageTarget } from './stationTypes';
 
 type StationContentManageSheetProps = {
   target: StationManageTarget;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   stationContent: StationContentDTO;

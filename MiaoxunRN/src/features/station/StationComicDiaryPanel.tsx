@@ -9,7 +9,7 @@ import {
   SettingsSegmentRow,
 } from '../../shared/settingsUi';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl } from '../../shared/ui';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationContentEditorSection } from './StationContentEditorUi';
@@ -31,7 +31,7 @@ export function StationComicDiaryPanel({
   diary?: StationDiaryEntryDTO;
   initialPrompt?: string;
   comicDiaries: StationComicDiaryDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onActionMessage: (message: string) => void;
@@ -327,7 +327,7 @@ function ComicDraftCard({
   onActionError,
 }: {
   draft: StationComicDiaryDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   deleting: boolean;
   showFullStoryboard: boolean;

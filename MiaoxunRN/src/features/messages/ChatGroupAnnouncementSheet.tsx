@@ -27,7 +27,7 @@ import {
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
@@ -38,7 +38,7 @@ type Props = {
   scope: string;
   groupId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   minimumVersion?: number;
   syncVersion?: number;
@@ -474,7 +474,7 @@ function DetailButton({
   disabled,
   busy,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   id: string;
   label: string;
   onPress: () => void;

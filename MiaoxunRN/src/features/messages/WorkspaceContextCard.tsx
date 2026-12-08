@@ -10,7 +10,7 @@ import {
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 
@@ -28,7 +28,7 @@ export function WorkspaceContextCard({
 }: {
   token: string;
   context: WorkspaceDiscussionContext;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   draft?: string;
   historical?: boolean;

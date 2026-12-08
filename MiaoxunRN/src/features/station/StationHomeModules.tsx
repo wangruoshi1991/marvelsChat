@@ -23,7 +23,7 @@ import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { AIAssistGestureSurface } from '../assist/AIAssistGestureSurface';
 import { AlbumContextActions } from '../assist/AlbumContextActions';
 import { useAIAssist } from '../assist/AIAssistProvider';
@@ -47,7 +47,7 @@ export function StationModule({
   moreLabel = '更多',
   children,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   action?: string;
   onAction?: () => void;
@@ -148,7 +148,7 @@ export function DiaryComicGrid({
   entries,
   onOpenEntry,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   entries: StationDiaryEntryDTO[];
   onOpenEntry: (entryId: string) => void;
@@ -198,7 +198,7 @@ function ComicCoverCard({
 }: {
   entryId: string;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   body: string;
   onPress: () => void;
@@ -256,7 +256,7 @@ export function AlbumGrid({
   onOpenAlbum,
   onEditAlbum,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   albums: StationAlbumDTO[];
   mediaAssets: StationMediaAssetDTO[];
@@ -377,7 +377,7 @@ function HomeContentActionCard({
   language: Language;
   object: AIAssistObjectReference;
   onOpen: () => void;
-  palette: Palette;
+  palette: ThemeColors;
   style: StyleProp<ViewStyle>;
 }) {
   const assist = useAIAssist();
@@ -532,7 +532,7 @@ export function AIPartnerGrid({
   ownedAgents,
   onOpenAgentThread,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agents: AgentDTO[];
   ownedAgents: OwnedAgentDTO[];
@@ -612,7 +612,7 @@ export function EmptyModuleState({
   body,
   meta,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   body: string;
   meta?: string;

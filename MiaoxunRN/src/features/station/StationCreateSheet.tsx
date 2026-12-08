@@ -32,7 +32,7 @@ import {
   SettingsSegmentRow,
 } from '../../shared/settingsUi';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl, SheetHeader } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 import { StationContentEditorHeader } from './StationContentEditorUi';
@@ -59,7 +59,7 @@ type StationCreatePayload =
 
 type StationCreateSheetProps = {
   kind: StationCreateKind;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isSaving: boolean;
   fullScreen?: boolean;

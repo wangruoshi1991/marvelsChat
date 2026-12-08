@@ -28,7 +28,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { displayText, textFor } from '../../shared/i18n';
 import type { Avatar3DBootstrapDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { PageGradient } from '../../shared/PageGradient';
 import { useAIAssist } from '../assist/AIAssistProvider';
 import { UserAvatarRenderer } from '../messages/messageTypes';
@@ -80,7 +80,7 @@ export function StationScreen({
 }: {
   active?: boolean;
   pollAvatar3d?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   selectedStationTab: StationTab;

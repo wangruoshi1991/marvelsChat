@@ -18,7 +18,7 @@ import type { RelationshipProfileDTO } from '../../models/api';
 import { socialApi } from '../../services/api/socialApi';
 import { displayText, textFor } from '../../shared/i18n';
 import { SettingsActionButton } from '../../shared/settingsUi';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import type { Language } from '../session/sessionTypes';
 
@@ -47,7 +47,7 @@ export function GroupChatInvitePicker({
   token: string;
   memberIds: ReadonlySet<string>;
   availableSlots: number;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   busy: boolean;
   error: string;
@@ -246,7 +246,7 @@ const InviteFriendRow = React.memo(function FriendRow({
 }: {
   friend: RelationshipProfileDTO;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   checked: boolean;
   disabled: boolean;
   onToggle: (id: string) => void;

@@ -20,7 +20,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { AvatarConfigDTO, PublicPresenceStatus } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { Language } from '../session/useMiaoxunSession';
 import { resolveStationColors } from './stationTheme';
@@ -81,7 +81,7 @@ export function StationProfileHeader({
   collapseProgress: SharedValue<number>;
   /** The 3D stage replaces the avatar cell inside the info card. */
   stage?: React.ReactNode;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   nickname: string;
   aiId: string;
@@ -462,7 +462,7 @@ export function StationTabs({
   value,
   onChange,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   value: StationTab;
   onChange: (tab: StationTab) => void;

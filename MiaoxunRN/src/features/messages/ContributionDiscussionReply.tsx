@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppState, Text, View } from 'react-native';
 import { messageApi } from '../../services/api/messageApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 import { ChatMessageText } from './ChatMessageText';
@@ -11,7 +11,7 @@ type Props = {
   token: string;
   threadId: string;
   messageId: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 };
 

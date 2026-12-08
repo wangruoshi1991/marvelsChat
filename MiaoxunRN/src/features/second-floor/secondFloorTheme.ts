@@ -1,4 +1,4 @@
-import type { Appearance, Palette } from '../../shared/theme';
+import type { Appearance, ThemeColors } from '../../shared/theme';
 import {
   isV6Scheme,
   isXunScheme,
@@ -36,7 +36,7 @@ export const secondFloorXunStyles = {
 
 export type SecondFloorTheme = {
   scheme: ThemeScheme;
-  colors: Palette;
+  colors: ThemeColors;
   accent: string;
   v6: boolean;
   xun: boolean;

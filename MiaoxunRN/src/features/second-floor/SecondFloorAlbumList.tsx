@@ -11,7 +11,7 @@ import { Images, Pencil, Plus } from 'lucide-react-native';
 import { StationAlbumDTO, StationMediaAssetDTO } from '../../models/api';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   workspaceStyles,
@@ -43,7 +43,7 @@ function AlbumCover({
   album: StationAlbumDTO;
   cover: StationMediaAssetDTO;
   token: string;
-  colors: Palette;
+  colors: ThemeColors;
   language: Language;
   onOpen: () => void;
   onEdit: () => void;

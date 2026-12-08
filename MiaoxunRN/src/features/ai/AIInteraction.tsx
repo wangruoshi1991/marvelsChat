@@ -6,7 +6,7 @@ import {
   AITaskDTO,
   AITaskOperation,
 } from '../../models/aiTask';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {
   WorkspaceButton,
@@ -18,7 +18,7 @@ import { Language } from '../session/sessionTypes';
 import { taskPhaseLabel, taskStatusLabel } from './taskPresentation';
 import { PrivateReferenceImage } from '../messages/PrivateReferenceImage';
 
-type Appearance = { palette: Palette; language: Language };
+type Appearance = { palette: ThemeColors; language: Language };
 export type OpenContextReference = (
   reference: AIContextReference,
   restoreFocus?: () => void,

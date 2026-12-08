@@ -13,7 +13,7 @@ import {
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { buildApiUrl } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 
 export function PrivateReferenceImage({
@@ -29,7 +29,7 @@ export function PrivateReferenceImage({
   token: string;
   label: string;
   style: StyleProp<ImageStyle>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onPress?: (restoreFocus: () => void) => void;
 } & (

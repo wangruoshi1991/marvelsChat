@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AgentDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { AIContextActions } from '../assist/AIContextActions';
 import { AIAssistObjectReference } from '../assist/aiAssistTypes';
@@ -31,7 +31,7 @@ export function XunTaskCard({
   children,
 }: {
   testID: string;
-  palette: Palette;
+  palette: ThemeColors;
   status: string;
   statusTone: 'attention' | 'progress' | 'error' | 'neutral';
   time: string;

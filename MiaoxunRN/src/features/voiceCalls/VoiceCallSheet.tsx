@@ -15,7 +15,7 @@ import {
 import { Mic, MicOff, Minimize2, Phone, PhoneOff } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { useSystemReduceMotion } from '../../shared/useReduceMotion';
 import {
   OverlayHost,
@@ -35,7 +35,7 @@ import {
 type Action = () => void | Promise<void>;
 type Props = {
   display: VoiceCallDisplay | null;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onAccept: Action;
   onDecline: Action;

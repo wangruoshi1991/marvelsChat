@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, {
   useCallback,
   useEffect,
@@ -49,8 +50,7 @@ import { textFor } from '../../shared/i18n';
 import type { ChatLocation } from '../../models/api';
 import { profileApi } from '../../services/api/profileApi';
 import { chatLocationDetails } from '../../services/chatLocation';
-import type { Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatPageStatusBar, ChatPageSurface } from './ChatPageSurface';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatLocationMapPicker } from './ChatLocationMapPicker';
@@ -69,7 +69,7 @@ export type ChatAttachmentReviewProps = {
   ) => void;
   draft: string;
   replyName?: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   busy: boolean;
   sendBlockReason: string;
@@ -113,7 +113,7 @@ export function ChatAttachmentReviewScreen({
   const registerBack = useCallback((back?: () => void) => {
     panelBack.current = back;
   }, []);
-  const baseStatusBar = isXunPalette(props.palette) ? 'dark' : 'light';
+  const baseStatusBar = isXunScheme(props.palette.scheme) ? 'dark' : 'light';
   const setStatusBar = useCallback(
     (style?: 'dark' | 'light') => {
       if (Platform.OS === 'ios')
@@ -691,7 +691,7 @@ function PhotoReviewSequence({
   onRetakePhoto,
 }: {
   items: ChatAttachmentDraft[];
-  palette: Palette;
+  palette: ThemeColors;
   t: (zh: string, en: string) => string;
   locked: boolean;
   onRemove: (key: string) => void;
@@ -877,7 +877,7 @@ function LocalVideoPreview({
 }: {
   uri: string;
   locked: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 }) {
   const [open, setOpen] = useState(false);

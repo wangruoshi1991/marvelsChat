@@ -15,7 +15,7 @@ import {
 import { textFor } from '../../shared/i18n';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationContentListScreen } from './StationContentListScreen';
@@ -44,7 +44,7 @@ type ContentDetail =
 export type StationContentScreenProps = {
   entry: StationContentEntry;
   session: ReturnType<typeof useMiaoxunSession>;
-  palette: Palette;
+  palette: ThemeColors;
   callOwnsBack: boolean;
   voiceCallOverlay?: React.ReactNode;
   onSaved: () => void;

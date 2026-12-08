@@ -12,7 +12,7 @@ import {
   GroupChatMemberDTO,
 } from '../../services/api/groupChatApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { SettingGroup, SettingsActionButton } from '../../shared/settingsUi';
 
@@ -28,7 +28,7 @@ export function GroupChatMembersSection({
 }: {
   groupId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   enabled?: boolean;
   hasLeft?: boolean;

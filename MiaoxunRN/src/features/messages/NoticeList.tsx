@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,8 +14,7 @@ import { notificationIconAssets } from '../../assets/icons';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 
 function resolveNoticeIcon(kind: string): ImageSourcePropType {
   if (kind.includes('collection') || kind.includes('favorite')) {
@@ -41,7 +41,7 @@ function NoticeRow({
   onAction,
   onSecondaryAction,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   iconSource: ImageSourcePropType;
   title: string;
@@ -56,7 +56,7 @@ function NoticeRow({
   onSecondaryAction?: () => void;
 }) {
   const lightPalette = isLightPalette(palette);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const titleColor = palette.text;
   const messageColor = lightPalette
     ? xunTheme
@@ -169,7 +169,7 @@ export function NoticeList({
   onAcceptFriendRequest,
   onRejectFriendRequest,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   notices: ReturnType<typeof useMiaoxunSession>['notices'];
   onMarkNotificationRead: (notificationId: string) => Promise<void>;

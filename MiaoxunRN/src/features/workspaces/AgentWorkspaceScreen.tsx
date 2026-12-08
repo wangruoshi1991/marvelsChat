@@ -29,7 +29,7 @@ import {
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { workspaceContinuationStore } from '../../services/workspaceContinuationStore';
 import { MiaoxunApiError } from '../../services/api/http';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { Header } from '../../shared/ui';
 import { textFor } from '../../shared/i18n';
@@ -70,7 +70,7 @@ type Props = {
   userId: string;
   workspace: AgentWorkspace;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onManageAgents: () => void;

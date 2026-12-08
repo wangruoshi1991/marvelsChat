@@ -1,6 +1,6 @@
 import { createContext } from 'react';
 import type { ChatAttachmentDTO } from '../../models/api';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export type ChatImagePreviewSource = {
@@ -12,7 +12,7 @@ export type ChatImagePreviewSource = {
 export type ChatAttachmentPreviewRequest = {
   attachment: ChatAttachmentDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   reduceMotion: boolean;
   imagePreview?: ChatImagePreviewSource;

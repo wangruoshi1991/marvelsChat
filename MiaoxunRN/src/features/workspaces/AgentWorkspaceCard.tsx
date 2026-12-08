@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { AgentDTO } from '../../models/api';
 import { AgentWorkspace } from '../../models/agentWorkspace';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -54,7 +54,7 @@ export function AgentWorkspaceCard({
   token: string;
   active: boolean;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: () => void;
   onOpenParticipant?: (step: AgentWorkspace['steps'][number]) => void;

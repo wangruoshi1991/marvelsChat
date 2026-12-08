@@ -1,3 +1,4 @@
+import { isXunScheme } from '../shared/theme/schemes';
 import React, { useCallback, useRef, useState } from 'react';
 import {
   useIsFocused,
@@ -21,13 +22,13 @@ import { SearchScreen } from '../features/search/SearchScreen';
 import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
 import { textFor } from '../shared/i18n';
 import { styles } from '../shared/styles';
-import { Palette } from '../shared/theme';
+import { ThemeColors } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
-import { isXunPalette, xunV3Palette } from '../shared/xunPalette';
+import { xunV3Palette } from '../shared/xunPalette';
 import { useAndroidEscape } from '../shared/overlay/useAndroidEscape';
 
 type ScreenProps = {
-  palette: Palette;
+  palette: ThemeColors;
   session: ReturnType<typeof useMiaoxunSession>;
   voiceCallOverlay?: React.ReactNode;
 };
@@ -156,7 +157,7 @@ export function SearchStackScreen({
   if (!session.token) return null;
   const messagePalette = resolveMessagePalette(palette);
   // Search uses the cooler V15 canvas from the other xun-v3 states.
-  const searchPalette = isXunPalette(messagePalette)
+  const searchPalette = isXunScheme(messagePalette.scheme)
     ? xunV3Palette(messagePalette)
     : messagePalette;
   const composeWithButler = (draft?: string) => {

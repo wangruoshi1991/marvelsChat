@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Image, Pressable, Text, View } from 'react-native';
 import { Play, ImageOff } from 'lucide-react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { textFor } from '../../shared/i18n';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
@@ -21,7 +21,7 @@ export function RetrievalResultCard({
 }: {
   result: MediaRetrievalSearchResult;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   disabled: boolean;
   inline?: boolean;

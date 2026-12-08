@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { mediaRetrievalApi } from '../../services/api/mediaRetrievalApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export function AlbumAssistantStatus({
@@ -13,7 +13,7 @@ export function AlbumAssistantStatus({
   onError,
 }: {
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onAuthorize: () => Promise<unknown>;
   onError: (message: string) => void;

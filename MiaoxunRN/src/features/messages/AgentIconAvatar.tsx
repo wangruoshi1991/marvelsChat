@@ -1,7 +1,7 @@
 import React from 'react';
 
 import { AgentIdentityInput } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { AgentGlyphAvatar } from './AgentGlyphAvatar';
 
 export function AgentIconAvatar({
@@ -14,7 +14,7 @@ export function AgentIconAvatar({
 }: {
   agentId: string;
   identity: AgentIdentityInput;
-  palette?: Palette;
+  palette?: ThemeColors;
   small?: boolean;
   size?: number;
   variant?: 'default' | 'xun' | 'xun-task';

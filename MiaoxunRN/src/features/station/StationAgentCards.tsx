@@ -5,7 +5,7 @@ import { ArrowUpRight, X } from 'lucide-react-native';
 import { AgentDTO, OwnedAgentDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 import { Language } from '../session/useMiaoxunSession';
 import { resolveStationColors } from './stationTheme';
@@ -74,7 +74,7 @@ export function AgentList({
   reconsentAgentIds,
   errors,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agents: AgentCard[];
   updatingAgentId: string | null;
@@ -345,7 +345,7 @@ export function AgentList({
 export function AgentMark({
   agent,
 }: {
-  palette?: Palette;
+  palette?: ThemeColors;
   agent: Pick<AgentDTO, 'name' | 'identity'> & {
     id?: string;
     key?: string;

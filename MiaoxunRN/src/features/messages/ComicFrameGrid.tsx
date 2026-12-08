@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react-native';
 import { ComicRenderFrame, ComicRenderTaskDTO } from '../../models/comicRender';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useReduceMotion } from '../../shared/useReduceMotion';
@@ -38,7 +38,7 @@ export function ComicFrameGrid({
   token: string;
   count: number;
   task?: ComicRenderTaskDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen?: (index: number, restoreFocus?: () => void) => void;
   large?: boolean;
@@ -83,7 +83,7 @@ function Frame({
   index: number;
   frame?: ComicRenderFrame;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onPress?: (restoreFocus: () => void) => void;
   large: boolean;
@@ -221,7 +221,7 @@ type ComicImageViewerProps = {
   count: number;
   task?: ComicRenderTaskDTO;
   initialIndex: number;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onDismiss?: () => void;

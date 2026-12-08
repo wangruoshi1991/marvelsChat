@@ -16,10 +16,10 @@ import type {
 } from '../../services/api/groupMessagePinApi';
 import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
-type Props = { palette: Palette; language: Language };
+type Props = { palette: ThemeColors; language: Language };
 
 export function ChatGroupPinBanner({
   palette,

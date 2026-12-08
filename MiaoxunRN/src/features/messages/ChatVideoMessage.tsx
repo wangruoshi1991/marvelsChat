@@ -40,7 +40,7 @@ import {
   ChatAttachmentPreviewContext,
   type ChatAttachmentPreviewProps,
 } from './chatAttachmentPreviewContext';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { GestureResponderEvent } from 'react-native';
 
@@ -62,7 +62,7 @@ export function ChatVideoMessage({
 }: {
   attachment: ChatAttachmentDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   reduceMotion?: boolean;
   standalone?: boolean;

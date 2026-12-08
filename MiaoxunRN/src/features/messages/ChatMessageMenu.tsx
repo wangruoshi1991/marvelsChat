@@ -24,7 +24,7 @@ import {
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { Popover } from '../../shared/overlay/OverlayHost';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { MessageInlineAction, type IconComponent } from '../../shared/ui';
 import { ChatMessage, Language } from '../session/useMiaoxunSession';
 import type { ChatAttachmentDTO } from '../../models/api';
@@ -74,7 +74,7 @@ export function ChatMessageMenu({
   translationVisible = false,
   transcriptionVisible = false,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selectedMessage: ChatMessage;
   position: {

@@ -3,10 +3,10 @@ import { Pressable, Text, View } from 'react-native';
 import { Language } from '../features/session/useMiaoxunSession';
 import { textFor } from '../shared/i18n';
 import { styles } from '../shared/styles';
-import { Palette } from '../shared/theme';
+import { ThemeColors } from '../shared/theme';
 
 type RestoreErrorScreenProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   message: string | null;
   isBusy: boolean;

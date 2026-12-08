@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { notify } from '../../shared/dialog';
 import type { GroupMentionInput } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   MessageTextBlock,
   MessageTextInline,
@@ -37,7 +37,7 @@ async function openLink(href: string) {
 
 function inline(
   parts: MessageTextInline[],
-  palette: Palette,
+  palette: ThemeColors,
 ): React.ReactNode[] {
   return parts.map((part, index) => {
     if ('text' in part)
@@ -82,7 +82,7 @@ function inline(
 
 function blocks(
   items: MessageTextBlock[],
-  palette: Palette,
+  palette: ThemeColors,
   style: StyleProp<TextStyle>,
 ): React.ReactNode[] {
   return items.map((block, index) => {
@@ -201,7 +201,7 @@ export function ChatMessageText({
 }: {
   children: string;
   formatted: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   style?: StyleProp<TextStyle>;
   testID?: string;
   mentions?: GroupMentionInput[];

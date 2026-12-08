@@ -9,7 +9,7 @@ import {
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
 import { SettingsActionButton } from '../../shared/settingsUi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 import { useComicRenderTasks } from './useComicRenderTasks';
 import { ComicFrameGrid } from '../messages/ComicFrameGrid';
@@ -24,7 +24,7 @@ export function StationComicRenderPanel({
 }: {
   draft: StationComicDiaryDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onActionMessage: (message: string) => void;
   onActionError: (error: unknown) => void;
@@ -161,7 +161,7 @@ function ComicRenderTask({
 }: {
   task: ComicRenderTaskDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   busy: boolean;
   onCancel: () => void;

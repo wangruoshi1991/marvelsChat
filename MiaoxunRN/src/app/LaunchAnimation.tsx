@@ -12,11 +12,11 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Language } from '../features/session/sessionTypes';
 import { textFor } from '../shared/i18n';
-import type { Palette } from '../shared/theme';
+import type { ThemeColors } from '../shared/theme';
 import { useSystemReduceMotion } from '../shared/useReduceMotion';
 
 type LaunchAnimationProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   showIntro: boolean;
   isRestoring: boolean;

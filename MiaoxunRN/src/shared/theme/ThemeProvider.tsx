@@ -1,8 +1,12 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import type { Appearance, Palette } from '../theme';
+import type { Appearance, ThemeColors } from '../theme';
 import { paletteForScheme, type ThemeScheme } from './tokens';
 
-type Theme = { scheme: ThemeScheme; appearance: Appearance; palette: Palette };
+type Theme = {
+  scheme: ThemeScheme;
+  appearance: Appearance;
+  palette: ThemeColors;
+};
 
 const ThemeContext = createContext<Theme | null>(null);
 

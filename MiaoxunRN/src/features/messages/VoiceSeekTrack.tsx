@@ -23,7 +23,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { singleTouch } from '../../shared/gestures/singleTouch';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
 import type { AIAssistPoint } from '../assist/aiAssistTypes';
 import type { Language } from '../session/sessionTypes';
@@ -75,7 +75,7 @@ export function VoiceSeekTrack({
   durationMs: number;
   positionMs: number;
   waveform: number[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   durationLabel: string;
   showElapsed: boolean;

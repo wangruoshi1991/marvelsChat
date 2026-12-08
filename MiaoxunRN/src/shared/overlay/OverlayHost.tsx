@@ -33,7 +33,7 @@ import {
 import { FullWindowOverlay } from 'react-native-screens';
 import { scheduleOnRN } from 'react-native-worklets';
 import { styles } from '../styles';
-import type { Palette } from '../theme';
+import type { ThemeColors } from '../theme';
 import { ThemeProvider, useOptionalTheme } from '../theme/ThemeProvider';
 import { useAndroidEscape } from './useAndroidEscape';
 
@@ -602,7 +602,7 @@ export function Toast({
   palette,
 }: {
   message: string;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
   return (
     <View testID="app-toast" pointerEvents="none" style={styles.toastWrap}>

@@ -13,7 +13,7 @@ import { Language } from '../session/useMiaoxunSession';
 import { ProfileVisibilityDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Appearance, Palette } from '../../shared/theme';
+import { Appearance, ThemeColors } from '../../shared/theme';
 import {
   SettingsLinkRow,
   SettingsSection,
@@ -47,7 +47,7 @@ const profileVisibilityRows = [
   readonly [keyof ProfileVisibilityDTO, string, string]
 >;
 
-function expansionIcon(expanded: boolean, palette: Palette) {
+function expansionIcon(expanded: boolean, palette: ThemeColors) {
   const Icon = expanded ? ChevronUp : ChevronDown;
   return <Icon size={16} color={palette.secondaryText} />;
 }
@@ -82,7 +82,7 @@ export function SettingsScreen({
   footer?: React.ReactNode;
   scrollProps?: SecondFloorPageScrollProps;
   scrollable?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   userName: string;
   userRole: string;
   language: Language;

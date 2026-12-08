@@ -19,7 +19,7 @@ import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
 import { displayText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState, workspaceTokens } from '../../shared/workspaceUi';
 import { useAITasks } from '../ai/useAITasks';
 import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
@@ -59,7 +59,7 @@ export function MiaoTaskFeed({
 }: {
   token: string;
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agents: AgentDTO[];
   waterfall: boolean;

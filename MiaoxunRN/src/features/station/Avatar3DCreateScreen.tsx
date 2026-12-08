@@ -21,7 +21,7 @@ import {
   pickStationPhotoFromLibrary,
 } from '../../services/stationMediaPicker';
 import { textFor } from '../../shared/i18n';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import {
   BodyShape,
@@ -47,7 +47,7 @@ export function Avatar3DCreateScreen({
   onChanged,
   onSelectModel,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   initialBootstrap: Avatar3DBootstrapDTO | null;
