@@ -801,7 +801,11 @@ export function ThreadListScreen({
   onOpenUnreadMention?: (thread: ChatThread) => void;
   onOpenGroupAnnouncement?: (thread: ChatThread) => void;
   onManageConversation?: ConversationManagement;
-  onOpenMessageActions: (anchorTop?: number, pullHintVisible?: boolean) => void;
+  onOpenMessageActions: (
+    anchorTop?: number,
+    pullHintVisible?: boolean,
+    restoreFocus?: () => void,
+  ) => void;
   messageActionsOpen?: boolean;
   onOpenSearch: () => void;
   onSelectMessageTab: (tab: MessageTab) => void;
@@ -1279,14 +1283,23 @@ export function ThreadListScreen({
               }}
               hitSlop={4}
               onPress={() => {
-                if (!newButton.current) {
+                const button = newButton.current;
+                if (!button) {
                   onOpenMessageActions(undefined, false);
                   return;
                 }
-                newButton.current.measureInWindow(
-                  (_x, y, _width, buttonHeight) =>
-                    onOpenMessageActions(y + buttonHeight - 6, false),
-                );
+                const restoreFocus = () => {
+                  if (newButton.current === button)
+                    AccessibilityInfo.sendAccessibilityEvent(button, 'focus');
+                };
+                button.measureInWindow((_x, y, _width, buttonHeight) => {
+                  if (newButton.current === button)
+                    onOpenMessageActions(
+                      y + buttonHeight - 6,
+                      false,
+                      restoreFocus,
+                    );
+                });
               }}
               style={[
                 s.iconButton,

@@ -60,6 +60,13 @@ type SheetEntry = SheetProps & {
   exiting: boolean;
 };
 
+/** Fits the measured 500ms UIKit modal transitions. */
+export function iosModalEasing(progress: number) {
+  'worklet';
+  const time = 9 * progress;
+  return (1 - (1 + time) * Math.exp(-time)) / (1 - 10 * Math.exp(-9));
+}
+
 function createOverlayStore() {
   let entries: readonly SheetEntry[] = [];
   let suspended = false;

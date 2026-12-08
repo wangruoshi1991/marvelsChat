@@ -117,7 +117,6 @@ type RouteElementsContextValue = {
   createGroup: React.ReactNode;
   search: React.ReactNode;
   groupJoin: React.ReactNode;
-  messageActions: React.ReactNode;
   publicProfile: React.ReactNode;
   task: React.ReactNode;
   callOverlay: React.ReactNode;

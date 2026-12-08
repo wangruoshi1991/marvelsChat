@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 讯页新建菜单
+
+- 讯页「＋」改用根部共享 `Sheet`，保留测量坐标、23 pt 提示补偿、菜单样式和通话浮条。发起聊天、创建群聊、入群申请从讯页打开，返回仍到原讯页。关闭菜单后请求恢复「＋」焦点。
+- 点扫码时等待面板退场，iOS 在原生 `Scan` 控制器出现后启动相机，Android 从讯页启动扫码 Activity。账号切换、退场期间进入通话或切到后台时取消尚未启动的扫码。通话中保持已有的相机资源限制。
+- Android Pixel 7 API 36 共 7 项通过，最终源码定向复验位置、扫码和通话 3 项通过。原生扫码 Activity 打开，取消后返回讯页。遮掉系统栏后，正常锚点、提示补偿、默认锚点和返回的 6 对截图都逐像素一致。淡入淡出沿用 200 ms，减弱动态效果仍直切。 [Android 验收](/private/tmp/miaoxun-p6-new-menu-android.rCHMoTQv/evidence-summary.txt)
+- iOS 26.5 和 27.2 各通过 7 项 XCUITest。初次截图在 iOS 27.2 抓到创建群聊页转场中的一帧，等两版页面稳定后复验，24 对应用区截图均逐像素一致。普通淡入淡出沿用测得的 500 ms 配置及 UIKit 曲线拟合，按稳态画面插值测得 10%–90% 入场 184–188 ms、退场 181–186 ms，旧版为 182–186 ms 和 181–187 ms。减弱动态效果仍直切。 [iOS 验收](/private/tmp/miaoxun-p6-message-menu-ios.rNoVcALT/evidence-summary.txt) · [稳态复验](/private/tmp/miaoxun-p6-message-menu-ios.rNoVcALT/static-settled-destinations.txt) · [逐帧](/private/tmp/miaoxun-p6-message-menu-ios.rNoVcALT/alpha-crossings-final.txt)
+- 整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,172 项，比上一组多 3 项。App 用例验证安卓扫码退场、过期扫码回调、来电与无障碍焦点恢复。 [整仓检查](/private/tmp/miaoxun-p6-message-actions-check.ViOwCcMc/check-repository.log)
+- 模拟器使用真实菜单、原生扫码链路和本地夹具。iOS 相机不可用时显示原生错误，镜头识码、真实账号、读屏焦点与通话全链路留到统一 TestFlight 验收。用户确认本组本地提交。下一组为 P6 的聊天消息气泡工具栏。 [提交前整仓检查](/private/tmp/miaoxun-p6-message-actions-commit.OyQXvzlA/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 我的二维码
 
 - 「我 → 更多 → 我的二维码」改用根部共享 `Sheet`，保留原二维码版式、遮罩、两分钟有效期、刷新和下箭头退出。安卓系统 Back 和 Escape 由面板宿主接管。账号变化清除旧码，过期的菜单与关闭回调不能影响新账号的面板。扫码和群二维码沿用原有流程。

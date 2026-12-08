@@ -126,6 +126,18 @@ let mockSession = {
 let renderer: TestRenderer.ReactTestRenderer;
 let mockBottomInset = 0;
 
+async function renderAppForMessageMenu() {
+  jest.useFakeTimers();
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  await act(async () => {
+    renderer = TestRenderer.create(<App />);
+  });
+  act(() => jest.advanceTimersByTime(1800));
+  act(() => jest.advanceTimersByTime(300));
+}
+
 async function openGroupJoin() {
   await act(async () =>
     renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
@@ -234,9 +246,7 @@ test('closing and reopening an approved group sheet blocks a late open from the 
       .mockResolvedValueOnce(groupThread),
   };
   try {
-    await act(async () => {
-      renderer = TestRenderer.create(<App />);
-    });
+    await renderAppForMessageMenu();
     const navigation = appNavigation(renderer);
     await openGroupJoin();
     expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
@@ -283,9 +293,7 @@ test('navigation back dismisses a group withdrawal confirmation before leaving t
     ],
   });
   try {
-    await act(async () => {
-      renderer = TestRenderer.create(<App />);
-    });
+    await renderAppForMessageMenu();
     await openGroupJoin();
     const button = (accessibilityLabel: string) =>
       renderer.root
@@ -320,17 +328,21 @@ test.each([false, true])(
     scan.mockClear();
     scan.mockRejectedValueOnce({ code: 'scanner_cancelled' });
     try {
-      await act(async () => {
-        renderer = TestRenderer.create(<App />);
-      });
+      await renderAppForMessageMenu();
       await act(async () =>
         renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
       );
       const navigation = appNavigation(renderer);
-      expect(navigation.getCurrentRoute()?.name).toBe('MessageActions');
-      await act(async () =>
-        renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
-      );
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+      const request =
+        renderer.root.findByType(MessageActionSheet).props.onScanQRCode;
+      await act(async () => {
+        request();
+        request();
+      });
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+      expect(scan).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(550));
       expect(navigation.getCurrentRoute()?.name).toBe('Scan');
       expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
       const { onTransitionEnd } = renderer.root.findByProps({
@@ -342,7 +354,7 @@ test.each([false, true])(
         mockSession = { ...mockSession, user: { id: 'next-account' } };
         await act(async () => renderer.update(<App />));
       }
-      // UIKit finishes closing the menu before the next presenter appears.
+      // The scanner waits for the native presenter after the sheet closes.
       await act(async () => onTransitionEnd(false));
       await act(async () => onTransitionEnd(false));
       expect(scan).toHaveBeenCalledTimes(switchAccount ? 0 : 1);
@@ -381,15 +393,14 @@ test.each(['PublicProfile', 'GroupJoin'] as const)(
       destination === 'GroupJoin' ? groupJoinQRCodePayload(code) : aiPayload,
     );
     try {
-      await act(async () => {
-        renderer = TestRenderer.create(<App />);
-      });
+      await renderAppForMessageMenu();
       await act(async () =>
         renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
       );
       await act(async () =>
         renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
       );
+      await act(async () => jest.advanceTimersByTime(550));
       const navigation = appNavigation(renderer);
       const routes = () =>
         navigation.getRootState()?.routes.map(route => route.name);
@@ -425,6 +436,61 @@ test.each(['PublicProfile', 'GroupJoin'] as const)(
     }
   },
 );
+
+test('Android starts the native scanner after the menu closes and leaves Root active on cancellation', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+  scan.mockClear();
+  scan.mockRejectedValueOnce({ code: 'scanner_cancelled' });
+  await renderAppForMessageMenu();
+  try {
+    const navigation = appNavigation(renderer);
+    const root = navigation.getCurrentRoute();
+    await act(async () =>
+      renderer.root
+        .findByType(ThreadListScreen)
+        .props.onOpenMessageActions(93, true),
+    );
+    const menu = renderer.root.findByType(MessageActionSheet);
+    expect(menu.props).toMatchObject({ anchorTop: 93, pullHintVisible: true });
+    await act(async () => menu.props.onScanQRCode());
+    expect(scan).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+    expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
+  } finally {
+    scan.mockReset();
+    scan.mockResolvedValue('miaoxun://ai/900202606160001');
+  }
+});
+
+test('changing account while the message menu exits cancels the unlaunched QR scan', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const previousSession = mockSession;
+  const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+  scan.mockClear();
+  await renderAppForMessageMenu();
+  try {
+    await act(async () =>
+      renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+    );
+    await act(async () =>
+      renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
+    );
+    mockSession = {
+      ...mockSession,
+      token: 'next-token',
+      user: { id: 'next-account' },
+    };
+    await act(async () => renderer.update(<App />));
+    await act(async () => jest.advanceTimersByTime(550));
+    expect(scan).not.toHaveBeenCalled();
+    expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
+  } finally {
+    mockSession = previousSession;
+  }
+});
 
 test('comic chat exposes read-only history instead of a separate creation form', async () => {
   mockSession = {

@@ -15,7 +15,7 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { Palette } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
-import { Sheet } from '../../shared/overlay/OverlayHost';
+import { iosModalEasing, Sheet } from '../../shared/overlay/OverlayHost';
 
 const qrDiyPalettes = [
   {
@@ -89,13 +89,6 @@ type QRCodeSheetProps = {
   titleRef?: React.Ref<Text>;
 };
 
-// Match UIKit's measured 500ms full-window slide in both directions.
-function iosQRCodeSlideEasing(progress: number) {
-  'worklet';
-  const time = 9 * progress;
-  return (1 - (1 + time) * Math.exp(-time)) / (1 - 10 * Math.exp(-9));
-}
-
 export function PersonalQRCodeOverlay({
   animateExit,
   onDismiss,
@@ -114,7 +107,7 @@ export function PersonalQRCodeOverlay({
       transition="slide"
       enterDuration={Platform.OS === 'android' ? 400 : 500}
       exitDuration={Platform.OS === 'android' ? 400 : 500}
-      easing={Platform.OS === 'ios' ? iosQRCodeSlideEasing : undefined}
+      easing={Platform.OS === 'ios' ? iosModalEasing : undefined}
       animateExit={animateExit}
       discardExitOnBackground
       exitContent={<View style={qrStyles.backdrop}>{content}</View>}

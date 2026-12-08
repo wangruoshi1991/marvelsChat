@@ -16,6 +16,7 @@ import { FullWindowOverlay } from 'react-native-screens';
 import TestRenderer, { act } from 'react-test-renderer';
 import QRCode from 'react-native-qrcode-svg';
 import { QRCodeSheet } from '../src/features/qr/QRCodeSheet';
+import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
 import App from '../src/App';
 import {
   BottomBar,
@@ -3057,6 +3058,51 @@ test('an old personal QR menu or close callback cannot reopen or remove another 
   await press('personal-qr-backdrop');
   await act(async () => jest.advanceTimersByTime(600));
   expect(renderer.root.findAllByType(QRCodeSheet)).toHaveLength(0);
+});
+
+test('a call covers the message menu and cancels an Android scan that has not opened', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+  const back = jest.spyOn(BackHandler, 'addEventListener');
+  await renderApp();
+  const navigation = appNavigation(renderer);
+  const root = navigation.getCurrentRoute();
+  const restoreFocus = jest.fn();
+  const openMenu = () =>
+    act(async () =>
+      renderer.root
+        .findByType(ThreadListScreen)
+        .props.onOpenMessageActions(90, true, restoreFocus),
+    );
+  const menu = () => rootOverlay().findByType(MessageActionSheet);
+  await openMenu();
+  await act(async () => jest.advanceTimersByTime(250));
+  expect(menu().props.anchorTop).toBe(90);
+  await publish(connected);
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  await act(async () => jest.advanceTimersByTime(450));
+  expect(menu().props.anchorTop).toBe(90);
+  expect(rootOverlay().findAllByType(VoiceCallBar)).toHaveLength(1);
+
+  await act(async () => menu().props.onScanQRCode());
+  await press('voice-call-bar');
+  await act(async () => jest.advanceTimersByTime(500));
+  expect(scan).not.toHaveBeenCalled();
+  await press('voice-call-minimize');
+  await act(async () => jest.advanceTimersByTime(450));
+  await openMenu();
+  const handler = back.mock.lastCall?.[1];
+  await act(async () => {
+    expect(handler?.({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true);
+  });
+  await act(async () => jest.advanceTimersByTime(250));
+  expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
+  expect(restoreFocus).toHaveBeenCalledTimes(1);
+  expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
 });
 
 test('an Android call fading out consumes Escape before revealing the ordinary sheet keyboard controls', async () => {

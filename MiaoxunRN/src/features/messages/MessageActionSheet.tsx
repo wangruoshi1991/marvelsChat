@@ -1,5 +1,11 @@
-import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import React, { useRef } from 'react';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
 import {
   ContactRound,
   ClipboardCheck,
@@ -13,6 +19,7 @@ import { Palette } from '../../shared/theme';
 import { IconComponent } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 import { isXunPalette } from '../../shared/xunPalette';
+import { iosModalEasing, Sheet } from '../../shared/overlay/OverlayHost';
 
 export function resolveMessageMenuAnchor(
   xunTheme: boolean,
@@ -22,6 +29,63 @@ export function resolveMessageMenuAnchor(
   if (!xunTheme || !pullHintVisible || anchorTop === undefined)
     return anchorTop;
   return Math.max(46, anchorTop - 23);
+}
+
+type MessageActionSheetProps = {
+  palette: Palette;
+  anchorTop?: number;
+  pullHintVisible?: boolean;
+  language: Language;
+  onBack: () => void;
+  onStartChat: () => void;
+  onCreateGroup: () => void;
+  onScanQRCode: () => void;
+  onOpenGroupJoinRequests?: () => void;
+  firstActionRef?: React.Ref<View>;
+};
+
+export function MessageActionsOverlay({
+  animateExit,
+  onDismiss,
+  callOverlay,
+  reduceMotion,
+  ...props
+}: Omit<MessageActionSheetProps, 'firstActionRef'> & {
+  animateExit: () => boolean;
+  onDismiss?: () => void;
+  callOverlay?: React.ReactNode;
+  reduceMotion: boolean;
+}) {
+  const firstActionRef = useRef<View>(null);
+  const duration = reduceMotion ? 0 : Platform.OS === 'android' ? 200 : 500;
+  const content = (
+    <MessageActionSheet {...props} firstActionRef={firstActionRef} />
+  );
+  return (
+    <Sheet
+      id="message-actions"
+      enterDuration={duration}
+      exitDuration={duration}
+      easing={Platform.OS === 'ios' ? iosModalEasing : undefined}
+      animateExit={animateExit}
+      discardExitOnBackground
+      exitContent={<View style={styles.safeArea}>{content}</View>}
+      onRequestClose={props.onBack}
+      onShow={() => {
+        if (firstActionRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(
+            firstActionRef.current,
+            'focus',
+          );
+      }}
+      onDismiss={onDismiss}
+    >
+      <View style={styles.safeArea}>
+        {content}
+        {callOverlay}
+      </View>
+    </Sheet>
+  );
 }
 
 export function MessageActionSheet({
@@ -34,20 +98,11 @@ export function MessageActionSheet({
   onCreateGroup,
   onScanQRCode,
   onOpenGroupJoinRequests,
-}: {
-  palette: Palette;
-  anchorTop?: number;
-  pullHintVisible?: boolean;
-  language: Language;
-  onBack: () => void;
-  onStartChat: () => void;
-  onCreateGroup: () => void;
-  onScanQRCode: () => void;
-  onOpenGroupJoinRequests?: () => void;
-}) {
+  firstActionRef,
+}: MessageActionSheetProps) {
   const xunTheme = isXunPalette(palette);
   // The V15 prototype omits the pull hint while state 04 is open. The
-  // native list keeps that hint mounted under the transparent modal, so
+  // native list can keep that hint mounted under the menu, so
   // compensate for its 23pt height when anchoring the menu to the plus.
   const resolvedAnchorTop = resolveMessageMenuAnchor(
     xunTheme,
@@ -57,6 +112,7 @@ export function MessageActionSheet({
   return (
     <View style={[styles.messageMenuOverlay, styles.pointerEventsBoxNone]}>
       <Pressable
+        testID="message-actions-backdrop"
         accessibilityRole="button"
         accessibilityLabel={textFor(language, '关闭新建菜单', 'Close new menu')}
         style={[
@@ -66,6 +122,7 @@ export function MessageActionSheet({
         onPress={onBack}
       />
       <View
+        testID="message-actions-menu"
         style={[
           xunTheme ? styles.xunMessageMenu : styles.messageMenu,
           resolvedAnchorTop !== undefined && { top: resolvedAnchorTop },
@@ -89,6 +146,7 @@ export function MessageActionSheet({
           ]}
         />
         <ActionSheetRow
+          buttonRef={firstActionRef}
           icon={MessageCirclePlus}
           symbol="dot"
           palette={palette}
@@ -134,6 +192,7 @@ export function MessageActionSheet({
 }
 
 function ActionSheetRow({
+  buttonRef,
   icon: Icon,
   symbol,
   palette,
@@ -142,6 +201,7 @@ function ActionSheetRow({
   xunTheme,
   last,
 }: {
+  buttonRef?: React.Ref<View>;
   icon: IconComponent;
   symbol?: XunMenuSymbol;
   palette: Palette;
@@ -152,6 +212,7 @@ function ActionSheetRow({
 }) {
   return (
     <Pressable
+      ref={buttonRef}
       accessibilityRole="button"
       accessibilityLabel={title}
       onPress={onPress}

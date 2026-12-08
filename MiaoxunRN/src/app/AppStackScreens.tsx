@@ -4,10 +4,8 @@ import {
   useNavigation,
   usePreventRemove,
 } from '@react-navigation/native';
-import { View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ApplicantGroupJoinSheet } from '../features/messages/ApplicantGroupJoinSheet';
-import { MessageActionSheet } from '../features/messages/MessageActionSheet';
 import {
   ChatThread,
   useMiaoxunSession,
@@ -122,49 +120,6 @@ export function GroupJoinStackScreen({
         {voiceCallOverlay}
       </SafeAreaView>
     </SafeAreaProvider>
-  );
-}
-
-export function MessageActionsStackScreen({
-  palette,
-  session,
-  voiceCallOverlay,
-  messageMenuTop,
-  messageMenuPullHintVisible,
-  onCloseModal,
-  onStartChat,
-  onCreateGroup,
-  onOpenGroupJoinRequests,
-  onRequestMessageQRCodeScan,
-}: ScreenProps & {
-  messageMenuTop?: number;
-  messageMenuPullHintVisible: boolean;
-  onCloseModal: () => void;
-  onStartChat: () => void;
-  onCreateGroup: () => void;
-  onOpenGroupJoinRequests: () => void;
-  onRequestMessageQRCodeScan: () => void;
-}) {
-  if (!session.token) return null;
-  return (
-    <View style={styles.safeArea}>
-      <MessageActionSheet
-        palette={palette}
-        anchorTop={messageMenuTop}
-        pullHintVisible={messageMenuPullHintVisible}
-        language={session.language}
-        onBack={onCloseModal}
-        onStartChat={onStartChat}
-        onCreateGroup={onCreateGroup}
-        onScanQRCode={onRequestMessageQRCodeScan}
-        onOpenGroupJoinRequests={
-          session.chatGroupJoinApprovalEnabled
-            ? onOpenGroupJoinRequests
-            : undefined
-        }
-      />
-      {voiceCallOverlay}
-    </View>
   );
 }
 

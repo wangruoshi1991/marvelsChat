@@ -51,12 +51,12 @@ import {
 } from './app/threadSettingsSource';
 import {
   GroupJoinStackScreen,
-  MessageActionsStackScreen,
   PublicProfileStackScreen,
   SearchStackScreen,
   StationAvatar3dStackScreen,
 } from './app/AppStackScreens';
 import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
+import { MessageActionsOverlay } from './features/messages/MessageActionSheet';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
@@ -249,7 +249,6 @@ type RootStackParamList = {
   CreateGroup: undefined;
   Search: undefined;
   GroupJoin: undefined;
-  MessageActions: undefined;
   Scan: undefined;
   PublicProfile: undefined;
   Task: undefined;
@@ -260,8 +259,22 @@ type ChatMediaPage =
   | { name: 'ChatPhotoAlbum'; source: ChatPhotoAlbumSource };
 type PendingScan = {
   owner: string;
+  rootKey: string;
   started: boolean;
 };
+type MessageMenuEntry = {
+  owner: string;
+  rootKey: string;
+  anchorTop?: number;
+  pullHintVisible?: boolean;
+  restoreFocus?: () => void;
+};
+type MessageMenuAction =
+  | 'close'
+  | 'scan'
+  | 'search'
+  | 'create-group'
+  | 'join-requests';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 // Module-level ref so RootScreen can call navigate/goBack without useNavigation.
@@ -720,10 +733,6 @@ function GroupJoinNavScreen() {
   const { groupJoin } = useRouteElements();
   return <>{groupJoin}</>;
 }
-function MessageActionsNavScreen() {
-  const { messageActions } = useRouteElements();
-  return <>{messageActions}</>;
-}
 function ScanNavScreen() {
   const { callOverlay } = useRouteElements();
   return <View style={styles.safeArea}>{callOverlay}</View>;
@@ -869,9 +878,12 @@ function RootScreen(): React.JSX.Element {
     ),
   );
   const allowChatRemoval = useRef(false);
-  const [messageMenuTop, setMessageMenuTop] = useState<number>();
-  const [messageMenuPullHintVisible, setMessageMenuPullHintVisible] =
-    useState(false);
+  const [messageMenu, setMessageMenu] = useState<MessageMenuEntry>();
+  const messageMenuRef = useRef<MessageMenuEntry>(undefined);
+  const dismissingMessageMenu = useRef<{
+    entry: MessageMenuEntry;
+    action: 'close' | 'scan';
+  }>(undefined);
   const [activeThread, setActiveThread] = useState<ChatThread | null>(null);
   const [activeThreadOwner, setActiveThreadOwner] = useState<string | null>(
     null,
@@ -888,6 +900,7 @@ function RootScreen(): React.JSX.Element {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showLaunchAnimation, setShowLaunchAnimation] = useState(true);
   const [launchDismissed, setLaunchDismissed] = useState(false);
+  const launchOverlayVisible = !launchDismissed;
   const dismissLaunch = useCallback(() => setLaunchDismissed(true), []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedMessageTab, setSelectedMessageTab] =
@@ -931,7 +944,22 @@ function RootScreen(): React.JSX.Element {
       ? qrEntry
       : undefined;
   const qrOpen = Boolean(activeQR);
-  const rootFocused = routeName === 'Root' && !qrOpen;
+  const activeMessageMenu =
+    messageMenu?.owner === workspaceOwner &&
+    routeName === 'Root' &&
+    focusedRoute?.key === messageMenu.rootKey &&
+    selectedTab === 'messages' &&
+    !secondFloorOpen
+      ? messageMenu
+      : undefined;
+  const rootFocused = routeName === 'Root' && !qrOpen && !activeMessageMenu;
+  useLayoutEffect(() => {
+    if (messageMenu && !activeMessageMenu) {
+      messageMenuRef.current = undefined;
+      dismissingMessageMenu.current = undefined;
+      setMessageMenu(undefined);
+    }
+  }, [activeMessageMenu, messageMenu]);
   useLayoutEffect(() => {
     if (qrEntry && !activeQR) {
       qrEntryRef.current = undefined;
@@ -999,6 +1027,14 @@ function RootScreen(): React.JSX.Element {
   );
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
+    if (
+      Platform.OS === 'ios' &&
+      pendingScan.current &&
+      !pendingScan.current.started &&
+      state &&
+      !state.routes.some(route => route.name === 'Scan')
+    )
+      pendingScan.current = null;
     const photo = stationPhotoPreviewRef.current;
     if (
       photo &&
@@ -1211,6 +1247,9 @@ function RootScreen(): React.JSX.Element {
     groupJoinRef.current = null;
     setGroupJoin(null);
     pendingScan.current = null;
+    messageMenuRef.current = undefined;
+    dismissingMessageMenu.current = undefined;
+    setMessageMenu(undefined);
     qrEntryRef.current = undefined;
     dismissedQR.current = undefined;
     setQREntry(undefined);
@@ -1662,7 +1701,7 @@ function RootScreen(): React.JSX.Element {
       groupJoinRef.current = route;
       setGroupJoin(route);
       const from = navigationRef.getCurrentRoute()?.name;
-      if (from === 'MessageActions' || from === 'Scan') {
+      if (from === 'Scan') {
         navigationRef.dispatch(StackActions.replace('GroupJoin'));
       } else {
         navigationRef.navigate('GroupJoin');
@@ -2346,13 +2385,17 @@ function RootScreen(): React.JSX.Element {
 
   const { startQRCodeScan } = profileFlows;
   const startPendingScan = useCallback(
-    (scanRoute: 'Root' | 'Scan') => {
+    (scanRoute: 'Root' | 'Scan', routeKey: string) => {
       const request = pendingScan.current;
+      const route = navigationRef.getCurrentRoute();
+      const root = navigationRef.getRootState()?.routes[0];
       if (
         !request ||
         request.started ||
         request.owner !== workspaceOwnerRef.current ||
-        navigationRef.getCurrentRoute()?.name !== scanRoute
+        request.rootKey !== root?.key ||
+        route?.name !== scanRoute ||
+        route.key !== routeKey
       )
         return;
       request.started = true;
@@ -2360,31 +2403,120 @@ function RootScreen(): React.JSX.Element {
         .finally(() => {
           if (pendingScan.current !== request) return;
           pendingScan.current = null;
-          if (scanRoute === 'Scan') goBackFrom('Scan');
+          if (
+            scanRoute === 'Scan' &&
+            navigationRef.getCurrentRoute()?.key === route.key
+          )
+            goBackFrom('Scan');
         })
         .catch(() => undefined);
     },
     [startQRCodeScan],
   );
-  useEffect(() => {
-    if (Platform.OS !== 'ios' && rootFocused) startPendingScan('Root');
-  }, [rootFocused, startPendingScan]);
-
-  const requestMessageQRCodeScan = () => {
+  const messageMenuSourceIsCurrent = (entry: MessageMenuEntry) => {
+    const route = navigationRef.getCurrentRoute();
+    return (
+      entry.owner === workspaceOwnerRef.current &&
+      route?.name === 'Root' &&
+      route.key === entry.rootKey
+    );
+  };
+  const handleMessageMenuAction = (
+    entry: MessageMenuEntry,
+    action: MessageMenuAction,
+  ) => {
     if (
-      navigationRef.getCurrentRoute()?.name !== 'MessageActions' ||
-      profileFlows.isScanning() ||
-      pendingScan.current
+      messageMenuRef.current !== entry ||
+      !messageMenuSourceIsCurrent(entry) ||
+      callExpanded ||
+      appCallLayerBlocking ||
+      (action === 'scan' && (profileFlows.isScanning() || pendingScan.current))
     )
       return;
-    pendingScan.current = { owner: workspaceOwner, started: false };
-    if (Platform.OS === 'ios') {
-      // The next screen appears only after UIKit has dismissed the menu.
-      // The removed menu can lose its native event emitter during dismissal.
-      navigationRef.dispatch(StackActions.replace('Scan'));
-    } else {
-      goBackFrom('MessageActions');
+    messageMenuRef.current = undefined;
+    setMessageMenu(undefined);
+    switch (action) {
+      case 'close':
+      case 'scan':
+        dismissingMessageMenu.current = { entry, action };
+        return;
+      case 'search':
+        setSearchQuery('');
+        navigationRef.navigate('Search');
+        return;
+      case 'create-group':
+        navigationRef.navigate('CreateGroup');
+        return;
+      case 'join-requests':
+        openGroupJoin();
+        return;
     }
+  };
+  const onMessageMenuDismiss = (entry: MessageMenuEntry) => {
+    const dismissed = dismissingMessageMenu.current;
+    if (dismissed?.entry !== entry) return;
+    dismissingMessageMenu.current = undefined;
+    if (!messageMenuSourceIsCurrent(entry)) return;
+    if (dismissed.action === 'close') {
+      entry.restoreFocus?.();
+      return;
+    }
+    if (profileFlows.isScanning() || pendingScan.current) return;
+    pendingScan.current = {
+      owner: entry.owner,
+      rootKey: entry.rootKey,
+      started: false,
+    };
+    if (Platform.OS === 'ios') {
+      // Keep a native presenter for the scanner and its replacement route.
+      navigationRef.navigate('Scan');
+    } else {
+      startPendingScan('Root', entry.rootKey);
+    }
+  };
+  const currentMessageMenuSource = useCurrentScope(
+    session.token &&
+      rootFocused &&
+      !launchOverlayVisible &&
+      selectedTab === 'messages' &&
+      !secondFloorOpen &&
+      !callExpanded &&
+      !appCallLayerBlocking
+      ? `${workspaceOwner}:${focusedRoute?.key}`
+      : null,
+  );
+  const openMessageMenu = (
+    anchorTop?: number,
+    pullHintVisible?: boolean,
+    restoreFocus?: () => void,
+  ) => {
+    const source = navigationRef.getCurrentRoute();
+    if (
+      !session.token ||
+      !rootFocused ||
+      launchOverlayVisible ||
+      selectedTab !== 'messages' ||
+      secondFloorOpen ||
+      callExpanded ||
+      appCallLayerBlocking ||
+      !currentMessageMenuSource() ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      source?.name !== 'Root' ||
+      source.key !== focusedRoute?.key ||
+      pendingScan.current ||
+      messageMenuRef.current
+    )
+      return;
+    const entry = {
+      owner: workspaceOwner,
+      rootKey: source.key,
+      anchorTop,
+      pullHintVisible,
+      restoreFocus,
+    };
+    dismissingMessageMenu.current = undefined;
+    messageMenuRef.current = entry;
+    setMessageMenu(entry);
   };
 
   const isChatRoute = Boolean(openedThread) && chatInStack;
@@ -2405,7 +2537,6 @@ function RootScreen(): React.JSX.Element {
       : isV6Palette(palette)
       ? '#FFFFFF'
       : palette.surface;
-  const launchOverlayVisible = !launchDismissed;
   const chatVisible =
     routeName === 'Chat' &&
     !callExpanded &&
@@ -2693,7 +2824,7 @@ function RootScreen(): React.JSX.Element {
             (rootFocused ||
               chatFocused ||
               qrOpen ||
-              routeName === 'MessageActions' ||
+              Boolean(activeMessageMenu) ||
               routeName === 'Scan')),
       })
     : null;
@@ -3116,7 +3247,7 @@ function RootScreen(): React.JSX.Element {
                           onSecondFloorPreviewChange={setSecondFloorPreview}
                           uiPreferences={session.uiPreferences}
                           messageActionsOpen={
-                            routeName === 'MessageActions' || miaoVoiceExpanded
+                            Boolean(activeMessageMenu) || miaoVoiceExpanded
                           }
                           palette={conversationPalette}
                           language={session.language}
@@ -3167,16 +3298,7 @@ function RootScreen(): React.JSX.Element {
                                 }
                               : undefined
                           }
-                          onOpenMessageActions={(
-                            anchorTop,
-                            pullHintVisible,
-                          ) => {
-                            setMessageMenuTop(anchorTop);
-                            setMessageMenuPullHintVisible(
-                              Boolean(pullHintVisible),
-                            );
-                            navigationRef.navigate('MessageActions');
-                          }}
+                          onOpenMessageActions={openMessageMenu}
                           onOpenSearch={() => {
                             setSearchQuery('');
                             navigationRef.navigate('Search');
@@ -3900,26 +4022,6 @@ function RootScreen(): React.JSX.Element {
       onOpenApprovedGroupThread={openApprovedGroupThread}
     />
   ) : null;
-  const messageActionsElement = (
-    <MessageActionsStackScreen
-      {...stackScreenProps}
-      voiceCallOverlay={
-        routeName === 'MessageActions' ? screenCallOverlay : null
-      }
-      messageMenuTop={messageMenuTop}
-      messageMenuPullHintVisible={messageMenuPullHintVisible}
-      onCloseModal={() => goBackFrom('MessageActions')}
-      onStartChat={() => {
-        setSearchQuery('');
-        navigationRef.dispatch(StackActions.replace('Search'));
-      }}
-      onCreateGroup={() =>
-        navigationRef.dispatch(StackActions.replace('CreateGroup'))
-      }
-      onOpenGroupJoinRequests={() => openGroupJoin()}
-      onRequestMessageQRCodeScan={requestMessageQRCodeScan}
-    />
-  );
   const publicProfileElement = (
     <PublicProfileStackScreen
       {...stackScreenProps}
@@ -4163,7 +4265,9 @@ function RootScreen(): React.JSX.Element {
     <AIAssistProvider
       onAskButler={askButler}
       scene={currentScene}
-      routeKey={assistRouteKey}
+      routeKey={
+        activeMessageMenu ? `${assistRouteKey}:message-actions` : assistRouteKey
+      }
     >
       <RouteElementsProvider
         shell={shellElement}
@@ -4226,7 +4330,6 @@ function RootScreen(): React.JSX.Element {
         createGroup={createGroupElement}
         search={searchElement}
         groupJoin={groupJoinElement}
-        messageActions={messageActionsElement}
         publicProfile={publicProfileElement}
         task={taskElement}
         mergedForward={{
@@ -4613,15 +4716,6 @@ function RootScreen(): React.JSX.Element {
                       }}
                     />
                     <Stack.Screen
-                      name="MessageActions"
-                      component={MessageActionsNavScreen}
-                      options={{
-                        presentation: 'transparentModal',
-                        animation: fadeAnimation,
-                        gestureEnabled: false,
-                      }}
-                    />
-                    <Stack.Screen
                       name="Scan"
                       component={ScanNavScreen}
                       options={{
@@ -4630,8 +4724,9 @@ function RootScreen(): React.JSX.Element {
                         gestureEnabled: false,
                       }}
                       listeners={{
-                        transitionEnd: ({ data }) => {
-                          if (!data.closing) startPendingScan('Scan');
+                        transitionEnd: ({ data, target }) => {
+                          if (!data.closing && target)
+                            startPendingScan('Scan', target);
                         },
                       }}
                     />
@@ -4672,6 +4767,43 @@ function RootScreen(): React.JSX.Element {
                   </Stack.Navigator>
                 </NavigationContainer>
               </OverlayContent>
+              {activeMessageMenu ? (
+                <MessageActionsOverlay
+                  palette={palette}
+                  language={session.language}
+                  anchorTop={activeMessageMenu.anchorTop}
+                  pullHintVisible={activeMessageMenu.pullHintVisible}
+                  reduceMotion={reduceMotion}
+                  callOverlay={callOverlay}
+                  animateExit={() =>
+                    dismissingMessageMenu.current?.entry ===
+                      activeMessageMenu &&
+                    messageMenuSourceIsCurrent(activeMessageMenu)
+                  }
+                  onDismiss={() => onMessageMenuDismiss(activeMessageMenu)}
+                  onBack={() =>
+                    handleMessageMenuAction(activeMessageMenu, 'close')
+                  }
+                  onStartChat={() =>
+                    handleMessageMenuAction(activeMessageMenu, 'search')
+                  }
+                  onCreateGroup={() =>
+                    handleMessageMenuAction(activeMessageMenu, 'create-group')
+                  }
+                  onScanQRCode={() =>
+                    handleMessageMenuAction(activeMessageMenu, 'scan')
+                  }
+                  onOpenGroupJoinRequests={
+                    session.chatGroupJoinApprovalEnabled
+                      ? () =>
+                          handleMessageMenuAction(
+                            activeMessageMenu,
+                            'join-requests',
+                          )
+                      : undefined
+                  }
+                />
+              ) : null}
               {activeQR ? (
                 <PersonalQRCodeOverlay
                   aiId={activeQR.aiId}
