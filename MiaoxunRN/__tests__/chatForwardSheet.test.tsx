@@ -1,5 +1,6 @@
 import React from 'react';
-import { FlatList, Modal, Text, TextInput } from 'react-native';
+import { Modal, Text, TextInput } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import {
   createNavigationContainerRef,
   NavigationContainer,
@@ -185,7 +186,7 @@ describe('ChatForwardSheet', () => {
       messages: [one, two],
       onForwardMerged: jest.fn().mockResolvedValue(undefined),
     });
-    const results = renderer!.root.findByType(FlatList);
+    const results = renderer!.root.findByType(FlashList);
     expect(
       results.findByProps({ testID: 'chat-forward-mode-merged' }),
     ).toBeDefined();
@@ -193,6 +194,33 @@ describe('ChatForwardSheet', () => {
     expect(renderer!.root.findByType(TextInput).props.testID).toBe(
       'chat-forward-search',
     );
+  });
+
+  it('cancels a pending press when a destination row is recycled', async () => {
+    const props = render({ threads: [direct] });
+    const oldId = `chat-forward-choice-${direct.id}`;
+    const cell = button(oldId)?.parent;
+    expect(cell).toBeDefined();
+    const responder = renderer!.root
+      .findAllByProps({ testID: oldId })
+      .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+    const touch = {
+      persist: jest.fn(),
+      currentTarget: { measure: jest.fn() },
+      nativeEvent: { pageX: 100, pageY: 200 },
+    };
+    await act(async () => responder.onResponderGrant(touch));
+    await act(async () =>
+      renderer!.update(renderPicker({ ...props, threads: [group] })),
+    );
+    const replacement = button(`chat-forward-choice-${group.id}`);
+    expect(replacement?.parent).toBe(cell);
+    await act(async () => responder.onResponderRelease(touch));
+    expect(confirm().props.disabled).toBe(true);
+    expect(props.onForward).not.toHaveBeenCalled();
+    await choose(group);
+    expect(confirm().props.disabled).toBe(false);
+    expect(confirm().props.accessibilityHint).toBe(group.title);
   });
 
   it('keeps invalidated recipients and messages from submitting and handles Cancel without sending', () => {

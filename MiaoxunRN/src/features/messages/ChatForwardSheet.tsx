@@ -1,11 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   useIsFocused,
   useNavigation,
   usePreventRemove,
 } from '@react-navigation/native';
 import {
-  FlatList,
   Keyboard,
   Platform,
   Pressable,
@@ -15,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
@@ -74,6 +74,63 @@ export type ChatForwardSheetProps = {
 
 const normalized = (value: string) =>
   value.normalize('NFKC').trim().toLocaleLowerCase();
+const destinationKey = (thread: ChatThread) => thread.id;
+const destinationContentPosition = { disabled: true };
+const destinationGap = 8;
+
+function DestinationSeparator() {
+  return <View style={s.destinationSeparator} />;
+}
+
+const DestinationRow = React.memo(function ForwardDestinationRow({
+  thread,
+  checked,
+  palette,
+  language,
+  onChoose,
+}: {
+  thread: ChatThread;
+  checked: boolean;
+  palette: Palette;
+  language: Language;
+  onChoose: (id: string) => void;
+}) {
+  const name = displayText(language, thread.title);
+  const kind =
+    thread.kind === 'group'
+      ? textFor(language, '群聊', 'Group chat')
+      : textFor(language, '单聊', 'Direct chat');
+  return (
+    <Pressable
+      // Cancel a pending press if this cell is recycled to another destination.
+      key={thread.id}
+      accessibilityRole="radio"
+      accessibilityLabel={`${name}, ${kind}`}
+      accessibilityState={{ checked }}
+      onPress={() => onChoose(thread.id)}
+      style={[
+        s.choice,
+        {
+          backgroundColor: palette.surface,
+          borderColor: checked ? palette.mint : palette.border,
+        },
+      ]}
+      testID={`chat-forward-choice-${thread.id}`}
+    >
+      <UserAvatar text={thread.avatarText} palette={palette} size={40} />
+      <View style={s.choiceCopy}>
+        <Text
+          numberOfLines={2}
+          style={[s.choiceTitle, { color: palette.text }]}
+        >
+          {name}
+        </Text>
+        <Text style={{ color: palette.secondaryText }}>{kind}</Text>
+      </View>
+      {checked ? <Check size={20} color={palette.text} /> : null}
+    </Pressable>
+  );
+});
 
 export function ChatForwardSheet({
   scope,
@@ -128,11 +185,31 @@ export function ChatForwardSheet({
         canSelectForwardMessage(message),
     );
   const search = normalized(query);
-  const choices = search
-    ? threads.filter(thread =>
-        normalized(displayText(language, thread.title)).includes(search),
-      )
-    : threads;
+  const choices = useMemo(
+    () =>
+      search
+        ? threads.filter(thread =>
+            normalized(displayText(language, thread.title)).includes(search),
+          )
+        : threads,
+    [language, search, threads],
+  );
+  const chooseDestination = useCallback((id: string) => {
+    Keyboard.dismiss();
+    setDestinationId(id);
+  }, []);
+  const renderDestination = useCallback<ListRenderItem<ChatThread>>(
+    ({ item }) => (
+      <DestinationRow
+        thread={item}
+        checked={item.id === destinationId}
+        palette={palette}
+        language={language}
+        onChoose={chooseDestination}
+      />
+    ),
+    [chooseDestination, destinationId, language, palette],
+  );
   const close = (afterSend = false) => {
     if (
       locked.current ||
@@ -425,12 +502,15 @@ export function ChatForwardSheet({
                 ) : null}
               </View>
             </View>
-            <FlatList
+            <FlashList
               data={choices}
-              keyExtractor={thread => thread.id}
+              keyExtractor={destinationKey}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={s.list}
+              maintainVisibleContentPosition={destinationContentPosition}
+              contentContainerStyle={s.destinationContent}
               style={s.destinationList}
+              ItemSeparatorComponent={DestinationSeparator}
+              ListHeaderComponentStyle={s.destinationHeader}
               ListHeaderComponent={
                 <View style={s.options}>
                   {messages.length ? (
@@ -514,49 +594,7 @@ export function ChatForwardSheet({
                     : t('暂无可转发的会话', 'No conversations available')}
                 </Text>
               }
-              renderItem={({ item }) => {
-                const checked = item.id === destinationId;
-                const name = displayText(language, item.title);
-                const kind =
-                  item.kind === 'group'
-                    ? t('群聊', 'Group chat')
-                    : t('单聊', 'Direct chat');
-                return (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${name}, ${kind}`}
-                    accessibilityState={{ checked }}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setDestinationId(item.id);
-                    }}
-                    style={[
-                      s.choice,
-                      {
-                        backgroundColor: palette.surface,
-                        borderColor: checked ? palette.mint : palette.border,
-                      },
-                    ]}
-                    testID={`chat-forward-choice-${item.id}`}
-                  >
-                    <UserAvatar
-                      text={item.avatarText}
-                      palette={palette}
-                      size={40}
-                    />
-                    <View style={s.choiceCopy}>
-                      <Text
-                        numberOfLines={2}
-                        style={[s.choiceTitle, foreground]}
-                      >
-                        {name}
-                      </Text>
-                      <Text style={secondary}>{kind}</Text>
-                    </View>
-                    {checked ? <Check size={20} color={palette.text} /> : null}
-                  </Pressable>
-                );
-              }}
+              renderItem={renderDestination}
             />
           </>
         )}
@@ -629,6 +667,9 @@ const s = StyleSheet.create({
   title: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
   controls: { paddingHorizontal: 16, paddingTop: 12 },
   destinationList: { flex: 1, minHeight: 0 },
+  destinationContent: { padding: 16 },
+  destinationHeader: { marginBottom: destinationGap },
+  destinationSeparator: { height: destinationGap },
   options: { gap: 10 },
   list: { gap: 8, padding: 16 },
   source: { borderRadius: 12, padding: 12, gap: 4 },

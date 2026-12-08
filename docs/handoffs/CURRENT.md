@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 聊天转发目标列表
+
+- `ChatForwardSheet` 的目标列表接入 FlashList v2，保留 16pt 内边距、8pt 行间距、随列表滚动的消息摘要及转发模式，以及固定的搜索和确认区。候选按会话 ID 复用，正在按压的行换成另一会话时取消旧按压。沿用逐条或合并转发、禁言提示和失败项重试。
+- 新增 Jest 验证同一列表行被复用后，旧手势松开不会选择新目标。定向 3 套、179 项通过，整仓检查全绿，RN Jest 165 套、2,193 项，比 `d0dad1d` 多 1 项。两次整仓检查均含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-chat-forward-check.iAF2SrHE/focused.log) · [整仓检查](/private/tmp/miaoxun-p7-chat-forward-check.iAF2SrHE/check-repository.log)
+- Android Pixel 7 API 36 通过 10 项，覆盖 110 个会话的滚动与改选、键盘开启时点选、逐条与合并确认、失败项复用请求键、部分成功后取消、空态及禁言。空态、键盘开启时单条命中及失败结果截图逐像素一致。首屏行边界相差 0–1 个物理像素，末屏部分裁切行相差最多 6 个物理像素。 [Android 验收](/private/tmp/miaoxun-p7-chat-forward-android.GQhl0hw8/evidence-summary.txt)
+- iOS 26.5 和 27.2 的基线与候选各通过 5 项，覆盖 61 个会话、键盘开启时点选、取消后保留原草稿和转发重试。每轮核对 8 个回环请求。22 对应用区截图中 17 对逐像素一致，另有 4 对长列表停在不同位置，对齐后 RGB 单通道最大差值为 3。余下一对 iOS 27.2 空搜索截图差异来自键盘过渡，等待键盘稳定后复验逐像素一致。 [iOS 验收](/private/tmp/miaoxun-p7-chat-forward-ios.IfGCyM3o/evidence-summary.txt) · [键盘复验](/private/tmp/miaoxun-p7-chat-forward-ios.IfGCyM3o/keyboard-settled-27.txt)
+- 发送者筛选已按用户确认本地提交 `d0dad1d`。本组按用户确认完成本地提交。模拟器使用真实转发页及本地夹具。真机读屏、实际账号转发和持续滚动性能留到统一设备验收。下一组为相册选图列表 `AlbumPhotoPickerSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p7-chat-forward-commit.TFEIqXe1/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 聊天记录发送者筛选
 
 - `ChatHistorySenderFilter` 接入 FlashList v2。保留输入 220ms 消抖、同游标重试、按发送者 ID 去重、选中态及键盘点按。分页、加载和空态作为独立列表末项，发送者行复用时取消旧按压。选择或清除发送者后返回搜索页，下一次手动搜索才应用筛选。
