@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   AppState,
-  FlatList,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
@@ -243,6 +243,38 @@ test('task cards show only their recorded executor and open the original task wi
   expect(useTasks).toHaveBeenCalledWith({ token: 'owner', active: true });
 });
 
+test('reusing a feed row cancels a press that started on the previous task', () => {
+  const original = task();
+  const replacement = task({ id: 'replacement', goal: '另一项任务' });
+  const onOpenTask = jest.fn();
+  useTasks.mockReturnValue(state({ tasks: [original] }));
+  act(() => {
+    renderer = TestRenderer.create(feed({ onOpenTask }));
+  });
+  const row = () =>
+    renderer!.root
+      .findAllByProps({ testID: 'miao-feed-row' })
+      .find(node => node.type === View);
+  const cell = row();
+  expect(cell).toBeDefined();
+  const responder = cell!
+    .findAllByProps({ testID: `miao-task-${original.id}` })
+    .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  act(() => responder.onResponderGrant(touch));
+  useTasks.mockReturnValue(state({ tasks: [replacement] }));
+  act(() => renderer!.update(feed({ onOpenTask })));
+  expect(row()).toBe(cell);
+  act(() => responder.onResponderRelease(touch));
+  expect(onOpenTask).not.toHaveBeenCalled();
+  act(() => renderer!.root.findByType(AIAssistGestureSurface).props.onPress());
+  expect(onOpenTask).toHaveBeenCalledWith(replacement);
+});
+
 test('hiding the task feed stops polling and shows the recovery path without task contents', () => {
   const preferences = defaultUIPreferences();
   preferences.hiddenModules.miao = ['taskFeed'];
@@ -252,7 +284,7 @@ test('hiding the task feed stops polling and shows the recovery path without tas
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
     );
   });
-  expect(renderer!.root.findAllByType(FlatList)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(FlashList)).toHaveLength(0);
   expect(text()).not.toContain(task().goal);
   expect(text()).toContain('恢复默认界面');
   expect(useTasks).toHaveBeenCalledWith({ token: 'owner', active: false });
@@ -283,7 +315,7 @@ test('the feed uses the V6 dark palette and dims its content while the voice men
   });
 
   const listStyle = StyleSheet.flatten(
-    renderer!.root.findByType(FlatList).props.style,
+    renderer!.root.findByType(FlashList).props.style,
   );
   expect(listStyle).toMatchObject({
     backgroundColor: '#11121e',
@@ -795,7 +827,7 @@ test('read failures remain explicit, retry and pull-to-refresh call the actual t
   expect(text()).toContain(task().goal);
   expect(text()).toContain('网络连接中断');
   await act(async () =>
-    renderer!.root.findByType(FlatList).props.refreshControl.props.onRefresh(),
+    renderer!.root.findByType(FlashList).props.refreshControl.props.onRefresh(),
   );
   expect(refresh).toHaveBeenCalledTimes(2);
 });
@@ -808,7 +840,7 @@ test.each(['success', 'failure'] as const)(
       renderer = TestRenderer.create(feed());
     });
     const control = () =>
-      renderer!.root.findByType(FlatList).props.refreshControl.props;
+      renderer!.root.findByType(FlashList).props.refreshControl.props;
     expect(control().refreshing).toBe(false);
     let finish!: () => void;
     refresh.mockImplementationOnce(
@@ -850,7 +882,7 @@ type FeedRow = {
   fullWidth: boolean;
 };
 const feedRows = (): FeedRow[] =>
-  renderer!.root.findByType(FlatList).props.data;
+  renderer!.root.findByType(FlashList).props.data;
 const rowIds = () =>
   feedRows().map(row =>
     row.entries.map(entry => `${entry.kind}:${entry.task.id}`),
@@ -872,7 +904,7 @@ test('the same tasks switch row layout without generating data and large text ke
   act(() => {
     renderer = TestRenderer.create(feed({ waterfall: true }));
   });
-  expect(renderer!.root.findByType(FlatList).props.numColumns).toBe(1);
+  expect(renderer!.root.findByType(FlashList).props.numColumns).toBe(1);
   expect(rowIds()).toEqual([['task:task-1', 'task:task-2']]);
   expect(feedRows()[0].fullWidth).toBe(false);
   expect(

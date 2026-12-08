@@ -1,12 +1,18 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
-  FlatList,
   RefreshControl,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { useAgentWorkspaces } from '../workspaces/useAgentWorkspaces';
 import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
@@ -19,7 +25,12 @@ import { useAITasks } from '../ai/useAITasks';
 import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
 import { MiaoTaskCard } from './MiaoTaskCard';
 import { MiaoCardViewState } from './miaoCardState';
-import { miaoFeedEntryId, miaoFeedRows, MiaoFeedEntry } from './miaoFeedRows';
+import {
+  miaoFeedEntryId,
+  miaoFeedRows,
+  type MiaoFeedEntry,
+  type MiaoFeedRow,
+} from './miaoFeedRows';
 import { relativeTimeText } from '../messages/messageUtils';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
@@ -27,6 +38,10 @@ import { v6Palette } from '../../shared/v6Palette';
 import type { UIPreferences } from '../ui/uiPreferenceTypes';
 import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui/uiPreferences';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
+
+const feedRowKey = (row: MiaoFeedRow) => row.key;
+const feedContentPosition = { disabled: true };
+const emptyCardStates: Readonly<Record<string, MiaoCardViewState>> = {};
 
 export function MiaoTaskFeed({
   token,
@@ -58,7 +73,7 @@ export function MiaoTaskFeed({
   onKeyboard?: (object: AIAssistObjectReference) => void;
   uiPreferences?: UIPreferences;
 }) {
-  const colors = v6Palette(palette);
+  const colors = useMemo(() => v6Palette(palette), [palette]);
   const { width, fontScale } = useWindowDimensions();
   const miaoRowGap = uiRowGap(uiPreferences, 'miao');
   const feedVisible = isUIModuleVisible(uiPreferences, 'miao', 'taskFeed');
@@ -70,13 +85,17 @@ export function MiaoTaskFeed({
     token,
     active: active && feedVisible && Boolean(onOpenWorkspace),
   });
-  const entries = [
-    ...tasks.map(task => ({ kind: 'task' as const, task })),
-    ...collaboration.workspaces.map(workspace => ({
-      kind: 'workspace' as const,
-      task: workspace,
-    })),
-  ].sort((a, b) => b.task.createdAt.localeCompare(a.task.createdAt));
+  const entries = useMemo(
+    () =>
+      [
+        ...tasks.map(task => ({ kind: 'task' as const, task })),
+        ...collaboration.workspaces.map(workspace => ({
+          kind: 'workspace' as const,
+          task: workspace,
+        })),
+      ].sort((a, b) => b.task.createdAt.localeCompare(a.task.createdAt)),
+    [collaboration.workspaces, tasks],
+  );
   const allLoaded = hasLoaded && (!onOpenWorkspace || collaboration.loaded);
   const loadError = error || collaboration.error;
   const [manualRefreshing, setManualRefreshing] = useState(false);
@@ -117,106 +136,145 @@ export function MiaoTaskFeed({
   useEffect(() => {
     setPresentation({ token, states: {} });
   }, [token]);
-  const cardStates = presentation.token === token ? presentation.states : {};
-  const updateCardState = (id: string, next: MiaoCardViewState) => {
-    if (currentToken.current !== token) return;
-    setPresentation(previous => ({
-      token,
-      states: {
-        ...(previous.token === token ? previous.states : {}),
-        [id]: next,
-      },
-    }));
-  };
-  const rows = miaoFeedRows(entries, columns, cardStates);
-  const renderEntry = (item: MiaoFeedEntry, grid: boolean) => {
-    if (item.kind === 'workspace')
+  const cardStates =
+    presentation.token === token ? presentation.states : emptyCardStates;
+  const updateCardState = useCallback(
+    (id: string, next: MiaoCardViewState) => {
+      if (currentToken.current !== token) return;
+      setPresentation(previous => ({
+        token,
+        states: {
+          ...(previous.token === token ? previous.states : {}),
+          [id]: next,
+        },
+      }));
+    },
+    [token],
+  );
+  const rows = useMemo(
+    () => miaoFeedRows(entries, columns, cardStates),
+    [cardStates, columns, entries],
+  );
+  const renderEntry = useCallback(
+    (item: MiaoFeedEntry, grid: boolean) => {
+      if (item.kind === 'workspace')
+        return (
+          <AgentWorkspaceCard
+            viewState={cardStates[miaoFeedEntryId(item)] || 'summary'}
+            onViewStateChange={next =>
+              updateCardState(miaoFeedEntryId(item), next)
+            }
+            workspace={item.task}
+            token={token}
+            active={active}
+            agents={agents}
+            palette={colors}
+            language={language}
+            grid={grid}
+            uiPreferences={uiPreferences}
+            onOpen={() => onOpenWorkspace?.(item.task)}
+            onOpenParticipant={step =>
+              onOpenAgentParticipant?.(item.task, step)
+            }
+            onKeyboard={onKeyboard}
+          />
+        );
+      const task = item.task;
       return (
-        <AgentWorkspaceCard
+        <MiaoTaskCard
           viewState={cardStates[miaoFeedEntryId(item)] || 'summary'}
           onViewStateChange={next =>
             updateCardState(miaoFeedEntryId(item), next)
           }
-          workspace={item.task}
-          token={token}
           active={active}
+          testID={`miao-task-${task.id}`}
+          object={{
+            kind: 'ai-task',
+            id: task.id,
+            title: task.goal,
+            scene: {
+              page: 'miao.feed',
+              label: textFor(language, '妙 · 任务动态', 'Miao · Task activity'),
+              module: {
+                key: 'task-feed',
+                label: textFor(language, '任务动态', 'Task activity'),
+              },
+              task: {
+                id: task.id,
+                goal: task.goal,
+                status: task.status,
+                phase: task.phase,
+                agentId: task.agentId,
+                revision: task.revision,
+                inputMessageId: task.inputMessageId,
+              },
+            },
+          }}
+          goal={
+            task.goal.trim() ||
+            textFor(
+              language,
+              '原任务内容已不可用',
+              'Original task content is unavailable',
+            )
+          }
+          status={taskStatusLabel(task.status, language)}
+          updatedLabel={displayText(language, relativeTimeText(task.updatedAt))}
+          detail={
+            task.status === 'cancelled'
+              ? null
+              : task.status === 'running'
+              ? taskPhaseLabel(task.phase, language)
+              : task.artifacts[0]?.title
+          }
+          participantIds={[task.agentId]}
           agents={agents}
+          grid={grid}
+          failed={Boolean(task.error)}
+          uiPreferences={uiPreferences}
           palette={colors}
           language={language}
-          grid={grid}
-          uiPreferences={uiPreferences}
-          onOpen={() => onOpenWorkspace?.(item.task)}
-          onOpenParticipant={step => onOpenAgentParticipant?.(item.task, step)}
+          openLabel={textFor(language, '查看任务', 'View task')}
+          accessibilityLabel={
+            task.goal.trim() ||
+            textFor(
+              language,
+              '原任务内容已不可用',
+              'Original task content is unavailable',
+            )
+          }
+          onOpen={() => onOpenTask(task)}
           onKeyboard={onKeyboard}
         />
       );
-    const task = item.task;
-    return (
-      <MiaoTaskCard
-        viewState={cardStates[miaoFeedEntryId(item)] || 'summary'}
-        onViewStateChange={next => updateCardState(miaoFeedEntryId(item), next)}
-        active={active}
-        testID={`miao-task-${task.id}`}
-        object={{
-          kind: 'ai-task',
-          id: task.id,
-          title: task.goal,
-          scene: {
-            page: 'miao.feed',
-            label: textFor(language, '妙 · 任务动态', 'Miao · Task activity'),
-            module: {
-              key: 'task-feed',
-              label: textFor(language, '任务动态', 'Task activity'),
-            },
-            task: {
-              id: task.id,
-              goal: task.goal,
-              status: task.status,
-              phase: task.phase,
-              agentId: task.agentId,
-              revision: task.revision,
-              inputMessageId: task.inputMessageId,
-            },
-          },
-        }}
-        goal={
-          task.goal.trim() ||
-          textFor(
-            language,
-            '原任务内容已不可用',
-            'Original task content is unavailable',
-          )
-        }
-        status={taskStatusLabel(task.status, language)}
-        updatedLabel={displayText(language, relativeTimeText(task.updatedAt))}
-        detail={
-          task.status === 'cancelled'
-            ? null
-            : task.status === 'running'
-            ? taskPhaseLabel(task.phase, language)
-            : task.artifacts[0]?.title
-        }
-        participantIds={[task.agentId]}
-        agents={agents}
-        grid={grid}
-        failed={Boolean(task.error)}
-        uiPreferences={uiPreferences}
-        palette={colors}
-        language={language}
-        openLabel={textFor(language, '查看任务', 'View task')}
-        accessibilityLabel={
-          task.goal.trim() ||
-          textFor(
-            language,
-            '原任务内容已不可用',
-            'Original task content is unavailable',
-          )
-        }
-        onOpen={() => onOpenTask(task)}
-        onKeyboard={onKeyboard}
-      />
-    );
-  };
+    },
+    [
+      active,
+      agents,
+      cardStates,
+      colors,
+      language,
+      onKeyboard,
+      onOpenAgentParticipant,
+      onOpenTask,
+      onOpenWorkspace,
+      token,
+      uiPreferences,
+      updateCardState,
+    ],
+  );
+  const renderRow = useCallback<ListRenderItem<MiaoFeedRow>>(
+    ({ item }) => (
+      <FeedRow row={item} gap={miaoRowGap} renderEntry={renderEntry} />
+    ),
+    [miaoRowGap, renderEntry],
+  );
+  // The one-column feed had a 3pt separator in addition to its row gap.
+  const separatorHeight = miaoRowGap + (columns === 1 ? 3 : 0);
+  const renderSeparator = useCallback(
+    () => <View style={{ height: separatorHeight }} />,
+    [separatorHeight],
+  );
   if (!feedVisible) {
     return (
       <View
@@ -239,7 +297,7 @@ export function MiaoTaskFeed({
     );
   }
   return (
-    <FlatList
+    <FlashList
       testID="miao-task-feed"
       accessibilityLabel={textFor(
         language,
@@ -247,18 +305,15 @@ export function MiaoTaskFeed({
         'Agent task activity',
       )}
       data={rows}
-      keyExtractor={row => row.key}
+      keyExtractor={feedRowKey}
       numColumns={1}
+      maintainVisibleContentPosition={feedContentPosition}
       style={[
         s.screen,
         { backgroundColor: colors.background },
         voiceMenuExpanded && s.voiceMenuExpanded,
       ]}
-      contentContainerStyle={[
-        s.content,
-        columns === 2 && s.gridContent,
-        { gap: miaoRowGap },
-      ]}
+      contentContainerStyle={s.content}
       refreshControl={
         <RefreshControl
           refreshing={manualRefreshing}
@@ -268,6 +323,7 @@ export function MiaoTaskFeed({
       }
       // Keep the V20 page title above the live task feed; errors remain
       // explicit below it rather than replacing the page context.
+      ListHeaderComponentStyle={{ marginBottom: miaoRowGap }}
       ListHeaderComponent={
         <View>
           <Text
@@ -298,7 +354,7 @@ export function MiaoTaskFeed({
           ) : null}
         </View>
       }
-      ItemSeparatorComponent={columns === 1 ? TaskCardGap : null}
+      ItemSeparatorComponent={separatorHeight ? renderSeparator : undefined}
       ListEmptyComponent={
         <View style={s.empty} accessibilityLiveRegion="polite">
           {!allLoaded && !loadError ? (
@@ -324,6 +380,7 @@ export function MiaoTaskFeed({
           ) : null}
         </View>
       }
+      ListFooterComponentStyle={{ marginTop: miaoRowGap }}
       ListFooterComponent={
         tasks.length === 30 || collaboration.workspaces.length === 30 ? (
           <Text style={[s.footer, { color: colors.secondaryText }]}>
@@ -335,26 +392,34 @@ export function MiaoTaskFeed({
           </Text>
         ) : null
       }
-      renderItem={({ item: row }) => (
-        <View testID="miao-feed-row" style={[s.row, { gap: miaoRowGap }]}>
-          {row.entries.map(entry => (
-            <View key={miaoFeedEntryId(entry)} style={s.cell}>
-              {renderEntry(entry, !row.fullWidth)}
-            </View>
-          ))}
-          {!row.fullWidth && row.entries.length === 1 ? (
-            <View style={s.cell} />
-          ) : null}
-        </View>
-      )}
+      renderItem={renderRow}
     />
   );
 }
 
-/** Prototype `.task-card + .task-card { margin-top: 3px }` for the 1-column feed. */
-function TaskCardGap() {
-  return <View style={s.gap} />;
-}
+const FeedRow = React.memo(function MiaoFeedRowView({
+  row,
+  gap,
+  renderEntry,
+}: {
+  row: MiaoFeedRow;
+  gap: number;
+  renderEntry: (entry: MiaoFeedEntry, grid: boolean) => React.ReactNode;
+}) {
+  return (
+    <View testID="miao-feed-row" style={[s.row, { gap }]}>
+      {row.entries.map(entry => (
+        // Keep card gestures, presses and private detail state with their entry.
+        <View key={miaoFeedEntryId(entry)} style={s.cell}>
+          {renderEntry(entry, !row.fullWidth)}
+        </View>
+      ))}
+      {!row.fullWidth && row.entries.length === 1 ? (
+        <View style={s.cell} />
+      ) : null}
+    </View>
+  );
+});
 
 const s = StyleSheet.create({
   screen: { flex: 1 },
@@ -374,11 +439,8 @@ const s = StyleSheet.create({
     marginHorizontal: 17,
     marginBottom: 14,
   },
-  gridContent: { gap: workspaceTokens.space.sm },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
   cell: { flex: 1, minWidth: 0 },
-  // Prototype `.task-card + .task-card { margin-top: 3px }`.
-  gap: { height: 3 },
   empty: {
     flex: 1,
     justifyContent: 'center',

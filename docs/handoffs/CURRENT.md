@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 妙卡任务流
+
+- `MiaoTaskFeed` 接入 FlashList v2，复用现有单双列分组和卡片身份。保留任务与协作各 30 项的查询上限、单列和双列间距、大字单列、展开占整行和失败重试。轮询保持滚动和卡片展开状态，下拉刷新沿用系统控件。
+- 按压期间换入新任务时，原卡片的按压回调随组件卸载。新增 Jest 用例确认复用同一列表行也不会把松手动作发给新任务。定向 Jest 3 套、85 项通过。`./scripts/check-repository.sh` 全部通过，RN Jest 165 套、2,183 项，比 `f7ac13f` 多 1 项，两次均含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-miao-feed-check.1PmNrnTU/focused-verified.log) · [整仓检查](/private/tmp/miaoxun-p7-miao-feed-check.1PmNrnTU/check-repository.log)
+- iOS 26.5 和 27.2 各通过 4 项，覆盖单双列滚动、打开任务后原位返回、协作卡手势、双列展开与回收后保留状态、从内容菜单进入工作区。14 对固定状态应用区截图逐像素一致，滚动停止位置有差异，按相同卡片对齐后剩余差异集中在抗锯齿。 [iOS 验收](/private/tmp/miaoxun-p7-miao-feed-ios.0wXW0XDk/evidence-summary.txt) · [滚动截图](/private/tmp/miaoxun-p7-miao-feed-ios.0wXW0XDk/visual-scrolled-localized.txt)
+- Pixel 7 API 36 通过 6 项，覆盖单双列及展开、大字体、轮询追加保位、真实下拉控件、空态和 503 后重试。正常字体的静态卡片边界差异为 1–2 个物理像素，大字体及空态的对照坐标一致。两端使用实际 App 卡片和回环任务接口。真机读屏、手势、真实账号同步和持续性能留到统一 TestFlight 验收。 [Android 验收](/private/tmp/miaoxun-p7-miao-feed-android.nzsEv9Ez/evidence-summary.txt)
+- P7 讯页会话列表已按用户确认本地提交 `f7ac13f`。妙卡任务流按用户确认完成本地提交。下一组为群聊邀请成员选择列表。 [提交前整仓检查](/private/tmp/miaoxun-p7-miao-feed-commit.etHw65IL/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 讯页会话列表
 
 - `ThreadListScreen` 接入 FlashList 2.3.3，使用稳定的会话键、渲染回调和 memo 会话行。保留间距、底部留白及置顶时的原有滚动策略。二楼手势继续从同一个原生滚动视图在 UI 线程读取偏移，聊天时间线继续使用 `FlatList`。
