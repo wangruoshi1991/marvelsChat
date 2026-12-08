@@ -2,13 +2,13 @@ import { AlertCircle, CheckCircle2, Cuboid } from 'lucide-react-native';
 import React from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
   Text,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 
 import {
   Avatar3DBootstrapDTO,
@@ -68,25 +68,22 @@ export function Avatar3DJobView({
   );
 
   const confirmReject = () => {
-    Alert.alert(
-      textFor(language, '放弃这组视图？', 'Reject these views?'),
-      textFor(
+    confirm({
+      title: textFor(language, '放弃这组视图？', 'Reject these views?'),
+      message: textFor(
         language,
         '本次任务将结束，已生成的参考视图不会用于3D建模。',
         'This task will end and these references will not be modeled.',
       ),
-      [
-        {
-          text: textFor(language, '继续查看', 'Keep Reviewing'),
-          style: 'cancel',
-        },
-        {
-          text: textFor(language, '放弃', 'Reject'),
-          style: 'destructive',
-          onPress: () => workflow.rejectReferences().catch(() => undefined),
-        },
-      ],
-    );
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续查看', 'Keep Reviewing'),
+      },
+      accept: {
+        text: textFor(language, '放弃', 'Reject'),
+        onPress: () => workflow.rejectReferences().catch(() => undefined),
+      },
+    });
   };
 
   return (
@@ -319,25 +316,22 @@ export function Avatar3DJobView({
             accessibilityRole="button"
             disabled={workflow.busyAction !== 'none'}
             onPress={() => {
-              Alert.alert(
-                textFor(language, '取消生成？', 'Cancel generation?'),
-                textFor(
+              confirm({
+                title: textFor(language, '取消生成？', 'Cancel generation?'),
+                message: textFor(
                   language,
                   '任务尚未进入不可取消阶段。',
                   'This task can still be cancelled.',
                 ),
-                [
-                  {
-                    text: textFor(language, '继续生成', 'Keep Going'),
-                    style: 'cancel',
-                  },
-                  {
-                    text: textFor(language, '取消任务', 'Cancel Task'),
-                    style: 'destructive',
-                    onPress: () => workflow.cancelJob().catch(() => undefined),
-                  },
-                ],
-              );
+                destructive: true,
+                cancel: {
+                  text: textFor(language, '继续生成', 'Keep Going'),
+                },
+                accept: {
+                  text: textFor(language, '取消任务', 'Cancel Task'),
+                  onPress: () => workflow.cancelJob().catch(() => undefined),
+                },
+              });
             }}
             style={localStyles.cancelCommand}
           >

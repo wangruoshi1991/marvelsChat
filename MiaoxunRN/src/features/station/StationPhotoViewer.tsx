@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { choose } from '../../shared/dialog';
 import { MiaoxunApiError } from '../../services/api/http';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
@@ -104,10 +104,9 @@ export function StationPhotoViewer({
         setNotice(undefined);
       }}
       onActions={() =>
-        Alert.alert(
-          t('图片操作', 'Image actions'),
-          undefined,
-          [
+        choose({
+          title: t('图片操作', 'Image actions'),
+          buttons: [
             {
               text: t('保存到相册', 'Save to Photos'),
               onPress: () => {
@@ -116,8 +115,8 @@ export function StationPhotoViewer({
             },
             { text: t('取消', 'Cancel'), style: 'cancel' },
           ],
-          { cancelable: true },
-        )
+          options: { cancelable: true },
+        })
       }
       onImageError={async image => {
         try {

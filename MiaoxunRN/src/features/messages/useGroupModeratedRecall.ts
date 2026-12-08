@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { confirm as confirmDialog } from '../../shared/dialog';
 import type { ChatMessageRecallMode, GroupChatRole } from '../../models/api';
 import { groupChatApi } from '../../services/api/groupChatApi';
 import { MiaoxunApiError } from '../../services/api/http';
@@ -163,38 +163,39 @@ export function useGroupModeratedRecall({
             ),
       );
     };
-    Alert.alert(
-      t('管理撤回', 'Moderator recall'),
-      t(
+    confirmDialog({
+      title: t('管理撤回', 'Moderator recall'),
+      message: t(
         '群成员将看到撤回提示。确认撤回这条消息？',
         'Group members will see a recall notice. Recall this message?',
       ),
-      [
-        { text: t('取消', 'Cancel'), style: 'cancel', onPress: dismiss },
-        {
-          text: t('确认撤回', 'Recall message'),
-          style: 'destructive',
-          onPress: async () => {
-            if (confirmation.current !== prompt) return;
-            dismiss();
-            if (!isCurrent()) return;
-            if (!latest.current.canModerate(message.id)) {
-              reportFailure();
-              return;
-            }
-            inFlight.current.add(key);
-            try {
-              await latest.current.onRecall(message.id, 'moderation');
-            } catch (error) {
-              if (isCurrent()) reportFailure(error);
-            } finally {
-              inFlight.current.delete(key);
-            }
-          },
+      destructive: true,
+      cancel: {
+        text: t('取消', 'Cancel'),
+        onPress: dismiss,
+      },
+      accept: {
+        text: t('确认撤回', 'Recall message'),
+        onPress: async () => {
+          if (confirmation.current !== prompt) return;
+          dismiss();
+          if (!isCurrent()) return;
+          if (!latest.current.canModerate(message.id)) {
+            reportFailure();
+            return;
+          }
+          inFlight.current.add(key);
+          try {
+            await latest.current.onRecall(message.id, 'moderation');
+          } catch (error) {
+            if (isCurrent()) reportFailure(error);
+          } finally {
+            inFlight.current.delete(key);
+          }
         },
-      ],
-      { cancelable: true, onDismiss: dismiss },
-    );
+      },
+      options: { cancelable: true, onDismiss: dismiss },
+    });
   };
 
   return { canModerate, confirm };

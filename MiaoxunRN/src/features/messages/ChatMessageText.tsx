@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Alert,
   Linking,
   Platform,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   TextStyle,
   View,
 } from 'react-native';
+import { notify } from '../../shared/dialog';
 import type { GroupMentionInput } from '../../models/api';
 import { Palette } from '../../shared/theme';
 import {
@@ -25,13 +25,13 @@ import { isVoiceCallActive } from '../../services/voiceCall/voiceCallResources';
 async function openLink(href: string) {
   if (!safeMessageLink(href)) return;
   if (isVoiceCallActive()) {
-    Alert.alert('正在语音通话', '外部链接会离开妙讯，请先结束通话。');
+    notify('正在语音通话', '外部链接会离开妙讯，请先结束通话。');
     return;
   }
   try {
     await Linking.openURL(href);
   } catch {
-    Alert.alert('无法打开链接', '请稍后重试。');
+    notify('无法打开链接', '请稍后重试。');
   }
 }
 

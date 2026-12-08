@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Platform, ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { textFor } from '../../shared/i18n';
 import { Palette } from '../../shared/theme';
@@ -70,25 +71,22 @@ export function StationProfileEditScreen({
       onBack();
       return;
     }
-    Alert.alert(
-      textFor(language, '放弃修改？', 'Discard changes?'),
-      textFor(
+    confirm({
+      title: textFor(language, '放弃修改？', 'Discard changes?'),
+      message: textFor(
         language,
         '未保存的资料将不会更新。',
         'Your unsaved changes will be lost.',
       ),
-      [
-        {
-          text: textFor(language, '继续编辑', 'Keep editing'),
-          style: 'cancel',
-        },
-        {
-          text: textFor(language, '放弃修改', 'Discard'),
-          style: 'destructive',
-          onPress: onBack,
-        },
-      ],
-    );
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续编辑', 'Keep editing'),
+      },
+      accept: {
+        text: textFor(language, '放弃修改', 'Discard'),
+        onPress: onBack,
+      },
+    });
   };
 
   const save = async () => {

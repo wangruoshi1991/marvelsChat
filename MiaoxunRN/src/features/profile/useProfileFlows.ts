@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { PublicProfileDTO, UserDTO } from '../../models/api';
 import { scanQRCode } from '../../services/qrScanner';
 import { parseGroupJoinQRCode } from '../../services/groupJoinQRCode';
@@ -178,34 +179,34 @@ export function useProfileFlows({
           : undefined;
       if (code === 'scanner_cancelled') return;
       if (code === 'camera_denied') {
-        Alert.alert(
-          textFor(language, '需要相机权限', 'Camera access needed'),
-          textFor(
+        confirm({
+          title: textFor(language, '需要相机权限', 'Camera access needed'),
+          message: textFor(
             language,
             '可在系统设置中允许妙讯使用相机，然后重新扫码。',
             'Allow camera access in Settings, then scan again.',
           ),
-          [
-            { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-            {
-              text: textFor(language, '打开设置', 'Open Settings'),
-              onPress: () => {
-                if (generation.current !== request) return;
-                Linking.openSettings().catch(() => {
-                  if (generation.current === request) {
-                    showToast(
-                      textFor(
-                        language,
-                        '无法打开系统设置',
-                        'Cannot open Settings',
-                      ),
-                    );
-                  }
-                });
-              },
+          cancel: {
+            text: textFor(language, '取消', 'Cancel'),
+          },
+          accept: {
+            text: textFor(language, '打开设置', 'Open Settings'),
+            onPress: () => {
+              if (generation.current !== request) return;
+              Linking.openSettings().catch(() => {
+                if (generation.current === request) {
+                  showToast(
+                    textFor(
+                      language,
+                      '无法打开系统设置',
+                      'Cannot open Settings',
+                    ),
+                  );
+                }
+              });
             },
-          ],
-        );
+          },
+        });
         return;
       }
       showToast(appErrorText(language, error, '扫码失败', 'Scan failed'));

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Pressable,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { ChevronRight, FileText, Plus } from 'lucide-react-native';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Palette } from '../../shared/theme';
@@ -558,35 +558,32 @@ export function SecondFloorFiles({
               label={textFor(language, '删除文件', 'Delete file')}
               disabled={busy}
               onPress={() =>
-                Alert.alert(
-                  textFor(language, '删除文件？', 'Delete file?'),
-                  textFor(
+                confirm({
+                  title: textFor(language, '删除文件？', 'Delete file?'),
+                  message: textFor(
                     language,
                     '删除后正文及原有引用将失效。',
                     'Content and existing references will become unavailable.',
                   ),
-                  [
-                    {
-                      text: textFor(language, '取消', 'Cancel'),
-                      style: 'cancel',
-                    },
-                    {
-                      text: textFor(language, '删除', 'Delete'),
-                      style: 'destructive',
-                      onPress: () =>
-                        perform(async () => {
-                          await session.deleteStationFileAsset(selectedFile.id);
-                          if (
-                            alive.current &&
-                            latest.current.token === session.token
-                          ) {
-                            setSelectedId(null);
-                            setDetail(null);
-                          }
-                        }),
-                    },
-                  ],
-                )
+                  destructive: true,
+                  cancel: {
+                    text: textFor(language, '取消', 'Cancel'),
+                  },
+                  accept: {
+                    text: textFor(language, '删除', 'Delete'),
+                    onPress: () =>
+                      perform(async () => {
+                        await session.deleteStationFileAsset(selectedFile.id);
+                        if (
+                          alive.current &&
+                          latest.current.token === session.token
+                        ) {
+                          setSelectedId(null);
+                          setDetail(null);
+                        }
+                      }),
+                  },
+                })
               }
             />
             <Text

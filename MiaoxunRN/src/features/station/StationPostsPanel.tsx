@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   Animated,
   Easing,
   Image,
@@ -10,6 +9,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import {
   BookOpen,
   Bot,
@@ -346,28 +346,30 @@ function StationPostCard({
     if (isDeleting) {
       return;
     }
-    Alert.alert(
-      textFor(language, '删除这条动态？', 'Delete this post?'),
-      textFor(language, '删除后无法恢复。', 'This action cannot be undone.'),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '删除', 'Delete'),
-          style: 'destructive',
-          onPress: () => {
-            setIsDeleting(true);
-            onDeletePost(post.id)
-              .then(() =>
-                onActionMessage(
-                  textFor(language, '动态已删除', 'Post deleted'),
-                ),
-              )
-              .catch(onActionError)
-              .finally(() => setIsDeleting(false));
-          },
+    confirm({
+      title: textFor(language, '删除这条动态？', 'Delete this post?'),
+      message: textFor(
+        language,
+        '删除后无法恢复。',
+        'This action cannot be undone.',
+      ),
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '删除', 'Delete'),
+        onPress: () => {
+          setIsDeleting(true);
+          onDeletePost(post.id)
+            .then(() =>
+              onActionMessage(textFor(language, '动态已删除', 'Post deleted')),
+            )
+            .catch(onActionError)
+            .finally(() => setIsDeleting(false));
         },
-      ],
-    );
+      },
+    });
   };
 
   const object: AIAssistObjectReference = {

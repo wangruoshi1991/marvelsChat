@@ -3,7 +3,6 @@ import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
   ActivityIndicator,
-  Alert,
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import {
   ChevronDown,
   ChevronLeft,
@@ -345,22 +345,22 @@ export function SearchScreen({
     if (pendingAction || pendingDeleteId) {
       return;
     }
-    Alert.alert(
-      textFor(language, '清空搜索记录', 'Clear Search History'),
-      textFor(
+    confirm({
+      title: textFor(language, '清空搜索记录', 'Clear Search History'),
+      message: textFor(
         language,
         '确定要清空全部查询记录吗？此操作无法撤销。',
         'Clear all search history? This action cannot be undone.',
       ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '清空', 'Clear'),
-          style: 'destructive',
-          onPress: clearHistory,
-        },
-      ],
-    );
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '清空', 'Clear'),
+        onPress: clearHistory,
+      },
+    });
   };
 
   const renderDirectoryItem = (

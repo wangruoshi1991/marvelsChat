@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import {
   groupChatApi,
   GroupChatMemberDTO,
@@ -84,39 +84,39 @@ export function GroupChatMembersSection({
 
   const leave = () => {
     if (leaving || loadState === 'left') return;
-    Alert.alert(
-      textFor(language, '退出群聊', 'Leave group'),
-      textFor(
+    confirm({
+      title: textFor(language, '退出群聊', 'Leave group'),
+      message: textFor(
         language,
         '退出后将保留已有聊天记录，但不能发送新消息或查看当前成员。',
         'Your existing chat history stays available, but you will not be able to send messages or view current members.',
       ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '退出群聊', 'Leave group'),
-          style: 'destructive',
-          onPress: async () => {
-            if (leaving) return;
-            setLeaving(true);
-            ++requestEpoch.current;
-            try {
-              await groupChatApi.leave(groupId, token);
-              setLoadState('left');
-              onGroupLeft();
-            } catch (error) {
-              onActionError(
-                error instanceof Error
-                  ? error.message
-                  : textFor(language, '退出群聊失败', 'Could not leave group'),
-              );
-            } finally {
-              setLeaving(false);
-            }
-          },
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '退出群聊', 'Leave group'),
+        onPress: async () => {
+          if (leaving) return;
+          setLeaving(true);
+          ++requestEpoch.current;
+          try {
+            await groupChatApi.leave(groupId, token);
+            setLoadState('left');
+            onGroupLeft();
+          } catch (error) {
+            onActionError(
+              error instanceof Error
+                ? error.message
+                : textFor(language, '退出群聊失败', 'Could not leave group'),
+            );
+          } finally {
+            setLeaving(false);
+          }
         },
-      ],
-    );
+      },
+    });
   };
 
   return (

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert } from 'react-native';
+import { choose, confirm } from '../../shared/dialog';
 
 import { StationContentDTO, StationVisibility } from '../../models/api';
 import { textFor } from '../../shared/i18n';
@@ -127,103 +127,106 @@ export function StationContentManageSheet({
   };
 
   const openVisibilityMenu = () => {
-    Alert.alert(textFor(language, '谁可以看', 'Visibility'), undefined, [
-      {
-        text: textFor(language, '仅自己可见', 'Only Me'),
-        onPress: () => setVisibility('private'),
-      },
-      {
-        text: textFor(language, '好友可见', 'Friends'),
-        onPress: () => setVisibility('friends'),
-      },
-      {
-        text: textFor(language, '公开', 'Public'),
-        onPress: () => setVisibility('public'),
-      },
-      { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-    ]);
+    choose({
+      title: textFor(language, '谁可以看', 'Visibility'),
+      buttons: [
+        {
+          text: textFor(language, '仅自己可见', 'Only Me'),
+          onPress: () => setVisibility('private'),
+        },
+        {
+          text: textFor(language, '好友可见', 'Friends'),
+          onPress: () => setVisibility('friends'),
+        },
+        {
+          text: textFor(language, '公开', 'Public'),
+          onPress: () => setVisibility('public'),
+        },
+        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+      ],
+    });
   };
 
   const deleteContent = () => {
     if (missing || isDeleting) {
       return;
     }
-    Alert.alert(
-      target.kind === 'diary'
-        ? textFor(language, '删除日记', 'Delete Diary')
-        : textFor(language, '删除相册', 'Delete Album'),
-      target.kind === 'diary'
-        ? textFor(
-            language,
-            '删除后这条日记会从小站移除。',
-            'This diary will be removed.',
-          )
-        : textFor(
-            language,
-            '删除后相册和其中照片会从小站移除。',
-            'This album and its photos will be removed.',
-          ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '删除', 'Delete'),
-          style: 'destructive',
-          onPress: () => {
-            if (!isCurrent()) return;
-            setIsDeleting(true);
-            const work =
-              target.kind === 'diary'
-                ? session.deleteStationDiary(target.id)
-                : session.deleteStationAlbum(target.id);
-            work
-              .then(() => {
-                onActionMessage(
-                  target.kind === 'diary'
-                    ? textFor(language, '日记已删除', 'Diary deleted')
-                    : textFor(language, '相册已删除', 'Album deleted'),
-                );
-                onDeleted();
-              })
-              .catch(onActionError)
-              .finally(() => setIsDeleting(false));
-          },
+    confirm({
+      title:
+        target.kind === 'diary'
+          ? textFor(language, '删除日记', 'Delete Diary')
+          : textFor(language, '删除相册', 'Delete Album'),
+      message:
+        target.kind === 'diary'
+          ? textFor(
+              language,
+              '删除后这条日记会从小站移除。',
+              'This diary will be removed.',
+            )
+          : textFor(
+              language,
+              '删除后相册和其中照片会从小站移除。',
+              'This album and its photos will be removed.',
+            ),
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '删除', 'Delete'),
+        onPress: () => {
+          if (!isCurrent()) return;
+          setIsDeleting(true);
+          const work =
+            target.kind === 'diary'
+              ? session.deleteStationDiary(target.id)
+              : session.deleteStationAlbum(target.id);
+          work
+            .then(() => {
+              onActionMessage(
+                target.kind === 'diary'
+                  ? textFor(language, '日记已删除', 'Diary deleted')
+                  : textFor(language, '相册已删除', 'Album deleted'),
+              );
+              onDeleted();
+            })
+            .catch(onActionError)
+            .finally(() => setIsDeleting(false));
         },
-      ],
-    );
+      },
+    });
   };
 
   const deleteMediaAsset = (assetId: string) => {
     if (deletingAssetId) {
       return;
     }
-    Alert.alert(
-      textFor(language, '删除照片', 'Delete Photo'),
-      textFor(
+    confirm({
+      title: textFor(language, '删除照片', 'Delete Photo'),
+      message: textFor(
         language,
         '这张照片会从相册中移除。',
         'This photo will be removed from the album.',
       ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '删除', 'Delete'),
-          style: 'destructive',
-          onPress: () => {
-            if (!isCurrent()) return;
-            setDeletingAssetId(assetId);
-            session
-              .deleteStationMediaAsset(assetId)
-              .then(() =>
-                onActionMessage(
-                  textFor(language, '照片已删除', 'Photo deleted'),
-                ),
-              )
-              .catch(onActionError)
-              .finally(() => setDeletingAssetId(null));
-          },
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '删除', 'Delete'),
+        onPress: () => {
+          if (!isCurrent()) return;
+          setDeletingAssetId(assetId);
+          session
+            .deleteStationMediaAsset(assetId)
+            .then(() =>
+              onActionMessage(textFor(language, '照片已删除', 'Photo deleted')),
+            )
+            .catch(onActionError)
+            .finally(() => setDeletingAssetId(null));
         },
-      ],
-    );
+      },
+    });
   };
 
   if (mode === 'detail') {

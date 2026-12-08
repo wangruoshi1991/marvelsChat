@@ -15,13 +15,13 @@ import {
 import {
   ActivityIndicator,
   AppState,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { notify } from '../../shared/dialog';
 import { Film } from 'lucide-react-native';
 import Video, { type VideoRef } from 'react-native-video';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -86,7 +86,7 @@ export function ChatVideoMessage({
       accessibilityLabel={t('打开视频', 'Open video')}
       onPress={() => {
         if (isVoiceCallActive()) {
-          Alert.alert(
+          notify(
             t('正在语音通话', 'Voice call in progress'),
             t(...voiceCallConflictCopy.playback),
           );

@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 原生对话框
+
+- 45 处直接调用统一到 `shared/dialog.ts`，包括 13 处通知、20 处确认和 12 处操作菜单。共享接口返回 Promise，内部仍用系统 `Alert`。逐项核对了按钮文案、顺序、破坏性样式、默认按钮和原有回调，Android 的多选项仍沿用系统三个按钮槽位。
+- iPhone 17 的 iOS 26.5 和 27.2 各验证 4 项，覆盖删除时取消或确认、可见范围选择、相册照片超限通知及中文语言配置下的默认按钮。16 对稳态应用区截图逐像素一致。两版系统默认按钮都显示 `OK`，中文翻译仍待真机核对。 [iOS 验收](/private/tmp/miaoxun-p6-dialog-ios.g4pGQBBT/evidence-summary.txt) · [截图对照](/private/tmp/miaoxun-p6-dialog-ios.g4pGQBBT/screenshot-comparison.txt)
+- Android Pixel 7 API 36 验证 4 项，覆盖通话占用提示、放弃日记、可见范围选择和可取消的图片操作。系统 Back、点外部和取消均按对话框原设置处理。按钮与弹窗边界一致，日记截图的应用区差异仅来自下层输入光标。 [Android 验收](/private/tmp/miaoxun-p6-dialog-android.FLSlxIb2/evidence-summary.txt)
+- `./scripts/check-repository.sh` 通过，RN Jest 165 套、2,180 项，比气泡工具栏提交 `c87c59e` 的检查多 7 项，两轮都包含原有 P5 小站列表草稿测试。共享接口的单测覆盖默认按钮、确认与取消、关闭、异步回调和回调仅执行一次。 [整仓检查](/private/tmp/miaoxun-p6-dialog-check.XysgImkU/verified.log)
+- 模拟器验收使用真实组件和本地夹具。真机读屏、相册权限及真实账号和通话留到统一 TestFlight 验收。按用户确认完成本地提交。源码仍保留三处无正式入口的旧 Modal（妙点弹窗、成果面板和其中的穿搭预览）。下一组是 P7，先核对 FlashList v2 与讯页会话列表的滚动和手势，聊天时间线继续用 FlatList。 [提交前整仓检查](/private/tmp/miaoxun-p6-dialog-commit.bALKPoXG/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 聊天气泡工具栏
 
 - 「妙讯工具 → 更多」接入共享 `Popover`。根宿主管理层级、Android Back、Escape 和通话覆盖，工具栏和遮罩仍画在消息区，沿用气泡测量、箭头、边缘范围、字级适配和键盘时序。输入框、页头和缩小后的通话浮条仍可操作。

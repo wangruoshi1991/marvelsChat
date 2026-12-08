@@ -228,6 +228,8 @@ test('reserving the audio path closes existing video and prevents opening during
     expect(alert).toHaveBeenCalledWith(
       '正在语音通话',
       '通话中暂不能播放语音或视频，请先结束通话。',
+      [{ onPress: expect.any(Function) }],
+      { onDismiss: expect.any(Function) },
     );
     expect(api.downloadChatVideo).toHaveBeenCalledTimes(1);
   } finally {

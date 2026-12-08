@@ -1,7 +1,6 @@
 import { Bot, Eye, MoreHorizontal, Plus, Share2 } from 'lucide-react-native';
 import React from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   Share,
@@ -10,6 +9,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { choose, notify } from '../../shared/dialog';
 import Clipboard from '@react-native-clipboard/clipboard';
 
 import {
@@ -393,7 +393,7 @@ function HomeContentActionCard({
   };
   const copyContent = () => {
     Clipboard.setString(text);
-    Alert.alert(textFor(language, '已复制文字', 'Text copied'));
+    notify(textFor(language, '已复制文字', 'Text copied'));
   };
   const actions: AIAssistAction[] = [
     {
@@ -405,7 +405,7 @@ function HomeContentActionCard({
       onSelect: () => {
         assist.dismiss();
         Share.share({ message: text }).catch(error => {
-          Alert.alert(
+          notify(
             textFor(language, '分享失败', 'Sharing failed'),
             error instanceof Error
               ? error.message
@@ -439,21 +439,24 @@ function HomeContentActionCard({
       accent: colors.accent,
       onSelect: () => {
         assist.dismiss();
-        Alert.alert(object.title, undefined, [
-          {
-            text: textFor(language, '查看详情', 'View details'),
-            onPress: openDetail,
-          },
-          ...(text
-            ? [
-                {
-                  text: textFor(language, '复制文字', 'Copy text'),
-                  onPress: copyContent,
-                },
-              ]
-            : []),
-          { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        ]);
+        choose({
+          title: object.title,
+          buttons: [
+            {
+              text: textFor(language, '查看详情', 'View details'),
+              onPress: openDetail,
+            },
+            ...(text
+              ? [
+                  {
+                    text: textFor(language, '复制文字', 'Copy text'),
+                    onPress: copyContent,
+                  },
+                ]
+              : []),
+            { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+          ],
+        });
       },
     },
   ];

@@ -1,7 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   Modal,
   Pressable,
   type ScrollView,
@@ -9,6 +8,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { choose } from '../../shared/dialog';
 import {
   GestureDetector,
   GestureStateManager,
@@ -144,24 +144,27 @@ export function StationScreen({
    */
   const overflowButton = useRef<View>(null);
   const openStationOverflow = () => {
-    Alert.alert(textFor(language, '小站', 'Station'), undefined, [
-      {
-        text: textFor(language, '我的二维码', 'My QR code'),
-        onPress: () =>
-          onOpenQRCode(() => {
-            if (overflowButton.current)
-              AccessibilityInfo.sendAccessibilityEvent(
-                overflowButton.current,
-                'focus',
-              );
-          }),
-      },
-      {
-        text: textFor(language, '编辑小站资料', 'Edit station profile'),
-        onPress: onOpenProfileEdit,
-      },
-      { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-    ]);
+    choose({
+      title: textFor(language, '小站', 'Station'),
+      buttons: [
+        {
+          text: textFor(language, '我的二维码', 'My QR code'),
+          onPress: () =>
+            onOpenQRCode(() => {
+              if (overflowButton.current)
+                AccessibilityInfo.sendAccessibilityEvent(
+                  overflowButton.current,
+                  'focus',
+                );
+            }),
+        },
+        {
+          text: textFor(language, '编辑小站资料', 'Edit station profile'),
+          onPress: onOpenProfileEdit,
+        },
+        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+      ],
+    });
   };
 
   // Keep profile geometry continuous while the panel scrolls. The header is a

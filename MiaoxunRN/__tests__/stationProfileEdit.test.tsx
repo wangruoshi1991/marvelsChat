@@ -354,6 +354,7 @@ describe('station profile editing', () => {
       '放弃修改？',
       expect.any(String),
       expect.any(Array),
+      expect.objectContaining({ onDismiss: expect.any(Function) }),
     );
     alert.mockRestore();
   });

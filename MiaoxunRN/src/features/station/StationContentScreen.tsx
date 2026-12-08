@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Keyboard } from 'react-native';
+import { Keyboard } from 'react-native';
+import { choose } from '../../shared/dialog';
 import {
   useIsFocused,
   useNavigation,
@@ -251,10 +252,10 @@ export function StationContentScreen({
 
   const openAlbumMediaPicker = (albumId: string) => {
     if (!isCurrent()) return;
-    Alert.alert(
-      textFor(language, '添加照片', 'Add Photo'),
-      textFor(language, '选择照片来源', 'Choose a source'),
-      [
+    choose({
+      title: textFor(language, '添加照片', 'Add Photo'),
+      message: textFor(language, '选择照片来源', 'Choose a source'),
+      buttons: [
         {
           text: textFor(language, '拍照', 'Camera'),
           onPress: () => {
@@ -269,7 +270,7 @@ export function StationContentScreen({
         },
         { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
       ],
-    );
+    });
   };
 
   if (!ownerMatches) return null;

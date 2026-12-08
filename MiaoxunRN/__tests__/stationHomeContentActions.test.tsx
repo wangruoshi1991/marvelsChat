@@ -260,7 +260,8 @@ describe('Station home content actions', () => {
       const cancel = alert.mock.calls
         .at(-1)![2]!
         .find(button => button.style === 'cancel')!;
-      expect(cancel.onPress).toBeUndefined();
+      expect(cancel.text).toBe('取消');
+      await ReactTestRenderer.act(() => cancel.onPress?.());
       expect(open).not.toHaveBeenCalled();
       mockAssist.askButler.mockClear();
     }

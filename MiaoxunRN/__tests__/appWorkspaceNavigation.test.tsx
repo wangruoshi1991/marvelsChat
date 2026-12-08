@@ -1052,6 +1052,7 @@ test('a finished recording survives settings and only discards when explicitly l
       '丢弃未发语音？',
       expect.any(String),
       expect.arrayContaining([expect.objectContaining({ text: '继续编辑' })]),
+      expect.objectContaining({ onDismiss: expect.any(Function) }),
     );
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();
@@ -1061,6 +1062,7 @@ test('a finished recording survives settings and only discards when explicitly l
       '丢弃未发语音？',
       expect.any(String),
       expect.arrayContaining([expect.objectContaining({ text: '继续编辑' })]),
+      expect.objectContaining({ onDismiss: expect.any(Function) }),
     );
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();

@@ -2,7 +2,6 @@ import { Camera, Check, CheckCircle2, ImagePlus } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -10,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 
 import { contactIconAssets } from '../../assets/icons';
 import {
@@ -180,9 +180,9 @@ export function Avatar3DCreateScreen({
     const selectedOutfit = outfitOptions(language).find(
       option => option.value === outfit,
     );
-    Alert.alert(
-      textFor(language, '确认生成四视图', 'Confirm Four Views'),
-      textFor(
+    confirm({
+      title: textFor(language, '确认生成四视图', 'Confirm Four Views'),
+      message: textFor(
         language,
         `照片：1 张正面脸照\n身材：${selectedBody?.label}\n服装：${
           selectedOutfit?.label
@@ -195,16 +195,16 @@ export function Avatar3DCreateScreen({
           feature.referenceGenerationEstimatedCostFen,
         )}\n\nThis step only generates four reference views. 3D modeling starts after your review.`,
       ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '确认生成', 'Generate'),
-          onPress: () => {
-            create().catch(() => undefined);
-          },
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '确认生成', 'Generate'),
+        onPress: () => {
+          create().catch(() => undefined);
         },
-      ],
-    );
+      },
+    });
   };
 
   const closeScreen = async () => {
@@ -602,23 +602,23 @@ export function Avatar3DCreateScreen({
           onCreate={() => setShowComposer(true)}
           onView={model => onSelectModel(model.id)}
           onDelete={model => {
-            Alert.alert(
-              textFor(language, '删除3D形象', 'Delete 3D Avatar'),
-              textFor(
+            confirm({
+              title: textFor(language, '删除3D形象', 'Delete 3D Avatar'),
+              message: textFor(
                 language,
                 '模型文件将被永久删除，是否继续？',
                 'The model file will be permanently deleted.',
               ),
-              [
-                { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-                {
-                  text: textFor(language, '删除', 'Delete'),
-                  style: 'destructive',
-                  onPress: () =>
-                    workflow.deleteModel(model.id).catch(() => undefined),
-                },
-              ],
-            );
+              destructive: true,
+              cancel: {
+                text: textFor(language, '取消', 'Cancel'),
+              },
+              accept: {
+                text: textFor(language, '删除', 'Delete'),
+                onPress: () =>
+                  workflow.deleteModel(model.id).catch(() => undefined),
+              },
+            });
           }}
           errorMessage={workflow.errorMessage}
         />

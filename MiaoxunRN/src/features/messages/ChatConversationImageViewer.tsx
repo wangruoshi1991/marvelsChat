@@ -8,13 +8,13 @@ import React, {
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  Alert,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { choose } from '../../shared/dialog';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { buildApiUrl, MiaoxunApiError } from '../../services/api/http';
 import {
@@ -381,18 +381,17 @@ export function ChatConversationImageViewer({
       }}
       onActions={() => {
         if (savingNow.current.has(photo.attachment.id)) return;
-        Alert.alert(
-          t('图片操作', 'Image actions'),
-          undefined,
-          [
+        choose({
+          title: t('图片操作', 'Image actions'),
+          buttons: [
             {
               text: t('保存到相册', 'Save to Photos'),
               onPress: () => save(photo),
             },
             { text: t('取消', 'Cancel'), style: 'cancel' },
           ],
-          { cancelable: true },
-        );
+          options: { cancelable: true },
+        });
       }}
     />
   );

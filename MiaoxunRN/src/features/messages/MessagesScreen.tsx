@@ -40,7 +40,6 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   Animated,
   AppState,
   BackHandler,
@@ -55,6 +54,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -1228,54 +1228,50 @@ export function ChatScreen({
       if (broadcastConfirmation.current === snapshot)
         broadcastConfirmation.current = null;
     };
-    Alert.alert(
-      textFor(language, '@ 全体成员', 'Mention everyone'),
-      textFor(
+    confirm({
+      title: textFor(language, '@ 全体成员', 'Mention everyone'),
+      message: textFor(
         language,
         '发送后会在妙讯内提醒当前所有其他群成员。',
         'This message will alert all other current members in Miaoxun.',
       ),
-      [
-        {
-          text: textFor(language, '取消', 'Cancel'),
-          style: 'cancel',
-          onPress: cancel,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+        onPress: cancel,
+      },
+      accept: {
+        text: textFor(language, '确认发送', 'Send message'),
+        onPress: () => {
+          if (broadcastConfirmation.current !== snapshot) return;
+          cancel();
+          const current = broadcastState.current;
+          if (
+            !chatScopeActive.current ||
+            current.historyScope !== snapshot.historyScope
+          )
+            return;
+          if (
+            !current.available ||
+            current.composerDraft !== snapshot.composerDraft ||
+            current.replyTarget !== snapshot.replyTarget ||
+            current.attachmentReviewScope !== snapshot.attachmentReviewScope ||
+            (snapshot.attachmentReviewScope &&
+              current.previewAttachments !== snapshot.previewAttachments)
+          ) {
+            onActionError(
+              textFor(
+                language,
+                '草稿或群状态已变化，请重新确认发送。',
+                'The draft or group changed. Confirm the message again.',
+              ),
+            );
+            return;
+          }
+          action();
         },
-        {
-          text: textFor(language, '确认发送', 'Send message'),
-          onPress: () => {
-            if (broadcastConfirmation.current !== snapshot) return;
-            cancel();
-            const current = broadcastState.current;
-            if (
-              !chatScopeActive.current ||
-              current.historyScope !== snapshot.historyScope
-            )
-              return;
-            if (
-              !current.available ||
-              current.composerDraft !== snapshot.composerDraft ||
-              current.replyTarget !== snapshot.replyTarget ||
-              current.attachmentReviewScope !==
-                snapshot.attachmentReviewScope ||
-              (snapshot.attachmentReviewScope &&
-                current.previewAttachments !== snapshot.previewAttachments)
-            ) {
-              onActionError(
-                textFor(
-                  language,
-                  '草稿或群状态已变化，请重新确认发送。',
-                  'The draft or group changed. Confirm the message again.',
-                ),
-              );
-              return;
-            }
-            action();
-          },
-        },
-      ],
-      { cancelable: true, onDismiss: cancel },
-    );
+      },
+      options: { cancelable: true, onDismiss: cancel },
+    });
   };
 
   const initialReplyId = initialReplyTarget?.id ?? initialReplyToMessageId;
@@ -1376,32 +1372,33 @@ export function ChatScreen({
       return;
     }
     const target = chatVoice.recordingId;
-    Alert.alert(
-      textFor(language, '丢弃未发语音？', 'Discard unsent voice message?'),
-      textFor(
+    confirm({
+      title: textFor(
+        language,
+        '丢弃未发语音？',
+        'Discard unsent voice message?',
+      ),
+      message: textFor(
         language,
         '返回会话列表会丢弃这段录音。',
         'Leaving this chat will discard the recording.',
       ),
-      [
-        {
-          text: textFor(language, '继续编辑', 'Keep editing'),
-          style: 'cancel',
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续编辑', 'Keep editing'),
+      },
+      accept: {
+        text: textFor(language, '丢弃并返回', 'Discard and leave'),
+        onPress: () => {
+          if (
+            chatScopeActive.current &&
+            chatScopeRef.current === chatScope &&
+            voiceRecordingId.current === target
+          )
+            closeChat();
         },
-        {
-          text: textFor(language, '丢弃并返回', 'Discard and leave'),
-          style: 'destructive',
-          onPress: () => {
-            if (
-              chatScopeActive.current &&
-              chatScopeRef.current === chatScope &&
-              voiceRecordingId.current === target
-            )
-              closeChat();
-          },
-        },
-      ],
-    );
+      },
+    });
   };
   const openAgentAccess = onOpenAgentAccess
     ? () => {

@@ -10,7 +10,6 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo,
-  Alert,
   GestureResponderEvent,
   Image,
   Platform,
@@ -20,6 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { choose } from '../../shared/dialog';
 import { FileText, MapPin, RotateCcw } from 'lucide-react-native';
 
 import { ChatVideoMessage } from './ChatVideoMessage';
@@ -363,10 +363,9 @@ export const ChatMessageAttachments = forwardRef<
     const image = images[index];
     if (!image || savesInFlight.current.has(`${previewScope}:${image.id}`))
       return;
-    Alert.alert(
-      t('图片操作', 'Image actions'),
-      undefined,
-      [
+    choose({
+      title: t('图片操作', 'Image actions'),
+      buttons: [
         ...(inViewer
           ? []
           : [
@@ -381,8 +380,8 @@ export const ChatMessageAttachments = forwardRef<
         },
         { text: t('取消', 'Cancel'), style: 'cancel' },
       ],
-      { cancelable: true },
-    );
+      options: { cancelable: true },
+    });
   };
   const sourceFor = useCallback(
     (attachment: ChatAttachmentDTO) => ({
