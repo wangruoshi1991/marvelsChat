@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 聊天记录发送者筛选
+
+- `ChatHistorySenderFilter` 接入 FlashList v2。保留输入 220ms 消抖、同游标重试、按发送者 ID 去重、选中态及键盘点按。分页、加载和空态作为独立列表末项，发送者行复用时取消旧按压。选择或清除发送者后返回搜索页，下一次手动搜索才应用筛选。
+- 新增 3 项 Jest，覆盖消抖及旧响应失效、分页重试保留选中项和顺序，以及选择和清除对下次搜索的影响。定向 3 套、16 项通过，整仓检查全绿，RN Jest 165 套、2,192 项，比 `dce8ca7` 多 3 项。两次整仓检查都包含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-sender-filter-check.sERLRuxm/focused-final.log) · [整仓检查](/private/tmp/miaoxun-p7-sender-filter-check.sERLRuxm/check-repository.log)
+- iOS 26.5 和 27.2 各通过 3 项，覆盖三页共 86 位发送者、503 后同游标重试、键盘开启时点选、选中后返回或清除。下一次搜索请求带上正确的发送者 ID。26 对截图中 23 对逐像素一致，另有一对滚动停止位置差 2 个物理像素，对齐后内容一致，另两对差异来自键盘和光标。独立测试宿主的软键盘会覆盖列表底部，长列表分页在收起键盘后验证。 [iOS 验收](/private/tmp/miaoxun-p7-chat-sender-ios.ilrOn2U9/evidence-summary.txt)
+- Android Pixel 7 API 36 通过 9 项，另通过原生输入消抖和分页首次点击专项验证。110ms 内四次输入只发一次最终词请求，键盘开启时点一次得到正确发送者。列表行最大相差 1 个物理像素。 [Android 验收](/private/tmp/miaoxun-p7-sender-filter-android.bF1FznN9/evidence-summary.txt)
+- 聊天记录搜索列表已按用户确认本地提交 `dce8ca7`。本组用回环夹具验证，真机读屏、正式设置页的键盘开启时分页、实际账号历史搜索留到统一 TestFlight 验收。本组按用户确认完成本地提交。下一组为聊天转发选择列表 `ChatForwardSheet`。 [提交前整仓检查](/private/tmp/miaoxun-p7-sender-filter-commit.VCZjUKQX/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 聊天记录搜索列表
 
 - `ChatHistorySearch` 的搜索结果接入 FlashList v2，保留关键词、日期、成员和附件筛选、附件快捷入口以及键盘提交。加载、重试和空态在列表末项渲染，保留原有底部留白。结果按消息 ID 复用，旧按压不会跳转到复用该行的新消息。

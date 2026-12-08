@@ -1,14 +1,19 @@
 import React from 'react';
 import { TextInput } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import Renderer, { act } from 'react-test-renderer';
 import { ChatHistorySearch } from '../src/features/messages/ChatHistorySearch';
+import { ChatHistorySenderFilter } from '../src/features/messages/ChatHistorySenderFilter';
 import {
   historyDateBounds,
   historyDateLabel,
 } from '../src/features/messages/ChatHistoryDateFilter';
 import type { MessageDTO } from '../src/models/api';
 import { MiaoxunApiError } from '../src/services/api/http';
-import { messageApi } from '../src/services/api/messageApi';
+import {
+  messageApi,
+  type ChatHistorySearchSender,
+} from '../src/services/api/messageApi';
 import { palettes } from '../src/shared/theme';
 
 jest.mock('../src/services/api/messageApi', () => ({
@@ -16,6 +21,7 @@ jest.mock('../src/services/api/messageApi', () => ({
 }));
 
 const search = jest.mocked(messageApi.searchHistory);
+const searchSenders = jest.mocked(messageApi.searchHistorySenders);
 const threadId = '3a2a2520-f623-4d3f-a3c5-0718afd31be5';
 const item: MessageDTO = {
   id: '86ba1bf6-7db8-47b8-b702-73e6c43b7560',
@@ -34,6 +40,7 @@ const screen = (deletedMessageIds?: ReadonlySet<string>) => (
     language="zh"
     palette={palettes.light}
     searchFiltersEnabled
+    enableSenderFilter
     deletedMessageIds={deletedMessageIds}
     onClose={jest.fn()}
     onOpenMessage={onOpenMessage}
@@ -48,17 +55,44 @@ const enterKeyword = (keyword: string) =>
   act(async () =>
     renderer.root.findByType(TextInput).props.onChangeText(keyword),
   );
+const advanceSenderSearch = (ms: number) =>
+  act(async () => jest.advanceTimersByTime(ms));
+const firstSender = {
+  userId: '86ba1bf6-7db8-47b8-b702-73e6c43b7561',
+  displayName: '旧发送者',
+};
+const nextSender = {
+  userId: '86ba1bf6-7db8-47b8-b702-73e6c43b7562',
+  displayName: '新发送者',
+};
+const senderRowId = (sender: ChatHistorySearchSender) =>
+  `chat-search-sender-${sender.userId}`;
+const senderFilter = (
+  onChoose: (sender?: ChatHistorySearchSender) => void,
+  selected?: ChatHistorySearchSender,
+) => (
+  <ChatHistorySenderFilter
+    threadId={threadId}
+    token="test"
+    language="zh"
+    palette={palettes.light}
+    selected={selected}
+    onClose={jest.fn()}
+    onChoose={onChoose}
+  />
+);
 
 beforeEach(async () => {
   jest.clearAllMocks();
   search.mockReset();
-  jest.mocked(messageApi.searchHistorySenders).mockReset();
+  searchSenders.mockReset();
   await act(async () => {
     renderer = Renderer.create(screen());
   });
 });
 afterEach(async () => {
   await act(async () => renderer.unmount());
+  jest.useRealTimers();
 });
 
 test('changing criteria discards a delayed response and does not submit automatically', async () => {
@@ -218,5 +252,104 @@ test('converts inclusive local calendar days to a half-open UTC range', () => {
   });
   expect(historyDateLabel({ first, last }, 'zh')).toBe(
     '2026年3月7日 – 2026年3月8日',
+  );
+});
+
+test('sender filtering debounces changes and discards an obsolete response', async () => {
+  jest.useFakeTimers();
+  let finish!: (
+    page: Awaited<ReturnType<typeof messageApi.searchHistorySenders>>,
+  ) => void;
+  searchSenders
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({ items: [nextSender], nextCursor: null });
+  const onChoose = jest.fn();
+  await act(async () => renderer.update(senderFilter(onChoose)));
+  await advanceSenderSearch(0);
+  await enterKeyword('ignored');
+  await advanceSenderSearch(100);
+  await enterKeyword('  current  ');
+  await advanceSenderSearch(219);
+  expect(searchSenders).toHaveBeenCalledTimes(1);
+  await advanceSenderSearch(1);
+  expect(searchSenders).toHaveBeenLastCalledWith(threadId, 'test', {
+    q: 'current',
+    cursor: undefined,
+  });
+  await act(async () =>
+    finish({ items: [firstSender], nextCursor: 'old-page' }),
+  );
+  expect(find(senderRowId(firstSender))).toBeUndefined();
+  await press(senderRowId(nextSender));
+  expect(onChoose).toHaveBeenCalledTimes(1);
+  expect(onChoose).toHaveBeenCalledWith(nextSender);
+});
+
+test('sender pagination retries the current cursor and keeps the earlier selection and order', async () => {
+  jest.useFakeTimers();
+  const renamed = { ...firstSender, displayName: '更新名称' };
+  searchSenders
+    .mockResolvedValueOnce({ items: [firstSender], nextCursor: 'next-senders' })
+    .mockRejectedValueOnce(new MiaoxunApiError('timed out', { status: 503 }))
+    .mockResolvedValueOnce({ items: [renamed, nextSender], nextCursor: null });
+  const onChoose = jest.fn();
+  await act(async () => renderer.update(senderFilter(onChoose, firstSender)));
+  await advanceSenderSearch(0);
+  expect(
+    find(senderRowId(firstSender))?.props.accessibilityState.selected,
+  ).toBe(true);
+  await press('chat-search-sender-more');
+  expect(
+    find(senderRowId(firstSender))?.props.accessibilityState.selected,
+  ).toBe(true);
+  await press('chat-search-sender-retry');
+  for (const call of [2, 3]) {
+    expect(searchSenders).toHaveBeenNthCalledWith(call, threadId, 'test', {
+      q: undefined,
+      cursor: 'next-senders',
+    });
+  }
+  expect(renderer.root.findByType(FlashList).props.data).toEqual([
+    renamed,
+    nextSender,
+  ]);
+  await press(senderRowId(firstSender));
+  expect(onChoose).toHaveBeenCalledWith(renamed);
+});
+
+test('choosing and clearing a sender only changes the next explicit history search', async () => {
+  jest.useFakeTimers();
+  searchSenders.mockResolvedValue({ items: [firstSender], nextCursor: null });
+  search.mockResolvedValue({ items: [], nextCursor: null });
+  await enterKeyword('older');
+  await press('chat-search-filter-sender');
+  await advanceSenderSearch(0);
+  await press(senderRowId(firstSender));
+  expect(search).not.toHaveBeenCalled();
+  await press('chat-search-submit');
+  expect(search).toHaveBeenLastCalledWith(
+    threadId,
+    'test',
+    expect.objectContaining({ q: 'older', senderUserId: firstSender.userId }),
+    undefined,
+  );
+  await press('chat-search-filter-sender');
+  await advanceSenderSearch(0);
+  expect(
+    find(senderRowId(firstSender))?.props.accessibilityState.selected,
+  ).toBe(true);
+  await press('chat-search-sender-clear');
+  expect(search).toHaveBeenCalledTimes(1);
+  await press('chat-search-submit');
+  expect(search).toHaveBeenLastCalledWith(
+    threadId,
+    'test',
+    expect.objectContaining({ q: 'older', senderUserId: undefined }),
+    undefined,
   );
 });
