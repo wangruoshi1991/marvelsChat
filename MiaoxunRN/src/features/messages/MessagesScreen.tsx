@@ -1493,6 +1493,8 @@ export function ChatScreen({
   interactionBlockedRef.current = isChatInteractionBlocked;
   const listRef = useRef<FlatList<ChatTimelineItem>>(null);
   const listScope = `${historyScope}:${searchWindow?.revision ?? 'live'}`;
+  const menuScope = routeFocused ? listScope : undefined;
+  const isCurrentMenuScope = useCurrentScope(menuScope);
   const historyAnchor = useChatHistoryAnchor(listScope, listRef);
   const [mentionViewport, setMentionViewport] = useState<{
     scope: string;
@@ -2009,7 +2011,7 @@ export function ChatScreen({
     setSelectedMessage(null);
     setMessageMenuPosition(null);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     closeMessageMenu();
     return () => {
       menuAnchor.current = null;
@@ -2018,7 +2020,7 @@ export function ChatScreen({
         cancelAnimationFrame(menuFrameTask.current);
       menuFrameTask.current = null;
     };
-  }, [closeMessageMenu, listScope]);
+  }, [closeMessageMenu, menuScope]);
   useEffect(() => {
     if (
       selectedMessage &&
@@ -2176,12 +2178,13 @@ export function ChatScreen({
   const positionMessageMenu = () => {
     const anchor = menuAnchor.current;
     const area = messageAreaRef.current;
-    if (!anchor || !area || anchor.scope !== listScope) return;
+    if (!anchor || !area || anchor.scope !== menuScope) return;
     const revision = ++menuMeasurement.current;
     const current = () =>
       menuAnchor.current === anchor &&
       menuMeasurement.current === revision &&
       messageAreaRef.current === area &&
+      isCurrentMenuScope() &&
       chatScopeActive.current &&
       chatScopeRef.current === chatScope;
     const position = (message: MessageMenuFrame | null) => {
@@ -2237,10 +2240,16 @@ export function ChatScreen({
     attachmentId?: string,
     measureSource?: MeasureMessageMenuSource,
   ) => {
-    if (messageFrame.width <= 0 || messageFrame.height <= 0) return;
+    if (
+      !menuScope ||
+      !isCurrentMenuScope() ||
+      messageFrame.width <= 0 ||
+      messageFrame.height <= 0
+    )
+      return;
     const fraction = (value: number) => Math.max(0, Math.min(1, value));
     menuAnchor.current = {
-      scope: listScope,
+      scope: menuScope,
       point: {
         x: fraction((point.x - messageFrame.x) / messageFrame.width),
         y: fraction((point.y - messageFrame.y) / messageFrame.height),
@@ -2288,6 +2297,13 @@ export function ChatScreen({
     const createdAt = Date.parse(selectedMessage.createdAt);
     return !Number.isNaN(createdAt) && Date.now() - createdAt <= recallWindowMs;
   })();
+  const visibleMessageMenu =
+    menuScope &&
+    selectedMessage &&
+    !isReplyDeleted(selectedMessage.id, selectedMessage.historyRevision) &&
+    !recalledHistoryMessageIds.has(selectedMessage.id)
+      ? messageMenuPosition
+      : null;
   const moderatedRecall = useGroupModeratedRecall({
     scope: historyScope,
     groupId:
@@ -4112,6 +4128,10 @@ export function ChatScreen({
                     }
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="interactive"
+                    accessibilityElementsHidden={Boolean(visibleMessageMenu)}
+                    importantForAccessibility={
+                      visibleMessageMenu ? 'no-hide-descendants' : 'auto'
+                    }
                     scrollEnabled={!assist.isActive && !selectedMessage}
                     onScroll={event => {
                       onChatScroll(event);
@@ -4339,18 +4359,13 @@ export function ChatScreen({
                     onPress={openLatest}
                   />
                 ) : null}
-                {selectedMessage &&
-                !isReplyDeleted(
-                  selectedMessage.id,
-                  selectedMessage.historyRevision,
-                ) &&
-                messageMenuPosition ? (
+                {visibleMessageMenu && selectedMessage ? (
                   <ChatMessageMenu
                     palette={messagePalette}
                     language={language}
                     selectedMessage={selectedMessage}
-                    position={messageMenuPosition}
-                    arrowLeft={messageMenuPosition.arrowLeft}
+                    position={visibleMessageMenu}
+                    arrowLeft={visibleMessageMenu.arrowLeft}
                     canRecall={canRecallSelectedMessage}
                     pinAction={selectedPinAction}
                     onGroupPin={message => {

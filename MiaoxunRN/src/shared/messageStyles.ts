@@ -45,21 +45,6 @@ export const messageStyles = {
     paddingVertical: 11,
   },
   bubbleFailed: { borderColor: '#dc2626', borderWidth: 1 },
-  messageInlineMenuLayer: {
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-    zIndex: 40,
-  },
-  messageInlineMenuBackdrop: {
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: 0,
-  },
   messageInlineMenu: {
     borderRadius: 12,
     borderWidth: 1,

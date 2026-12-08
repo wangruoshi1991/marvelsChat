@@ -5,6 +5,7 @@ import {
   AppState,
   BackHandler,
   DeviceEventEmitter,
+  FlatList,
   Modal,
   NativeModules,
   Platform,
@@ -1877,7 +1878,7 @@ test('an automatic camera upload failure opens its retry page under an active ca
   expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
   expect(input().props.value).toBe('保留聊天里的文字草稿');
 });
-async function openSingleForward() {
+async function openBubbleToolbar() {
   jest
     .spyOn(View.prototype, 'measureInWindow')
     .mockImplementation(callback => callback(0, 80, 390, 600));
@@ -1891,12 +1892,61 @@ async function openSingleForward() {
         { x: 50, y: 50, width: 200, height: 120 },
       );
   });
+}
+
+async function openSingleForward() {
+  await openBubbleToolbar();
   const action = renderer.root
     .findAllByType(MessageInlineAction)
     .find(node => node.props.title === '转发');
   expect(action).toBeDefined();
   await act(async () => action?.props.onPress());
 }
+
+test('the chat bubble popover yields its controls to a call and closes before the chat on Escape', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  mockSession.threads = [forwardThread, second];
+  await renderApp();
+  await open(forwardThread);
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  await act(async () => input().props.onChangeText('气泡工具栏草稿'));
+  await openBubbleToolbar();
+  const popover = () =>
+    chat()
+      .findAllByProps({ testID: 'chat-message-popover' })
+      .find(node => typeof node.props.accessibilityViewIsModal === 'boolean')!;
+  expect(popover().props).toMatchObject({
+    pointerEvents: 'box-none',
+    accessibilityViewIsModal: true,
+  });
+  expect(chat().findByType(FlatList).props.accessibilityElementsHidden).toBe(
+    true,
+  );
+  await publish(connected);
+  expectOwnedSheet();
+  expect(popover().props).toMatchObject({
+    pointerEvents: 'none',
+    accessibilityElementsHidden: true,
+  });
+  await press('voice-call-minimize');
+  await act(async () => jest.advanceTimersByTime(450));
+  expect(popover().props.pointerEvents).toBe('box-none');
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  const owner = jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner)
+    .mock.lastCall?.[0];
+  expect(owner).toEqual(expect.any(String));
+  await act(async () => DeviceEventEmitter.emit('miaoxunOverlayEscape', owner));
+  expect(popover()).toBeUndefined();
+  expect(chat().findByType(FlatList).props.accessibilityElementsHidden).toBe(
+    false,
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(input().props.value).toBe('气泡工具栏草稿');
+});
 
 test('a pending Android forward blocks Back and Escape, and success returns under the expanded call', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

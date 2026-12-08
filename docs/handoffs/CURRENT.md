@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 聊天气泡工具栏
+
+- 「妙讯工具 → 更多」接入共享 `Popover`。根宿主管理层级、Android Back、Escape 和通话覆盖，工具栏和遮罩仍画在消息区，沿用气泡测量、箭头、边缘范围、字级适配和键盘时序。输入框、页头和缩小后的通话浮条仍可操作。
+- 工具栏打开时消息列表退出无障碍树。当前聊天失焦、消息失效或移出可视区时关闭，延迟测量只对原会话及历史视图生效。来电覆盖工具栏，收起后仍显示同一消息的操作。保留方向菜单关闭后通过「更多」继续打开工具栏的异步链路。
+- iOS 26.5 和 27.2 各通过 6 项 XCUITest，覆盖发送方和接收方气泡、展开更多、背景关闭、键盘与回复草稿、撤回或来源移除、通话和减弱动态效果。30 对应用区截图差异仅限于样例时间戳和系统键盘光标。16 次工具栏进出录屏均未采到过渡帧。两版均验证工具栏可用时原消息气泡从无障碍树隐藏。 [iOS 验收](/private/tmp/miaoxun-p6-bubble-ios.fu0gDt4T/evidence-summary.txt)
+- Android Pixel 7 API 36 通过 6 项场景，含位置和过滤后的无障碍树、系统键盘与输入草稿、Back 和 Escape、复制与转发返回、消息撤回、通话覆盖后恢复及历史列表滚动。关闭工具栏后保留原滚动位置。新旧两处气泡的工具栏边界一致，稳态截图差异仅在样例聊天时间。 [Android 验收](/private/tmp/miaoxun-p6-bubble-android.JvvRE7xa/evidence-summary.txt)
+- 整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,173 项，比上一组多 1 项。App 用例核对通话覆盖时无法操作工具栏，恢复后 Escape 只关工具栏。聊天回归核对滚动重测及气泡移出可视区后关闭。 [整仓检查](/private/tmp/miaoxun-p6-bubble-check.OS87OoE7/check-repository-final.log) · [定位回归](/private/tmp/miaoxun-p6-bubble-check.OS87OoE7/anchor-final.log)
+- 模拟器使用真实聊天和原生键盘、本地消息样例和通话夹具。真机读屏、交互键盘手感、真实账号消息和通话留到统一 TestFlight 验收。用户确认本组本地提交。下一组统一 P6 的原生提示和确认接口。 [提交前整仓检查](/private/tmp/miaoxun-p6-bubble-commit.4Mof2Dye/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 讯页新建菜单
 
 - 讯页「＋」改用根部共享 `Sheet`，保留测量坐标、23 pt 提示补偿、菜单样式和通话浮条。发起聊天、创建群聊、入群申请从讯页打开，返回仍到原讯页。关闭菜单后请求恢复「＋」焦点。

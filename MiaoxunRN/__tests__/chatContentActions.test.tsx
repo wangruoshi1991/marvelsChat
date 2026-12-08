@@ -4430,6 +4430,22 @@ describe('Chat content actions', () => {
       );
     });
     expect(position().y).toBe(initialY + 35);
+
+    frame.y = 900;
+    await ReactTestRenderer.act(async () => {
+      list.props.onScroll({
+        nativeEvent: {
+          contentOffset: { x: 0, y: 600 },
+          contentSize: { width: 390, height: 1250 },
+          layoutMeasurement: { width: 390, height: 600 },
+        },
+      });
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(renderer.root.findAllByType(ChatMessageMenu)).toHaveLength(0);
+    expect(list.props.scrollEnabled).toBe(true);
   });
 
   it('keeps a small footer because the composer participates in normal layout', async () => {

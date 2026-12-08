@@ -12,6 +12,7 @@ import {
   type AppStateStatus,
   BackHandler,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   View,
@@ -54,11 +55,22 @@ type SheetProps = {
   onDismiss?: () => void;
 };
 
-type SheetEntry = SheetProps & {
+type PopoverProps = {
+  children: React.ReactNode;
+  onRequestClose: () => void;
+  testID?: string;
+};
+
+type OverlayRegistration =
+  | (SheetProps & { kind: 'sheet' })
+  | (Pick<PopoverProps, 'onRequestClose'> & { kind: 'popover' });
+
+type OverlayEntry = OverlayRegistration & {
   id: string;
   owner: object;
   exiting: boolean;
 };
+type SheetEntry = Extract<OverlayEntry, { kind: 'sheet' }>;
 
 /** Fits the measured 500ms UIKit modal transitions. */
 export function iosModalEasing(progress: number) {
@@ -67,8 +79,15 @@ export function iosModalEasing(progress: number) {
   return (1 - (1 + time) * Math.exp(-time)) / (1 - 10 * Math.exp(-9));
 }
 
+function topOverlay(entries: readonly OverlayEntry[]) {
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    if (entries[index].kind === 'sheet') return entries[index];
+  }
+  return entries.at(-1);
+}
+
 function createOverlayStore() {
-  let entries: readonly SheetEntry[] = [];
+  let entries: readonly OverlayEntry[] = [];
   let suspended = false;
   let active = true;
   let focusFrame: number | null = null;
@@ -89,12 +108,12 @@ function createOverlayStore() {
       };
     },
     snapshot: () => entries,
-    isBlocking: () => !suspended && entries.length > 0,
+    hidesContent: () => !suspended && topOverlay(entries)?.kind === 'sheet',
     setActive(value: boolean) {
       active = value;
       if (!value) cancelFocus();
     },
-    upsert(entry: SheetEntry, register = false) {
+    upsert(entry: OverlayEntry, register = false) {
       const current = entries.find(item => item.id === entry.id);
       if (!register && (!current || current.owner !== entry.owner)) return;
       cancelFocus();
@@ -124,7 +143,7 @@ function createOverlayStore() {
       notify();
     },
     requestClose() {
-      const current = active && !suspended ? entries.at(-1) : undefined;
+      const current = active && !suspended ? topOverlay(entries) : undefined;
       if (!current) return false;
       if (!current.exiting) current.onRequestClose();
       // A busy sheet can reject its close action and still owns this Back.
@@ -132,14 +151,18 @@ function createOverlayStore() {
     },
     didShow(id: string, owner: object) {
       const current = belongsTo(id, owner);
-      if (current && !current.exiting && entries.at(-1) === current)
+      if (
+        current?.kind === 'sheet' &&
+        !current.exiting &&
+        topOverlay(entries) === current
+      )
         current.onShow?.();
     },
     finishExit(id: string, owner: object, restoreFocus = true) {
       const current = belongsTo(id, owner);
-      if (!current?.exiting) return;
+      if (current?.kind !== 'sheet' || !current.exiting) return;
       const shouldRestoreFocus =
-        restoreFocus && !suspended && entries.at(-1) === current;
+        restoreFocus && !suspended && topOverlay(entries) === current;
       entries = entries.filter(item => item !== current);
       notify();
       if (shouldRestoreFocus && current.onDismiss) {
@@ -204,7 +227,7 @@ export function OverlayContent({
   accessibilityHidden?: boolean;
 }) {
   const { store, suspendSheets } = useOverlayContext();
-  const hasSheet = useSyncExternalStore(store.subscribe, store.isBlocking);
+  const hasSheet = useSyncExternalStore(store.subscribe, store.hidesContent);
   const blocking = accessibilityHidden || (hasSheet && !suspendSheets);
   return (
     <View
@@ -220,6 +243,15 @@ export function OverlayContent({
 /** Registers content with its owning scope without adding a native window. */
 export function Sheet({ id, ...props }: SheetProps) {
   const { store } = useOverlayContext();
+  useOverlayRegistration(store, { ...props, kind: 'sheet' }, id);
+  return null;
+}
+
+function useOverlayRegistration(
+  store: OverlayStore | undefined,
+  props: OverlayRegistration,
+  id?: string,
+) {
   const generatedId = useId();
   const key = id ?? generatedId;
   const origin = useRef(store);
@@ -227,16 +259,63 @@ export function Sheet({ id, ...props }: SheetProps) {
   const latest = useRef(props);
   latest.current = props;
   useLayoutEffect(() => {
-    if (origin.current !== store) return;
+    if (!store || origin.current !== store) return;
     store.upsert({ ...latest.current, id: key, owner, exiting: false }, true);
-    return () =>
-      store.remove(key, owner, latest.current.animateExit?.() ?? true);
+    return () => {
+      const entry = latest.current;
+      store.remove(
+        key,
+        owner,
+        entry.kind === 'sheet' && (entry.animateExit?.() ?? true),
+      );
+    };
   }, [store, key, owner]);
   useLayoutEffect(() => {
-    if (origin.current === store)
+    if (store && origin.current === store)
       store.upsert({ ...props, id: key, owner, exiting: false });
   });
-  return null;
+  return owner;
+}
+
+const subscribeToNothing = () => () => undefined;
+
+/** Shares overlay ordering while drawing and hit-testing in its anchor viewport. */
+export function Popover({ children, onRequestClose, testID }: PopoverProps) {
+  const context = useContext(Context);
+  const store = context?.store;
+  const owner = useOverlayRegistration(store, {
+    kind: 'popover',
+    onRequestClose,
+  });
+  const isTop = useSyncExternalStore(
+    store?.subscribe ?? subscribeToNothing,
+    () => !store || topOverlay(store.snapshot())?.owner === owner,
+  );
+  const visible = isTop && !context?.suspendSheets;
+  return (
+    <View
+      testID={testID}
+      accessibilityViewIsModal={visible}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+      onAccessibilityEscape={visible ? onRequestClose : undefined}
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={[
+        StyleSheet.absoluteFill,
+        overlayStyles.popover,
+        !visible && overlayStyles.hidden,
+      ]}
+    >
+      <Pressable
+        testID="popover-backdrop"
+        accessible={false}
+        importantForAccessibility="no"
+        style={StyleSheet.absoluteFill}
+        onPress={onRequestClose}
+      />
+      {children}
+    </View>
+  );
 }
 
 function SheetLayer({
@@ -414,15 +493,16 @@ export function OverlayHost({
     );
     return () => subscription.remove();
   }, [ownsAndroidKeys, store]);
-  if (!entries.length && !children) return null;
+  const sheets = entries.filter(entry => entry.kind === 'sheet');
+  if (!sheets.length && !children) return null;
   const useWindowOverlay = Platform.OS === 'ios' && !withinScreen;
-  const top = entries.at(-1);
+  const top = topOverlay(entries);
   const controllerEntries = useWindowOverlay
-    ? entries.filter(entry => entry.needsViewController)
+    ? sheets.filter(entry => entry.needsViewController)
     : [];
   const windowEntries = useWindowOverlay
-    ? entries.filter(entry => !entry.needsViewController)
-    : entries;
+    ? sheets.filter(entry => !entry.needsViewController)
+    : sheets;
   const lastController = controllerEntries.at(-1);
   const controllerIndex = lastController ? entries.indexOf(lastController) : -1;
   const renderSheets = (
@@ -459,7 +539,8 @@ export function OverlayHost({
       </View>
     );
   };
-  const topInController = useWindowOverlay && top?.needsViewController;
+  const topInController =
+    useWindowOverlay && top?.kind === 'sheet' && top.needsViewController;
   const windowLayer = (
     <View
       testID={topInController ? undefined : testID}
@@ -486,7 +567,7 @@ export function OverlayHost({
       {windowEntries.length || children ? (
         <FullWindowOverlay
           unstable_accessibilityContainerViewIsModal={
-            blocking && !topInController
+            blocking && top?.kind === 'sheet' && !topInController
           }
         >
           {windowLayer}
@@ -515,6 +596,7 @@ export function Toast({
 }
 
 const overlayStyles = StyleSheet.create({
+  popover: { zIndex: 40 },
   content: { flex: 1, minHeight: 0 },
   hidden: { display: 'none' },
 });
