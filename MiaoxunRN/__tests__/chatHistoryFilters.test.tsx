@@ -7,6 +7,7 @@ import {
   historyDateLabel,
 } from '../src/features/messages/ChatHistoryDateFilter';
 import type { MessageDTO } from '../src/models/api';
+import { MiaoxunApiError } from '../src/services/api/http';
 import { messageApi } from '../src/services/api/messageApi';
 import { palettes } from '../src/shared/theme';
 
@@ -43,9 +44,15 @@ const find = (id: string) =>
     .findAllByProps({ testID: id })
     .find(node => typeof node.props.onPress === 'function');
 const press = (id: string) => act(async () => find(id)!.props.onPress());
+const enterKeyword = (keyword: string) =>
+  act(async () =>
+    renderer.root.findByType(TextInput).props.onChangeText(keyword),
+  );
 
 beforeEach(async () => {
-  jest.resetAllMocks();
+  jest.clearAllMocks();
+  search.mockReset();
+  jest.mocked(messageApi.searchHistorySenders).mockReset();
   await act(async () => {
     renderer = Renderer.create(screen());
   });
@@ -105,6 +112,101 @@ test('a same-account deletion removes its search result without refreshing the q
   await act(async () => stalePress());
   expect(onOpenMessage).not.toHaveBeenCalled();
   expect(search).toHaveBeenCalledTimes(1);
+});
+
+test('a filtered-out page keeps its next cursor and retries that page without starting over', async () => {
+  const visible = { ...item, id: '9d3aa407-9c18-4e7b-aab9-7d3b34f2ed87' };
+  search
+    .mockResolvedValueOnce({ items: [item], nextCursor: 'next-page' })
+    .mockRejectedValueOnce(new MiaoxunApiError('timed out', { status: 503 }))
+    .mockResolvedValueOnce({ items: [visible], nextCursor: null });
+  await act(async () => renderer.update(screen(new Set([item.id]))));
+  await enterKeyword('older');
+  await press('chat-search-submit');
+  expect(find(`chat-history-result-${item.id}`)).toBeUndefined();
+  await press('chat-search-more');
+  await press('chat-search-retry');
+  for (const call of [2, 3]) {
+    expect(search).toHaveBeenNthCalledWith(
+      call,
+      threadId,
+      'test',
+      expect.objectContaining({ q: 'older' }),
+      'next-page',
+    );
+  }
+  await press(`chat-history-result-${visible.id}`);
+  expect(onOpenMessage).toHaveBeenCalledWith(visible);
+});
+
+test('a history revision change clears old results and retries from the first page', async () => {
+  search
+    .mockResolvedValueOnce({ items: [item], nextCursor: 'old-history' })
+    .mockRejectedValueOnce(
+      new MiaoxunApiError('history changed', {
+        status: 409,
+        code: 'CHAT_HISTORY_CHANGED',
+      }),
+    )
+    .mockResolvedValueOnce({ items: [], nextCursor: null });
+  await enterKeyword('older');
+  await press('chat-search-submit');
+  await press('chat-search-more');
+  expect(find(`chat-history-result-${item.id}`)).toBeUndefined();
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-search-error' })[0].props
+      .children,
+  ).toBe('聊天记录已更新，请重新搜索。');
+  await press('chat-search-retry');
+  expect(search).toHaveBeenLastCalledWith(
+    threadId,
+    'test',
+    expect.objectContaining({ q: 'older' }),
+    undefined,
+  );
+  expect(
+    renderer.root.findAllByProps({ testID: 'chat-search-empty' }),
+  ).not.toHaveLength(0);
+});
+
+test('a recycled result cancels a press held on the original message while the next page arrives', async () => {
+  const replacement = { ...item, id: '2c6600b9-2525-410b-b8bd-f68b162d39fb' };
+  let finish!: (
+    page: Awaited<ReturnType<typeof messageApi.searchHistory>>,
+  ) => void;
+  search
+    .mockResolvedValueOnce({ items: [item], nextCursor: 'next-page' })
+    .mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    );
+  await enterKeyword('older');
+  await press('chat-search-submit');
+  await press('chat-search-more');
+  const oldId = `chat-history-result-${item.id}`;
+  const cell = find(oldId)?.parent;
+  expect(cell).toBeDefined();
+  const responder = renderer.root
+    .findAllByProps({ testID: oldId })
+    .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  await act(async () => responder.onResponderGrant(touch));
+  await act(async () => {
+    renderer.update(screen(new Set([item.id])));
+    finish({ items: [replacement], nextCursor: null });
+  });
+  const newId = `chat-history-result-${replacement.id}`;
+  expect(find(newId)?.parent).toBe(cell);
+  await act(async () => responder.onResponderRelease(touch));
+  expect(onOpenMessage).not.toHaveBeenCalled();
+  await press(newId);
+  expect(onOpenMessage).toHaveBeenCalledWith(replacement);
 });
 
 test('converts inclusive local calendar days to a half-open UTC range', () => {

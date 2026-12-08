@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 聊天记录搜索列表
+
+- `ChatHistorySearch` 的搜索结果接入 FlashList v2，保留关键词、日期、成员和附件筛选、附件快捷入口以及键盘提交。加载、重试和空态在列表末项渲染，保留原有底部留白。结果按消息 ID 复用，旧按压不会跳转到复用该行的新消息。
+- 新增 3 项 Jest，覆盖筛掉整页后仍可翻页、分页失败保留原游标、历史版本改变后从首页重试，以及回收行后取消旧按压。定向 3 套、13 项通过，整仓检查全绿，RN Jest 165 套、2,189 项，比 `42ba7e6` 多 3 项。两次整仓检查均包含原有 P5 小站列表草稿测试。 [定向检查](/private/tmp/miaoxun-p7-history-search-check.bhG3yQrC/focused.log) · [整仓检查](/private/tmp/miaoxun-p7-history-search-check.bhG3yQrC/check-repository.log)
+- iOS 26.5 和 27.2 各通过 3 项，覆盖系统键盘提交、三页 79 条混合结果及同游标重试、空态重置、发送者和文件筛选。28 对应用区截图中 26 对逐像素一致，其余差异在键盘边缘和光标。相同结果的可见边界一致。 [iOS 验收](/private/tmp/miaoxun-p7-chat-search-ios.yUjynXeK/evidence-summary.txt)
+- Android Pixel 7 API 36 通过 9 项及键盘开启时点选结果的专项验证，覆盖三页游标、分页失败原游标重试、历史版本变化、关键词和附件快捷入口、筛选及返回。分页重试额外按相同位置和时序复验，首次点击即发出请求。空闲、空结果和单条文件结果的截图逐像素一致，首屏第 9 行边界相差 1–2 个物理像素。 [Android 结果](/private/tmp/miaoxun-p7-history-search-android.fEcBziQP/candidate-status.log) · [键盘点选](/private/tmp/miaoxun-p7-history-search-android.fEcBziQP/candidate-keyboard-keyboard-hit.log) · [分页复验](/private/tmp/miaoxun-p7-history-search-android.fEcBziQP/candidate-strict-page-retry.log)
+- 群聊邀请成员列表已按用户确认本地提交 `42ba7e6`。本组模拟器使用真实搜索页和回环搜索接口，结果点击由夹具核对消息 ID。真机读屏、真实账号搜索、输入手感及正式聊天中的跨页定位留到统一 TestFlight 验收。本组按用户确认完成本地提交。下一组是聊天记录发送者筛选列表 `ChatHistorySenderFilter`。 [提交前整仓检查](/private/tmp/miaoxun-p7-history-search-commit.JTTT4pkc/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P7 群聊邀请成员列表
 
 - 群聊资料的「邀请好友」列表迁到 FlashList v2。每页仍是 40 位好友，保留手动加载、原游标重试、排除已有成员、跨页勾选和按勾选顺序提交。好友行按 ID 复用，按压中的旧行换成另一人时取消旧按压。

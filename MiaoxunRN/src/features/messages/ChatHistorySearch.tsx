@@ -7,7 +7,6 @@ import React, {
 } from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Keyboard,
   Pressable,
   StyleSheet,
@@ -15,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import {
   CalendarDays,
   File,
@@ -51,6 +51,16 @@ type SearchState = {
 };
 
 const empty: SearchState = { items: [], nextCursor: null, phase: 'idle' };
+const searchStatusItem = { kind: 'status' } as const;
+type HistoryListItem = MessageDTO | typeof searchStatusItem;
+const isSearchStatus = (
+  item: HistoryListItem,
+): item is typeof searchStatusItem => item === searchStatusItem;
+const historyItemKey = (item: HistoryListItem) =>
+  isSearchStatus(item) ? 'chat-search-status' : item.id;
+const historyItemType = (item: HistoryListItem) =>
+  isSearchStatus(item) ? 'status' : 'message';
+const historyListContentPosition = { disabled: true };
 const category = {
   image: { labels: ['图片', 'Photos'], icon: Image },
   video: { labels: ['视频', 'Videos'], icon: Film },
@@ -158,7 +168,10 @@ export function ChatHistorySearch({
   onOpenMessage: (message: MessageDTO) => void;
   onFilterPickerOpenChange?: (close?: () => void) => void;
 }) {
-  const t = (zh: string, en: string) => textFor(language, zh, en);
+  const t = useCallback(
+    (zh: string, en: string) => textFor(language, zh, en),
+    [language],
+  );
   const [input, setInput] = useState('');
   const [date, setDate] = useState<HistoryDateRange>();
   const [sender, setSender] = useState<ChatHistorySearchSender>();
@@ -176,19 +189,39 @@ export function ChatHistorySearch({
     searchFiltersEnabled &&
     Boolean(date || kind || (canChooseSender && sender));
   const canSearch = Boolean(q || hasFilters);
-  const criteria: ChatHistorySearchCriteria = {
-    q: q || undefined,
-    ...(searchFiltersEnabled ? historyDateBounds(date) : {}),
-    senderUserId: canChooseSender ? sender?.userId : undefined,
-    attachmentKind: searchFiltersEnabled ? kind : undefined,
-  };
-  const searchCriteria = searchFiltersEnabled ? criteria : q;
+  const searchCriteria = useMemo<string | ChatHistorySearchCriteria>(
+    () =>
+      searchFiltersEnabled
+        ? {
+            q: q || undefined,
+            ...historyDateBounds(date),
+            senderUserId: canChooseSender ? sender?.userId : undefined,
+            attachmentKind: kind,
+          }
+        : q,
+    [canChooseSender, date, kind, q, searchFiltersEnabled, sender?.userId],
+  );
   const removed = useRef({ deletedMessageIds, recalledMessageIds });
   removed.current = { deletedMessageIds, recalledMessageIds };
-  const available = (id: string) =>
-    !removed.current.deletedMessageIds?.has(id) &&
-    !removed.current.recalledMessageIds?.has(id);
-  const results = state.items.filter(item => available(item.id));
+  const results = useMemo(
+    () =>
+      state.items.filter(
+        item =>
+          !deletedMessageIds?.has(item.id) && !recalledMessageIds?.has(item.id),
+      ),
+    [deletedMessageIds, recalledMessageIds, state.items],
+  );
+  const openResult = useCallback(
+    (item: MessageDTO) => {
+      if (
+        isCurrent() &&
+        !removed.current.deletedMessageIds?.has(item.id) &&
+        !removed.current.recalledMessageIds?.has(item.id)
+      )
+        onOpenMessage(item);
+    },
+    [isCurrent, onOpenMessage],
+  );
 
   const invalidate = () => {
     request.current = null;
@@ -261,6 +294,92 @@ export function ChatHistorySearch({
     Keyboard.dismiss();
     if (canSearch) load(searchCriteria);
   };
+  // Keep paging controls in a measured list cell and preserve the existing end padding.
+  const items = useMemo(() => [...results, searchStatusItem], [results]);
+  const loadPage = useCallback(() => {
+    load(searchCriteria, state.nextCursor ?? undefined);
+  }, [load, searchCriteria, state.nextCursor]);
+  const resultStatus = useMemo(
+    () => (
+      <View style={s.footer} accessibilityLiveRegion="polite">
+        {state.phase === 'loading' ? (
+          <ActivityIndicator
+            color={palette.text}
+            accessibilityLabel={t('正在搜索', 'Searching')}
+          />
+        ) : state.phase === 'error' ? (
+          <>
+            <Text
+              testID="chat-search-error"
+              accessibilityRole="alert"
+              style={{ color: palette.rose }}
+            >
+              {state.error instanceof MiaoxunApiError &&
+              state.error.code === 'CHAT_HISTORY_CHANGED'
+                ? t(
+                    '聊天记录已更新，请重新搜索。',
+                    'Chat history changed. Search again.',
+                  )
+                : t('搜索失败，请重试。', 'Search failed. Try again.')}
+            </Text>
+            <Pressable
+              testID="chat-search-retry"
+              accessibilityRole="button"
+              style={s.action}
+              onPress={loadPage}
+            >
+              <Text style={{ color: palette.text }}>{t('重试', 'Retry')}</Text>
+            </Pressable>
+          </>
+        ) : state.nextCursor ? (
+          <Pressable
+            testID="chat-search-more"
+            accessibilityRole="button"
+            style={s.action}
+            onPress={loadPage}
+          >
+            <Text style={{ color: palette.text }}>
+              {t('加载更多', 'Load more')}
+            </Text>
+          </Pressable>
+        ) : state.phase === 'ready' && !results.length ? (
+          <Text
+            testID="chat-search-empty"
+            style={{ color: palette.secondaryText }}
+          >
+            {t('没有找到相关消息', 'No matching messages')}
+          </Text>
+        ) : null}
+      </View>
+    ),
+    [
+      loadPage,
+      palette.rose,
+      palette.secondaryText,
+      palette.text,
+      results.length,
+      state.error,
+      state.nextCursor,
+      state.phase,
+      t,
+    ],
+  );
+  const renderItem = useCallback<ListRenderItem<HistoryListItem>>(
+    ({ item }) =>
+      isSearchStatus(item) ? (
+        resultStatus
+      ) : (
+        <SearchResultRow
+          message={item}
+          keyword={q}
+          kind={kind}
+          language={language}
+          palette={palette}
+          onOpen={openResult}
+        />
+      ),
+    [kind, language, openResult, palette, q, resultStatus],
+  );
   if (picker === 'date' && searchFiltersEnabled) {
     return (
       <ChatHistoryDateFilter
@@ -402,125 +521,81 @@ export function ChatHistorySearch({
           ) : null}
         </View>
       ) : null}
-      <FlatList
-        data={results}
-        keyExtractor={item => item.id}
+      <FlashList
+        data={items}
+        keyExtractor={historyItemKey}
+        getItemType={historyItemType}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => {
-          const attachment = item.metadata?.attachments?.find(
-            file => !kind || file.kind === kind,
-          );
-          const attachmentName = attachment?.title || attachment?.filename;
-          const attachmentLabels =
-            attachment && attachmentCategory[attachment.kind]?.labels;
-          const attachmentLabel =
-            attachmentLabels && t(attachmentLabels[0], attachmentLabels[1]);
-          const summary = item.content
-            ? snippet(item.content, q)
-            : attachmentName ||
-              attachmentLabel ||
-              t('聊天消息', 'Chat message');
-          return (
-            <Pressable
-              testID={`chat-history-result-${item.id}`}
-              accessibilityRole="button"
-              accessibilityHint={t(
-                '跳到这条原消息',
-                'Jump to the original message',
-              )}
-              onPress={() => {
-                if (isCurrent() && available(item.id)) onOpenMessage(item);
-              }}
-              style={[s.result, { borderBottomColor: palette.border }]}
-            >
-              <Text style={{ color: palette.text }} numberOfLines={3}>
-                {summary}
-              </Text>
-              {attachmentLabel && (kind || attachmentName !== summary) ? (
-                <Text
-                  style={[s.resultMedia, { color: palette.secondaryText }]}
-                  numberOfLines={1}
-                >
-                  {attachmentName && attachmentName !== summary
-                    ? `${attachmentLabel} · ${attachmentName}`
-                    : attachmentLabel}
-                </Text>
-              ) : null}
-              <Text style={{ color: palette.secondaryText }}>
-                {[
-                  item.senderName,
-                  item.createdAt
-                    ? searchResultTime(new Date(item.createdAt), language)
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </Text>
-            </Pressable>
-          );
-        }}
-        ListFooterComponent={
-          <View style={s.footer} accessibilityLiveRegion="polite">
-            {state.phase === 'loading' ? (
-              <ActivityIndicator
-                color={palette.text}
-                accessibilityLabel={t('正在搜索', 'Searching')}
-              />
-            ) : state.phase === 'error' ? (
-              <>
-                <Text
-                  testID="chat-search-error"
-                  accessibilityRole="alert"
-                  style={{ color: palette.rose }}
-                >
-                  {state.error instanceof MiaoxunApiError &&
-                  state.error.code === 'CHAT_HISTORY_CHANGED'
-                    ? t(
-                        '聊天记录已更新，请重新搜索。',
-                        'Chat history changed. Search again.',
-                      )
-                    : t('搜索失败，请重试。', 'Search failed. Try again.')}
-                </Text>
-                <Pressable
-                  testID="chat-search-retry"
-                  accessibilityRole="button"
-                  style={s.action}
-                  onPress={() =>
-                    load(searchCriteria, state.nextCursor ?? undefined)
-                  }
-                >
-                  <Text style={{ color: palette.text }}>
-                    {t('重试', 'Retry')}
-                  </Text>
-                </Pressable>
-              </>
-            ) : state.nextCursor ? (
-              <Pressable
-                testID="chat-search-more"
-                accessibilityRole="button"
-                style={s.action}
-                onPress={() =>
-                  load(searchCriteria, state.nextCursor ?? undefined)
-                }
-              >
-                <Text style={{ color: palette.text }}>
-                  {t('加载更多', 'Load more')}
-                </Text>
-              </Pressable>
-            ) : state.phase === 'ready' && !results.length ? (
-              <Text
-                testID="chat-search-empty"
-                style={{ color: palette.secondaryText }}
-              >
-                {t('没有找到相关消息', 'No matching messages')}
-              </Text>
-            ) : null}
-          </View>
-        }
+        maintainVisibleContentPosition={historyListContentPosition}
+        renderItem={renderItem}
       />
     </View>
   );
 }
+
+const SearchResultRow = React.memo(function ResultRow({
+  message,
+  keyword,
+  kind,
+  language,
+  palette,
+  onOpen,
+}: {
+  message: MessageDTO;
+  keyword: string;
+  kind?: HistorySearchKind;
+  language: Language;
+  palette: Palette;
+  onOpen: (message: MessageDTO) => void;
+}) {
+  const t = (zh: string, en: string) => textFor(language, zh, en);
+  const attachment = message.metadata?.attachments?.find(
+    file => !kind || file.kind === kind,
+  );
+  const attachmentName = attachment?.title || attachment?.filename;
+  const attachmentLabels =
+    attachment && attachmentCategory[attachment.kind]?.labels;
+  const attachmentLabel =
+    attachmentLabels && t(attachmentLabels[0], attachmentLabels[1]);
+  const summary = message.content
+    ? snippet(message.content, keyword)
+    : attachmentName || attachmentLabel || t('聊天消息', 'Chat message');
+  return (
+    <Pressable
+      // A pressed cell can be recycled when a message disappears from the results.
+      key={message.id}
+      testID={`chat-history-result-${message.id}`}
+      accessibilityRole="button"
+      accessibilityHint={t('跳到这条原消息', 'Jump to the original message')}
+      onPress={() => onOpen(message)}
+      style={[s.result, { borderBottomColor: palette.border }]}
+    >
+      <Text style={{ color: palette.text }} numberOfLines={3}>
+        {summary}
+      </Text>
+      {attachmentLabel && (kind || attachmentName !== summary) ? (
+        <Text
+          style={[s.resultMedia, { color: palette.secondaryText }]}
+          numberOfLines={1}
+        >
+          {attachmentName && attachmentName !== summary
+            ? `${attachmentLabel} · ${attachmentName}`
+            : attachmentLabel}
+        </Text>
+      ) : null}
+      <Text style={{ color: palette.secondaryText }}>
+        {[
+          message.senderName,
+          message.createdAt
+            ? searchResultTime(new Date(message.createdAt), language)
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </Text>
+    </Pressable>
+  );
+});
 
 const s = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 16 },
