@@ -95,6 +95,11 @@ import {
 } from './features/messages/chatAttachmentPreviewContext';
 import { ChatFilePreviewScreen } from './features/messages/ChatFilePreview';
 import { ChatImagePreviewScreen } from './features/messages/ChatImagePreview';
+import { ChatAttachmentReviewScreen } from './features/messages/ChatAttachmentReview';
+import {
+  ChatAttachmentReviewContext,
+  type ChatAttachmentReviewSource,
+} from './features/messages/ChatAttachmentReviewRegistration';
 import {
   ChatForwardContext,
   type ChatForwardSource,
@@ -211,6 +216,7 @@ type RootStackParamList = {
   GroupAnnouncement: GroupAnnouncementEntry;
   ThreadSettings: { ownerId: string; threadId: string };
   ChatForward: { sourceKey: string; threadId: string };
+  ChatAttachmentReview: { sourceKey: string; threadId: string };
   ChatFilePreview: { sourceKey: string; attachmentId: string };
   ChatImagePreview: { sourceKey: string; attachmentId: string };
   ChatVideoPreview: { sourceKey: string; attachmentId: string };
@@ -274,8 +280,14 @@ function RootNavScreen() {
 
 /** Renders the ChatScreen element built by RootScreen. */
 function ChatNavScreen({ route }: { route: { key: string } }) {
-  const { chat, palette, callOverlay, chatAttachmentPreview, chatForward } =
-    useRouteElements();
+  const {
+    chat,
+    palette,
+    callOverlay,
+    chatAttachmentPreview,
+    chatAttachmentReview,
+    chatForward,
+  } = useRouteElements();
   const focused = useIsFocused();
   return (
     <SafeAreaProvider>
@@ -290,7 +302,11 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
           <ChatForwardContext.Provider
             value={source => chatForward.open(source, route.key)}
           >
-            {chat}
+            <ChatAttachmentReviewContext.Provider
+              value={source => chatAttachmentReview.open(source, route.key)}
+            >
+              {chat}
+            </ChatAttachmentReviewContext.Provider>
           </ChatForwardContext.Provider>
         </ChatAttachmentPreviewContext.Provider>
       </SafeAreaView>
@@ -475,6 +491,44 @@ function ChatForwardContent({
 }) {
   const props = useSyncExternalStore(source.subscribe, source.getSnapshot);
   return <ChatForwardSheet {...props} {...options} />;
+}
+function ChatAttachmentReviewNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'ChatAttachmentReview'>) {
+  const { chatAttachmentReview, callOverlay } = useRouteElements();
+  const { request, reduceMotion, callOwnsBack, allowRemoval } =
+    chatAttachmentReview;
+  const source =
+    request?.sourceKey === route.params.sourceKey &&
+    request.threadId === route.params.threadId
+      ? request
+      : null;
+  useEffect(() => {
+    if (!source && navigation.isFocused()) navigation.goBack();
+  }, [navigation, source]);
+  return source ? (
+    <ChatAttachmentReviewContent
+      source={source}
+      reduceMotion={reduceMotion}
+      callOwnsBack={callOwnsBack}
+      allowRemoval={allowRemoval}
+      voiceCallOverlay={callOverlay}
+    />
+  ) : null;
+}
+function ChatAttachmentReviewContent({
+  source,
+  ...options
+}: {
+  source: ChatAttachmentReviewSource;
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay: React.ReactNode;
+}) {
+  const props = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  return <ChatAttachmentReviewScreen {...props} {...options} />;
 }
 function SettingsNavScreen() {
   const { settings, callOverlay } = useRouteElements();
@@ -692,6 +746,7 @@ function RootScreen(): React.JSX.Element {
     routeName === 'GroupAnnouncement' ? focusedRoute : undefined;
   const threadSettingsOpen = routeName === 'ThreadSettings';
   const chatForwardOpen = routeName === 'ChatForward';
+  const chatAttachmentReviewOpen = routeName === 'ChatAttachmentReview';
   const [presentedChatPageKey, setPresentedChatPageKey] = useState<string>();
   const taskSourceRoute =
     (routeName === 'Task' ||
@@ -700,6 +755,7 @@ function RootScreen(): React.JSX.Element {
       groupAnnouncementRoute ||
       threadSettingsOpen ||
       chatForwardOpen ||
+      chatAttachmentReviewOpen ||
       attachmentPreviewOpen) &&
     stackState
       ? stackState.routes[
@@ -779,6 +835,15 @@ function RootScreen(): React.JSX.Element {
   };
   const [forwardRequest, setForwardRequest] = useState<ChatForwardEntry>();
   const forwardRequestRef = useRef<ChatForwardEntry | undefined>(undefined);
+  type ChatAttachmentReviewEntry = ChatAttachmentReviewSource & {
+    sourceKey: string;
+    owner: string;
+    threadId: string;
+  };
+  const [attachmentReviewRequest, setAttachmentReviewRequest] =
+    useState<ChatAttachmentReviewEntry>();
+  const attachmentReviewRequestRef =
+    useRef<ChatAttachmentReviewEntry>(undefined);
   const [stationAvatar3d, setStationAvatar3d] = useState<
     (StationAvatar3dRequest & { owner: string }) | null
   >(null);
@@ -803,6 +868,14 @@ function RootScreen(): React.JSX.Element {
   );
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
+    if (
+      attachmentReviewRequestRef.current &&
+      state &&
+      !state.routes.some(route => route.name === 'ChatAttachmentReview')
+    ) {
+      attachmentReviewRequestRef.current = undefined;
+      setAttachmentReviewRequest(undefined);
+    }
     if (
       forwardRequestRef.current &&
       state &&
@@ -951,6 +1024,8 @@ function RootScreen(): React.JSX.Element {
     setAttachmentPreview(undefined);
     forwardRequestRef.current = undefined;
     setForwardRequest(undefined);
+    attachmentReviewRequestRef.current = undefined;
+    setAttachmentReviewRequest(undefined);
     setAccessDrafts({ owner: '', threads: {} });
     setRequestComposer(null);
     setMiaoVoiceRequest(null);
@@ -2328,6 +2403,39 @@ function RootScreen(): React.JSX.Element {
         goBackFrom('ChatForward');
       } finally {
         allowChatRemoval.current = false;
+      }
+    };
+  };
+  const openChatAttachmentReview = (
+    source: ChatAttachmentReviewSource,
+    sourceKey: string,
+  ) => {
+    const origin = navigationRef.isReady()
+      ? navigationRef.getCurrentRoute()
+      : undefined;
+    const threadId = openedThread?.id;
+    if (
+      !session.token ||
+      !threadId ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      origin?.key !== sourceKey ||
+      (origin.name !== 'Chat' && origin.name !== 'Butler')
+    )
+      return;
+    const entry = { ...source, sourceKey, threadId, owner: workspaceOwner };
+    Keyboard.dismiss();
+    attachmentReviewRequestRef.current = entry;
+    setAttachmentReviewRequest(entry);
+    navigationRef.navigate('ChatAttachmentReview', { sourceKey, threadId });
+    return () => {
+      if (attachmentReviewRequestRef.current !== entry) return;
+      allowChatRemoval.current = true;
+      try {
+        goBackFrom('ChatAttachmentReview');
+      } finally {
+        allowChatRemoval.current = false;
+        attachmentReviewRequestRef.current = undefined;
+        setAttachmentReviewRequest(undefined);
       }
     };
   };
@@ -3956,6 +4064,17 @@ function RootScreen(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           allowRemoval: () => allowChatRemoval.current,
         }}
+        chatAttachmentReview={{
+          request:
+            attachmentReviewRequest?.owner === workspaceOwner &&
+            attachmentReviewRequest?.threadId === openedThread?.id
+              ? attachmentReviewRequest
+              : undefined,
+          open: openChatAttachmentReview,
+          reduceMotion,
+          callOwnsBack: callExpanded || appCallLayerBlocking,
+          allowRemoval: () => allowChatRemoval.current,
+        }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
       >
@@ -4044,6 +4163,14 @@ function RootScreen(): React.JSX.Element {
                     <Stack.Screen
                       name="ChatForward"
                       component={ChatForwardNavScreen}
+                      options={({ route }) =>
+                        chatPageOptions(route.key, chatStatusBarStyle)
+                      }
+                      listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="ChatAttachmentReview"
+                      component={ChatAttachmentReviewNavScreen}
                       options={({ route }) =>
                         chatPageOptions(route.key, chatStatusBarStyle)
                       }
@@ -4274,6 +4401,7 @@ function RootScreen(): React.JSX.Element {
                 routeName === 'Task' ||
                 threadSettingsOpen ||
                 chatForwardOpen ||
+                chatAttachmentReviewOpen ||
                 routeName === 'StationContent' ||
                 routeName === 'StationOutfit' ||
                 isPostComposerOpen

@@ -1,4 +1,16 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   ActivityIndicator,
   Image,
@@ -16,6 +28,7 @@ import {
 } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
   ArrowLeft,
   Camera,
@@ -27,7 +40,7 @@ import {
   Play,
   X,
 } from 'lucide-react-native';
-import Video from 'react-native-video';
+import Video, { type VideoRef } from 'react-native-video';
 import {
   isVoiceCallActive,
   voiceCallConflictCopy,
@@ -38,12 +51,104 @@ import { profileApi } from '../../services/api/profileApi';
 import { chatLocationDetails } from '../../services/chatLocation';
 import type { Palette } from '../../shared/theme';
 import { isXunPalette } from '../../shared/xunPalette';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatPageStatusBar, ChatPageSurface } from './ChatPageModal';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatLocationMapPicker } from './ChatLocationMapPicker';
 import { androidKeyboardOverlap } from './keyboardGeometry';
 import type { Language } from '../session/sessionTypes';
 import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
 import type { ChatAttachmentDraft } from './useChatAttachments';
+
+export type ChatAttachmentReviewProps = {
+  items: ChatAttachmentDraft[];
+  locationToken?: string;
+  onLocationChange?: (
+    key: string,
+    location: ChatLocation,
+    expected?: ChatLocation,
+  ) => void;
+  draft: string;
+  replyName?: string;
+  palette: Palette;
+  language: Language;
+  busy: boolean;
+  sendBlockReason: string;
+  sendError?: string;
+  photoSelection?: boolean;
+  photoCaption?: string;
+  onChangePhotoCaption?: (text: string) => void;
+  photoReplySelected?: boolean;
+  onTogglePhotoReply?: () => void;
+  choosing?: boolean;
+  chooseMoreLabel?: string;
+  onChooseMore?: () => void;
+  onRetakePhoto?: (key: string) => void;
+  onClose: () => boolean | void;
+  onRemove: (key: string) => void;
+  onSend: () => void;
+  children?: React.ReactNode;
+  onOverlayBack?: () => void;
+};
+
+export function ChatAttachmentReviewScreen({
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+  reduceMotion,
+  onClose,
+  ...props
+}: ChatAttachmentReviewProps & {
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+}) {
+  const navigation =
+    useNavigation<
+      NativeStackNavigationProp<Record<string, object | undefined>>
+    >();
+  const focused = useIsFocused();
+  const closing = useRef(false);
+  const panelBack = useRef<(() => void) | undefined>(undefined);
+  const registerBack = useCallback((back?: () => void) => {
+    panelBack.current = back;
+  }, []);
+  const baseStatusBar = isXunPalette(props.palette) ? 'dark' : 'light';
+  const setStatusBar = useCallback(
+    (style?: 'dark' | 'light') => {
+      if (Platform.OS === 'ios')
+        navigation.setOptions({ statusBarStyle: style ?? baseStatusBar });
+    },
+    [baseStatusBar, navigation],
+  );
+  const close = () => {
+    if (closing.current || !navigation.isFocused() || onClose() === false)
+      return;
+    closing.current = true;
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  usePreventRemove(true, ({ data }) => {
+    if (closing.current || allowRemoval() || data.action.type === 'RESET') {
+      closing.current = true;
+      navigation.dispatch(data.action);
+    } else if (navigation.isFocused() && !callOwnsBack) panelBack.current?.();
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => panelBack.current?.());
+  return (
+    <SafeAreaProvider>
+      <ChatPageStatusBar.Provider value={setStatusBar}>
+        <ChatAttachmentReview
+          {...props}
+          onClose={close}
+          reduceMotion={reduceMotion}
+          callOwnsBack={callOwnsBack}
+          onBackActionChange={registerBack}
+        />
+      </ChatPageStatusBar.Provider>
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
 
 export function ChatAttachmentReview({
   items,
@@ -70,35 +175,13 @@ export function ChatAttachmentReview({
   onSend,
   children,
   onOverlayBack,
-}: {
-  items: ChatAttachmentDraft[];
-  locationToken?: string;
-  onLocationChange?: (
-    key: string,
-    location: ChatLocation,
-    expected?: ChatLocation,
-  ) => void;
-  draft: string;
-  replyName?: string;
-  palette: Palette;
-  language: Language;
-  busy: boolean;
-  sendBlockReason: string;
-  sendError?: string;
-  photoSelection?: boolean;
-  photoCaption?: string;
-  onChangePhotoCaption?: (text: string) => void;
-  photoReplySelected?: boolean;
-  onTogglePhotoReply?: () => void;
-  choosing?: boolean;
-  chooseMoreLabel?: string;
-  onChooseMore?: () => void;
-  onRetakePhoto?: (key: string) => void;
-  onClose: () => void;
-  onRemove: (key: string) => void;
-  onSend: () => void;
-  children?: React.ReactNode;
-  onOverlayBack?: () => void;
+  reduceMotion,
+  callOwnsBack = false,
+  onBackActionChange,
+}: ChatAttachmentReviewProps & {
+  reduceMotion: boolean;
+  callOwnsBack?: boolean;
+  onBackActionChange?: (onBack?: () => void) => void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const locked = busy || choosing;
@@ -213,20 +296,25 @@ export function ChatAttachmentReview({
       hide.remove();
     };
   }, [locationKey, photoSelection]);
-  const close = () => {
-    if (locked) return;
+  const close = useCallback(() => {
+    if (locked || callOwnsBack) return;
     if (Platform.OS === 'android' && androidKeyboardFrame.current) {
       Keyboard.dismiss();
       return;
     }
     onClose();
-  };
+  }, [callOwnsBack, locked, onClose]);
+  const back = callOwnsBack ? undefined : onOverlayBack ?? close;
+  useLayoutEffect(() => {
+    onBackActionChange?.(back);
+    return () => onBackActionChange?.(undefined);
+  }, [back, onBackActionChange]);
   return (
-    <ChatPageModal
+    <ChatPageSurface
       backgroundColor={palette.background}
-      statusBarStyle={isXunPalette(palette) ? 'dark' : 'light'}
-      onBack={onOverlayBack ?? close}
-      backGestureEnabled={!!onOverlayBack || !locked}
+      onBack={back ?? close}
+      backGestureEnabled={!callOwnsBack && (!!onOverlayBack || !locked)}
+      reduceMotion={reduceMotion}
       testID="chat-attachment-review"
     >
       <KeyboardAvoidingView
@@ -531,7 +619,10 @@ export function ChatAttachmentReview({
                   testID="chat-attachment-review-choose"
                   accessibilityRole="button"
                   disabled={locked}
-                  onPress={onChooseMore}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    onChooseMore();
+                  }}
                   style={[
                     s.choose,
                     { borderColor: palette.border },
@@ -577,7 +668,7 @@ export function ChatAttachmentReview({
         </View>
       </KeyboardAvoidingView>
       {children}
-    </ChatPageModal>
+    </ChatPageSurface>
   );
 }
 
@@ -792,13 +883,40 @@ function LocalVideoPreview({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
   const callActive = useVoiceCallActivity();
+  const isAndroid = Platform.OS === 'android';
+  const player = useRef<VideoRef>(null);
+  const fullscreen = useRef<'inline' | 'shown' | 'dismissing'>('inline');
+  const closeAfterFullscreen = useRef(false);
+  const stop = useCallback(() => {
+    const video = player.current;
+    if (!isAndroid || fullscreen.current === 'inline' || !video) {
+      setOpen(false);
+      return;
+    }
+    if (closeAfterFullscreen.current) return;
+    closeAfterFullscreen.current = true;
+    video.pause();
+    if (fullscreen.current === 'shown') {
+      fullscreen.current = 'dismissing';
+      // ExoPlayer keeps fullscreen in a separate Dialog until it dismisses.
+      video.dismissFullscreenPlayer();
+    }
+  }, [isAndroid]);
+  useLayoutEffect(() => {
+    const video = player.current;
+    return () => {
+      if (isAndroid && fullscreen.current === 'shown')
+        video?.dismissFullscreenPlayer();
+    };
+  }, [isAndroid, open]);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   useEffect(() => {
-    if (locked || callActive) setOpen(false);
-  }, [locked, callActive]);
-  if (open && !locked && !callActive) {
+    if (open && (locked || callActive)) stop();
+  }, [callActive, locked, open, stop]);
+  if (open && (isAndroid || (!locked && !callActive))) {
     return (
       <Video
+        ref={player}
         testID="chat-attachment-local-video"
         source={{ uri }}
         controls
@@ -807,9 +925,22 @@ function LocalVideoPreview({
         playInBackground={false}
         playWhenInactive={false}
         style={s.video}
+        onFullscreenPlayerWillPresent={() => {
+          fullscreen.current = 'shown';
+        }}
+        onFullscreenPlayerWillDismiss={() => {
+          fullscreen.current = 'dismissing';
+        }}
+        onFullscreenPlayerDidDismiss={() => {
+          fullscreen.current = 'inline';
+          if (closeAfterFullscreen.current) {
+            closeAfterFullscreen.current = false;
+            setOpen(false);
+          }
+        }}
         onError={() => {
-          setOpen(false);
           setError(true);
+          stop();
         }}
       />
     );

@@ -1,8 +1,19 @@
 # 妙讯当前交接入口
 
-更新：2026-12-07。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-08。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-08 移动端基础架构迁移 P6 聊天附件发送确认
+
+- 文件、视频、位置和照片重试的确认页迁入 `ChatAttachmentReview` 原生路由，路由只记录来源和会话标识。附件、说明、引用、文件所有权和重试键仍由原会话持有。首次相册或相机直发失败可在通话面板下打开确认页，收起通话后继续重试。
+- 继续选图保持内嵌相册、预览与编辑层的返回顺序。Android 键盘在确认页按返回时先收起，iOS 嵌入式相册的深色预览保留白色状态栏。发送和原生选取进行中拦截普通返回，最后一项移除、发送成功或源会话失效后关闭页。 [App 定向 Jest](/private/tmp/miaoxun-p6-attachment-review-check.z4IMlU06/app-navigation.log) · [附件定向 Jest](/private/tmp/miaoxun-p6-attachment-review-jest.2J99CmAc/focused-final.log)
+- 从照片说明进入「继续选择」时先收起键盘。两版 iOS 和 Android 的软件键盘实测通过，增加或移除照片后说明仍在。Android 原生全屏视频收到来电时先暂停并退出 ExoPlayer 全屏，等待退场后释放播放器。接听、收起、结束通话后保留同一确认页，视频可重新打开并逐层返回。 [Android 键盘](/private/tmp/miaoxun-p6-attachment-review-android.hDpIlill/candidate-local-choose-ime.log) · [Android 全屏](/private/tmp/miaoxun-p6-attachment-review-android.hDpIlill/candidate-local-video.log)
+- iOS 26.5 和 27.2 各通过 10 项 XCUITest，涵盖相机重拍、说明和引用、上传 503 同键重试、相册预览返回、位置重试、忙态及两次本地全屏来电。32 对确认页和相册截图中 25 对应用区域逐像素一致。差异为通话浮条、键盘抓帧与 2 个抗锯齿像素。默认进场接近单帧，退场采样 183–187ms，旧版 180–187ms，减动直切。 [iOS 26.5](/private/tmp/miaoxun-p6-chat-attachment-review-ios.MeHUUEcl/ios26-attachment-review-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-chat-attachment-review-ios.MeHUUEcl/ios27-attachment-review-candidate-final.xcresult) · [动效](/private/tmp/miaoxun-p6-chat-attachment-review-ios.MeHUUEcl/motion-baseline-candidate.txt)
+- 两版 iOS 在最终源码上各通过 3 项定向复验和 1 项独立相册退场测试。独立相册选图后先关窗，直发收到 503 时正常打开确认页，显式重试复用同一键并收到 201，聊天草稿保留。 [iOS 完整记录](/private/tmp/miaoxun-p6-chat-attachment-review-ios.MeHUUEcl/evidence-summary.txt)
+- Android Pixel 7 API 36 通过 5 项主流程及最终源码的键盘和全屏两项复验，覆盖定位、相册、忙态、重试和通话。12 对截图去除系统栏后 11 对逐像素一致，其余为搜索光标。测试外壳的原生状态栏图标深浅有差异。沿用系统 200ms 淡入淡出，录屏中间帧数量有差异，减动直切。 [Android 完整记录](/private/tmp/miaoxun-p6-attachment-review-android.hDpIlill/evidence-summary.txt)
+- 整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,164 项，比转发组多 2 项。相关定向 Jest 3 套、215 项通过，包含来电下的相机上传失败重试和 Android 全屏退场回调。 [定向 Jest](/private/tmp/miaoxun-p6-attachment-review-check.z4IMlU06/focused-final.log) · [整仓检查](/private/tmp/miaoxun-p6-attachment-review-check.z4IMlU06/check-repository-verified.log)
+- 模拟器使用真实确认页、播放器与本地夹具。真机相机、系统相册授权与导出、读屏、真实账号发送和实际通话留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对聊天的独立系统相册窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-attachment-review-commit.u3nJ8x9R/check-repository.log)
 
 #### 2026-12-07 移动端基础架构迁移 P6 聊天转发选择窗口
 

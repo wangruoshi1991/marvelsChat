@@ -56,6 +56,7 @@ import { palettes, productColors } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import { MessageInlineAction } from '../src/shared/ui';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import { ChatScreenWithAttachmentReview } from '../__fixtures__/chatAttachmentReviewHarness';
 import { ChatForwardHarness } from '../__fixtures__/chatForwardHarness';
 import { ChatScreenWithSettings } from '../__fixtures__/chatScreenWithSettings';
 import { useWorkspaceContributions } from '../src/features/messages/useWorkspaceContributions';
@@ -994,7 +995,9 @@ describe('Chat content actions', () => {
       onActionError: jest.fn(),
     };
     await ReactTestRenderer.act(async () => {
-      renderer = ReactTestRenderer.create(<ChatScreen {...props} />);
+      renderer = ReactTestRenderer.create(
+        <ChatScreenWithAttachmentReview {...props} />,
+      );
     });
     const composer = () => renderer.root.findByType(ChatComposer);
     await ReactTestRenderer.act(async () => {
@@ -1019,7 +1022,7 @@ describe('Chat content actions', () => {
     };
     await ReactTestRenderer.act(async () => {
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...props}
           thread={{ ...props.thread, messages: [failedMessage] }}
         />,

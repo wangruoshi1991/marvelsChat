@@ -27,7 +27,7 @@ export const ChatPageVisibility = createContext<
 >(undefined);
 
 type ModalStatusBarStyle = 'light' | 'dark';
-const ChatPageStatusBar = createContext<
+export const ChatPageStatusBar = createContext<
   ((style: ModalStatusBarStyle | undefined) => void) | undefined
 >(undefined);
 

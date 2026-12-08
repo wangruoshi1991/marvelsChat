@@ -140,7 +140,7 @@ import { useGroupModeratedRecall } from './useGroupModeratedRecall';
 import { ChatForwardRegistration } from './ChatForwardRegistration';
 import { useChatMessageText } from './useChatMessageText';
 import { ChatMessageTextResult } from './ChatMessageTextResult';
-import { ChatAttachmentReview } from './ChatAttachmentReview';
+import { ChatAttachmentReviewRegistration } from './ChatAttachmentReviewRegistration';
 import { ChatPhotoAlbum } from './ChatPhotoAlbum';
 import type { ChatPhotoExport } from '../../services/chatPhotoLibrary';
 import type { ChatMessageAttachmentAction } from './ChatMessageAttachments';
@@ -4864,7 +4864,9 @@ export function ChatScreen({
           </Animated.View>
         </Reanimated.View>
         {attachmentReviewOpen ? (
-          <ChatAttachmentReview
+          <ChatAttachmentReviewRegistration
+            key={chatScope}
+            active={routeFocused}
             photoSelection={photoSelection}
             items={previewAttachments}
             locationToken={locationSelection ? token : undefined}
@@ -4921,7 +4923,7 @@ export function ChatScreen({
                 submitting.current ||
                 mediaPicker.current?.scope === chatScope
               )
-                return;
+                return false;
               mediaDraft.current = null;
               setAttachmentReviewScope(undefined);
               setAttachmentSendError('');
@@ -4950,7 +4952,7 @@ export function ChatScreen({
             }
           >
             {photoAlbumElement}
-          </ChatAttachmentReview>
+          </ChatAttachmentReviewRegistration>
         ) : (
           photoAlbumElement
         )}

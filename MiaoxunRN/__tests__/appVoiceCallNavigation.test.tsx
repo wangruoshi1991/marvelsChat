@@ -45,6 +45,7 @@ import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
+import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type {
   ChatHistoryPage,
@@ -79,6 +80,7 @@ import {
 import { messageApi } from '../src/services/api/messageApi';
 import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
+import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import {
   releaseVoiceCallResources,
   reserveVoiceCallResources,
@@ -280,6 +282,7 @@ const sessionDefaults = {
   groupAnnouncementSyncVersion: 0,
   applyGroupAnnouncementState: jest.fn(),
   applyForwardReceipt: jest.fn(),
+  sendMessage: jest.fn(async () => true),
   loadConversationHistory: jest.fn<
     Promise<ChatHistoryPage>,
     [string, ChatHistoryRequest?]
@@ -1707,6 +1710,79 @@ const forwardMessage: ChatMessage = {
   content: '用于转发的合成消息',
 };
 const forwardThread = { ...first, messages: [forwardMessage] };
+
+test('an automatic camera upload failure opens its retry page under an active call and keeps the chat draft', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(stationMediaPicker, 'takeChatPhoto').mockResolvedValue({
+    kind: 'image',
+    uri: 'file:///synthetic/camera-retry.jpg',
+    originalFilename: 'camera-retry.jpg',
+    mimeType: 'image/jpeg',
+    byteSize: 10,
+    width: 40,
+    height: 60,
+    chatCameraKey: 'synthetic-camera-capture',
+  });
+  const release = jest
+    .spyOn(stationMediaPicker, 'releaseChatCameraPhoto')
+    .mockResolvedValue(undefined);
+  let rejectUpload!: (cause: Error) => void;
+  const upload = jest
+    .spyOn(chatAttachmentsApi, 'uploadChatImage')
+    .mockReturnValueOnce(
+      new Promise((_, reject) => {
+        rejectUpload = reject;
+      }),
+    )
+    .mockResolvedValueOnce(previewPhoto);
+  await renderApp();
+  await open(first);
+  const navigation = appNavigation(renderer);
+  const sourceKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('保留聊天里的文字草稿'));
+  await act(async () =>
+    chat().findByType(ChatComposer).props.onComposerTool('拍摄'),
+  );
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => rejectUpload(new Error('temporary upload failure')));
+  const review = navigation.getCurrentRoute();
+  expect(review).toMatchObject({
+    name: 'ChatAttachmentReview',
+    params: { sourceKey, threadId: first.id },
+  });
+  expectOwnedSheet();
+  expect(mockSession.sendMessage).not.toHaveBeenCalled();
+  expect(release).not.toHaveBeenCalled();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(review?.key);
+  await press('voice-call-minimize');
+  act(() => jest.advanceTimersByTime(300));
+  const screen = renderer.root.findByProps({
+    testID: 'stack-screen-ChatAttachmentReview',
+  });
+  expect(screen.findAllByType(Modal)).toHaveLength(0);
+  expect(screen.findByType(VoiceCallBar)).toBeDefined();
+  await act(async () =>
+    screen
+      .findByProps({ testID: 'chat-photo-caption' })
+      .props.onChangeText('这张照片的说明'),
+  );
+  await press('chat-attachment-review-send');
+  expect(mockSession.sendMessage).toHaveBeenCalledTimes(1);
+  expect(mockSession.sendMessage.mock.calls[0]).toEqual(
+    expect.arrayContaining([first.id, '这张照片的说明', [previewPhoto.id]]),
+  );
+  expect(upload.mock.calls[1][0].idempotencyKey).toBe(
+    upload.mock.calls[0][0].idempotencyKey,
+  );
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+  expect(input().props.value).toBe('保留聊天里的文字草稿');
+});
 async function openSingleForward() {
   jest
     .spyOn(View.prototype, 'measureInWindow')
