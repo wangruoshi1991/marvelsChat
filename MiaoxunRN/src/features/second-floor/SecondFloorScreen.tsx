@@ -45,13 +45,11 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { Palette } from '../../shared/theme';
+import { useTheme } from '../../shared/theme/ThemeProvider';
 import { textFor } from '../../shared/i18n';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
-import { secondFloorPalette } from './secondFloorTheme';
+import { secondFloorTheme } from './secondFloorTheme';
 import { secondFloorGestureMinimum } from '../../shared/gestures/secondFloorGesture';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
 import { triggerHaptic } from '../../shared/haptics';
 import { entranceCurve, useReduceMotion } from '../../shared/useReduceMotion';
 import { SecondFloorAlbums } from './SecondFloorAlbums';
@@ -131,7 +129,6 @@ const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
 export function SecondFloorScreen({
   active = true,
   progress: sharedProgress,
-  palette,
   language,
   session,
   onClose,
@@ -146,7 +143,6 @@ export function SecondFloorScreen({
 }: {
   active?: boolean;
   progress?: SharedValue<number>;
-  palette: Palette;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onClose: () => void;
@@ -165,9 +161,12 @@ export function SecondFloorScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
-  const colors = useMemo(() => secondFloorPalette(palette), [palette]);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
+  const { scheme, appearance } = useTheme();
+  const theme = useMemo(
+    () => secondFloorTheme(scheme, appearance),
+    [scheme, appearance],
+  );
+  const { colors, v6, xun } = theme;
   const exitGesture = gestureUIPreference(
     session.uiPreferences,
     'secondFloor.swipeToExit',
@@ -337,20 +336,23 @@ export function SecondFloorScreen({
   }, [selected, visibleTools, xun]);
   const [visited, setVisited] = useState<SecondFloorTool[]>(['albums']);
   const [busy, setBusy] = useState(false);
-  const panelPalette = useMemo(
+  const panelTheme = useMemo(
     () => ({
-      ...colors,
-      background: v6 || xun ? colors.background : colors.surface,
-      input: v6 ? colors.input : colors.surface,
+      ...theme,
+      colors: {
+        ...colors,
+        background: v6 || xun ? colors.background : colors.surface,
+        input: v6 ? colors.input : colors.surface,
+      },
     }),
-    [colors, v6, xun],
+    [theme, colors, v6, xun],
   );
   const selectedContentThemeStyle = useMemo(
     () => ({
-      backgroundColor: panelPalette.background,
+      backgroundColor: panelTheme.colors.background,
       borderColor: v6 || xun ? 'transparent' : colors.border,
     }),
-    [colors.border, panelPalette.background, v6, xun],
+    [colors.border, panelTheme.colors.background, v6, xun],
   );
   const toolThemeStyle = useCallback(
     (key: SecondFloorTool) => ({
@@ -659,7 +661,7 @@ export function SecondFloorScreen({
             >
               <SecondFloorAlbums
                 header={selected === 'albums' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 uploadPreference={albumUploadPreference}
@@ -755,7 +757,7 @@ export function SecondFloorScreen({
             >
               <SecondFloorFiles
                 header={selected === 'files' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 uploadPreference={fileUploadPreference}
@@ -770,7 +772,7 @@ export function SecondFloorScreen({
           {selected === 'relationships' ? (
             <SecondFloorRelationships
               header={selected === 'relationships' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               session={session}
               onOpenFriendThread={onOpenFriendThread}
@@ -781,7 +783,7 @@ export function SecondFloorScreen({
           {selected === 'assets' ? (
             <SecondFloorAssets
               header={selected === 'assets' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               miaoPoints={session.profile.miaoPoints}
               onLoadEntries={session.listMiaoPointLedger}
@@ -791,7 +793,7 @@ export function SecondFloorScreen({
           {selected === 'information' ? (
             <SecondFloorInformation
               header={selected === 'information' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               notices={session.notices}
               unreadCount={session.unreadNoticeCount}
@@ -802,7 +804,7 @@ export function SecondFloorScreen({
           {selected === 'permissions' ? (
             <SecondFloorPermissions
               header={selected === 'permissions' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               onOpenSettings={onOpenSettings}
               scrollProps={pageScroll('permissions')}
@@ -819,7 +821,7 @@ export function SecondFloorScreen({
             >
               <SecondFloorPublish
                 header={selected === 'publish' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 onOpenPostComposer={onOpenPostComposer}
@@ -839,7 +841,7 @@ export function SecondFloorScreen({
             >
               <SecondFloorSettings
                 header={selected === 'settings' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 onOpenDeleteAccount={onOpenDeleteAccount}

@@ -27,11 +27,10 @@ import {
   secondFloorGestureHarness,
 } from '../__fixtures__/secondFloorDrag';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
-import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import { palettes } from '../src/shared/theme';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
-import { xunPalette } from '../src/shared/xunPalette';
 import {
   emptyProfile,
   emptyRelationships,
@@ -78,11 +77,11 @@ const session = (distance?: number) => {
   } as unknown as ReturnType<typeof useMiaoxunSession>;
 };
 const floor = (
-  props: Partial<React.ComponentProps<typeof SecondFloorScreen>>,
+  props: Partial<React.ComponentProps<typeof ThemedSecondFloor>>,
 ) =>
   provider(
-    <SecondFloorScreen
-      palette={palettes.light}
+    <ThemedSecondFloor
+      scheme="auth"
       language="zh"
       session={session()}
       onClose={jest.fn()}
@@ -322,7 +321,7 @@ test.each(['ios', 'android'] as const)(
         floor({
           onClose: close,
           progress,
-          palette: xunPalette(palettes.light),
+          scheme: 'floor',
         }),
       );
     });

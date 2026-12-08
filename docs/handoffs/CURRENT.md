@@ -4,6 +4,16 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P8 二楼显式主题
+
+- 路由主题上下文已按用户确认本地提交 `8680209`，提交前 RN Jest 166 套、2,212 项通过。 [提交前整仓检查](/private/tmp/miaoxun-p8-route-theme-commit.310T6fTu/check-repository.log)
+- 二楼从 `ThemeProvider` 读取明确的 `scheme`，生成外壳配色和工具面板配色。8 个工具及相册子列表共用父级派生结果，保留 Xun、V6 与基础浅深色分支，以及旧浅色面板的白底。嵌入式设置明确指定已有布局，二楼调用的工作区按钮和面板按显式 scheme 选择样式。工作区其余调用仍待后续迁移。
+- 定向 9 套、184 项通过，覆盖颜色角色、下拉与返回、文件和相册、设置、通话以及偏好。与 `8680209` 逐项对照六套主题 × 浅深外观，颜色角色、工具面板、布局分支和强调色一致。二楼及内嵌设置共移除 23 处按颜色推断，工作区按钮合并重复判断后，全 RN 此类调用由 63 处降至 39 处。 [定向检查](/private/tmp/miaoxun-p8-floor-theme.nwAuepG1/focused.log) · [等值对照](/private/tmp/miaoxun-p8-floor-theme.nwAuepG1/theme-equivalence.log) · [调用统计](/private/tmp/miaoxun-p8-floor-theme.nwAuepG1/remaining-theme-usage.txt)
+- 整仓检查全绿，RN Jest 166 套、2,213 项，比 `8680209` 多 1 项，两轮均包含原 P5 草稿测试。真机读屏、显示缩放和连续手势留到统一设备验收。 [整仓检查](/private/tmp/miaoxun-p8-floor-theme.nwAuepG1/check-repository.log)
+- iOS 26.5 和 27.2 的真实 App 基线与候选均通过主套 5 项，另通过信息海、内嵌设置、下拉持有原生截图和登出的补验。48 对应用区截图逐像素一致，含 132pt 持有时二楼预览与讯页同时可见。使用回环文件、相册、关系及流水，发布只打开编辑器后返回。 [iOS 验收](/private/tmp/miaoxun-p8-floor-theme-ios.i8mX89Dc/evidence-summary.txt)
+- Android Pixel 7 API 36 的真实 App 基线与候选各通过 4 组流程。28 对截图中 27 对应用区逐像素一致，关系页按相同滚动停点复拍后也一致。通过新素材 ID 重新验证鉴权封面及本地图标，相册和发布额外 12 对截图应用区一致，退出二楼保留原会话行。 [Android 验收](/private/tmp/miaoxun-p8-floor-theme-android.6EW3ss8i/evidence-summary.txt)
+- 本组纳入用户已授权的 P8、P9 批量本地提交。下一组继续迁移讯页与聊天的主题判定，再完成其他调用和颜色 ESLint 规则。 [提交前整仓检查](/private/tmp/miaoxun-p8-floor-commit.Aelyuxlf/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P8 路由主题上下文
 
 - 主题 token 首组已按用户确认本地提交 `204611a`，提交前 RN Jest 166 套、2,209 项通过。 [提交前整仓检查](/private/tmp/miaoxun-p8-theme-tokens-commit.snB6uIKT/check-repository.log)

@@ -11,7 +11,12 @@ import {
   ViewStyle,
 } from 'react-native';
 import { Palette } from './theme';
-import { workspaceTokens } from './theme/tokens';
+import {
+  isV6Scheme,
+  isXunScheme,
+  workspaceTokens,
+  type ThemeScheme,
+} from './theme/tokens';
 import { isV6Palette, v6Colors } from './v6Palette';
 import { isXunPalette } from './xunPalette';
 
@@ -19,6 +24,7 @@ export { workspaceTokens } from './theme/tokens';
 
 export type WorkspaceButtonProps = {
   palette: Palette;
+  scheme?: ThemeScheme;
   label: string;
   onPress?: () => void;
   buttonRef?: React.Ref<View>;
@@ -37,6 +43,7 @@ export type WorkspaceButtonProps = {
 
 export function WorkspaceButton({
   palette,
+  scheme,
   label,
   onPress,
   buttonRef,
@@ -53,12 +60,12 @@ export function WorkspaceButton({
   style,
 }: WorkspaceButtonProps) {
   const unavailable = disabled || busy || !onPress;
-  const xun = isXunPalette(palette);
-  const primaryBackground =
-    isV6Palette(palette) || xun ? palette.mint : palette.text;
+  const xun = scheme ? isXunScheme(scheme) : isXunPalette(palette);
+  const v6 = scheme ? isV6Scheme(scheme) : isV6Palette(palette);
+  const primaryBackground = v6 || xun ? palette.mint : palette.text;
   const foreground =
     variant === 'primary'
-      ? isV6Palette(palette) || xun
+      ? v6 || xun
         ? v6Colors.onAccent
         : palette.surface
       : palette.text;
@@ -185,21 +192,24 @@ export function WorkspaceState({
 
 export function WorkspacePanel({
   palette,
+  scheme,
   children,
   style,
   testID,
 }: {
   palette: Palette;
+  scheme?: ThemeScheme;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
+  const xun = scheme ? isXunScheme(scheme) : isXunPalette(palette);
   return (
     <View
       testID={testID}
       style={[
         workspaceStyles.panel,
-        isXunPalette(palette) && workspaceStyles.panelXun,
+        xun && workspaceStyles.panelXun,
         { backgroundColor: palette.surface, borderColor: palette.border },
         style,
       ]}

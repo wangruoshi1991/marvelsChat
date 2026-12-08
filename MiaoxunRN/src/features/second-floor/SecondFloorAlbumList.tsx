@@ -17,9 +17,8 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { secondFloorAccent, secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette, v6Colors } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
+import { v6Colors } from '../../shared/v6Palette';
 import { AlbumContextActions } from '../assist/AlbumContextActions';
 import { AIAssistScene } from '../assist/aiAssistTypes';
 import { Language } from '../session/sessionTypes';
@@ -153,7 +152,7 @@ function AlbumCover({
 
 export function SecondFloorAlbumList({
   header,
-  palette,
+  theme,
   language,
   token,
   albums,
@@ -167,7 +166,7 @@ export function SecondFloorAlbumList({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   token: string;
   albums: StationAlbumDTO[];
@@ -180,9 +179,7 @@ export function SecondFloorAlbumList({
   onEdit: (id: string) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const xun = isXunPalette(colors);
-  const accent = secondFloorAccent(colors);
+  const { scheme, colors, v6, xun, accent } = theme;
   const uploadVisible = uploadPreference?.visible !== false;
   const uploadLabel =
     uploadPreference?.label ||
@@ -288,6 +285,7 @@ export function SecondFloorAlbumList({
       {!xun && uploadVisible ? (
         <View style={s.heading}>
           <WorkspaceButton
+            scheme={scheme}
             palette={colors}
             label={uploadLabel || textFor(language, '新建相册', 'New album')}
             onPress={onCreate}
@@ -295,9 +293,7 @@ export function SecondFloorAlbumList({
               uploadIcon ? (
                 <Text
                   style={{
-                    color: isV6Palette(colors)
-                      ? v6Colors.onAccent
-                      : colors.surface,
+                    color: v6 ? v6Colors.onAccent : colors.surface,
                   }}
                 >
                   {uploadIcon}
@@ -305,9 +301,7 @@ export function SecondFloorAlbumList({
               ) : (
                 <Plus
                   size={18 * uploadScale}
-                  color={
-                    isV6Palette(colors) ? v6Colors.onAccent : colors.surface
-                  }
+                  color={v6 ? v6Colors.onAccent : colors.surface}
                 />
               )
             }

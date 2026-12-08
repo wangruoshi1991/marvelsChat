@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 // These interaction-contract tests use the system's immediate motion mode.
 jest.mock('../src/shared/useReduceMotion', () => ({
   ...jest.requireActual('../src/shared/useReduceMotion'),
@@ -30,7 +31,7 @@ import {
 import { SecondFloorAlbums } from '../src/features/second-floor/SecondFloorAlbums';
 import { SecondFloorAlbumList } from '../src/features/second-floor/SecondFloorAlbumList';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
-import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorScrollView';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
 import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
@@ -40,12 +41,9 @@ import {
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
-import { xunPalette } from '../src/shared/xunPalette';
-import { palettes } from '../src/shared/theme';
 
-const palette = xunPalette(palettes.light);
 const floorProps = (value = session()) => ({
-  palette,
+  scheme: 'floor' as const,
   language: 'zh' as const,
   session: value,
   onClose: jest.fn(),
@@ -125,7 +123,7 @@ test('album upload consumes confirmed appearance while preserving its native hit
   await act(async () => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palette}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={session()}
         uploadPreference={
@@ -157,7 +155,7 @@ test('file upload uses the same bounded tokens and stays hidden when configured'
   const value = session();
   const render = () => (
     <SecondFloorFiles
-      palette={palette}
+      theme={secondFloorTheme('floor', 'light')}
       language="zh"
       session={value}
       uploadPreference={
@@ -194,7 +192,7 @@ test('combined upload sizing is bounded without scaling its native hit target', 
   await act(async () => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="test"
         albums={[]}
@@ -239,7 +237,7 @@ test('file appearance applies to the saved row while detail keeps its own scroll
     const floorExit = useFileListExitFixture();
     return (
       <SecondFloorFiles
-        palette={palette}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={value}
         scrollProps={{ floorExit }}
@@ -269,8 +267,8 @@ test('second-floor module visibility and order consume confirmed preferences', a
   value.layout.secondFloor.moduleOrder = ['files', 'toolTray', 'permissions'];
   await act(async () => {
     renderer = TestRenderer.create(
-      <SecondFloorScreen
-        palette={palette}
+      <ThemedSecondFloor
+        scheme="floor"
         language="zh"
         session={session(value)}
         onClose={jest.fn()}
@@ -297,7 +295,7 @@ test('second-floor module visibility and order consume confirmed preferences', a
 test('page exit uses the deliberate default distance and does not treat downward reading as exit', async () => {
   const props = floorProps();
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const landing = () => floorLandingScroller(renderer.root).props;
   act(() => landing().onContentSizeChange(320, 300));
@@ -312,7 +310,7 @@ test('page exit uses the deliberate default distance and does not treat downward
   const next = session();
   next.uiPreferences.gestures['secondFloor.swipeToExit']!.direction = 'down';
   await act(async () =>
-    renderer.update(<SecondFloorScreen {...props} session={next} />),
+    renderer.update(<ThemedSecondFloor {...props} session={next} />),
   );
   const downward = harness.prepare(floorGestureIds.content, 120, 400);
   await act(async () => {
@@ -330,7 +328,7 @@ test('a bottom upward swipe requires the configured distance even with high rele
   ]!.velocityThreshold = 0.5;
   const props = floorProps(value);
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const landing = floorLandingScroller(renderer.root).props;
   act(() => landing.onContentSizeChange(320, 300));
@@ -357,7 +355,7 @@ test('horizontal handle exit animation uses the horizontal axis', async () => {
   value.uiPreferences.gestures['secondFloor.swipeToExit']!.direction = 'left';
   const props = floorProps(value);
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const transform = floorAnimatedStyle(renderer.root, 'second-floor').transform;
   expect(transform).toEqual(
@@ -377,7 +375,7 @@ test('the headerRight return slot places the back control on the opposite side o
   value.layout.secondFloor.buttonSlots.backAction = 'headerRight';
   await act(async () => {
     renderer = TestRenderer.create(
-      <SecondFloorScreen {...floorProps(session(value))} />,
+      <ThemedSecondFloor {...floorProps(session(value))} />,
     );
   });
   const header = renderer.root.findByProps({ testID: 'floor-header-layout' });

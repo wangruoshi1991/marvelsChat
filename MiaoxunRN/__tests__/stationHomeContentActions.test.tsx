@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import React from 'react';
 import { Alert, Image, Share } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
@@ -212,7 +213,7 @@ describe('Station home content actions', () => {
               mediaAssets={[]}
               token=""
               language="zh"
-              palette={palettes.light}
+              theme={secondFloorTheme('auth', 'light')}
               onOpen={open}
               onEdit={edit}
               onCreate={jest.fn()}

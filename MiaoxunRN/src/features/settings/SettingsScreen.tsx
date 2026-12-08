@@ -22,7 +22,6 @@ import {
   SettingsSwitchRow,
 } from '../../shared/settingsUi';
 import { ChatHeader, SegmentedControl } from '../../shared/ui';
-import { isXunPalette } from '../../shared/xunPalette';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 import type {
@@ -104,7 +103,7 @@ export function SettingsScreen({
    * no dismiss button — the floor owns those. The rows and fields are the same
    * component either way.
    */
-  embedded?: boolean;
+  embedded?: false | 'standard' | 'xun';
   uiPreferences?: UIPreferences;
   onPreviewUIPreferences?: (
     instruction: string,
@@ -584,7 +583,7 @@ export function SettingsScreen({
   const contentStyle = [
     styles.settingsContent,
     embedded && styles.settingsContentEmbedded,
-    embedded && isXunPalette(palette) && s.floorContent,
+    embedded === 'xun' && s.floorContent,
     embedded && scrollable && s.floorContentGrow,
   ];
   if (!scrollable) return <View style={contentStyle}>{content}</View>;

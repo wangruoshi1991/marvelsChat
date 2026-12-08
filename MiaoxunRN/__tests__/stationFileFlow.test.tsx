@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import React from 'react';
 import {
   AppState,
@@ -9,7 +10,6 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
 import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorScrollView';
 import { useFileListExitFixture } from '../__fixtures__/secondFloorDrag';
-import { palettes } from '../src/shared/theme';
 import { emptyStationContent } from '../src/features/session/sessionDefaults';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
 jest.mock('../src/features/station/StationOutcomesPanel', () => ({
@@ -49,7 +49,7 @@ const setup = async (read: jest.Mock, open = jest.fn()) => {
     stationFileAsset: read,
   } as any;
   const props = {
-    palette: palettes.light,
+    theme: secondFloorTheme('auth', 'light'),
     language: 'zh' as const,
     session,
     onOpenFileAgent: open,
@@ -97,7 +97,7 @@ test('file detail scrolling does not inherit the list floor exit gesture', async
     const floorExit = useFileListExitFixture();
     return (
       <SecondFloorFiles
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
         scrollProps={{ floorExit }}
@@ -449,7 +449,7 @@ test.each(['retry', 'discard', 'unmount'] as const)(
     await act(async () => {
       renderer = TestRenderer.create(
         <SecondFloorFiles
-          palette={palettes.light}
+          theme={secondFloorTheme('auth', 'light')}
           language="zh"
           session={
             {
@@ -506,7 +506,7 @@ test('unmount during an upload releases its temporary file only once after the l
   await act(async () => {
     renderer = TestRenderer.create(
       <SecondFloorFiles
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={
           {

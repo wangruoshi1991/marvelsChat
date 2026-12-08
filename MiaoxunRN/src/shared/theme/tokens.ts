@@ -14,6 +14,14 @@ export type ThemeScheme =
   | 'station'
   | 'auth';
 
+export function isV6Scheme(scheme: ThemeScheme): boolean {
+  return scheme === 'miao' || scheme === 'station';
+}
+
+export function isXunScheme(scheme: ThemeScheme): boolean {
+  return scheme === 'xun' || scheme === 'xunV3' || scheme === 'floor';
+}
+
 export function paletteForScheme(
   scheme: ThemeScheme,
   appearance: Appearance,

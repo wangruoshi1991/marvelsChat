@@ -15,7 +15,6 @@ import Svg, {
   Stop,
 } from 'react-native-svg';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspaceState,
@@ -23,16 +22,17 @@ import {
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
-import { secondFloorPalette, secondFloorXunStyles } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import {
+  secondFloorXunStyles,
+  type SecondFloorTheme,
+} from './secondFloorTheme';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { fontSizes } from '../../shared/theme/tokens';
 
 export function SecondFloorRelationships({
   header,
-  palette,
+  theme,
   language,
   session,
   onOpenFriendThread,
@@ -40,16 +40,14 @@ export function SecondFloorRelationships({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onOpenFriendThread: (id: string) => void;
   onOpenProfile: (id: string) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
+  const { scheme, colors, v6, xun } = theme;
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const pending = useRef(false);
@@ -273,6 +271,7 @@ export function SecondFloorRelationships({
         </Pressable>
       ) : (
         <WorkspaceButton
+          scheme={scheme}
           palette={colors}
           variant="secondary"
           label={textFor(
@@ -347,6 +346,7 @@ export function SecondFloorRelationships({
                   </Pressable>
                   {key === 'friends' ? (
                     <WorkspaceButton
+                      scheme={scheme}
                       palette={colors}
                       variant="secondary"
                       accessibilityLabel={textFor(

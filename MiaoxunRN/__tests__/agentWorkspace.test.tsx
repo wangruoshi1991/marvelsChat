@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 // These interaction-contract tests use the system's immediate motion mode.
 jest.mock('../src/shared/useReduceMotion', () => ({
   ...jest.requireActual('../src/shared/useReduceMotion'),
@@ -6,8 +7,7 @@ jest.mock('../src/shared/useReduceMotion', () => ({
 import React from 'react';
 import { AppState, Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { palettes } from '../src/shared/theme';
-import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
 import { SecondFloorAlbums } from '../src/features/second-floor/SecondFloorAlbums';
 import { SecondFloorAlbumList } from '../src/features/second-floor/SecondFloorAlbumList';
@@ -65,8 +65,8 @@ test('second floor starts on albums, opens all six tools and returns explicitly'
   const onClose = jest.fn();
   await act(async () => {
     renderer = TestRenderer.create(
-      <SecondFloorScreen
-        palette={palettes.light}
+      <ThemedSecondFloor
+        scheme="auth"
         language="zh"
         session={sessionForFloor()}
         onClose={onClose}
@@ -141,7 +141,7 @@ test('text material begins empty, prevents double submission and retains user in
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorFiles
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={sessionForFloor({ createStationFileAsset: save })}
       />,
@@ -188,7 +188,7 @@ test('partial photo upload preserves the created album and opens its real detail
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
       />,

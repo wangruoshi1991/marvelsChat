@@ -1,4 +1,4 @@
-import { secondFloorPalette } from '../src/features/second-floor/secondFloorTheme';
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import type { Appearance, Palette } from '../src/shared/theme';
 import {
   fontSizes,
@@ -96,7 +96,7 @@ describe.each(appearances)('%s appearance', appearance => {
 it('keeps the distinct floor content and workspace roles', () => {
   const floor = paletteForScheme('floor', 'light');
   expect(workspacePalette(floor)).toBe(floor);
-  expect(secondFloorPalette(floor)).toStrictEqual({
+  expect(secondFloorTheme('floor', 'light').colors).toStrictEqual({
     ...xun,
     soft: '#e6edf3',
     text: '#172333',
@@ -113,6 +113,36 @@ it('keeps the distinct floor content and workspace roles', () => {
   expect(workspacePalette(paletteForScheme('auth', 'dark'))).toStrictEqual({
     ...base.dark,
     mint: '#f0f6f0',
+  });
+});
+
+it('uses explicit schemes for the distinct second-floor styles', () => {
+  const floor = secondFloorTheme('floor', 'dark');
+  expect(floor).toMatchObject({
+    scheme: 'floor',
+    v6: false,
+    xun: true,
+    accent: '#008f95',
+  });
+  expect(floor.colors.background).toBe('#f3f6f9');
+  expect(secondFloorTheme('miao', 'light')).toStrictEqual({
+    scheme: 'miao',
+    v6: true,
+    xun: false,
+    colors: { ...base.light, ...v6 },
+    accent: '#00c7cb',
+  });
+  expect(secondFloorTheme('auth', 'light')).toMatchObject({
+    v6: false,
+    xun: false,
+    accent: '#151515',
+    colors: { background: '#E6F4F0', surface: '#FFFFFF', input: '#FFFFFF' },
+  });
+  expect(secondFloorTheme('auth', 'dark')).toMatchObject({
+    v6: false,
+    xun: false,
+    accent: '#f0f6f0',
+    colors: { background: '#0e100f', surface: '#202321', input: '#0e100f' },
   });
 });
 

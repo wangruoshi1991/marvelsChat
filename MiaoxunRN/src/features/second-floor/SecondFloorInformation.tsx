@@ -9,23 +9,20 @@ import {
 } from 'lucide-react-native';
 import { NoticeDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
 import {
   WorkspaceState,
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
-import { secondFloorAccent, secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { SecondFloorXunSourceIcon } from './SecondFloorSourceIcon';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 
 export function SecondFloorInformation({
   header,
-  palette,
+  theme,
   language,
   notices,
   unreadCount,
@@ -33,17 +30,14 @@ export function SecondFloorInformation({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   notices: NoticeDTO[];
   unreadCount: number;
   onOpenNotices: () => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
-  const accent = secondFloorAccent(colors);
+  const { colors, v6, xun, accent } = theme;
   const [expanded, setExpanded] = useState<string | null>(null);
   return (
     <SecondFloorScrollView

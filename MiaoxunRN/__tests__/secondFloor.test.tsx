@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 // These interaction-contract tests use the system's immediate motion mode.
 jest.mock('../src/shared/useReduceMotion', () => ({
   ...jest.requireActual('../src/shared/useReduceMotion'),
@@ -26,7 +27,7 @@ import {
   floorLandingScroller,
   secondFloorGestureHarness,
 } from '../__fixtures__/secondFloorDrag';
-import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { SecondFloorAlbums } from '../src/features/second-floor/SecondFloorAlbums';
 import { SecondFloorAlbumList } from '../src/features/second-floor/SecondFloorAlbumList';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
@@ -44,8 +45,6 @@ import {
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
 import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
-import { palettes } from '../src/shared/theme';
-import { xunPalette } from '../src/shared/xunPalette';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
@@ -125,7 +124,7 @@ const sessionForFloor = (overrides = {}) =>
     ...overrides,
   } as unknown as ReturnType<typeof useMiaoxunSession>);
 const floorProps = (session = sessionForFloor()) => ({
-  palette: palettes.light,
+  scheme: 'auth' as const,
   language: 'zh' as const,
   session,
   onClose: jest.fn(),
@@ -191,7 +190,7 @@ test.each([320, 402, 768])(
   'tool strip fits five complete cards in a %ipx viewport and snaps to the sixth',
   async width => {
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...floorProps()} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...floorProps()} />);
     });
     act(() =>
       renderer.root
@@ -221,7 +220,7 @@ test.each([320, 402, 768])(
 test('floor opens on albums; tools toggle independently and keep file drafts on panel switch', async () => {
   const dismiss = jest.spyOn(Keyboard, 'dismiss');
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...floorProps()} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...floorProps()} />);
   });
   // The floor opens on 相册, so its panel is already mounted and bordered.
   expect(tool('albums').props.accessibilityState.selected).toBe(true);
@@ -289,10 +288,10 @@ test('V15 Xun floor opens on the personal-space landing with six visible tools',
     .mockImplementation(() => undefined);
   const props = {
     ...floorProps(),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   expect(text()).toContain('二楼 · 个人空间');
@@ -349,10 +348,7 @@ test('V15 floor tools expand for large text and keep offscreen tools reachable',
     .mockImplementation(() => undefined);
   await act(async () => {
     renderer = TestRenderer.create(
-      <SecondFloorScreen
-        {...floorProps()}
-        palette={xunPalette(palettes.light)}
-      />,
+      <ThemedSecondFloor {...floorProps()} scheme="floor" />,
     );
   });
   act(() =>
@@ -383,9 +379,9 @@ test('V15 floor tools expand for large text and keep offscreen tools reachable',
 });
 
 test('V15 floor pages scroll their header while the tool tray stays outside', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   const pages = [
@@ -432,9 +428,9 @@ test('V15 floor pages scroll their header while the tool tray stays outside', as
 });
 
 test('V15 bottom-edge return coordinates with native scrolling without taking its responder', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
   const scroll = renderer.root
@@ -488,9 +484,9 @@ test.each([
 ] as const)(
   'V15 %s short page and landing can swipe up alongside native scrolling',
   async (key, component) => {
-    const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+    const props = { ...floorProps(), scheme: 'floor' as const };
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
     const landing = floorLandingScroller(renderer.root).props;
     expect(landing.alwaysBounceVertical).toBe(true);
@@ -520,9 +516,9 @@ test.each([
 );
 
 test('short landing and panel pages arm return from measured dimensions before any scroll event', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const harness = secondFloorGestureHarness();
   const fromMeasuredShortPage = async (
@@ -549,9 +545,9 @@ test('short landing and panel pages arm return from measured dimensions before a
 });
 
 test('V15 settings keeps a real scrolling viewport before bottom-edge return is armed', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('settings').props.onPress());
   const scroll = renderer.root
@@ -589,10 +585,10 @@ test('V15 settings keeps a real scrolling viewport before bottom-edge return is 
 
 test('Android content uses native touch endpoints and preserves the bottom gate', async () => {
   const platform = jest.replaceProperty(Platform, 'OS', 'android');
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   try {
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
     await act(async () => tool('settings').props.onPress());
     const scroll = renderer.root
@@ -650,10 +646,10 @@ test('bottom-edge return protects existing low distance preferences', async () =
   };
   const props = {
     ...floorProps(sessionForFloor({ uiPreferences: preferences })),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
   const scroll = renderer.root
@@ -682,9 +678,9 @@ test('bottom-edge return protects existing low distance preferences', async () =
 });
 
 test('return release reads changedTouches coordinates and rejects missing release points', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const landing = floorLandingScroller(renderer.root).props;
   act(() => landing.onContentSizeChange(390, 300));
@@ -713,9 +709,9 @@ test('return release reads changedTouches coordinates and rejects missing releas
 });
 
 test('bottom-edge release ignores short, sideways, downward, multitouch and cancelled gestures', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
   const scroll = renderer.root
@@ -753,9 +749,9 @@ test('bottom-edge release ignores short, sideways, downward, multitouch and canc
 });
 
 test('hidden file and previous-activation touch events cannot arm or clear the current floor swipe', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const harness = secondFloorGestureHarness();
   await act(async () => tool('files').props.onPress());
@@ -775,13 +771,13 @@ test('hidden file and previous-activation touch events cannot arm or clear the c
   });
   expect(previousActivation.wasActivated()).toBe(true);
   await act(async () =>
-    renderer.update(<SecondFloorScreen {...props} active={false} />),
+    renderer.update(<ThemedSecondFloor {...props} active={false} />),
   );
   const inactive = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
   await act(async () =>
-    renderer.update(<SecondFloorScreen {...props} active />),
+    renderer.update(<ThemedSecondFloor {...props} active />),
   );
   const current = renderer.root
     .findByType(SecondFloorRelationships)
@@ -815,9 +811,9 @@ test('hidden file and previous-activation touch events cannot arm or clear the c
 });
 
 test('a switched-away landing gesture cannot exit a selected page', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const landing = floorLandingScroller(renderer.root).props;
   const swipe = secondFloorGestureHarness().prepare(floorGestureIds.content);
@@ -833,7 +829,7 @@ test('a switched-away landing gesture cannot exit a selected page', async () => 
 test('publish opens its panel and settings acts instead of selecting a panel', async () => {
   const props = floorProps();
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   // The design's floor has six tools; 发布 and 设置 are the user's additions.
@@ -869,10 +865,10 @@ test('file save gates every floor exit and tool switch until failure, preserving
     });
   const props = {
     ...floorProps(sessionForFloor({ createStationFileAsset: save })),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   act(() => tool('files').props.onPress());
   act(() => button('添加文字素材').props.onPress());
@@ -944,9 +940,9 @@ test.each([
 ] as const)(
   'a short %s move in the return button cannot fall through to a tap',
   async (_direction, pageY, pageX) => {
-    const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+    const props = { ...floorProps(), scheme: 'floor' as const };
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
     const handle = renderer.root.findByProps({
       testID: 'floor-return-gesture',
@@ -964,9 +960,9 @@ test.each([
 );
 
 test('return button keeps a movement cancellation even when the finger returns to its origin', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -979,9 +975,9 @@ test('return button keeps a movement cancellation even when the finger returns t
 });
 
 test('return button checks the release point when no intermediate move was delivered', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -990,9 +986,9 @@ test('return button checks the release point when no intermediate move was deliv
 });
 
 test('cancelled or multiple touches in the return button cannot become a tap', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -1007,7 +1003,7 @@ test('cancelled or multiple touches in the return button cannot become a tap', a
 test('return gesture only handles upward vertical motion and ignores inactive floors', async () => {
   const props = floorProps();
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const swipeArea = renderer.root
     .findAllByType(View)
@@ -1043,7 +1039,7 @@ test('return gesture only handles upward vertical motion and ignores inactive fl
   });
   expect(props.onClose).toHaveBeenCalledTimes(1);
   await act(async () =>
-    renderer.update(<SecondFloorScreen {...props} active={false} />),
+    renderer.update(<ThemedSecondFloor {...props} active={false} />),
   );
   await act(async () =>
     renderer.root
@@ -1062,7 +1058,7 @@ test('return gesture consumes configured direction and distance', async () => {
   };
   const props = floorProps(sessionForFloor({ uiPreferences: preferences }));
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const gestures = secondFloorGestureHarness();
   const right = gestures.prepare(floorGestureIds.handle, 150);
@@ -1100,7 +1096,7 @@ test('album creation blocks internal back until finished; details and editing re
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
         onBusyChange={busy}
@@ -1147,7 +1143,7 @@ test('album landing keeps one upload entry and opens the real creation flow', ()
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor()}
       />,
@@ -1170,7 +1166,7 @@ test('late album creation response after unmount cannot upload selected photos',
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={sessionForFloor({
           createStationAlbum: () => work.promise,
@@ -1212,7 +1208,7 @@ test('album covers use authenticated uploaded image references and open their re
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1237,7 +1233,7 @@ test('album cover and title share their real object and floor location without n
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1285,7 +1281,7 @@ test('failed album covers show a retry action and ignore old image callbacks aft
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1332,7 +1328,7 @@ test('failed album covers show a retry action and ignore old image callbacks aft
 
 test('file detail shows actual preview and explicit unsupported/unknown states, then returns to list', async () => {
   const props = {
-    palette: xunPalette(palettes.light),
+    theme: secondFloorTheme('floor', 'light'),
     language: 'zh' as const,
     session: sessionForFloor({
       stationFileAsset: jest.fn(async () => ({
@@ -1407,7 +1403,7 @@ test('relationship sync prevents duplicates and reports failed empty groups; rea
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorRelationships
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
         onOpenProfile={profile}
@@ -1455,7 +1451,7 @@ test('assets preserve real transactions on refresh failure without fabricating t
   await act(async () => {
     renderer = TestRenderer.create(
       <SecondFloorAssets
-        palette={palettes.dark}
+        theme={secondFloorTheme('auth', 'dark')}
         language="zh"
         miaoPoints={7}
         onLoadEntries={load}
@@ -1482,7 +1478,7 @@ test('information expands actual notice content without inventing AI decisions o
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorInformation
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         unreadCount={1}
         notices={[
@@ -1548,7 +1544,7 @@ test('diary save failure is announced in the editor, keeps its draft and allows 
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPublish
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor({ createStationDiary: createDiary })}
         onOpenPostComposer={jest.fn()}
@@ -1587,7 +1583,7 @@ test('publish actions remain scrollable with bottom breathing room', () => {
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPublish
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor()}
         onOpenPostComposer={jest.fn()}
@@ -1609,7 +1605,7 @@ test('second-floor privacy does not duplicate Agent authorization management', (
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPermissions
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         onOpenSettings={onOpenSettings}
       />,
@@ -1636,7 +1632,7 @@ test('second-floor permissions keep disconnected services and payment settings u
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPermissions
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         onOpenSettings={jest.fn()}
       />,

@@ -1,6 +1,11 @@
-import type { Palette } from '../../shared/theme';
-import { workspacePalette } from '../../shared/workspacePalette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { Appearance, Palette } from '../../shared/theme';
+import {
+  isV6Scheme,
+  isXunScheme,
+  paletteForScheme,
+  workspaceColors,
+  type ThemeScheme,
+} from '../../shared/theme/tokens';
 
 /** V15 keeps filled controls and inline accent text on separate teal roles. */
 export const secondFloorXunStyles = {
@@ -29,21 +34,46 @@ export const secondFloorXunStyles = {
   },
 } as const;
 
-export function secondFloorAccent(palette: Palette): string {
-  const colors = secondFloorPalette(palette);
-  return isXunPalette(colors) ? '#008f95' : colors.mint;
-}
+export type SecondFloorTheme = {
+  scheme: ThemeScheme;
+  colors: Palette;
+  accent: string;
+  v6: boolean;
+  xun: boolean;
+};
 
 /** V15's floor pages use the softer `.xun-light` roles inside the Xun shell. */
-export function secondFloorPalette(palette: Palette): Palette {
-  const colors = workspacePalette(palette);
-  if (!isXunPalette(colors)) return colors;
+export function secondFloorTheme(
+  scheme: ThemeScheme,
+  appearance: Appearance,
+): SecondFloorTheme {
+  const palette = paletteForScheme(scheme, appearance);
+  const v6 = isV6Scheme(scheme);
+  const xun = isXunScheme(scheme);
+  const colors = xun
+    ? {
+        ...palette,
+        soft: '#e6edf3',
+        text: '#172333',
+        secondaryText: '#748293',
+        border: '#e5ebf1',
+        shadow: 'rgba(38,58,80,0.06)',
+      }
+    : scheme === 'auth'
+    ? appearance === 'light'
+      ? {
+          ...palette,
+          ...workspaceColors,
+          input: workspaceColors.surface,
+          mint: workspaceColors.text,
+        }
+      : { ...palette, mint: palette.text }
+    : palette;
   return {
-    ...colors,
-    soft: '#e6edf3',
-    text: '#172333',
-    secondaryText: '#748293',
-    border: '#e5ebf1',
-    shadow: 'rgba(38,58,80,0.06)',
+    scheme,
+    colors,
+    accent: xun ? '#008f95' : colors.mint,
+    v6,
+    xun,
   };
 }

@@ -16,7 +16,6 @@ import Svg, {
 } from 'react-native-svg';
 import { MiaoPointLedgerEntryDTO } from '../../models/api';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspacePanel,
@@ -24,9 +23,7 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { secondFloorAccent, secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { Language } from '../session/sessionTypes';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
@@ -34,23 +31,20 @@ import { fontSizes } from '../../shared/theme/tokens';
 
 export function SecondFloorAssets({
   header,
-  palette,
+  theme,
   language,
   miaoPoints,
   onLoadEntries,
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   miaoPoints: number;
   onLoadEntries: () => Promise<MiaoPointLedgerEntryDTO[]>;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
-  const accent = secondFloorAccent(colors);
+  const { scheme, colors, v6, xun, accent } = theme;
   const [entries, setEntries] = useState<MiaoPointLedgerEntryDTO[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -256,6 +250,7 @@ export function SecondFloorAssets({
           </Pressable>
         ) : (
           <WorkspaceButton
+            scheme={scheme}
             palette={colors}
             variant="secondary"
             accessibilityLabel={textFor(
@@ -349,6 +344,7 @@ export function SecondFloorAssets({
             </View>
           ) : (
             <WorkspacePanel
+              scheme={scheme}
               key={entry.id}
               palette={colors}
               style={{

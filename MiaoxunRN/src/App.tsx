@@ -3669,7 +3669,6 @@ function RootScreen(): React.JSX.Element {
                               secondFloorOpen ? setSecondFloorTool : undefined
                             }
                             key={workspaceOwner}
-                            palette={floorPalette}
                             language={session.language}
                             session={session}
                             onClose={closeSecondFloor}
