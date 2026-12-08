@@ -15,6 +15,7 @@ import type { StationPostComposerScreenProps } from '../features/station/Station
 import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGroupAnnouncementSheet';
 import type { createThreadSettingsSource } from './threadSettingsSource';
 import type { ChatAttachmentPreviewRequest } from '../features/messages/chatAttachmentPreviewContext';
+import type { ChatForwardSource } from '../features/messages/ChatForwardRegistration';
 
 export type GroupAnnouncementEntry = {
   ownerId: string;
@@ -57,6 +58,15 @@ type RouteElementsContextValue = {
       request: ChatAttachmentPreviewRequest,
       sourceKey: string,
     ) => void | (() => void);
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatForward: {
+    request:
+      | (ChatForwardSource & { sourceKey: string; threadId: string })
+      | undefined;
+    open: (source: ChatForwardSource, sourceKey: string) => void | (() => void);
+    reduceMotion: boolean;
     callOwnsBack: boolean;
     allowRemoval: () => boolean;
   };

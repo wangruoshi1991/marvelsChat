@@ -10,11 +10,17 @@ import {
   Platform,
   Text,
   TextInput,
+  View,
 } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
-import { BottomBar, SegmentedControl, SheetHeader } from '../src/shared/ui';
+import {
+  BottomBar,
+  MessageInlineAction,
+  SegmentedControl,
+  SheetHeader,
+} from '../src/shared/ui';
 import { SettingsActionButton } from '../src/shared/settingsUi';
 import { appNavigation } from '../__fixtures__/appNavigation';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
@@ -38,6 +44,7 @@ import { StationMediaPreviewScreen } from '../src/features/station/StationMediaP
 import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type {
   ChatHistoryPage,
@@ -272,6 +279,7 @@ const sessionDefaults = {
   chatGroupAnnouncementReadEnabled: false,
   groupAnnouncementSyncVersion: 0,
   applyGroupAnnouncementState: jest.fn(),
+  applyForwardReceipt: jest.fn(),
   loadConversationHistory: jest.fn<
     Promise<ChatHistoryPage>,
     [string, ChatHistoryRequest?]
@@ -1691,6 +1699,133 @@ const previewPhoto: ChatAttachmentDTO = {
   title: 'fixture.jpg',
   mimeType: 'image/jpeg',
 };
+
+const forwardMessage: ChatMessage = {
+  ...mergedForwardMessage,
+  threadId: first.id,
+  metadata: undefined,
+  content: '用于转发的合成消息',
+};
+const forwardThread = { ...first, messages: [forwardMessage] };
+async function openSingleForward() {
+  jest
+    .spyOn(View.prototype, 'measureInWindow')
+    .mockImplementation(callback => callback(0, 80, 390, 600));
+  await act(async () => {
+    chat()
+      .findByType(ChatMessageItem)
+      .props.onOpenMessageMenu(
+        forwardMessage,
+        true,
+        { x: 100, y: 100 },
+        { x: 50, y: 50, width: 200, height: 120 },
+      );
+  });
+  const action = renderer.root
+    .findAllByType(MessageInlineAction)
+    .find(node => node.props.title === '转发');
+  expect(action).toBeDefined();
+  await act(async () => action?.props.onPress());
+}
+
+test('a pending Android forward blocks Back and Escape, and success returns under the expanded call', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  let complete!: (receipt: { messages: [] }) => void;
+  const submit = jest.spyOn(messageApi, 'forwardMessage').mockImplementation(
+    () =>
+      new Promise(resolve => {
+        complete = resolve;
+      }),
+  );
+  mockSession.threads = [forwardThread, second];
+  await renderApp();
+  await open(forwardThread);
+  const navigation = appNavigation(renderer);
+  const sourceKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('原会话的转发草稿'));
+  await openSingleForward();
+  const route = navigation.getCurrentRoute();
+  expect(route).toMatchObject({
+    name: 'ChatForward',
+    params: { sourceKey, threadId: first.id },
+  });
+  expect(Object.keys(route?.params ?? {}).sort()).toEqual([
+    'sourceKey',
+    'threadId',
+  ]);
+  const page = renderer.root.findByProps({
+    testID: 'stack-screen-ChatForward',
+  });
+  expect(page.findAllByType(Modal)).toHaveLength(0);
+  expect(chat().props.receiptActive).toBe(false);
+  await press(`chat-forward-choice-${second.id}`);
+  expect(submit).not.toHaveBeenCalled();
+  await act(async () => {
+    page.findByProps({ testID: 'chat-forward-confirm' }).props.onPress();
+  });
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(submit).toHaveBeenCalledWith(
+    first.id,
+    forwardMessage.id,
+    mockSession.token,
+    second.id,
+    expect.any(String),
+  );
+  await act(async () => navigation.goBack());
+  const escapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+  ).mock.lastCall?.[0];
+  await act(async () =>
+    DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+  );
+  expect(navigation.getCurrentRoute()?.key).toBe(route?.key);
+
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => complete({ messages: [] }));
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+  expect(mockSession.applyForwardReceipt).toHaveBeenCalledTimes(1);
+  expect(mockSession.applyForwardReceipt).toHaveBeenCalledWith(second.id, []);
+  expectOwnedSheet();
+  await press('voice-call-minimize');
+  act(() => jest.advanceTimersByTime(300));
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+  expect(input().props.value).toBe('原会话的转发草稿');
+});
+
+test('changing the source history revision invalidates an in-flight forward and ignores its late receipt', async () => {
+  let complete!: (receipt: { messages: [] }) => void;
+  const submit = jest.spyOn(messageApi, 'forwardMessage').mockImplementation(
+    () =>
+      new Promise(resolve => {
+        complete = resolve;
+      }),
+  );
+  mockSession.threads = [forwardThread, second];
+  await renderApp();
+  await open(forwardThread);
+  const navigation = appNavigation(renderer);
+  const sourceKey = navigation.getCurrentRoute()?.key;
+  await openSingleForward();
+  expect(navigation.getCurrentRoute()?.name).toBe('ChatForward');
+  await press(`chat-forward-choice-${second.id}`);
+  await act(async () => {
+    const button = renderer.root.findByProps({
+      testID: 'chat-forward-confirm',
+    });
+    button.props.onPress();
+  });
+  expect(submit).toHaveBeenCalledTimes(1);
+  mockSession.threads = [
+    { ...forwardThread, historyRevision: 1, messages: [] },
+    second,
+  ];
+  await act(async () => renderer.update(<App />));
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+  await act(async () => complete({ messages: [] }));
+  expect(mockSession.applyForwardReceipt).not.toHaveBeenCalled();
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+});
 
 test('Android merged-forward images stay under the call and dismiss back to the same record', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

@@ -56,6 +56,7 @@ import { palettes, productColors } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import { MessageInlineAction } from '../src/shared/ui';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import { ChatForwardHarness } from '../__fixtures__/chatForwardHarness';
 import { ChatScreenWithSettings } from '../__fixtures__/chatScreenWithSettings';
 import { useWorkspaceContributions } from '../src/features/messages/useWorkspaceContributions';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
@@ -2570,24 +2571,26 @@ describe('Chat content actions', () => {
       .mockRejectedValueOnce(new Error('Network error'));
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <ChatScreen
-          token="owner"
-          thread={{ ...thread, messages: [message, second] }}
-          forwardTargets={[destination]}
-          palette={palettes.light}
-          language="zh"
-          currentUserId="user-1"
-          currentUserName="Gary"
-          agents={[]}
-          renderUserAvatar={() => <View />}
-          onBack={jest.fn()}
-          onSend={jest.fn()}
-          onSetMuted={jest.fn(async () => undefined)}
-          onDeleteMessage={jest.fn()}
-          onRecallMessage={jest.fn()}
-          onForwardComplete={jest.fn()}
-          onActionError={jest.fn()}
-        />,
+        <ChatForwardHarness>
+          <ChatScreen
+            token="owner"
+            thread={{ ...thread, messages: [message, second] }}
+            forwardTargets={[destination]}
+            palette={palettes.light}
+            language="zh"
+            currentUserId="user-1"
+            currentUserName="Gary"
+            agents={[]}
+            renderUserAvatar={() => <View />}
+            onBack={jest.fn()}
+            onSend={jest.fn()}
+            onSetMuted={jest.fn(async () => undefined)}
+            onDeleteMessage={jest.fn()}
+            onRecallMessage={jest.fn()}
+            onForwardComplete={jest.fn()}
+            onActionError={jest.fn()}
+          />
+        </ChatForwardHarness>,
       );
     });
     const press = (id: string) =>
@@ -2621,9 +2624,15 @@ describe('Chat content actions', () => {
     );
     await press('chat-select-message-message-2');
     await press('chat-selection-forward');
+    expect(
+      renderer.root.findByProps({ testID: 'stack-screen-ChatForward' }),
+    ).toBeDefined();
     await press('chat-forward-choice-target');
     await press('chat-forward-confirm');
     await press('chat-forward-cancel');
+    expect(
+      renderer.root.findAllByProps({ testID: 'stack-screen-ChatForward' }),
+    ).toHaveLength(0);
     expect(renderer.root.findByType(FlatList).instance).toBe(timeline);
     const checked = (id: string) =>
       renderer.root.findByProps({ testID: `chat-select-message-${id}` }).props

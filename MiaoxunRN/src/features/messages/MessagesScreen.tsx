@@ -137,7 +137,7 @@ import type { GroupAnnouncementState } from '../../services/api/groupAnnouncemen
 import { ChevronRight, Megaphone } from 'lucide-react-native';
 import { useGroupMessagePin } from './useGroupMessagePin';
 import { useGroupModeratedRecall } from './useGroupModeratedRecall';
-import { ChatForwardSheet } from './ChatForwardSheet';
+import { ChatForwardRegistration } from './ChatForwardRegistration';
 import { useChatMessageText } from './useChatMessageText';
 import { ChatMessageTextResult } from './ChatMessageTextResult';
 import { ChatAttachmentReview } from './ChatAttachmentReview';
@@ -1444,13 +1444,24 @@ export function ChatScreen({
     scope: string;
     ids: Set<string>;
   }>();
-  const [forwardSelection, setForwardSelection] = useState<{
+  const [requestedForwardSelection, setForwardSelection] = useState<{
     scope: string;
     messages: ChatMessage[];
     fromSelection: boolean;
   }>();
   const canSearchHistory =
     Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
+  const forwardSelection =
+    requestedForwardSelection?.scope === historyScope &&
+    canSearchHistory &&
+    onForwardComplete
+      ? requestedForwardSelection
+      : undefined;
+  const isCurrentForwardHistory = useCurrentScope(forwardSelection?.scope);
+  useLayoutEffect(() => {
+    if (requestedForwardSelection && !forwardSelection)
+      setForwardSelection(undefined);
+  }, [forwardSelection, requestedForwardSelection]);
   const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
   const [requestedDeleteSelection, setDeleteSelection] = useState<{
     scope: string;
@@ -5233,10 +5244,8 @@ export function ChatScreen({
             }}
           />
         ) : null}
-        {forwardSelection?.scope === historyScope &&
-        token &&
-        onForwardComplete ? (
-          <ChatForwardSheet
+        {forwardSelection && token && onForwardComplete ? (
+          <ChatForwardRegistration
             key={historyScope}
             scope={historyScope}
             messages={forwardSelection.messages}
@@ -5250,7 +5259,9 @@ export function ChatScreen({
             palette={messagePalette}
             language={language}
             onClose={(didForward, remainingMessageIds) => {
-              setForwardSelection(undefined);
+              setForwardSelection(current =>
+                current === forwardSelection ? undefined : current,
+              );
               if (!didForward || !forwardSelection.fromSelection) return;
               if (remainingMessageIds?.length) {
                 setMessageSelection(current =>
@@ -5273,7 +5284,7 @@ export function ChatScreen({
                 destination.id,
                 clientMessageId,
               );
-              if (chatScopeActive.current && chatScopeRef.current === chatScope)
+              if (isCurrentForwardHistory())
                 onForwardComplete(destination, result.messages);
             }}
             onForwardMerged={
@@ -5286,10 +5297,7 @@ export function ChatScreen({
                       destination.id,
                       clientMessageId,
                     );
-                    if (
-                      chatScopeActive.current &&
-                      chatScopeRef.current === chatScope
-                    )
+                    if (isCurrentForwardHistory())
                       onForwardComplete(destination, result.messages);
                   }
                 : undefined

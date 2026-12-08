@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-07 移动端基础架构迁移 P6 聊天转发选择窗口
+
+- 消息菜单和多选工具栏共用 `ChatForward` 原生路由。路由只记录来源页面与会话标识，原聊天提供当前消息可用性、候选会话和幂等键。保留按标题搜索、显式确认、逐条及合并转发。来源撤回时隐藏原文并阻止初次发送。
+- 逐条转发按原顺序发送，部分成功后返回只保留未确认项。重试沿用原接收方和幂等键。发送中拦截普通返回，完成后恢复同一聊天及草稿。来电可覆盖选择页和结果页，收起后保留当前转发进度；全部确认时只关转发页。切换账号或清空来源历史导致窗口失效后，迟到回执不再写入客户端。
+- iOS 26.5 和 27.2 各通过 9 项 XCUITest，覆盖搜索和键盘、发送中左缘拦截、取消、部分失败与同键重试、有序合并转发、通话收起后恢复，以及通话展开中全部成功后只关闭转发页。30 对截图中 27 对应用区域逐像素一致，其余为通话浮条及 iOS 27.2 键盘与底部边缘的抓帧差异。两版正常进场接近单帧，候选退场标题淡出采样约 150ms，旧版 145–152ms，减动均直接切换。 [iOS 验收](/private/tmp/miaoxun-p6-chat-forward-ios.QtCyeDon/evidence-summary.txt) · [动效](/private/tmp/miaoxun-p6-chat-forward-ios.QtCyeDon/motion-candidate-final.txt)
+- Android Pixel 7 API 36 通过 7 项，覆盖搜索取消、忙态 Back/Escape、逐条部分成功和剩余选择、合并同键重试、来源和目标失效、通话层接管返回及发送完成。遮掉系统栏的 16 对截图逐像素一致。继续使用 Android 200ms 淡入淡出资源，录屏中间帧数量有差异，减动直接切换。软键盘显示时系统 Back 先收键盘，旧版会连同转发页关闭。外接键盘 Escape 在两版均关闭键盘和空闲转发页。 [Android 验收](/private/tmp/miaoxun-p6-forward-android.MSGsTHMv/evidence-summary.txt) · [动效](/private/tmp/miaoxun-p6-forward-android.MSGsTHMv/motion-summary.txt)
+- 相关定向 Jest 3 套、170 项通过。最终 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,162 项，比图片组多 2 项。新增覆盖 Android 忙态 Back/Escape、通话面板上成功返回，以及历史失效后忽略迟到回执。 [定向 Jest](/private/tmp/miaoxun-p6-chat-forward-check.Aq510OAA/focused.log) · [整仓检查](/private/tmp/miaoxun-p6-chat-forward-check.Aq510OAA/check-repository-final.log)
+- 模拟器使用真实转发页、消息 API 和原生导航，回环夹具记录有序请求和重复使用的幂等键。真机读屏、外接键盘、真实账号转发与实际通话按用户安排留到统一 TestFlight 验收。本组按用户确认纳入本地提交，下一组核对聊天附件发送确认窗口。 [提交前整仓检查](/private/tmp/miaoxun-p6-chat-forward-commit.B20mL8Gw/check-repository.log)
+
 #### 2026-12-07 移动端基础架构迁移 P6 聊天图片预览
 
 - 普通聊天的会话相册、单条消息与合并转发内的图片共用 `ChatImagePreview` 原生路由，路由只记录来源和打开的附件标识。保留会话相册鉴权、跨消息分页、失败重试、图片撤回后的不可查看提示和按当前图片显示的保存回执。返回恢复原草稿或原合并记录滚动锚点。退出账号和来源失效时释放对应预览。
