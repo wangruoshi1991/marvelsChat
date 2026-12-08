@@ -1,5 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { ChevronDown, QrCode, RefreshCw } from 'lucide-react-native';
 import QRCode from 'react-native-qrcode-svg';
 
@@ -7,6 +15,7 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { Palette } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
+import { Sheet } from '../../shared/overlay/OverlayHost';
 
 const qrDiyPalettes = [
   {
@@ -71,19 +80,67 @@ const qrDiyStyleFor = (value: string) => {
   };
 };
 
+type QRCodeSheetProps = {
+  palette: Palette;
+  language: Language;
+  aiId: string;
+  payload: string;
+  onBack: () => void;
+  titleRef?: React.Ref<Text>;
+};
+
+// Match UIKit's measured 500ms full-window slide in both directions.
+function iosQRCodeSlideEasing(progress: number) {
+  'worklet';
+  const time = 9 * progress;
+  return (1 - (1 + time) * Math.exp(-time)) / (1 - 10 * Math.exp(-9));
+}
+
+export function PersonalQRCodeOverlay({
+  animateExit,
+  onDismiss,
+  callOverlay,
+  ...props
+}: Omit<QRCodeSheetProps, 'titleRef'> & {
+  animateExit: () => boolean;
+  onDismiss?: () => void;
+  callOverlay?: React.ReactNode;
+}) {
+  const titleRef = useRef<Text>(null);
+  const content = <QRCodeSheet {...props} titleRef={titleRef} />;
+  return (
+    <Sheet
+      id="personal-qr-code"
+      transition="slide"
+      enterDuration={Platform.OS === 'android' ? 400 : 500}
+      exitDuration={Platform.OS === 'android' ? 400 : 500}
+      easing={Platform.OS === 'ios' ? iosQRCodeSlideEasing : undefined}
+      animateExit={animateExit}
+      discardExitOnBackground
+      exitContent={<View style={qrStyles.backdrop}>{content}</View>}
+      onRequestClose={props.onBack}
+      onShow={() => {
+        if (titleRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+      }}
+      onDismiss={onDismiss}
+    >
+      <View style={qrStyles.backdrop}>
+        {content}
+        {callOverlay}
+      </View>
+    </Sheet>
+  );
+}
+
 export function QRCodeSheet({
   palette,
   language,
   aiId,
   payload,
   onBack,
-}: {
-  palette: Palette;
-  language: Language;
-  aiId: string;
-  payload: string;
-  onBack: () => void;
-}) {
+  titleRef,
+}: QRCodeSheetProps) {
   const [expiresAt, setExpiresAt] = useState(Date.now() + 120000);
   const [now, setNow] = useState(Date.now());
   const [codePayload, setCodePayload] = useState(payload);
@@ -124,8 +181,14 @@ export function QRCodeSheet({
 
   return (
     <>
-      <Pressable style={styles.qrSheetBackdrop} onPress={onBack} />
+      <Pressable
+        accessible={false}
+        testID="personal-qr-backdrop"
+        style={styles.qrSheetBackdrop}
+        onPress={onBack}
+      />
       <View
+        testID="personal-qr-panel"
         style={[
           styles.qrScreen,
           { backgroundColor: palette.background, borderColor: palette.border },
@@ -133,6 +196,13 @@ export function QRCodeSheet({
       >
         <View style={styles.qrHeader}>
           <Pressable
+            testID="personal-qr-close"
+            accessibilityRole="button"
+            accessibilityLabel={textFor(
+              language,
+              '关闭二维码',
+              'Close QR code',
+            )}
             onPress={onBack}
             style={[
               styles.qrCircleButton,
@@ -142,6 +212,8 @@ export function QRCodeSheet({
             <ChevronDown color={palette.mint} size={22} strokeWidth={3} />
           </Pressable>
           <Text
+            ref={titleRef}
+            accessibilityRole="header"
             style={[styles.qrTitle, { color: palette.text }]}
             numberOfLines={1}
           >
@@ -161,6 +233,13 @@ export function QRCodeSheet({
             </Text>
           </View>
           <Pressable
+            testID="personal-qr-refresh"
+            accessibilityRole="button"
+            accessibilityLabel={textFor(
+              language,
+              '刷新二维码',
+              'Refresh QR code',
+            )}
             onPress={refresh}
             style={[
               styles.qrRefreshButton,
@@ -258,6 +337,10 @@ export function QRCodeSheet({
     </>
   );
 }
+
+const qrStyles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
+});
 
 function HandmadeQRCode({
   value,

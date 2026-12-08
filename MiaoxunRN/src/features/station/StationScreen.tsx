@@ -1,5 +1,6 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   Modal,
   Pressable,
@@ -91,7 +92,7 @@ export function StationScreen({
   onOpenStationContent: (entry: StationContentEntry) => void;
   onOpenOutfit: () => void;
   onCopyAIID: () => void;
-  onOpenQRCode: () => void;
+  onOpenQRCode: (restoreFocus?: () => void) => void;
   onOpenAgentThread: (agentId: string) => void;
   onActionMessage: (message: string) => void;
   onActionError: (error: unknown) => void;
@@ -141,11 +142,19 @@ export function StationScreen({
    * `.me-switch` is strictly two segments. The QR code, profile edit and
    * settings entries therefore live in this page-level overflow menu.
    */
+  const overflowButton = useRef<View>(null);
   const openStationOverflow = () => {
     Alert.alert(textFor(language, '小站', 'Station'), undefined, [
       {
         text: textFor(language, '我的二维码', 'My QR code'),
-        onPress: onOpenQRCode,
+        onPress: () =>
+          onOpenQRCode(() => {
+            if (overflowButton.current)
+              AccessibilityInfo.sendAccessibilityEvent(
+                overflowButton.current,
+                'focus',
+              );
+          }),
       },
       {
         text: textFor(language, '编辑小站资料', 'Edit station profile'),
@@ -366,6 +375,7 @@ export function StationScreen({
           ) : null}
           <View style={styles.stationOverflowRow}>
             <Pressable
+              ref={overflowButton}
               accessibilityLabel={textFor(language, '更多', 'More')}
               accessibilityRole="button"
               hitSlop={10}

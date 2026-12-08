@@ -14,6 +14,8 @@ import {
 } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import TestRenderer, { act } from 'react-test-renderer';
+import QRCode from 'react-native-qrcode-svg';
+import { QRCodeSheet } from '../src/features/qr/QRCodeSheet';
 import App from '../src/App';
 import {
   BottomBar,
@@ -2950,6 +2952,111 @@ test('an Android workspace photo returns to the same Task and closes on authoriz
   await act(async () => jest.advanceTimersByTime(3500));
   expect(navigation.getCurrentRoute()?.key).toBe(task?.key);
   expect(renderer.root.findAllByType(ChatAttachmentViewer)).toHaveLength(0);
+});
+
+async function personalQRCodeAction() {
+  await press('station-overflow');
+  const [, , buttons] = jest.mocked(Alert.alert).mock.lastCall!;
+  const action = buttons?.find(button => button.text === '我的二维码')?.onPress;
+  expect(action).toEqual(expect.any(Function));
+  return action!;
+}
+
+test('the Android personal QR sheet preserves the timer through a call and returns without a new route', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  readyStationWithoutAvatar();
+  const user = { ...mockSession.user, aiId: 'A12345678901' };
+  mockSession = { ...mockSession, user };
+  await renderApp();
+  await selectStation();
+  const navigation = appNavigation(renderer);
+  const source = navigation.getCurrentRoute();
+  const openQR = await personalQRCodeAction();
+  await act(async () => openQR());
+  await act(async () => jest.advanceTimersByTime(450));
+  const qr = () => rootOverlay().findByType(QRCodeSheet);
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(rootOverlay().findAllByType(QRCodeSheet)).toHaveLength(1);
+  expect(qr().props.aiId).toBe(user.aiId);
+  expect(qr().findByType(QRCode).props.value).toBe(
+    `miaoxun://ai/${user.aiId}?e=${
+      Math.floor((Date.now() - 450) / 1000) + 120
+    }`,
+  );
+  await act(async () => jest.advanceTimersByTime(2150));
+  expect(
+    qr()
+      .findAllByType(Text)
+      .some(node => node.props.children === '01:58'),
+  ).toBe(true);
+  await press('personal-qr-refresh');
+  const payload = qr().findByType(QRCode).props.value;
+  expect(payload).toMatch(
+    /^miaoxun:\/\/ai\/A12345678901\?e=\d+&s=\d&n=[a-z0-9]+$/,
+  );
+
+  await publish(connected);
+  expectOwnedSheet();
+  const escape = () =>
+    act(async () =>
+      DeviceEventEmitter.emit(
+        'miaoxunOverlayEscape',
+        jest.mocked(NativeModules.MiaoxunOverlayKeys.setEscapeOwner).mock
+          .lastCall?.[0],
+      ),
+    );
+  await escape();
+  await escape();
+  await act(async () => jest.advanceTimersByTime(450));
+  expect(rootOverlay().findAllByType(VoiceCallBar)).toHaveLength(1);
+  expect(qr().findByType(QRCode).props.value).toBe(payload);
+  await escape();
+  await act(async () => jest.advanceTimersByTime(450));
+  expect(renderer.root.findAllByType(QRCodeSheet)).toHaveLength(0);
+  expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+  expect(mockCallController.end).not.toHaveBeenCalled();
+  expect(renderer.root.findAllByType(VoiceCallBar)).toHaveLength(1);
+});
+
+test('an old personal QR menu or close callback cannot reopen or remove another account’s QR', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  readyStationWithoutAvatar();
+  mockSession = {
+    ...mockSession,
+    user: {
+      ...mockSession.user,
+      aiId: 'A12345678901',
+    } as typeof mockSession.user,
+  };
+  await renderApp();
+  await selectStation();
+  const staleOpen = await personalQRCodeAction();
+  await act(async () => staleOpen());
+  const staleClose = rootOverlay().findByType(QRCodeSheet).props.onBack;
+  const replacement = { id: 'second-qr-account', aiId: 'B12345678902' };
+  mockSession = { ...mockSession, token: 'second-qr-token', user: replacement };
+  await act(async () => renderer.update(<App />));
+  expect(renderer.root.findAllByType(QRCodeSheet)).toHaveLength(0);
+  await selectStation();
+  await act(async () => staleOpen());
+  expect(renderer.root.findAllByType(QRCodeSheet)).toHaveLength(0);
+  const openNew = await personalQRCodeAction();
+  await act(async () => openNew());
+  expect(rootOverlay().findByType(QRCodeSheet).props.aiId).toBe(
+    replacement.aiId,
+  );
+  await act(async () => staleClose());
+  expect(rootOverlay().findByType(QRCodeSheet).props.aiId).toBe(
+    replacement.aiId,
+  );
+  await press('personal-qr-backdrop');
+  await act(async () => jest.advanceTimersByTime(600));
+  expect(renderer.root.findAllByType(QRCodeSheet)).toHaveLength(0);
 });
 
 test('an Android call fading out consumes Escape before revealing the ordinary sheet keyboard controls', async () => {

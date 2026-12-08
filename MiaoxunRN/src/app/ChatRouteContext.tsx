@@ -114,7 +114,6 @@ type RouteElementsContextValue = {
   stationContent: Omit<StationContentScreenProps, 'entry'>;
   stationOutfit: StationOutfitScreenProps & { ownerId?: string };
   stationPostComposer: Omit<StationPostComposerScreenProps, 'initialDraft'>;
-  qrCode: React.ReactNode;
   createGroup: React.ReactNode;
   search: React.ReactNode;
   groupJoin: React.ReactNode;

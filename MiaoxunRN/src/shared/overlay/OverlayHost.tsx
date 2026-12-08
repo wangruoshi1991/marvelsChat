@@ -19,6 +19,7 @@ import {
 import Animated, {
   cancelAnimation,
   Easing,
+  type EasingFunction,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -45,6 +46,7 @@ type SheetProps = {
   id?: string;
   needsViewController?: boolean;
   transition?: 'slide';
+  easing?: EasingFunction;
   enterDuration: number;
   exitDuration: number;
   onRequestClose: () => void;
@@ -243,7 +245,15 @@ function SheetLayer({
   suspended: boolean;
   covered: boolean;
 }) {
-  const { id, owner, exiting, enterDuration, exitDuration, transition } = entry;
+  const {
+    id,
+    owner,
+    exiting,
+    enterDuration,
+    exitDuration,
+    transition,
+    easing,
+  } = entry;
   const progress = useSharedValue(enterDuration > 0 ? 0 : 1);
   const shown = useRef<object | null>(null);
   const animated = useAnimatedStyle(() =>
@@ -294,7 +304,8 @@ function SheetLayer({
       {
         duration,
         easing:
-          transition === 'slide'
+          easing ??
+          (transition === 'slide'
             ? Platform.OS === 'android'
               ? Easing.inOut(Easing.sin)
               : exiting
@@ -302,7 +313,7 @@ function SheetLayer({
               : Easing.bezier(0.31, 0.7, 0.13, 1)
             : Platform.OS === 'android'
             ? Easing.in(Easing.quad)
-            : Easing.out(Easing.cubic),
+            : Easing.out(Easing.cubic)),
         reduceMotion: ReduceMotion.Never,
       },
       finished => {
@@ -316,6 +327,7 @@ function SheetLayer({
   }, [
     enterDuration,
     exitDuration,
+    easing,
     exiting,
     id,
     progress,

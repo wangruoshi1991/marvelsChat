@@ -9,6 +9,12 @@ import { Language } from '../session/useMiaoxunSession';
 const miaoxunScanPayloadPattern =
   /^(miaoxun:\/\/ai\/[A-Za-z0-9]{12}(?:[?&][^#\s]+)?|[A-Za-z0-9]{12})$/;
 
+export type PersonalQRCodeRequest = {
+  aiId: string;
+  payload: string;
+  restoreFocus?: () => void;
+};
+
 type ProfileFlowsOptions = {
   sessionOwner: string;
   profileVisible: boolean;
@@ -18,7 +24,8 @@ type ProfileFlowsOptions = {
   resolveScanPayload: (payload: string) => Promise<PublicProfileDTO>;
   openGroupJoinCode: (code: string) => void;
   showToast: (message: string) => void;
-  openModal: (route: 'qr-code' | 'public-profile') => void;
+  openModal: (route: 'public-profile') => void;
+  openPersonalQRCode: (request: PersonalQRCodeRequest) => void;
   closePublicProfileModal: () => void;
 };
 
@@ -32,9 +39,9 @@ export function useProfileFlows({
   openGroupJoinCode,
   showToast,
   openModal,
+  openPersonalQRCode,
   closePublicProfileModal,
 }: ProfileFlowsOptions) {
-  const [qrPayload, setQrPayload] = useState('');
   const [publicProfile, setPublicProfile] = useState<PublicProfileDTO | null>(
     null,
   );
@@ -48,7 +55,6 @@ export function useProfileFlows({
   }, []);
   useLayoutEffect(() => {
     resetProfile();
-    setQrPayload('');
     closePublicProfileModal();
     return () => {
       generation.current += 1;
@@ -76,23 +82,29 @@ export function useProfileFlows({
     );
   };
 
-  const openQRCode = useCallback(() => {
-    const aiId = user?.aiId || '';
-    if (!aiId) {
-      showToast(
-        textFor(
-          language,
-          '登录后可查看 AI ID 动态码',
-          'Log in to view the AI ID code',
-        ),
-      );
-      return;
-    }
-    setQrPayload(
-      `miaoxun://ai/${aiId}?e=${Math.floor(Date.now() / 1000) + 120}`,
-    );
-    openModal('qr-code');
-  }, [language, openModal, showToast, user?.aiId]);
+  const openQRCode = useCallback(
+    (restoreFocus?: () => void) => {
+      const aiId = user?.aiId || '';
+      if (!aiId) {
+        showToast(
+          textFor(
+            language,
+            '登录后可查看 AI ID 动态码',
+            'Log in to view the AI ID code',
+          ),
+        );
+        return;
+      }
+      openPersonalQRCode({
+        aiId,
+        payload: `miaoxun://ai/${aiId}?e=${
+          Math.floor(Date.now() / 1000) + 120
+        }`,
+        restoreFocus,
+      });
+    },
+    [language, openPersonalQRCode, showToast, user?.aiId],
+  );
 
   const openPublicProfileByAiId = useCallback(
     async (aiId: string) => {
@@ -211,7 +223,6 @@ export function useProfileFlows({
   ]);
 
   return {
-    qrPayload,
     publicProfile,
     loadingProfile,
     isScanning: () => isScanningRef.current,

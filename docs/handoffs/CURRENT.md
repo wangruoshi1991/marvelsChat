@@ -4,6 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 我的二维码
+
+- 「我 → 更多 → 我的二维码」改用根部共享 `Sheet`，保留原二维码版式、遮罩、两分钟有效期、刷新和下箭头退出。安卓系统 Back 和 Escape 由面板宿主接管。账号变化清除旧码，过期的菜单与关闭回调不能影响新账号的面板。扫码和群二维码沿用原有流程。
+- 展开的通话盖住二维码，收起继续使用同一二维码和倒计时。浮条挂在二维码面板内，按下可以恢复通话，关闭二维码后回到来源页的浮条。面板打开后请求聚焦标题，关闭后请求聚焦「更多」。Android Pixel 7 API 36 共 7 项通过，截图可解码刷新前后的二维码，过滤后的无障碍树隐藏被覆盖内容。遮掉计时数字后，打开、重开和回源的应用区与旧版逐像素一致。 [Android 验收](/private/tmp/miaoxun-p6-my-qr-android.0S42HdmC/evidence-summary.txt) · [像素对照](/private/tmp/miaoxun-p6-my-qr-android.0S42HdmC/pixel-compare-final.txt)
+- iOS 26.5 和 27.2 各通过 6 项 XCUITest，18 对稳态应用区截图逐像素一致。整窗滑动沿用原配置的 500 ms，用实测 UIKit 曲线拟合。正常模式退场的 10%–90% 采样为 178–183 ms，旧版 182–185 ms。两版正常和减弱动态效果仍滑动，候选在旧 UIKit 尾段的可见采样较短。Android 沿用 400 ms 与原加减速曲线。 [iOS 验收](/private/tmp/miaoxun-p6-personal-qr-ios.SrrLNBbf/evidence-summary.txt) · [iOS 截图对照](/private/tmp/miaoxun-p6-personal-qr-ios.SrrLNBbf/static-app-area-final.txt) · [iOS 逐帧](/private/tmp/miaoxun-p6-personal-qr-ios.SrrLNBbf/motion-full-exact.txt) · [Android 逐帧](/private/tmp/miaoxun-p6-my-qr-android.0S42HdmC/motion-summary-final.txt)
+- 整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,169 项，比上一组多 2 项。新增 App 回归覆盖账号切换、旧回调、二维码刷新、通话和返回。相关导航、扫码和小站生命周期 3 套共 61 项通过。模拟器使用合成 AI ID 与本地通话状态，真实账号扫码、真机读屏及全链路通话留到统一 TestFlight 验收。用户确认接受 iOS 转场尾段差异，授权本组本地提交。下一组为讯页右上角「＋」菜单。 [提交前整仓检查](/private/tmp/miaoxun-p6-personal-qr-commit.11k5LwOE/check-repository.log) [整仓检查](/private/tmp/miaoxun-p6-personal-qr-check.AylcUNzJ/check-repository-final.log) · [相关回归](/private/tmp/miaoxun-personal-qr-navigation-focused.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 相册助手与工作区图片预览
 
 - 相册助手检索图和 Agent 工作区素材图共用 `StationPhotoPreview` 原生路由，路由只带来源页面和素材 ID。保留相册翻页、工作区单图、鉴权加载、图片操作和素材失效后的回源。通话面板接管返回，收起后保留当前图片。关闭预览返回原聊天草稿或原工作区，并在来源页转场结束时请求恢复原控件焦点。

@@ -56,7 +56,7 @@ import {
   SearchStackScreen,
   StationAvatar3dStackScreen,
 } from './app/AppStackScreens';
-import { QRCodeSheet } from './features/qr/QRCodeSheet';
+import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
@@ -126,7 +126,10 @@ import type { ComposerToolTarget } from './features/messages/MessagesScreen';
 import { resolveMessagePalette } from './features/messages/messagePalette';
 import { pendingButlerClarification } from './features/messages/butlerClarification';
 import { workspaceAssistContext } from './features/assist/workspaceAssistContext';
-import { useProfileFlows } from './features/profile/useProfileFlows';
+import {
+  useProfileFlows,
+  type PersonalQRCodeRequest,
+} from './features/profile/useProfileFlows';
 import { StationPostComposerScreen } from './features/station/StationPostComposerScreen';
 import {
   StationScreen,
@@ -243,7 +246,6 @@ type RootStackParamList = {
   StationContent: { entry: StationContentEntry; ownerId: string };
   StationOutfit: { ownerId: string };
   StationPostComposer: { ownerId: string; draft?: ComicPublishDraft };
-  QRCode: undefined;
   CreateGroup: undefined;
   Search: undefined;
   GroupJoin: undefined;
@@ -699,16 +701,6 @@ function StationPostComposerNavScreen({
     />
   );
 }
-function QRCodeNavScreen() {
-  const { qrCode, callOverlay } = useRouteElements();
-  const focused = useIsFocused();
-  return (
-    <>
-      {qrCode}
-      {focused ? callOverlay : null}
-    </>
-  );
-}
 function CreateGroupNavScreen() {
   const { createGroup, callOverlay } = useRouteElements();
   const focused = useIsFocused();
@@ -870,7 +862,6 @@ function RootScreen(): React.JSX.Element {
               : 1)
         ]
       : focusedRoute;
-  const rootFocused = routeName === 'Root';
   const chatFocused = routeName === 'Chat' || routeName === 'Butler';
   const chatInStack = Boolean(
     stackState?.routes.some(
@@ -924,6 +915,30 @@ function RootScreen(): React.JSX.Element {
     session.accountDeletionStatus === ('processing' as string);
   const workspaceOwnerRef = useRef(workspaceOwner);
   workspaceOwnerRef.current = workspaceOwner;
+  type QRCodeEntry = PersonalQRCodeRequest & {
+    owner: string;
+    sourceKey: string;
+  };
+  const [qrEntry, setQREntry] = useState<QRCodeEntry>();
+  const qrEntryRef = useRef<QRCodeEntry>(undefined);
+  const dismissedQR = useRef<QRCodeEntry>(undefined);
+  const activeQR =
+    qrEntry?.owner === workspaceOwner &&
+    qrEntry.aiId === session.user?.aiId &&
+    routeName === 'Root' &&
+    focusedRoute?.key === qrEntry.sourceKey &&
+    selectedTab === 'station'
+      ? qrEntry
+      : undefined;
+  const qrOpen = Boolean(activeQR);
+  const rootFocused = routeName === 'Root' && !qrOpen;
+  useLayoutEffect(() => {
+    if (qrEntry && !activeQR) {
+      qrEntryRef.current = undefined;
+      dismissedQR.current = undefined;
+      setQREntry(undefined);
+    }
+  }, [activeQR, qrEntry]);
   type AttachmentPreviewEntry = ChatAttachmentPreviewRequest & {
     sourceKey: string;
     owner: string;
@@ -1196,6 +1211,9 @@ function RootScreen(): React.JSX.Element {
     groupJoinRef.current = null;
     setGroupJoin(null);
     pendingScan.current = null;
+    qrEntryRef.current = undefined;
+    dismissedQR.current = undefined;
+    setQREntry(undefined);
     photoFocusOnReturn.current = undefined;
     setSearchQuery('');
     if (navigationRef.isReady() && navigationRef.canGoBack()) {
@@ -1681,18 +1699,46 @@ function RootScreen(): React.JSX.Element {
     },
     [isGroupJoinCurrent, language, loadApprovedGroupThread, openThread],
   );
-  const openProfileRoute = useCallback(
-    (route: 'qr-code' | 'public-profile') => {
-      if (!navigationRef.isReady()) return;
-      const destination = route === 'qr-code' ? 'QRCode' : 'PublicProfile';
-      if (navigationRef.getCurrentRoute()?.name === 'Scan') {
-        navigationRef.dispatch(StackActions.replace(destination));
-      } else {
-        navigationRef.navigate(destination);
-      }
-    },
-    [],
+  const openProfileRoute = useCallback(() => {
+    if (!navigationRef.isReady()) return;
+    if (navigationRef.getCurrentRoute()?.name === 'Scan') {
+      navigationRef.dispatch(StackActions.replace('PublicProfile'));
+    } else {
+      navigationRef.navigate('PublicProfile');
+    }
+  }, []);
+  const canOpenPersonalQRCode = useCurrentScope(
+    session.token &&
+      rootFocused &&
+      selectedTab === 'station' &&
+      !callExpanded &&
+      !appCallLayerBlocking
+      ? `${workspaceOwner}:${focusedRoute?.key}:${session.user?.aiId}`
+      : null,
   );
+  const openPersonalQRCode = (request: PersonalQRCodeRequest) => {
+    const source = navigationRef.isReady()
+      ? navigationRef.getCurrentRoute()
+      : undefined;
+    if (
+      !session.token ||
+      request.aiId !== session.user?.aiId ||
+      !canOpenPersonalQRCode() ||
+      workspaceOwnerRef.current !== workspaceOwner ||
+      source?.name !== 'Root' ||
+      source.key !== focusedRoute?.key ||
+      selectedTab !== 'station' ||
+      !rootFocused ||
+      qrEntryRef.current ||
+      callExpanded ||
+      appCallLayerBlocking
+    )
+      return;
+    dismissedQR.current = undefined;
+    const entry = { ...request, owner: workspaceOwner, sourceKey: source.key };
+    qrEntryRef.current = entry;
+    setQREntry(entry);
+  };
   const profileFlows = useProfileFlows({
     sessionOwner: workspaceOwner,
     profileVisible: routeName === 'PublicProfile',
@@ -1703,6 +1749,7 @@ function RootScreen(): React.JSX.Element {
     openGroupJoinCode: openGroupJoin,
     showToast,
     openModal: openProfileRoute,
+    openPersonalQRCode,
     closePublicProfileModal,
   });
 
@@ -2645,7 +2692,7 @@ function RootScreen(): React.JSX.Element {
           (!taskOpen &&
             (rootFocused ||
               chatFocused ||
-              routeName === 'QRCode' ||
+              qrOpen ||
               routeName === 'MessageActions' ||
               routeName === 'Scan')),
       })
@@ -3989,18 +4036,6 @@ function RootScreen(): React.JSX.Element {
     </SafeAreaView>
   ) : null;
 
-  const qrCodeElement = session.token ? (
-    <View style={appStyles.qrBackdrop}>
-      <QRCodeSheet
-        palette={palette}
-        language={session.language}
-        aiId={session.user?.aiId || '--'}
-        payload={profileFlows.qrPayload}
-        onBack={() => goBackFrom('QRCode')}
-      />
-    </View>
-  ) : null;
-
   const ownsStationAvatar3d = useCallback(
     () =>
       activeStationAvatar3d !== null &&
@@ -4188,7 +4223,6 @@ function RootScreen(): React.JSX.Element {
               ),
             ),
         }}
-        qrCode={qrCodeElement}
         createGroup={createGroupElement}
         search={searchElement}
         groupJoin={groupJoinElement}
@@ -4512,14 +4546,6 @@ function RootScreen(): React.JSX.Element {
                       }
                     />
                     <Stack.Screen
-                      name="QRCode"
-                      component={QRCodeNavScreen}
-                      options={{
-                        presentation: 'transparentModal',
-                        animation: 'slide_from_bottom',
-                      }}
-                    />
-                    <Stack.Screen
                       name="StationContent"
                       component={StationContentNavScreen}
                       options={{
@@ -4646,6 +4672,40 @@ function RootScreen(): React.JSX.Element {
                   </Stack.Navigator>
                 </NavigationContainer>
               </OverlayContent>
+              {activeQR ? (
+                <PersonalQRCodeOverlay
+                  aiId={activeQR.aiId}
+                  payload={activeQR.payload}
+                  palette={palette}
+                  language={session.language}
+                  callOverlay={callOverlay}
+                  onBack={() => {
+                    if (
+                      qrEntryRef.current !== activeQR ||
+                      callExpanded ||
+                      appCallLayerBlocking
+                    )
+                      return;
+                    dismissedQR.current = activeQR;
+                    qrEntryRef.current = undefined;
+                    setQREntry(undefined);
+                  }}
+                  animateExit={() =>
+                    dismissedQR.current === activeQR &&
+                    workspaceOwnerRef.current === activeQR.owner
+                  }
+                  onDismiss={() => {
+                    if (dismissedQR.current !== activeQR) return;
+                    dismissedQR.current = undefined;
+                    if (
+                      workspaceOwnerRef.current === activeQR.owner &&
+                      navigationRef.getCurrentRoute()?.key ===
+                        activeQR.sourceKey
+                    )
+                      activeQR.restoreFocus?.();
+                  }}
+                />
+              ) : null}
               <OverlayHost handleAndroidBack={!appCallLayerBlocking}>
                 {toast}
               </OverlayHost>
@@ -4680,6 +4740,5 @@ export default App;
 const appStyles = StyleSheet.create({
   hidden: { display: 'none' },
   chatLayer: { ...StyleSheet.absoluteFill, zIndex: 2 },
-  qrBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
   retained: { flex: 1 },
 });
