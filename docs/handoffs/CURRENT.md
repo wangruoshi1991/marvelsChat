@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P7 讯页会话列表
+
+- `ThreadListScreen` 接入 FlashList 2.3.3，使用稳定的会话键、渲染回调和 memo 会话行。保留间距、底部留白及置顶时的原有滚动策略。二楼手势继续从同一个原生滚动视图在 UI 线程读取偏移，聊天时间线继续使用 `FlatList`。
+- 会话行被回收给新会话时立即重置旧滑动状态。按压期间若同步替换了行，旧短按或长按会被取消，菜单关闭也不会把读屏焦点还给另一个会话。两项新增 Jest 用例在修复前分别复现误打开新会话和误打开新会话菜单，修复后通过。
+- iPhone 17 的 iOS 26.5 和 27.2 各验证 7 项，覆盖 320 条会话滚动、进入聊天和二楼后原位返回、置顶、标记未读、提及跳转、回收行及按压期间替换行。22 对同状态截图有 20 对逐像素一致，两对二楼截图各差一个像素。iOS 27.2 整组运行两次未识别回收用例的首次左滑，最终源码单独复跑通过，真机仍需复验该组合。 [iOS 验收](/private/tmp/miaoxun-p7-thread-list-ios.dMMcWrQp/evidence-summary.txt)
+- Android Pixel 7 API 36 通过 5 项，覆盖左滑和置顶、未读提及、二楼入口、121 条会话滚动与追加后的保位，以及长按期间替换会话行。可见行顺序正确，稳态行边界最大差异为 2 个物理像素。模拟器无 TalkBack，FlashList 预渲染的屏外节点也留待真机确认。 [Android 验收](/private/tmp/miaoxun-p7-thread-list-android.OlPh9r6Y/evidence-summary.txt)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 165 套、2,182 项，比提交 `b1d223c` 前多 2 项，两次整仓检查均包含原有 P5 小站列表草稿测试。定向 Jest 5 套、85 项通过。 [整仓检查](/private/tmp/miaoxun-p7-thread-list-check.7SdfBBDK/check-repository-complete.log) · [定向检查](/private/tmp/miaoxun-p7-thread-list-check.7SdfBBDK/focused-compiled-mock.log)
+- P6 原生对话框已按用户确认本地提交 `b1d223c`。本组模拟器使用真实列表和本地夹具，真机读屏、手势、真实账号同步与持续帧率留到统一 TestFlight 验收。本组按用户确认完成本地提交，下一组为 P7 的 `MiaoTaskFeed` 列表。 [提交前整仓检查](/private/tmp/miaoxun-p7-thread-list-commit.m9PITvfo/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 原生对话框
 
 - 45 处直接调用统一到 `shared/dialog.ts`，包括 13 处通知、20 处确认和 12 处操作菜单。共享接口返回 Promise，内部仍用系统 `Alert`。逐项核对了按钮文案、顺序、破坏性样式、默认按钮和原有回调，Android 的多选项仍沿用系统三个按钮槽位。

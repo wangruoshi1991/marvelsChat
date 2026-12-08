@@ -18,6 +18,18 @@ ReactNative.NativeModules.MiaoxunOverlayKeys = {
 };
 
 require('react-native-gesture-handler/jestSetup');
+require('@shopify/flash-list/jestSetup');
+
+jest.mock(
+  'react-native-reanimated/lib/module/hook/useScrollOffset.native.js',
+  () => {
+    const { useScrollOffset } = jest.requireActual(
+      'react-native-reanimated/lib/module/hook/useScrollOffset.native.js',
+    );
+    // The test renderer has no native scroll tag to subscribe to.
+    return { useScrollOffset: (_ref, offset) => useScrollOffset(null, offset) };
+  },
+);
 
 jest.mock('react-native-screens', () => {
   const React = require('react');

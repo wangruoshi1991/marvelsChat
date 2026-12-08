@@ -13,9 +13,8 @@ module.exports = {
   moduleNameMapper: {
     '\\.(glb|gltf|html|ktx)$': '<rootDir>/__mocks__/assetMock.js',
   },
-  // react-native-gesture-handler, react-native-screens and react-navigation
-  // ship ESM. Transform them so Jest (CommonJS) can load them.
+  // Transform React Native libraries that ship ESM for Jest (CommonJS).
   transformIgnorePatterns: [
-    'node_modules/(?!(react-native|@react-native|react-native-gesture-handler|react-native-screens|@react-navigation|react-native-safe-area-context|react-native-keyboard-controller|react-native-reanimated|react-native-worklets)/)',
+    'node_modules/(?!(react-native|@react-native|react-native-gesture-handler|react-native-screens|@react-navigation|@shopify/flash-list|react-native-safe-area-context|react-native-keyboard-controller|react-native-reanimated|react-native-worklets)/)',
   ],
 };

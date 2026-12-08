@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, FlatList, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import {
   GestureStateManager,
   type PanGesture,
@@ -10,7 +10,11 @@ import {
   createGestureController,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
-import { getAnimatedStyle, withTiming } from 'react-native-reanimated';
+import {
+  getAnimatedStyle,
+  useScrollOffset,
+  withTiming,
+} from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
 import {
@@ -27,6 +31,7 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     ...reanimated,
+    useScrollOffset: jest.fn(reanimated.useScrollOffset),
     withTiming: jest.fn(reanimated.withTiming),
   };
 });
@@ -99,25 +104,27 @@ afterEach(async () => {
   jest.clearAllMocks();
 });
 
-test('hiding the conversation under a floor retains the native list instance', async () => {
+test('revealing and covering the conversation retains the initially inactive native scroll view', async () => {
   await act(async () => {
-    tree = Renderer.create(screen(true));
+    tree = Renderer.create(screen(false));
   });
-  const list = tree!.root.findByType(FlatList);
-  await act(async () => tree!.update(screen(false)));
-  expect(tree!.root.findByType(FlatList) === list).toBe(true);
+  const scroll = tree!.root.findByType(ScrollView);
   await act(async () => tree!.update(screen(true)));
-  expect(tree!.root.findByType(FlatList) === list).toBe(true);
+  expect(tree!.root.findByType(ScrollView)).toBe(scroll);
+  await act(async () => tree!.update(screen(false)));
+  expect(tree!.root.findByType(ScrollView)).toBe(scroll);
+  await act(async () => tree!.update(screen(true)));
+  expect(tree!.root.findByType(ScrollView)).toBe(scroll);
 });
 
 test('a retained nonzero native scroll position cannot become a false top-edge pull', async () => {
   await act(async () => {
     tree = Renderer.create(screen(true));
   });
-  const scroll = (y: number) =>
-    tree!.root.findByType(FlatList).props.onScroll({
-      nativeEvent: { contentOffset: { y } },
-    });
+  const [, offset] = jest.mocked(useScrollOffset).mock.lastCall!;
+  const scroll = (y: number) => {
+    offset!.value = y;
+  };
   await act(async () => scroll(240));
   await act(async () => tree!.update(screen(false)));
   await act(async () => tree!.update(screen(true)));

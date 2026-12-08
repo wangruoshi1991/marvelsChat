@@ -11,11 +11,13 @@ import {
   Modal,
   NativeModules,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollOffset } from 'react-native-reanimated';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
 import { appNavigation } from '../__fixtures__/appNavigation';
@@ -57,6 +59,14 @@ import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    useScrollOffset: jest.fn(reanimated.useScrollOffset),
+  };
+});
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
   return {
@@ -1306,8 +1316,7 @@ test('three root tabs retain the station, keep navigation under voice menus, and
       .active,
   ).toBe(false);
   const retainedThreadList = renderer.root.findByType(ThreadListScreen);
-  const retainedConversationList =
-    retainedThreadList.findByType(FlatList).instance;
+  const retainedConversationScroll = retainedThreadList.findByType(ScrollView);
   const retainedMessagePalette = retainedThreadList.props.palette;
   const retainedBottomBar = renderer.root.findByType(BottomBar);
   act(() =>
@@ -1318,8 +1327,8 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   // rather than an empty shell followed by newly mounted rows.
   expect(renderer.root.findByType(ThreadListScreen)).toBe(retainedThreadList);
   expect(
-    renderer.root.findByType(ThreadListScreen).findByType(FlatList).instance,
-  ).toBe(retainedConversationList);
+    renderer.root.findByType(ThreadListScreen).findByType(ScrollView),
+  ).toBe(retainedConversationScroll);
   expect(renderer.root.findByType(ThreadListScreen).props.active).toBe(false);
   expect(renderer.root.findByType(BottomBar)).toBe(retainedBottomBar);
   expect(
@@ -1346,8 +1355,8 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   }
   act(() => renderer.root.findByType(SecondFloorScreen).props.onClose());
   expect(
-    renderer.root.findByType(ThreadListScreen).findByType(FlatList).instance,
-  ).toBe(retainedConversationList);
+    renderer.root.findByType(ThreadListScreen).findByType(ScrollView),
+  ).toBe(retainedConversationScroll);
   expect(renderer.root.findByType(ThreadListScreen).props.active).toBe(true);
   expect(
     renderer.root.findByProps({ testID: 'messages-underlay' }).props
@@ -1441,10 +1450,10 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
   const haptic = NativeModules.MiaoxunHapticsModule.trigger as jest.Mock;
   haptic.mockClear();
   const harness = secondFloorGestureHarness();
-  const scroll = (y: number) =>
-    renderer.root.findByType(FlatList).props.onScroll({
-      nativeEvent: { contentOffset: { y } },
-    });
+  const [, offset] = jest.mocked(useScrollOffset).mock.lastCall!;
+  const scroll = (y: number) => {
+    offset!.value = y;
+  };
   const beginPull = async () => {
     const pull = harness.prepare(floorGestureIds.entry, 0, 0);
     await act(async () => {

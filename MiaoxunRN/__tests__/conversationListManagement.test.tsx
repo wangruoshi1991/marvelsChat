@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as ReactNative from 'react-native';
 import {
   GestureStateManager,
@@ -367,6 +367,39 @@ test('opens on tap, reveals just one row on swipe, and dismisses the reveal on a
   ).toBe('none');
 });
 
+test.each([100, 550])(
+  'a press held for %i ms cannot act on a replacement in the same recycled cell',
+  async duration => {
+    await act(async () => renderer.update(screen([first])));
+    const row = (id: string) =>
+      renderer.root
+        .findAllByProps({ testID: `conversation-gesture-${id}` })
+        .find(node => node.props.jestAnimatedStyle);
+    const recycled = row(first.id);
+    expect(recycled).toBeDefined();
+    const responder = renderer.root
+      .findAllByProps({ testID: `conversation-row-${first.id}` })
+      .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+    const touch = {
+      persist: jest.fn(),
+      currentTarget: { measure: jest.fn() },
+      nativeEvent: { pageX: 100, pageY: 200 },
+    };
+    await act(async () => responder.onResponderGrant(touch));
+    const replacement = { ...first, id: 'replacement', title: '新会话' };
+    await act(async () => renderer.update(screen([replacement])));
+    expect(row(replacement.id)).toBe(recycled);
+    await act(async () => {
+      jest.advanceTimersByTime(duration);
+      responder.onResponderRelease(touch);
+    });
+    expect(open).not.toHaveBeenCalled();
+    expect(hasId('conversation-menu-pin')).toBe(false);
+    await press(`conversation-row-${replacement.id}`);
+    expect(open).toHaveBeenCalledWith(replacement);
+  },
+);
+
 test('filters short and diagonal row flicks and only closes on a real reversing swipe', async () => {
   const accepted = async (dx: number, dy: number, fingers = 1) => {
     const row = rowGesture('first');
@@ -452,7 +485,7 @@ test('cancellation, scrolling and Android Back leave exactly the expected row ex
     accessibilityElementsHidden: false,
   });
   await act(async () =>
-    renderer.root.findByType(FlatList).props.onScrollBeginDrag(),
+    renderer.root.findByType(ScrollView).props.onScrollBeginDrag(),
   );
   expect(actions().pointerEvents).toBe('none');
   await swipe('first');

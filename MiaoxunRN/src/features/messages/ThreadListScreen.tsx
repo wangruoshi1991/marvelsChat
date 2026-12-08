@@ -1,6 +1,7 @@
 import React, {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -18,6 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import {
   GestureDetector,
   GestureStateManager,
@@ -32,8 +34,9 @@ import Reanimated, {
   cancelAnimation,
   type SharedValue,
   useAnimatedReaction,
-  useAnimatedScrollHandler,
+  useAnimatedRef,
   useAnimatedStyle,
+  useScrollOffset,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
@@ -103,6 +106,8 @@ const swipeFlingDistance = 30;
 const swipeFlingSpeed = 600; // Gesture Handler reports points per second.
 const swipeAxisRatio = 1.5;
 const swipeVerticalSlop = swipeStartDistance / swipeAxisRatio;
+const threadKey = (thread: ChatThread) => thread.id;
+const threadListContentPosition = { disabled: true };
 // The physical parameters of the previous RN spring (speed 22, bounciness 0).
 const swipeSpring = {
   stiffness: 554.5094117647059,
@@ -120,7 +125,7 @@ type RowDrag = SwipePoint & {
   velocityX: number;
 };
 
-function ThreadSwipeRow({
+const ThreadSwipeRow = React.memo(function SwipeRow({
   active,
   managed,
   revealed,
@@ -162,9 +167,10 @@ function ThreadSwipeRow({
   uiPreferences?: UIPreferences;
 }) {
   const row = useRef<View>(null);
+  const rowOwner = useCurrentScope(thread.id);
   const openMenu = () => {
     onMenu(thread.id, () => {
-      if (row.current)
+      if (row.current && rowOwner())
         AccessibilityInfo.sendAccessibilityEvent(row.current, 'focus');
     });
   };
@@ -232,6 +238,7 @@ function ThreadSwipeRow({
   const touchGeneration = useSharedValue(0);
   const activationPoint = useSharedValue<SwipePoint | null>(null);
   const drag = useSharedValue<RowDrag | null>(null);
+  const previousThreadId = useRef(thread.id);
   const revealScope = useMemo(
     () => ({ listScope, gestureEnabled, settledOffset, threadId: thread.id }),
     [gestureEnabled, listScope, settledOffset, thread.id],
@@ -268,13 +275,23 @@ function ThreadSwipeRow({
       GestureStateManager.fail(current.handlerTag);
     },
   );
-  // Keep the local animation in sync when another row opens, a route changes,
-  // or the list closes the actions on scroll.
+  // A recycled cell can still have a drag or animation from its previous row.
   useLayoutEffect(() => {
+    const recycled = previousThreadId.current !== thread.id;
+    previousThreadId.current = thread.id;
     scheduleOnUI(() => {
       'worklet';
-      if (drag.value || targetOffset.value !== settledOffset || instantSnap)
+      if (recycled) {
+        cancelAnimation(translateX);
+        targetOffset.value = settledOffset;
+        translateX.value = settledOffset;
+      } else if (
+        drag.value ||
+        targetOffset.value !== settledOffset ||
+        instantSnap
+      ) {
         snap(settledOffset);
+      }
       clearSwipe();
     });
   }, [
@@ -285,6 +302,8 @@ function ThreadSwipeRow({
     settledOffset,
     snap,
     targetOffset,
+    thread.id,
+    translateX,
   ]);
   const rowSwipe = usePanGesture({
     testID: `conversation-swipe-${thread.id}`,
@@ -441,10 +460,13 @@ function ThreadSwipeRow({
       ) : null}
     </View>
   ) : null;
+  // Reset native Pressability responders when the recycler assigns a new thread.
+  // A press started on the old thread must never run the new thread's callback.
   return (
     <View style={[s.swipeViewport, managed && { borderRadius: rowRadius }]}>
       {managed ? (
         <View
+          key={thread.id}
           testID={`conversation-swipe-actions-${thread.id}`}
           pointerEvents={revealed ? 'auto' : 'none'}
           accessibilityElementsHidden={!revealed}
@@ -501,6 +523,7 @@ function ThreadSwipeRow({
           style={rowSwipeStyle}
         >
           <Pressable
+            key={thread.id}
             ref={row}
             testID={`conversation-row-${thread.id}`}
             accessibilityRole="button"
@@ -751,7 +774,7 @@ function ThreadSwipeRow({
       </GestureDetector>
     </View>
   );
-}
+});
 
 export function ThreadListScreen({
   token = '',
@@ -915,64 +938,78 @@ export function ThreadListScreen({
     [token, active, selectedMessageTab],
   );
   const isCurrent = useCurrentScope(scope);
-  const visibleThreads = threads.filter(
-    thread => thread.agentId !== 'media-retrieval' && !thread.hidden,
+  const visibleThreads = useMemo(
+    () =>
+      threads.filter(
+        thread => thread.agentId !== 'media-retrieval' && !thread.hidden,
+      ),
+    [threads],
   );
   const menuThread = visibleThreads.find(thread => thread.id === menuId);
-  const canManage = (thread: ChatThread) =>
-    Boolean(
-      onManageConversation &&
-        !thread.agentId &&
-        ((thread.kind === 'direct' && thread.peerUserId) ||
-          (thread.kind === 'group' && thread.groupId)),
-    );
+  const managementEnabled = Boolean(onManageConversation);
+  const canManage = useCallback(
+    (thread: ChatThread) =>
+      Boolean(
+        managementEnabled &&
+          !thread.agentId &&
+          ((thread.kind === 'direct' && thread.peerUserId) ||
+            (thread.kind === 'group' && thread.groupId)),
+      ),
+    [managementEnabled],
+  );
   const closeMenu = () => {
     if (running.current) return;
     setActionError('');
     if (confirmation) setConfirmation(undefined);
     else setMenuId(undefined);
   };
-  const openMenu = (id: string, restoreFocus: () => void) => {
-    if (!active || !isCurrent() || running.current) return;
-    menuFocus.current = () => {
-      if (isCurrent()) restoreFocus();
-    };
-    setRevealedThread(null);
-    setConfirmation(undefined);
-    setActionError('');
-    setMenuId(id);
-  };
-  const runAction = async (thread: ChatThread, action: ConversationAction) => {
-    if (!onManageConversation || !active || !isCurrent() || running.current)
-      return;
-    const request = {};
-    running.current = request;
-    setRevealedThread(null);
-    setBusyThread(thread.id);
-    setActionError('');
-    try {
-      await onManageConversation(thread, action);
-      if (!isCurrent()) return;
-      setMenuId(undefined);
+  const openMenu = useCallback(
+    (id: string, restoreFocus: () => void) => {
+      if (!active || !isCurrent() || running.current) return;
+      menuFocus.current = () => {
+        if (isCurrent()) restoreFocus();
+      };
+      setRevealedThread(null);
       setConfirmation(undefined);
-    } catch (error) {
-      if (!isCurrent()) return;
-      setMenuId(thread.id);
-      setActionError(
-        appErrorText(
-          language,
-          error,
-          '会话操作失败，请重试。',
-          'Could not update this conversation. Try again.',
-        ),
-      );
-    } finally {
-      if (running.current === request) {
-        running.current = null;
-        if (isCurrent()) setBusyThread(undefined);
+      setActionError('');
+      setMenuId(id);
+    },
+    [active, isCurrent],
+  );
+  const runAction = useCallback(
+    async (thread: ChatThread, action: ConversationAction) => {
+      if (!onManageConversation || !active || !isCurrent() || running.current)
+        return;
+      const request = {};
+      running.current = request;
+      setRevealedThread(null);
+      setBusyThread(thread.id);
+      setActionError('');
+      try {
+        await onManageConversation(thread, action);
+        if (!isCurrent()) return;
+        setMenuId(undefined);
+        setConfirmation(undefined);
+      } catch (error) {
+        if (!isCurrent()) return;
+        setMenuId(thread.id);
+        setActionError(
+          appErrorText(
+            language,
+            error,
+            '会话操作失败，请重试。',
+            'Could not update this conversation. Try again.',
+          ),
+        );
+      } finally {
+        if (running.current === request) {
+          running.current = null;
+          if (isCurrent()) setBusyThread(undefined);
+        }
       }
-    }
-  };
+    },
+    [active, isCurrent, language, onManageConversation],
+  );
   useEffect(() => {
     setRevealedThread(null);
     setMenuId(undefined);
@@ -1053,14 +1090,15 @@ export function ThreadListScreen({
   const localProgress = useSharedValue(0);
   const progress = secondFloorProgress ?? localProgress;
   const scrollGesture = useNativeGesture();
-  const onListScroll = useAnimatedScrollHandler(event => {
-    scrollOffset.value = event.contentOffset.y;
-  });
   const renderScroll = useCallback(
     (props: ScrollViewProps) => (
-      <ThreadListScrollView {...props} gesture={scrollGesture} />
+      <ThreadListScrollView
+        {...props}
+        gesture={scrollGesture}
+        scrollOffset={scrollOffset}
+      />
     ),
-    [scrollGesture],
+    [scrollGesture, scrollOffset],
   );
   const { pan, shifted, cue, pullStatus, openFromControl } =
     useSecondFloorEntranceGesture({
@@ -1091,6 +1129,82 @@ export function ThreadListScreen({
   const unread = visibleThreads.reduce(
     (total, thread) => total + thread.unreadCount,
     0,
+  );
+  const busy = Boolean(busyThread);
+  const openThread = useCallback(
+    (target: ChatThread) => {
+      setRevealedThread(null);
+      onOpenThread(target);
+    },
+    [onOpenThread],
+  );
+  const openUnreadMention = useCallback(
+    (target: ChatThread) => {
+      setRevealedThread(null);
+      onOpenUnreadMention?.(target);
+    },
+    [onOpenUnreadMention],
+  );
+  const openGroupAnnouncement = useCallback(
+    (target: ChatThread) => {
+      setRevealedThread(null);
+      onOpenGroupAnnouncement?.(target);
+    },
+    [onOpenGroupAnnouncement],
+  );
+  const renderThread = useCallback<ListRenderItem<ChatThread>>(
+    ({ item }) => (
+      <ThreadSwipeRow
+        active={active}
+        managed={canManage(item)}
+        revealed={revealedThread === item.id}
+        busy={busy}
+        listScope={scope}
+        listTouches={listTouches}
+        touchObserver={touchObserver}
+        thread={item}
+        palette={colors}
+        language={language}
+        agents={agents}
+        renderUserAvatar={renderUserAvatar}
+        onOpenThread={openThread}
+        onOpenUnreadMention={
+          onOpenUnreadMention ? openUnreadMention : undefined
+        }
+        onOpenGroupAnnouncement={
+          onOpenGroupAnnouncement ? openGroupAnnouncement : undefined
+        }
+        onReveal={setRevealedThread}
+        onMenu={openMenu}
+        onAction={runAction}
+        uiPreferences={uiPreferences}
+      />
+    ),
+    [
+      active,
+      agents,
+      busy,
+      canManage,
+      colors,
+      language,
+      listTouches,
+      onOpenGroupAnnouncement,
+      onOpenUnreadMention,
+      openGroupAnnouncement,
+      openMenu,
+      openThread,
+      openUnreadMention,
+      renderUserAvatar,
+      revealedThread,
+      runAction,
+      scope,
+      touchObserver,
+      uiPreferences,
+    ],
+  );
+  const renderSeparator = useCallback(
+    () => <View style={{ height: messageRowGap }} />,
+    [messageRowGap],
   );
   const noticeMode = selectedMessageTab === 'notice';
   const content = (
@@ -1447,22 +1561,19 @@ export function ThreadListScreen({
         ) : null}
         {selectedMessageTab === 'chat' &&
         isUIModuleVisible(uiPreferences, 'messages', 'threadList') ? (
-          <Reanimated.FlatList
+          <FlashList
             // Visibility changes retain the native list and its scroll offset;
             // rows cancel their own gestures while this surface is inactive.
             key={`chat-list:${selectedMessageTab}`}
-            onScroll={onListScroll}
             renderScrollComponent={renderScroll}
             onScrollBeginDrag={() => setRevealedThread(null)}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
             data={visibleThreads}
-            keyExtractor={item => item.id}
-            contentContainerStyle={[
-              s.list,
-              xunTheme && s.xunList,
-              { gap: messageRowGap },
-            ]}
+            keyExtractor={threadKey}
+            maintainVisibleContentPosition={threadListContentPosition}
+            contentContainerStyle={xunTheme ? s.xunList : s.list}
+            ItemSeparatorComponent={messageRowGap ? renderSeparator : undefined}
             style={s.screen}
             ListEmptyComponent={
               <View style={s.empty}>
@@ -1478,46 +1589,7 @@ export function ThreadListScreen({
                 </Text>
               </View>
             }
-            renderItem={({ item }) => (
-              <ThreadSwipeRow
-                active={active}
-                managed={canManage(item)}
-                revealed={revealedThread === item.id}
-                busy={Boolean(busyThread)}
-                listScope={scope}
-                listTouches={listTouches}
-                touchObserver={touchObserver}
-                thread={item}
-                palette={colors}
-                language={language}
-                agents={agents}
-                renderUserAvatar={renderUserAvatar}
-                onOpenThread={target => {
-                  setRevealedThread(null);
-                  onOpenThread(target);
-                }}
-                onOpenUnreadMention={
-                  onOpenUnreadMention
-                    ? target => {
-                        setRevealedThread(null);
-                        onOpenUnreadMention(target);
-                      }
-                    : undefined
-                }
-                onOpenGroupAnnouncement={
-                  onOpenGroupAnnouncement
-                    ? target => {
-                        setRevealedThread(null);
-                        onOpenGroupAnnouncement(target);
-                      }
-                    : undefined
-                }
-                onReveal={setRevealedThread}
-                onMenu={openMenu}
-                onAction={runAction}
-                uiPreferences={uiPreferences}
-              />
-            )}
+            renderItem={renderThread}
           />
         ) : selectedMessageTab === 'tasks' &&
           isUIModuleVisible(uiPreferences, 'messages', 'taskInbox') ? (
@@ -1619,11 +1691,22 @@ export function ThreadListScreen({
 }
 const ThreadListScrollView = React.forwardRef<
   ScrollView,
-  ScrollViewProps & { gesture: NativeGesture }
->(function ThreadListNativeScrollView({ gesture, ...props }, ref) {
+  ScrollViewProps & {
+    gesture: NativeGesture;
+    scrollOffset: SharedValue<number>;
+  }
+>(function ThreadListNativeScrollView(
+  { gesture, scrollOffset, ...props },
+  ref,
+) {
+  const nativeScroll = useAnimatedRef<ScrollView>();
+  // FlashList consumes native scroll events for its recycler. Observe the same
+  // view directly so the second-floor pan reads the offset on the UI thread.
+  useScrollOffset(nativeScroll, scrollOffset);
+  useImperativeHandle(ref, () => nativeScroll.current!, [nativeScroll]);
   return (
     <GestureDetector gesture={gesture}>
-      <ScrollView {...props} ref={ref} />
+      <ScrollView {...props} ref={nativeScroll} />
     </GestureDetector>
   );
 });
@@ -1768,8 +1851,8 @@ const s = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
   },
-  list: { paddingHorizontal: 4, paddingBottom: 90, gap: 3 },
-  xunList: { paddingHorizontal: 0, paddingBottom: 90, gap: 0 },
+  list: { paddingHorizontal: 4, paddingBottom: 90 },
+  xunList: { paddingHorizontal: 0, paddingBottom: 90 },
   swipeViewport: { overflow: 'hidden' },
   swipeActions: {
     position: 'absolute',
