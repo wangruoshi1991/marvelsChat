@@ -96,6 +96,11 @@ import {
 import { ChatFilePreviewScreen } from './features/messages/ChatFilePreview';
 import { ChatImagePreviewScreen } from './features/messages/ChatImagePreview';
 import { ChatAttachmentReviewScreen } from './features/messages/ChatAttachmentReview';
+import { ChatPhotoAlbumScreen } from './features/messages/ChatPhotoAlbum';
+import {
+  ChatPhotoAlbumContext,
+  type ChatPhotoAlbumSource,
+} from './features/messages/ChatPhotoAlbumRegistration';
 import {
   ChatAttachmentReviewContext,
   type ChatAttachmentReviewSource,
@@ -217,6 +222,7 @@ type RootStackParamList = {
   ThreadSettings: { ownerId: string; threadId: string };
   ChatForward: { sourceKey: string; threadId: string };
   ChatAttachmentReview: { sourceKey: string; threadId: string };
+  ChatPhotoAlbum: { sourceKey: string; threadId: string };
   ChatFilePreview: { sourceKey: string; attachmentId: string };
   ChatImagePreview: { sourceKey: string; attachmentId: string };
   ChatVideoPreview: { sourceKey: string; attachmentId: string };
@@ -238,6 +244,9 @@ type RootStackParamList = {
   Task: undefined;
 };
 type RootStackRoute = keyof RootStackParamList;
+type ChatMediaPage =
+  | { name: 'ChatAttachmentReview'; source: ChatAttachmentReviewSource }
+  | { name: 'ChatPhotoAlbum'; source: ChatPhotoAlbumSource };
 type PendingScan = {
   owner: string;
   started: boolean;
@@ -287,6 +296,7 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
     chatAttachmentPreview,
     chatAttachmentReview,
     chatForward,
+    chatPhotoAlbum,
   } = useRouteElements();
   const focused = useIsFocused();
   return (
@@ -305,7 +315,11 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
             <ChatAttachmentReviewContext.Provider
               value={source => chatAttachmentReview.open(source, route.key)}
             >
-              {chat}
+              <ChatPhotoAlbumContext.Provider
+                value={source => chatPhotoAlbum.open(source, route.key)}
+              >
+                {chat}
+              </ChatPhotoAlbumContext.Provider>
             </ChatAttachmentReviewContext.Provider>
           </ChatForwardContext.Provider>
         </ChatAttachmentPreviewContext.Provider>
@@ -530,6 +544,44 @@ function ChatAttachmentReviewContent({
   const props = useSyncExternalStore(source.subscribe, source.getSnapshot);
   return <ChatAttachmentReviewScreen {...props} {...options} />;
 }
+function ChatPhotoAlbumNavScreen({
+  navigation,
+  route,
+}: NativeStackScreenProps<RootStackParamList, 'ChatPhotoAlbum'>) {
+  const { chatPhotoAlbum, callOverlay } = useRouteElements();
+  const { request, reduceMotion, callOwnsBack, allowRemoval } = chatPhotoAlbum;
+  const source =
+    request?.sourceKey === route.params.sourceKey &&
+    request.threadId === route.params.threadId
+      ? request
+      : null;
+  const focused = useIsFocused();
+  useEffect(() => {
+    if (!source && focused) navigation.goBack();
+  }, [focused, navigation, source]);
+  return source ? (
+    <ChatPhotoAlbumContent
+      source={source}
+      reduceMotion={reduceMotion}
+      callOwnsBack={callOwnsBack}
+      allowRemoval={allowRemoval}
+      voiceCallOverlay={callOverlay}
+    />
+  ) : null;
+}
+function ChatPhotoAlbumContent({
+  source,
+  ...options
+}: {
+  source: ChatPhotoAlbumSource;
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay: React.ReactNode;
+}) {
+  const props = useSyncExternalStore(source.subscribe, source.getSnapshot);
+  return <ChatPhotoAlbumScreen {...props} {...options} />;
+}
 function SettingsNavScreen() {
   const { settings, callOverlay } = useRouteElements();
   const focused = useIsFocused();
@@ -747,6 +799,7 @@ function RootScreen(): React.JSX.Element {
   const threadSettingsOpen = routeName === 'ThreadSettings';
   const chatForwardOpen = routeName === 'ChatForward';
   const chatAttachmentReviewOpen = routeName === 'ChatAttachmentReview';
+  const chatPhotoAlbumOpen = routeName === 'ChatPhotoAlbum';
   const [presentedChatPageKey, setPresentedChatPageKey] = useState<string>();
   const taskSourceRoute =
     (routeName === 'Task' ||
@@ -756,6 +809,7 @@ function RootScreen(): React.JSX.Element {
       threadSettingsOpen ||
       chatForwardOpen ||
       chatAttachmentReviewOpen ||
+      chatPhotoAlbumOpen ||
       attachmentPreviewOpen) &&
     stackState
       ? stackState.routes[
@@ -835,15 +889,13 @@ function RootScreen(): React.JSX.Element {
   };
   const [forwardRequest, setForwardRequest] = useState<ChatForwardEntry>();
   const forwardRequestRef = useRef<ChatForwardEntry | undefined>(undefined);
-  type ChatAttachmentReviewEntry = ChatAttachmentReviewSource & {
+  type ChatMediaPageEntry = ChatMediaPage & {
     sourceKey: string;
     owner: string;
     threadId: string;
   };
-  const [attachmentReviewRequest, setAttachmentReviewRequest] =
-    useState<ChatAttachmentReviewEntry>();
-  const attachmentReviewRequestRef =
-    useRef<ChatAttachmentReviewEntry>(undefined);
+  const [chatMediaPage, setChatMediaPage] = useState<ChatMediaPageEntry>();
+  const chatMediaPageRef = useRef<ChatMediaPageEntry>(undefined);
   const [stationAvatar3d, setStationAvatar3d] = useState<
     (StationAvatar3dRequest & { owner: string }) | null
   >(null);
@@ -868,13 +920,14 @@ function RootScreen(): React.JSX.Element {
   );
   const updateStackState = useCallback((state: NavigationState | undefined) => {
     setStackState(state);
+    const media = chatMediaPageRef.current;
     if (
-      attachmentReviewRequestRef.current &&
+      media &&
       state &&
-      !state.routes.some(route => route.name === 'ChatAttachmentReview')
+      !state.routes.some(route => route.name === media.name)
     ) {
-      attachmentReviewRequestRef.current = undefined;
-      setAttachmentReviewRequest(undefined);
+      chatMediaPageRef.current = undefined;
+      setChatMediaPage(undefined);
     }
     if (
       forwardRequestRef.current &&
@@ -1024,8 +1077,8 @@ function RootScreen(): React.JSX.Element {
     setAttachmentPreview(undefined);
     forwardRequestRef.current = undefined;
     setForwardRequest(undefined);
-    attachmentReviewRequestRef.current = undefined;
-    setAttachmentReviewRequest(undefined);
+    chatMediaPageRef.current = undefined;
+    setChatMediaPage(undefined);
     setAccessDrafts({ owner: '', threads: {} });
     setRequestComposer(null);
     setMiaoVoiceRequest(null);
@@ -2406,10 +2459,7 @@ function RootScreen(): React.JSX.Element {
       }
     };
   };
-  const openChatAttachmentReview = (
-    source: ChatAttachmentReviewSource,
-    sourceKey: string,
-  ) => {
+  const openChatMediaPage = (page: ChatMediaPage, sourceKey: string) => {
     const origin = navigationRef.isReady()
       ? navigationRef.getCurrentRoute()
       : undefined;
@@ -2422,20 +2472,22 @@ function RootScreen(): React.JSX.Element {
       (origin.name !== 'Chat' && origin.name !== 'Butler')
     )
       return;
-    const entry = { ...source, sourceKey, threadId, owner: workspaceOwner };
+    const entry = { ...page, sourceKey, threadId, owner: workspaceOwner };
     Keyboard.dismiss();
-    attachmentReviewRequestRef.current = entry;
-    setAttachmentReviewRequest(entry);
-    navigationRef.navigate('ChatAttachmentReview', { sourceKey, threadId });
+    chatMediaPageRef.current = entry;
+    setChatMediaPage(entry);
+    navigationRef.navigate(entry.name, { sourceKey, threadId });
     return () => {
-      if (attachmentReviewRequestRef.current !== entry) return;
+      if (chatMediaPageRef.current !== entry) return;
       allowChatRemoval.current = true;
       try {
-        goBackFrom('ChatAttachmentReview');
+        goBackFrom(entry.name);
       } finally {
         allowChatRemoval.current = false;
-        attachmentReviewRequestRef.current = undefined;
-        setAttachmentReviewRequest(undefined);
+        if (chatMediaPageRef.current === entry) {
+          chatMediaPageRef.current = undefined;
+          setChatMediaPage(undefined);
+        }
       }
     };
   };
@@ -3882,6 +3934,16 @@ function RootScreen(): React.JSX.Element {
       ? 'light'
       : 'dark';
   const chatStatusBarStyle = isXunPalette(chatPalette) ? 'dark' : 'light';
+  const activeChatMediaPage =
+    chatMediaPage?.owner === workspaceOwner &&
+    chatMediaPage.threadId === openedThread?.id
+      ? chatMediaPage
+      : undefined;
+  const chatMediaRouteOptions = {
+    reduceMotion,
+    callOwnsBack: callExpanded || appCallLayerBlocking,
+    allowRemoval: () => allowChatRemoval.current,
+  };
   const fadeAnimation = reduceMotion ? 'none' : 'fade';
   const chatPageOptions = (
     routeKey: string,
@@ -4066,14 +4128,32 @@ function RootScreen(): React.JSX.Element {
         }}
         chatAttachmentReview={{
           request:
-            attachmentReviewRequest?.owner === workspaceOwner &&
-            attachmentReviewRequest?.threadId === openedThread?.id
-              ? attachmentReviewRequest
+            activeChatMediaPage?.name === 'ChatAttachmentReview'
+              ? {
+                  ...activeChatMediaPage.source,
+                  sourceKey: activeChatMediaPage.sourceKey,
+                  threadId: activeChatMediaPage.threadId,
+                }
               : undefined,
-          open: openChatAttachmentReview,
-          reduceMotion,
-          callOwnsBack: callExpanded || appCallLayerBlocking,
-          allowRemoval: () => allowChatRemoval.current,
+          open: (source, sourceKey) =>
+            openChatMediaPage(
+              { name: 'ChatAttachmentReview', source },
+              sourceKey,
+            ),
+          ...chatMediaRouteOptions,
+        }}
+        chatPhotoAlbum={{
+          request:
+            activeChatMediaPage?.name === 'ChatPhotoAlbum'
+              ? {
+                  ...activeChatMediaPage.source,
+                  sourceKey: activeChatMediaPage.sourceKey,
+                  threadId: activeChatMediaPage.threadId,
+                }
+              : undefined,
+          open: (source, sourceKey) =>
+            openChatMediaPage({ name: 'ChatPhotoAlbum', source }, sourceKey),
+          ...chatMediaRouteOptions,
         }}
         callOverlay={screenCallOverlay}
         palette={chatPalette}
@@ -4171,6 +4251,14 @@ function RootScreen(): React.JSX.Element {
                     <Stack.Screen
                       name="ChatAttachmentReview"
                       component={ChatAttachmentReviewNavScreen}
+                      options={({ route }) =>
+                        chatPageOptions(route.key, chatStatusBarStyle)
+                      }
+                      listeners={chatPageListeners}
+                    />
+                    <Stack.Screen
+                      name="ChatPhotoAlbum"
+                      component={ChatPhotoAlbumNavScreen}
                       options={({ route }) =>
                         chatPageOptions(route.key, chatStatusBarStyle)
                       }

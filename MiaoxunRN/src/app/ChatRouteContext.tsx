@@ -16,6 +16,7 @@ import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGrou
 import type { createThreadSettingsSource } from './threadSettingsSource';
 import type { ChatAttachmentPreviewRequest } from '../features/messages/chatAttachmentPreviewContext';
 import type { ChatAttachmentReviewSource } from '../features/messages/ChatAttachmentReviewRegistration';
+import type { ChatPhotoAlbumSource } from '../features/messages/ChatPhotoAlbumRegistration';
 import type { ChatForwardSource } from '../features/messages/ChatForwardRegistration';
 
 export type GroupAnnouncementEntry = {
@@ -77,6 +78,18 @@ type RouteElementsContextValue = {
       | undefined;
     open: (
       source: ChatAttachmentReviewSource,
+      sourceKey: string,
+    ) => void | (() => void);
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatPhotoAlbum: {
+    request:
+      | (ChatPhotoAlbumSource & { sourceKey: string; threadId: string })
+      | undefined;
+    open: (
+      source: ChatPhotoAlbumSource,
       sourceKey: string,
     ) => void | (() => void);
     reduceMotion: boolean;

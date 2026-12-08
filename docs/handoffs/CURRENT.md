@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-08 移动端基础架构迁移 P6 聊天独立系统相册
+
+- 聊天输入栏的系统相册进入 `ChatPhotoAlbum` 原生路由，路由只带来源和会话标识。保留相册分组、多选、预览、编辑、原图授权及取消后释放临时照片。附件确认页内的「继续选择」仍由原页承载。
+- 通话展开时接管返回，收起后恢复当前相册或所选图片。接受选图后沿用直发。上传失败在相册关闭、原聊天恢复后进入附件确认页，显式重试复用上传键。原聊天保留文字草稿。
+- iOS 26.5 和 27.2 各通过 9 个场景（完整运行通过 8 项，修正 XCTest 对系统忙态文案的断言后，各定向通过取消慢导出）。最终源码各再通过 2 项，覆盖直发 503→同键 201、预览横滑、编辑与逐层返回。36 对应用区截图中 34 对逐像素一致，其余是收起通话后新增可见的浮条。默认退场采样 183–185ms，旧版 182–187ms，普通进场和减动接近单帧。深色预览和编辑页显示白色状态栏，网格恢复深色。 [iOS 验收](/private/tmp/miaoxun-p6-chat-photo-album-ios.WSELdvr0/evidence-summary.txt)
+- Android Pixel 7 API 36 使用真实 MediaStore，通过分组跨选、编辑、原图发送、失败重试、取消慢导出及通话。独立相册在大图和网格切换时更新底栏，修复系统 Back 后残留的黑底或白字，系统与页头返回的最终网格都和进入大图前逐像素一致。新旧对照的 13 对应用区有 12 对一致，差异是旧窗口残留的黑底。Android 进退场沿用系统淡入淡出，减动均直切。 [Android 验收](/private/tmp/miaoxun-p6-chat-album-android.uFUGQSxI/evidence-summary.txt) · [底栏复验](/private/tmp/miaoxun-p6-chat-album-android.uFUGQSxI/candidate-fixed-footer-verify.log)
+- App 导航测试 44 项和相册相关 Jest 190 项通过。新增回归覆盖来电时保留同一预览、选图直发失败后使用同一键重试，以及释放导出文件后返回原草稿。最终整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,165 项，比附件确认组多 1 项。 [App 导航](/private/tmp/miaoxun-p6-standalone-album-check.ihxzkwSn/app-navigation.log) · [相册 Jest](/private/tmp/miaoxun-p6-standalone-album-jest.rC9FZ9YE/focused-final.log) · [整仓检查](/private/tmp/miaoxun-p6-standalone-album-check.ihxzkwSn/check-repository-final.log)
+- 模拟器使用真实相册、编辑器和原生导航，离线照片与通话配合回环上传。真机相册授权及导出、读屏、真实账号发送和实际通话留到统一 TestFlight 验收。本组按用户确认纳入本地提交。下一组核对 P6 剩余模态窗口和确认框。 [提交前整仓检查](/private/tmp/miaoxun-p6-standalone-album-commit.czemGCrY/check-repository.log)
+
 #### 2026-12-08 移动端基础架构迁移 P6 聊天附件发送确认
 
 - 文件、视频、位置和照片重试的确认页迁入 `ChatAttachmentReview` 原生路由，路由只记录来源和会话标识。附件、说明、引用、文件所有权和重试键仍由原会话持有。首次相册或相机直发失败可在通话面板下打开确认页，收起通话后继续重试。

@@ -43,9 +43,15 @@ import {
   reserveVoiceCallResources,
 } from '../src/services/voiceCall/voiceCallResources';
 
-jest.mock('../src/features/messages/ChatPhotoAlbum', () => ({
-  ChatPhotoAlbum: jest.fn(() => null),
-}));
+jest.mock('../src/features/messages/ChatPhotoAlbum', () => {
+  const { createElement } = jest.requireActual('react');
+  const ChatPhotoAlbumMock = jest.fn(() => null);
+  return {
+    ChatPhotoAlbum: ChatPhotoAlbumMock,
+    ChatPhotoAlbumScreen: (props: object) =>
+      createElement(ChatPhotoAlbumMock, props),
+  };
+});
 jest.mock('../src/services/chatPhotoLibrary', () => ({
   releaseChatAlbumPhoto: jest.fn(async () => undefined),
 }));
@@ -1138,9 +1144,15 @@ describe('ordinary chat photo selection', () => {
       composer().props.onComposerTool('相册');
     });
     expect(renderer.root.findAllByType(ChatPhotoAlbum)).toHaveLength(1);
+    expect(
+      renderer.root.findByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toBeDefined();
     expect(album().props.limit).toBe(6);
     expect(uploadChatImage).not.toHaveBeenCalled();
     await sendPhotos();
+    expect(
+      renderer.root.findAllByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toHaveLength(0);
     expect(uploadChatImage).toHaveBeenCalledTimes(2);
     expect(onSend).not.toHaveBeenCalled();
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
@@ -1212,6 +1224,10 @@ describe('ordinary chat photo selection', () => {
     expect(review().props.items).toHaveLength(1);
     await act(async () => review().props.onChooseMore());
     expect(album().props.limit).toBe(5);
+    expect(album().props.embeddedBack).toBeDefined();
+    expect(
+      renderer.root.findAllByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toHaveLength(0);
     await sendPhotos([photos[1]]);
     expect(
       review().props.items.map((item: { localUri: string }) => item.localUri),

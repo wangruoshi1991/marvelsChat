@@ -1,5 +1,10 @@
 import React from 'react';
-import { Image, StyleSheet } from 'react-native';
+import { Image, Modal, StyleSheet } from 'react-native';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+} from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   GestureStateManager,
   PointerType,
@@ -13,7 +18,7 @@ import {
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { ChatPhotoAlbum } from '../src/features/messages/ChatPhotoAlbum';
+import { ChatPhotoAlbumScreen } from '../src/features/messages/ChatPhotoAlbum';
 import { ChatPhotoEditor } from '../src/features/messages/ChatPhotoEditor';
 import { palettes } from '../src/shared/theme';
 import {
@@ -63,6 +68,9 @@ const readPreviewIds = () =>
     .mocked(readChatPhoto)
     .mock.calls.filter(([, preview]) => preview)
     .map(([id]) => id);
+
+type AlbumRoutes = { Chat: undefined; ChatPhotoAlbum: undefined };
+const Stack = createNativeStackNavigator<AlbumRoutes>();
 
 function previewDrag() {
   const gesture = getByGestureTestId('chat-album-preview-swipe') as PanGesture;
@@ -127,6 +135,7 @@ describe('chat photo album', () => {
   const edited = jest.mocked(exportEditedChatPhoto);
   const release = jest.mocked(releaseChatAlbumPhoto);
   let tree: ReactTestRenderer | undefined;
+  let navigation = createNavigationContainerRef<AlbumRoutes>();
   const props = {
     language: 'en' as const,
     palette: palettes.light,
@@ -145,9 +154,38 @@ describe('chat photo album', () => {
     chatAlbumKey: id,
   });
   const mount = async (originalEnabled?: boolean) => {
+    navigation = createNavigationContainerRef<AlbumRoutes>();
     await act(async () => {
       tree = create(
-        <ChatPhotoAlbum {...props} originalEnabled={originalEnabled} />,
+        <NavigationContainer
+          ref={navigation}
+          initialState={{
+            index: 1,
+            routes: [{ name: 'Chat' }, { name: 'ChatPhotoAlbum' }],
+          }}
+        >
+          <Stack.Navigator>
+            <Stack.Screen name="Chat">{() => null}</Stack.Screen>
+            <Stack.Screen
+              name="ChatPhotoAlbum"
+              options={{
+                presentation: 'fullScreenModal',
+                animation: 'none',
+                gestureEnabled: false,
+              }}
+            >
+              {() => (
+                <ChatPhotoAlbumScreen
+                  {...props}
+                  originalEnabled={originalEnabled}
+                  reduceMotion
+                  callOwnsBack={false}
+                  allowRemoval={() => false}
+                />
+              )}
+            </Stack.Screen>
+          </Stack.Navigator>
+        </NavigationContainer>,
       );
     });
   };
@@ -203,6 +241,8 @@ describe('chat photo album', () => {
 
   it('sends the checked photos in selection order and honors the limit', async () => {
     await mount();
+    expect(tree!.root.findAllByType(Modal)).toHaveLength(0);
+    expect(navigation.getCurrentRoute()?.name).toBe('ChatPhotoAlbum');
     expect(button({ testID: 'chat-album-send' }).props.disabled).toBe(true);
     await select(2);
     await select(0);
@@ -762,6 +802,7 @@ describe('chat photo album', () => {
     await press({ testID: 'chat-photo-album-back' });
     await act(async () => finish(photo('a')));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
     expect(props.onSend).not.toHaveBeenCalled();
     expect(exported).toHaveBeenCalledTimes(1);
     expect(release).toHaveBeenCalledWith('a');

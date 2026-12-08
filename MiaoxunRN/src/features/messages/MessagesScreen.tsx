@@ -142,6 +142,7 @@ import { useChatMessageText } from './useChatMessageText';
 import { ChatMessageTextResult } from './ChatMessageTextResult';
 import { ChatAttachmentReviewRegistration } from './ChatAttachmentReviewRegistration';
 import { ChatPhotoAlbum } from './ChatPhotoAlbum';
+import { ChatPhotoAlbumRegistration } from './ChatPhotoAlbumRegistration';
 import type { ChatPhotoExport } from '../../services/chatPhotoLibrary';
 import type { ChatMessageAttachmentAction } from './ChatMessageAttachments';
 import { resolveMessagePalette } from './messagePalette';
@@ -3822,18 +3823,30 @@ export function ChatScreen({
     attachmentReviewScope === chatScope &&
     !attachmentMessage &&
     previewAttachments.length > 0;
-  const photoAlbumElement = activePhotoAlbum ? (
-    <ChatPhotoAlbum
-      key={activePhotoAlbum.epoch}
-      palette={messagePalette}
-      language={language}
-      limit={activePhotoAlbum.limit}
-      originalEnabled={chatOriginalImageEnabled}
-      onClose={activePhotoAlbum.close}
-      onSend={activePhotoAlbum.send}
-      embeddedBack={attachmentReviewOpen ? embeddedAlbumBack : undefined}
-    />
-  ) : null;
+  const photoAlbumProps = activePhotoAlbum && {
+    palette: messagePalette,
+    language,
+    limit: activePhotoAlbum.limit,
+    originalEnabled: chatOriginalImageEnabled,
+    onClose: activePhotoAlbum.close,
+    onSend: activePhotoAlbum.send,
+  };
+  const photoAlbumElement =
+    activePhotoAlbum && photoAlbumProps ? (
+      attachmentReviewOpen ? (
+        <ChatPhotoAlbum
+          {...photoAlbumProps}
+          key={activePhotoAlbum.epoch}
+          embeddedBack={embeddedAlbumBack}
+        />
+      ) : (
+        <ChatPhotoAlbumRegistration
+          {...photoAlbumProps}
+          key={activePhotoAlbum.epoch}
+          active={routeFocused}
+        />
+      )
+    ) : null;
   return (
     <ChatPageVisibility.Provider value={reportChatPageVisibility}>
       <View

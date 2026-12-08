@@ -79,6 +79,7 @@ import {
 } from '../src/services/api/groupAnnouncementApi';
 import { messageApi } from '../src/services/api/messageApi';
 import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
+import * as chatPhotoLibrary from '../src/services/chatPhotoLibrary';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import {
@@ -1710,6 +1711,92 @@ const forwardMessage: ChatMessage = {
   content: '用于转发的合成消息',
 };
 const forwardThread = { ...first, messages: [forwardMessage] };
+
+test('a standalone album stays open under a call and direct send failure hands off to the same chat review', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest.spyOn(chatPhotoLibrary, 'chatPhotoAccess').mockResolvedValue('granted');
+  jest
+    .spyOn(chatPhotoLibrary, 'listChatPhotoAlbums')
+    .mockResolvedValue({ access: 'granted', albums: [] });
+  jest
+    .spyOn(chatPhotoLibrary, 'listChatPhotos')
+    .mockResolvedValue({ items: [{ id: 'synthetic-photo' }], hasMore: false });
+  jest
+    .spyOn(chatPhotoLibrary, 'readChatPhoto')
+    .mockResolvedValue('data:image/jpeg;base64,eA==');
+  jest.spyOn(chatPhotoLibrary, 'exportChatPhoto').mockResolvedValue({
+    kind: 'image',
+    uri: 'file:///synthetic/album-direct.jpg',
+    originalFilename: 'album-direct.jpg',
+    mimeType: 'image/jpeg',
+    byteSize: 10,
+    width: 40,
+    height: 60,
+    chatAlbumKey: 'synthetic-album-export',
+  });
+  const release = jest
+    .spyOn(chatPhotoLibrary, 'releaseChatAlbumPhoto')
+    .mockResolvedValue(undefined);
+  const upload = jest
+    .spyOn(chatAttachmentsApi, 'uploadChatImage')
+    .mockRejectedValueOnce(new Error('temporary upload failure'))
+    .mockResolvedValueOnce(previewPhoto);
+  await renderApp();
+  await open(first);
+  const navigation = appNavigation(renderer);
+  const sourceKey = navigation.getCurrentRoute()?.key;
+  await act(async () => input().props.onChangeText('独立相册里的原聊天草稿'));
+  await act(async () =>
+    chat().findByType(ChatComposer).props.onComposerTool('相册'),
+  );
+  const album = navigation.getCurrentRoute();
+  expect(album).toMatchObject({
+    name: 'ChatPhotoAlbum',
+    params: { sourceKey, threadId: first.id },
+  });
+  const albumPage = renderer.root.findByProps({
+    testID: 'stack-screen-ChatPhotoAlbum',
+  });
+  expect(albumPage.findAllByType(Modal)).toHaveLength(0);
+  await press('chat-album-select-0');
+  await act(async () =>
+    albumPage.findByProps({ accessibilityLabel: '预览照片 1' }).props.onPress(),
+  );
+  expect(
+    albumPage.findByProps({ testID: 'chat-album-preview-toggle' }),
+  ).toBeDefined();
+  await publish(connected);
+  expectOwnedSheet();
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(album?.key);
+  expect(
+    albumPage.findByProps({ testID: 'chat-album-preview-toggle' }),
+  ).toBeDefined();
+  await press('voice-call-minimize');
+  act(() => jest.advanceTimersByTime(300));
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.key).toBe(album?.key);
+  expect(
+    albumPage.findAllByProps({ testID: 'chat-album-preview-toggle' }),
+  ).toHaveLength(0);
+
+  await press('chat-album-send');
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+    'Chat',
+    'ChatAttachmentReview',
+  ]);
+  expect(upload).toHaveBeenCalledTimes(1);
+  expect(release).not.toHaveBeenCalled();
+  await press('chat-attachment-review-send');
+  expect(upload.mock.calls[1][0].idempotencyKey).toBe(
+    upload.mock.calls[0][0].idempotencyKey,
+  );
+  expect(mockSession.sendMessage).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(navigation.getCurrentRoute()?.key).toBe(sourceKey);
+  expect(input().props.value).toBe('独立相册里的原聊天草稿');
+});
 
 test('an automatic camera upload failure opens its retry page under an active call and keeps the chat draft', async () => {
   jest.replaceProperty(Platform, 'OS', 'android');

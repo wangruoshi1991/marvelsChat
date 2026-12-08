@@ -7,6 +7,13 @@ import React, {
   useState,
 } from 'react';
 import {
+  type ParamListBase,
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import {
   AccessibilityInfo,
   ActivityIndicator,
   AppState,
@@ -30,6 +37,7 @@ import {
 } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, ChevronDown, ImageOff } from 'lucide-react-native';
 import {
   chatPhotoAccess,
@@ -53,8 +61,13 @@ import type { Palette } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { isXunPalette } from '../../shared/xunPalette';
 import { ChatHeader } from '../../shared/ui';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { Language } from '../session/sessionTypes';
-import { ChatPageModal, useChatPageStatusBarOverride } from './ChatPageModal';
+import {
+  ChatPageStatusBar,
+  ChatPageSurface,
+  useChatPageStatusBarOverride,
+} from './ChatPageModal';
 import { ChatPhotoEditor } from './ChatPhotoEditor';
 
 const columns = 3;
@@ -68,19 +81,72 @@ type PreviewDrag = {
   dy: number;
   active: boolean;
 };
-type AlbumProps = {
+export type ChatPhotoAlbumProps = {
   palette: Palette;
   language: Language;
   limit: number;
   originalEnabled?: boolean;
   onClose: () => void;
-  embeddedBack?: React.RefObject<(() => void) | undefined>;
   // A true result transfers responsibility for releasing the exported photos.
   onSend: (photos: ChatPhotoExport[]) => boolean;
 };
 type AlbumStatus = 'loading' | 'ready' | 'failed';
 type PhotoPreview = { id: string; selection?: string[] };
 type PhotoEditDraft = { edit: ChatPhotoEdit; photo: ChatPhotoExport };
+
+export function ChatPhotoAlbumScreen({
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+  reduceMotion,
+  onClose,
+  ...props
+}: ChatPhotoAlbumProps & {
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+}) {
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
+  const focused = useIsFocused();
+  const closing = useRef(false);
+  const back = useRef<(() => void) | undefined>(undefined);
+  const baseStatusBar = isXunPalette(props.palette) ? 'dark' : 'light';
+  const setStatusBar = useCallback(
+    (style?: 'dark' | 'light') => {
+      if (Platform.OS === 'ios')
+        navigation.setOptions({ statusBarStyle: style ?? baseStatusBar });
+    },
+    [baseStatusBar, navigation],
+  );
+  const close = () => {
+    if (closing.current || !navigation.isFocused()) return;
+    closing.current = true;
+    onClose();
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  usePreventRemove(true, ({ data }) => {
+    if (closing.current || allowRemoval() || data.action.type === 'RESET') {
+      closing.current = true;
+      navigation.dispatch(data.action);
+    } else if (navigation.isFocused() && !callOwnsBack) back.current?.();
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => back.current?.());
+  return (
+    <SafeAreaProvider>
+      <ChatPageStatusBar.Provider value={setStatusBar}>
+        <ChatPhotoAlbum
+          {...props}
+          onClose={close}
+          routeBack={back}
+          reduceMotion={reduceMotion}
+          callOwnsBack={callOwnsBack}
+        />
+      </ChatPageStatusBar.Provider>
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
 
 export function ChatPhotoAlbum({
   palette,
@@ -89,8 +155,16 @@ export function ChatPhotoAlbum({
   originalEnabled = false,
   onClose,
   embeddedBack,
+  routeBack,
+  reduceMotion = true,
+  callOwnsBack = false,
   onSend,
-}: AlbumProps) {
+}: ChatPhotoAlbumProps & {
+  embeddedBack?: React.RefObject<(() => void) | undefined>;
+  routeBack?: React.RefObject<(() => void) | undefined>;
+  reduceMotion?: boolean;
+  callOwnsBack?: boolean;
+}) {
   const { width } = useWindowDimensions();
   const [frameWidth, setFrameWidth] = useState(0);
   const tileWidth = Math.max(
@@ -333,6 +407,7 @@ export function ChatPhotoAlbum({
   };
 
   const close = () => {
+    if (callOwnsBack) return;
     if (editingRef.current) {
       closeEditor();
     } else if (exportBusy.current) {
@@ -345,10 +420,11 @@ export function ChatPhotoAlbum({
     } else onClose();
   };
   useLayoutEffect(() => {
-    if (!embeddedBack) return;
-    embeddedBack.current = close;
+    const back = embeddedBack ?? routeBack;
+    if (!back) return;
+    back.current = close;
     return () => {
-      embeddedBack.current = undefined;
+      back.current = undefined;
     };
   });
 
@@ -475,6 +551,13 @@ export function ChatPhotoAlbum({
   };
 
   const footerTextColor = displayed ? '#FFFFFF' : palette.text;
+  // Recreate the standalone Android footer when leaving the dark preview.
+  const footerKey =
+    Platform.OS === 'android' && routeBack
+      ? displayed
+        ? 'preview'
+        : 'grid'
+      : undefined;
   const previewHasMore = !previewItems && hasMore;
   const previewCount = previewItems?.length ?? items.length;
   const movePreview = async (step: number) => {
@@ -567,9 +650,7 @@ export function ChatPhotoAlbum({
     },
   });
   const darkChrome = Boolean(displayed || editing);
-  useChatPageStatusBarOverride(
-    embeddedBack && darkChrome ? 'light' : undefined,
-  );
+  useChatPageStatusBarOverride(darkChrome ? 'light' : undefined);
   const initialError = status === 'failed';
   const content = editing ? (
     <ChatPhotoEditor
@@ -932,6 +1013,7 @@ export function ChatPhotoAlbum({
       ) : null}
       {choosingGroup ? null : (
         <View
+          key={footerKey}
           style={[
             styles.footer,
             displayed
@@ -1050,15 +1132,15 @@ export function ChatPhotoAlbum({
       {gestureContent}
     </View>
   ) : (
-    <ChatPageModal
+    <ChatPageSurface
       backgroundColor={displayed || editing ? '#000000' : palette.background}
-      backGestureEnabled={!editing}
-      statusBarStyle={darkChrome || !isXunPalette(palette) ? 'light' : 'dark'}
+      backGestureEnabled={!editing && !callOwnsBack}
+      reduceMotion={reduceMotion}
       onBack={close}
       testID="chat-photo-album"
     >
       {gestureContent}
-    </ChatPageModal>
+    </ChatPageSurface>
   );
 }
 
