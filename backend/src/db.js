@@ -8,7 +8,7 @@ let pool;
 let leasePool;
 let expectedMigrationsPromise;
 
-const { Pool } = pg;
+const { Client, Pool } = pg;
 
 function prepareSql(sql) {
   let index = 0;
@@ -26,7 +26,7 @@ export function createConnectionAdapter(client) {
   };
 }
 
-function createDatabasePool(options) {
+function databaseConnectionOptions(options) {
   if (!config.db.configured) {
     throw new HttpError(
       503,
@@ -34,10 +34,20 @@ function createDatabasePool(options) {
     );
   }
 
-  const databasePool = new Pool(config.db.databaseUrl
+  return config.db.databaseUrl
     ? { connectionString: config.db.databaseUrl, ...options }
     : { host: config.db.host, port: config.db.port, user: config.db.user,
-        password: config.db.password, database: config.db.database, ...options });
+        password: config.db.password, database: config.db.database, ...options };
+}
+
+export function createDatabaseListenerClient() {
+  return new Client(databaseConnectionOptions({
+    connectionTimeoutMillis: 5000, query_timeout: 5000, keepAlive: true,
+  }));
+}
+
+function createDatabasePool(options) {
+  const databasePool = new Pool(databaseConnectionOptions(options));
   databasePool.on("error", error => {
     console.error(JSON.stringify({ type: "database_pool_error", errorCode: error.code || null }));
   });

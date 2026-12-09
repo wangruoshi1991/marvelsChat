@@ -202,7 +202,11 @@ test('a prompt-only comic saves without reading a diary and restores only standa
     input.initialPrompt,
   );
   expect(comicRenderApi.list).toHaveBeenCalledTimes(1);
-  expect(comicRenderApi.list).toHaveBeenCalledWith('owner', 'standalone');
+  expect(comicRenderApi.list).toHaveBeenCalledWith(
+    'owner',
+    'standalone',
+    expect.any(AbortSignal),
+  );
   await act(async () => button('生成并保存分镜').props.onPress());
   expect(input.session.createStationComicDiary).toHaveBeenCalledWith({
     prompt: input.initialPrompt,

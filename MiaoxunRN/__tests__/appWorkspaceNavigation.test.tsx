@@ -1398,12 +1398,12 @@ test('three root tabs retain the station, keep navigation under voice menus, and
 });
 
 test('refreshes the session catalog when the app returns to the foreground', async () => {
-  let onStateChange: ((state: AppStateStatus) => void) | undefined;
+  const listeners = new Set<(state: AppStateStatus) => void>();
   jest
     .spyOn(AppState, 'addEventListener')
     .mockImplementation((event, handler) => {
-      if (event === 'change') onStateChange = handler;
-      return { remove: jest.fn() };
+      if (event === 'change') listeners.add(handler);
+      return { remove: () => listeners.delete(handler) };
     });
   AppState.currentState = 'active';
   await act(async () => {
@@ -1411,8 +1411,8 @@ test('refreshes the session catalog when the app returns to the foreground', asy
   });
 
   mockSession.refreshBootstrap.mockClear();
-  act(() => onStateChange?.('background'));
-  act(() => onStateChange?.('active'));
+  act(() => listeners.forEach(handler => handler('background')));
+  act(() => listeners.forEach(handler => handler('active')));
 
   expect(mockSession.refreshBootstrap).toHaveBeenCalledWith(
     'unit-test-token',

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
   AITaskDTO,
@@ -6,6 +6,8 @@ import {
   isTaskTerminal,
 } from '../../models/aiTask';
 import { aiTaskApi } from '../../services/api/aiTaskApi';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 
 export function mergeTask(tasks: AITaskDTO[], incoming: AITaskDTO) {
   const old = tasks.find(task => task.id === incoming.id);
@@ -35,6 +37,8 @@ export function useAITasks({
   const scope = `${token}:${kind || 'all'}:${threadId || ''}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [snapshot, setSnapshot] = useState<{
     scope: string;
     tasks: AITaskDTO[];
@@ -52,6 +56,7 @@ export function useAITasks({
     AppState.currentState !== 'background' &&
       AppState.currentState !== 'inactive',
   );
+  const foregroundRef = useRef(foreground);
   const generation = useRef(0);
   const sequence = useRef(0);
   const pending = useRef(false);
@@ -62,13 +67,14 @@ export function useAITasks({
     generation: number;
     promise: Promise<unknown>;
   } | null>(null);
-  const refreshRef = useRef<() => Promise<void>>(async () => undefined);
   const tasks = snapshot.scope === scope ? snapshot.tasks : [];
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', state =>
-      setForeground(state === 'active'),
-    );
+    const subscription = AppState.addEventListener('change', state => {
+      foregroundRef.current = state === 'active';
+      if (!foregroundRef.current) generation.current += 1;
+      setForeground(foregroundRef.current);
+    });
     return () => subscription.remove();
   }, []);
 
@@ -118,13 +124,22 @@ export function useAITasks({
   }, [scope]);
 
   useEffect(() => {
-    const currentGeneration = ++generation.current;
-    if (!token || !active || !foreground) {
-      refreshRef.current = async () => undefined;
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = async () => {
+    generation.current += 1;
+    return () => {
+      generation.current += 1;
+    };
+  }, [active, foreground, scope]);
+
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const currentGeneration = generation.current;
+      const ownsRead = () =>
+        !signal.aborted &&
+        activeRef.current &&
+        foregroundRef.current &&
+        generation.current === currentGeneration &&
+        scopeRef.current === scope;
+      if (!token || !ownsRead()) return;
       const requestSequence = ++sequence.current;
       setLoadState(current => ({
         scope,
@@ -133,13 +148,12 @@ export function useAITasks({
         hasLoaded: current.scope === scope && current.hasLoaded,
       }));
       try {
-        const incoming = await aiTaskApi.list(token, { threadId, kind });
-        if (
-          generation.current !== currentGeneration ||
-          sequence.current !== requestSequence ||
-          scopeRef.current !== scope
-        )
-          return;
+        const incoming = await aiTaskApi.list(
+          token,
+          { threadId, kind },
+          signal,
+        );
+        if (!ownsRead() || sequence.current !== requestSequence) return;
         setSnapshot(current => ({
           scope,
           tasks: incoming.map(task => {
@@ -157,18 +171,11 @@ export function useAITasks({
           incoming.map(task => notify(task, currentGeneration)),
         );
       } catch (issue) {
-        if (
-          generation.current === currentGeneration &&
-          sequence.current === requestSequence &&
-          scopeRef.current === scope
-        ) {
+        if (ownsRead() && sequence.current === requestSequence) {
           setError(issue instanceof Error ? issue.message : '无法读取任务。');
         }
       } finally {
-        if (
-          generation.current === currentGeneration &&
-          scopeRef.current === scope
-        ) {
+        if (ownsRead()) {
           setLoadState(current =>
             current.scope === scope && current.sequence === requestSequence
               ? { ...current, loading: false, hasLoaded: true }
@@ -176,22 +183,17 @@ export function useAITasks({
           );
         }
       }
-    };
-    refreshRef.current = load;
-    const poll = async () => {
-      await load();
-      if (generation.current === currentGeneration)
-        timer = setTimeout(poll, 3000);
-    };
-    poll();
-    return () => {
-      generation.current += 1;
-      if (timer) clearTimeout(timer);
-      refreshRef.current = async () => undefined;
-    };
-  }, [active, foreground, kind, notify, scope, threadId, token]);
+    },
+    [kind, notify, scope, threadId, token],
+  );
 
-  const refresh = useCallback(() => refreshRef.current(), []);
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  const { refresh } = useMobilePolling({
+    queryKey: ['tasks', 'list', kind ?? null, threadId ?? null, queryScope],
+    enabled: Boolean(token && active && foreground),
+    intervalMs: 3000,
+    run: load,
+  });
   const track = useCallback(
     (task: AITaskDTO) => {
       if (scopeRef.current !== scope) return;

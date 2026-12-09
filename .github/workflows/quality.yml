@@ -183,6 +183,9 @@ jobs:
           - suite: ai-task
             test: test/ai-task-integration.test.js
             feature_env: RUN_AI_TASK_INTEGRATION
+          - suite: task-realtime
+            test: test/task-realtime-postgres.test.js
+            feature_env: RUN_TASK_REALTIME_POSTGRES
           - suite: avatar-3d
             test: test/avatar-3d-submission-postgres.test.js
             feature_env: RUN_AVATAR_3D_SUBMISSION_INTEGRATION

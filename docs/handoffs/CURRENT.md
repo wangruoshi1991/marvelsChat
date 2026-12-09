@@ -1,8 +1,15 @@
 # 妙讯当前交接入口
 
-更新：2026-12-08。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-09。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-09 移动端基础架构迁移 P9 查询与实时任务事件
+
+- P8 收尾本地提交为 `76555ba`，RN Jest 2,218 项通过。P9 接入 TanStack Query，应用前后台和 WebSocket 状态分别更新查询运行时，HTTP 请求在实时连接断开时继续。任务、协作、聊天预览、漫画和 3D 的原有轮询改由 Query 调度，延续现有错误界面和版本比较。
+- API 迁移 097 通过事务提交后的 PostgreSQL 通知向有效的本人连接发送任务或工作区修订号。服务端声明支持时相关轮询放宽到 30 秒，断线、旧后端或监听器失效时保留 3 秒轮询。客户端收到提示后通过原 REST 接口重新读取。 [实时合同](../api/task-realtime.md)
+- 使用现有本地 PostgreSQL 实例中的临时测试库应用 96 份迁移，账本顶端为 097。实时集成 1/1，覆盖提交、回滚、本人可见、其他连接不可见与能力降级。原 AI 任务 PostgreSQL 集成 19/19。定向 RN Jest 21 套、313 项通过。 [实时集成](/tmp/miaoxun-p9-pg.tLBgROTw/task-realtime.tap) · [AI 任务集成](/tmp/miaoxun-p9-pg.tLBgROTw/ai-task.tap) · [定向 Jest](/tmp/miaoxun-p9-check.2fTGMy81/focused-second.log) · [整仓检查](/tmp/miaoxun-p9-check.2fTGMy81/repository-a-c-final.log)
+- 下一组迁移会话缓存和 App 状态，模拟器合并复验。真机登录、前后台与断线恢复按用户安排留到后续统一验收。
 
 #### 2026-12-08 移动端基础架构迁移 P8 主题判定与检查
 

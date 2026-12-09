@@ -491,8 +491,9 @@ export function useMessageActions({
   );
 
   const refreshThreadMessages = useCallback(
-    (threadId: string) => {
-      if (!token || !isCurrentSession()) return Promise.resolve();
+    (threadId: string, signal?: AbortSignal) => {
+      if (!token || !isCurrentSession() || signal?.aborted)
+        return Promise.resolve();
       const key = `${token}:${threadId}`;
       const running = refreshes.current.get(key);
       if (running) return running;
@@ -502,27 +503,27 @@ export function useMessageActions({
         chatHistoryPaginationEnabled &&
         loadConversationHistory &&
         isOrdinaryConversation(thread);
-      const refresh = (
-        bounded
-          ? loadConversationHistory(threadId).then(() => undefined)
-          : apiClient.messages(threadId, token).then(messages => {
-              if (!isCurrentSession()) return;
-              setThreads(current =>
-                sortThreadsByActivity(
-                  current.map(item =>
-                    item.id === threadId
-                      ? mergeThreadMessageActivity(
-                          item,
-                          messages.map(mapMessage),
-                        )
-                      : item,
-                  ),
+      const refresh = bounded
+        ? loadConversationHistory(threadId).then(() => undefined)
+        : (signal
+            ? apiClient.messages(threadId, token, signal)
+            : apiClient.messages(threadId, token)
+          ).then(messages => {
+            if (!isCurrentSession() || signal?.aborted) return;
+            setThreads(current =>
+              sortThreadsByActivity(
+                current.map(item =>
+                  item.id === threadId
+                    ? mergeThreadMessageActivity(item, messages.map(mapMessage))
+                    : item,
                 ),
-              );
-            })
-      ).finally(() => refreshes.current.delete(key));
-      refreshes.current.set(key, refresh);
-      return refresh;
+              ),
+            );
+          });
+      if (signal) return refresh;
+      const shared = refresh.finally(() => refreshes.current.delete(key));
+      refreshes.current.set(key, shared);
+      return shared;
     },
     [
       chatHistoryPaginationEnabled,

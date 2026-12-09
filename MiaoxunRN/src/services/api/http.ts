@@ -434,6 +434,7 @@ type RequestOptions = {
   body?: unknown;
   headers?: Record<string, string>;
   timeoutMs?: number;
+  signal?: AbortSignal;
   expireSessionOnUnauthorized?: boolean;
 };
 
@@ -519,10 +520,15 @@ export async function request<T>(
   path: string,
   options: RequestOptions = {},
 ): Promise<T> {
+  const cancel = () =>
+    Object.assign(new Error('Request cancelled'), { name: 'AbortError' });
+  if (options.signal?.aborted) throw cancel();
   const finalUrl = buildApiUrl(path);
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  options.signal?.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(
-    () => controller.abort(),
+    abort,
     options.timeoutMs || defaultRequestTimeoutMs,
   );
   const method = options.method || 'GET';
@@ -555,13 +561,17 @@ export async function request<T>(
       responseText = await response.text();
     }
   } catch (error) {
+    if (options.signal?.aborted) throw cancel();
     logNetworkEvent('error', {
       method,
       url: sanitizeUrlForLog(finalUrl),
       requestId: clientRequestId,
       errorType: error instanceof Error ? error.name : 'NetworkError',
     });
-    if (error instanceof Error && error.name === 'AbortError') {
+    if (
+      controller.signal.aborted ||
+      (error instanceof Error && error.name === 'AbortError')
+    ) {
       throw new MiaoxunApiError('请求超时，请确认手机与后端网络连接后重试。', {
         requestId: clientRequestId,
         isNetworkError: true,
@@ -577,7 +587,10 @@ export async function request<T>(
     );
   } finally {
     clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abort);
   }
+
+  if (options.signal?.aborted) throw cancel();
 
   const responseRequestId =
     response.headers?.get?.('x-request-id') || clientRequestId;

@@ -12,6 +12,7 @@ const publicPresenceStatusFor = (user, isConnected) =>
   user.presenceMode === "online" && isConnected ? "online" : "offline";
 
 const defaultLogger = { error: (entry) => console.error(JSON.stringify(entry)) };
+const taskEvents = { events: ["tasks.changed", "workspaces.changed"], taskChangesVersion: 1 };
 
 export const reportPresenceBroadcastFailure = ({ error, logger, reason, userId }) => {
   logger.error({
@@ -42,6 +43,7 @@ export function createRealtimeGateway(server, {
   const offlineBroadcastDelayMs = 8000;
   let closing = false;
   let closePromise = null;
+  let taskEventsAvailable = false;
 
   const activeClients = async (clients) => {
     const sessionIds = [...new Set(clients.map(([, sessionId]) => sessionId))];
@@ -88,6 +90,21 @@ export function createRealtimeGateway(server, {
     });
     pendingDeliveries.set(userId, delivery);
     return delivery;
+  };
+
+  const setTaskEventsAvailable = (available) => {
+    if (closing || taskEventsAvailable === available) return;
+    taskEventsAvailable = available;
+    const frame = JSON.stringify({
+      type: "connection.events.changed", ...(available ? taskEvents : { events: [] }),
+    });
+    // This frame carries server capability only, including when a database
+    // outage prevents a fresh session check for private events.
+    for (const clients of realtimeClientsByUser.values()) {
+      for (const socket of clients.keys()) {
+        if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+      }
+    }
   };
 
   const sendPresenceChanged = async (userId, reason) => {
@@ -178,7 +195,9 @@ export function createRealtimeGateway(server, {
       }
       realtimeServer.handleUpgrade(request, socket, head, (ws) => {
         registerRealtimeClient(session.user.id, session.sessionId, ws);
-        ws.send(JSON.stringify({ type: "connection.ready", userId: session.user.id }));
+        ws.send(JSON.stringify({
+          type: "connection.ready", userId: session.user.id, ...(taskEventsAvailable && taskEvents),
+        }));
       });
     } catch {
       socket.destroy();
@@ -225,6 +244,7 @@ export function createRealtimeGateway(server, {
     getOnlineUserIds: () => Array.from(realtimeClientsByUser.keys()),
     sendPresenceChanged,
     sendRealtimeToUser,
+    setTaskEventsAvailable,
     close,
   };
 }

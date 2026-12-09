@@ -14,13 +14,14 @@ const matches = (preview: ContentPreview, id: string) => {
   return preview;
 };
 export const chatContentApi = {
-  async get(token: string, id: string) {
+  async get(token: string, id: string, signal?: AbortSignal) {
     assertChatContentContract(token);
     return matches(
       parseContentPreview(
         await request<unknown>(previewPath(id), {
           token,
           headers: chatContentHeaders,
+          signal,
         }),
       ),
       id,

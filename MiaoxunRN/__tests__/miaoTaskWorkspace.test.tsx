@@ -242,7 +242,11 @@ test('never displays the list snapshot before authentication and discards old ow
   events.mockResolvedValueOnce(page(fresh));
   await act(async () => replacement.resolve(fresh));
   expect(text()).toContain('当前账号目标');
-  expect(get).toHaveBeenLastCalledWith('owner-b', 'task-1');
+  expect(get).toHaveBeenLastCalledWith(
+    'owner-b',
+    'task-1',
+    expect.any(AbortSignal),
+  );
   expect(events).toHaveBeenCalledTimes(1);
 });
 
@@ -360,7 +364,11 @@ test('cancellation uses the freshly read revision and ignores its completion aft
   });
   expect(text()).toContain('另一个账号的任务');
   expect(text()).not.toContain('旧账号的任务');
-  expect(get).toHaveBeenLastCalledWith('owner-b', 'task-1');
+  expect(get).toHaveBeenLastCalledWith(
+    'owner-b',
+    'task-1',
+    expect.any(AbortSignal),
+  );
 });
 
 test('approval opens the existing preview and never directly confirms or invents a retry action', async () => {

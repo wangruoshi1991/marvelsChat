@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   WorkspaceContinuationDraft,
   WorkspaceContextSelector,
@@ -28,6 +34,8 @@ import {
 } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { workspaceContinuationStore } from '../../services/workspaceContinuationStore';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { MiaoxunApiError } from '../../services/api/http';
 import { ThemeColors } from '../../shared/theme';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
@@ -180,30 +188,39 @@ function WorkspaceScreen({
       setWorkspace(next);
     }
   }, []);
-  const refresh = useCallback(async () => {
-    if (!alive.current || !foregroundRef.current || pending.current) return;
-    const seq = ++sequence.current;
-    try {
-      const next = await agentWorkspaceApi.get(token, initial.id);
-      if (!alive.current || !foregroundRef.current || sequence.current !== seq)
-        return;
-      accept(next);
-      setError('');
-    } catch (issue) {
-      if (!alive.current || sequence.current !== seq) return;
-      if (
-        issue instanceof MiaoxunApiError &&
-        [401, 403, 404].includes(issue.status || 0)
-      ) {
-        current.current = null;
-        setWorkspace(null);
-        setPreview(null);
-        closeMedia();
-        setReviewed('');
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      if (!alive.current || !foregroundRef.current || pending.current) return;
+      const seq = ++sequence.current;
+      try {
+        const next = await agentWorkspaceApi.get(token, initial.id, signal);
+        if (
+          signal.aborted ||
+          !alive.current ||
+          !foregroundRef.current ||
+          sequence.current !== seq
+        )
+          return;
+        accept(next);
+        setError('');
+      } catch (issue) {
+        if (signal.aborted || !alive.current || sequence.current !== seq)
+          return;
+        if (
+          issue instanceof MiaoxunApiError &&
+          [401, 403, 404].includes(issue.status || 0)
+        ) {
+          current.current = null;
+          setWorkspace(null);
+          setPreview(null);
+          closeMedia();
+          setReviewed('');
+        }
+        setError(issue instanceof Error ? issue.message : '无法读取协作进展。');
       }
-      setError(issue instanceof Error ? issue.message : '无法读取协作进展。');
-    }
-  }, [accept, closeMedia, initial.id, token]);
+    },
+    [accept, closeMedia, initial.id, token],
+  );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -292,21 +309,15 @@ function WorkspaceScreen({
     });
     return () => sub.remove();
   }, [closeMedia]);
-  useEffect(() => {
-    if (!foreground) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await refresh();
-      if (active) timer = setTimeout(poll, 3000);
-    };
-    poll();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      sequence.current += 1;
-    };
-  }, [foreground, refresh]);
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  const polling = useMobilePolling({
+    queryKey: ['workspaces', 'detail', initial.id, queryScope],
+    enabled: Boolean(token && foreground),
+    intervalMs: 3000,
+    run: load,
+  });
+  const refresh = () => polling.refresh({ cancelInFlight: true });
+
   useEffect(() => {
     setReply('');
   }, [workspace?.question, workspace?.status]);

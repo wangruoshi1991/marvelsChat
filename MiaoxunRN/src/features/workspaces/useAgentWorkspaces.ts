@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { MiaoxunApiError } from '../../services/api/http';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 
 export function useAgentWorkspaces({
   token,
@@ -23,7 +25,7 @@ export function useAgentWorkspaces({
   );
   const generation = useRef(0);
   const foregroundRef = useRef(foreground);
-  const refreshRef = useRef<() => Promise<void>>(async () => {});
+  const queryScope = useMemo(createMobileQueryScope, [token]);
   useEffect(() => {
     const sub = AppState.addEventListener('change', next => {
       foregroundRef.current = next === 'active';
@@ -32,19 +34,17 @@ export function useAgentWorkspaces({
     });
     return () => sub.remove();
   }, []);
-  useEffect(() => {
-    const epoch = ++generation.current;
-    let current = true;
-    let request = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    if (!active || !foreground || !token) return;
-    const load = async () => {
-      if (!current || !foregroundRef.current || epoch !== generation.current)
-        return;
-      const seq = ++request;
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      const epoch = generation.current;
+      const current = () =>
+        !signal.aborted &&
+        foregroundRef.current &&
+        epoch === generation.current;
+      if (!current()) return;
       try {
-        const workspaces = await agentWorkspaceApi.list(token);
-        if (!current || epoch !== generation.current || request !== seq) return;
+        const workspaces = await agentWorkspaceApi.list(token, signal);
+        if (!current()) return;
         setState(old => ({
           token,
           workspaces: workspaces.map(w => {
@@ -58,7 +58,7 @@ export function useAgentWorkspaces({
           loaded: true,
         }));
       } catch (issue) {
-        if (!current || epoch !== generation.current || request !== seq) return;
+        if (!current()) return;
         setState(old => ({
           token,
           workspaces:
@@ -74,24 +74,19 @@ export function useAgentWorkspaces({
           loaded: true,
         }));
       }
-    };
-    refreshRef.current = load;
-    const poll = async () => {
-      await load();
-      if (current) timer = setTimeout(poll, 3000);
-    };
-    poll();
-    return () => {
-      current = false;
-      generation.current += 1;
-      if (timer) clearTimeout(timer);
-      refreshRef.current = async () => {};
-    };
-  }, [active, foreground, token]);
+    },
+    [token],
+  );
+  const { refresh } = useMobilePolling({
+    queryKey: ['workspaces', 'list', queryScope],
+    enabled: Boolean(active && foreground && token),
+    intervalMs: 3000,
+    run: load,
+  });
   return {
     workspaces: state.token === token ? state.workspaces : [],
     error: state.token === token ? state.error : '',
     loaded: state.token === token && state.loaded,
-    refresh: useCallback(() => refreshRef.current(), []),
+    refresh,
   };
 }

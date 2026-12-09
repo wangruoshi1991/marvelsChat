@@ -1,3 +1,5 @@
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { ChatDeleteSheet } from './ChatDeleteSheet';
 import { getCurrentLocation } from '../../services/location';
 import { isChatLocation } from '../../services/chatLocation';
@@ -469,7 +471,7 @@ export function ChatScreen({
     draft?: WorkspaceContinuationDraft,
   ) => void;
   onPreserveDraftForAccess?: (draft: ChatDraftSnapshot) => void;
-  onRefreshThread?: () => Promise<void>;
+  onRefreshThread?: (signal?: AbortSignal) => Promise<void>;
   onAlbumChangeApplied?: () => void;
   onLoadHistory?: (request?: ChatHistoryRequest) => Promise<ChatHistoryPage>;
   forwardTargets?: ChatThread[];
@@ -893,7 +895,7 @@ export function ChatScreen({
     active: Boolean(thread.agentId),
     kind: 'agent_message',
     threadId: thread.id,
-    onTaskReady: onRefreshThread,
+    onTaskReady: onRefreshThread ? () => onRefreshThread() : undefined,
   });
   const [isSending, setIsSending] = useState(false);
   const chatVoice = useChatVoice({
@@ -1671,36 +1673,20 @@ export function ChatScreen({
     );
     return () => listener.remove();
   }, [tracksForeground]);
-  useEffect(() => {
-    if (
-      !pendingAlbumReply ||
-      !receiptActive ||
-      !readForeground ||
-      !canRefreshAlbumThread
-    )
-      return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = () => {
-      refreshAlbumThread
-        .current?.()
-        .catch(() => undefined)
-        .finally(() => {
-          if (active) timer = setTimeout(poll, 3000);
-        });
-    };
-    timer = setTimeout(poll, 3000);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [
-    chatScope,
-    pendingAlbumReply,
-    receiptActive,
-    readForeground,
-    canRefreshAlbumThread,
-  ]);
+  const albumPollingScope = useMemo(createMobileQueryScope, [chatScope]);
+  useMobilePolling({
+    queryKey: ['workspace-chat', thread.id, albumPollingScope],
+    enabled:
+      pendingAlbumReply &&
+      receiptActive &&
+      readForeground &&
+      canRefreshAlbumThread,
+    initialDelayMs: 3000,
+    intervalMs: 3000,
+    run: async signal => {
+      await refreshAlbumThread.current?.(signal).catch(() => undefined);
+    },
+  });
   const readLiveChat =
     receiptActive &&
     readForeground &&

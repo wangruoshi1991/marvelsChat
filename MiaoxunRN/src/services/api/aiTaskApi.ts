@@ -92,6 +92,7 @@ export const aiTaskApi = {
   async list(
     token: string,
     filter: { threadId?: string; kind?: AITaskDTO['kind'] } = {},
+    signal?: AbortSignal,
   ) {
     assertAIContract(token);
     const query = ['limit=30'];
@@ -101,21 +102,27 @@ export const aiTaskApi = {
     const tasks = await request<unknown>(`/api/tasks?${query.join('&')}`, {
       token,
       headers: aiContractHeaders,
+      signal,
     });
     if (!Array.isArray(tasks)) throw new Error('任务列表格式不受支持。');
     tasks.forEach(assertAITask);
     return tasks as AITaskDTO[];
   },
-  async get(token: string, id: string) {
+  async get(token: string, id: string, signal?: AbortSignal) {
     assertAIContract(token);
     const task = await request<unknown>(
       `/api/tasks/${encodeURIComponent(id)}`,
-      { token, headers: aiContractHeaders },
+      { token, headers: aiContractHeaders, signal },
     );
     assertAITask(task);
     return task;
   },
-  async events(token: string, id: string, afterSequence = 0) {
+  async events(
+    token: string,
+    id: string,
+    afterSequence = 0,
+    signal?: AbortSignal,
+  ) {
     assertAIContract(token);
     if (!Number.isInteger(afterSequence) || afterSequence < 0)
       throw new Error('任务进展游标无效。');
@@ -124,7 +131,7 @@ export const aiTaskApi = {
       `/api/tasks/${encodeURIComponent(
         id,
       )}/events?afterSequence=${afterSequence}&limit=${limit}`,
-      { token, headers: aiContractHeaders },
+      { token, headers: aiContractHeaders, signal },
     );
     return readEventPage(page, id, afterSequence, limit);
   },

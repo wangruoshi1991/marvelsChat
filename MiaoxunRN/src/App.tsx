@@ -156,6 +156,7 @@ import {
   OverlayProvider,
   Toast,
 } from './shared/overlay/OverlayHost';
+import { MobileQueryProvider } from './shared/query/MobileQueryProvider';
 import { styles } from './shared/styles';
 import type { Appearance } from './shared/theme';
 import { useReduceMotion } from './shared/useReduceMotion';
@@ -842,7 +843,11 @@ function TaskNavScreen({ route }: { route: { key: string } }) {
 }
 
 function App(): React.JSX.Element {
-  return <RootScreen />;
+  return (
+    <MobileQueryProvider>
+      <RootScreen />
+    </MobileQueryProvider>
+  );
 }
 
 function RootScreen(): React.JSX.Element {
@@ -4014,7 +4019,9 @@ function RootScreen(): React.JSX.Element {
           setButlerWorkspaceContext(undefined);
           setButlerDraftOwner('');
         }}
-        onRefreshThread={() => session.refreshThreadMessages(openedThread.id)}
+        onRefreshThread={signal =>
+          session.refreshThreadMessages(openedThread.id, signal)
+        }
         onLoadHistory={
           session.chatHistoryPaginationEnabled &&
           !openedThread.agentId &&

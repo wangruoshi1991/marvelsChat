@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
+import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   Avatar3DBootstrapDTO,
@@ -72,12 +75,15 @@ export function useAvatar3dWorkflow({
   const attemptRef = useRef<PendingAttempt | null>(null);
   const polledJobId = job?.id;
   const polledJobStatus = job?.status;
+  const isCurrentSession = useCurrentScope(token);
 
   const loadBootstrap = useCallback(
     async ({ keepTerminalJob = false } = {}) => {
       const next = await apiClient.avatar3dBootstrap(token);
+      if (!isCurrentSession()) return next;
       setBootstrap(next);
       const storedAttempt = await avatar3dAttemptStore.read(next.user.id);
+      if (!isCurrentSession()) return next;
       if (storedAttempt) {
         attemptRef.current = {
           idempotencyKey: storedAttempt.idempotencyKey,
@@ -95,8 +101,10 @@ export function useAvatar3dWorkflow({
           token,
           storedAttempt.idempotencyKey,
         );
+        if (!isCurrentSession()) return next;
         if (recovered.job) {
           await avatar3dAttemptStore.clear();
+          if (!isCurrentSession()) return next;
           attemptRef.current = null;
           setPendingOptions(null);
           setValidatedPhoto(null);
@@ -111,7 +119,7 @@ export function useAvatar3dWorkflow({
       }
       return next;
     },
-    [token],
+    [isCurrentSession, token],
   );
 
   useEffect(() => {
@@ -161,57 +169,42 @@ export function useAvatar3dWorkflow({
     };
   }, [polledJobId, polledJobStatus, token]);
 
-  useEffect(() => {
-    if (
-      !polledJobId ||
-      !polledJobStatus ||
-      !shouldPollAvatar3dJob(polledJobStatus)
-    ) {
-      return undefined;
-    }
-
-    let active = true;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      let nextDelayStatus = polledJobStatus;
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  useMobilePolling({
+    queryKey: ['avatar-3d-workflow', queryScope, polledJobId, polledJobStatus],
+    enabled: Boolean(
+      token &&
+        polledJobId &&
+        polledJobStatus &&
+        shouldPollAvatar3dJob(polledJobStatus),
+    ),
+    initialDelayMs: 500,
+    intervalMs: () =>
+      polledJobStatus ? avatar3dPollingDelayMs(polledJobStatus) : false,
+    run: async signal => {
+      if (!polledJobId) return;
       try {
-        const nextJob = await apiClient.getAvatar3dJob(token, polledJobId);
-        if (!active) {
-          return;
-        }
+        const nextJob = await apiClient.getAvatar3dJob(
+          token,
+          polledJobId,
+          signal,
+        );
+        if (signal.aborted) return;
         setJob(nextJob);
-        nextDelayStatus = nextJob.status;
         setErrorMessage('');
         if (isAvatar3dTerminalStatus(nextJob.status)) {
           await loadBootstrap({ keepTerminalJob: true });
-          if (active) {
-            onChanged();
-          }
-          return;
-        }
-        if (!shouldPollAvatar3dJob(nextJob.status)) {
-          return;
+          if (isCurrentSession()) onChanged();
         }
       } catch (error) {
-        if (active) {
+        if (!signal.aborted) {
           setErrorMessage(
             error instanceof Error ? error.message : '任务状态更新失败',
           );
         }
       }
-      if (active) {
-        timeout = setTimeout(poll, avatar3dPollingDelayMs(nextDelayStatus));
-      }
-    };
-
-    timeout = setTimeout(poll, 500);
-    return () => {
-      active = false;
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    };
-  }, [loadBootstrap, onChanged, polledJobId, polledJobStatus, token]);
+    },
+  });
 
   const discardDraft = useCallback(async () => {
     const attempt = attemptRef.current;

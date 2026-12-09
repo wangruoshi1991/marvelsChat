@@ -167,10 +167,14 @@ test('loads both task kinds, shows real goals and opens their original workspace
   await act(async () => {
     renderer = TestRenderer.create(inbox({ onOpenTask: open }));
   });
-  expect(list).toHaveBeenCalledWith('owner-a', {
-    kind: undefined,
-    threadId: undefined,
-  });
+  expect(list).toHaveBeenCalledWith(
+    'owner-a',
+    {
+      kind: undefined,
+      threadId: undefined,
+    },
+    expect.any(AbortSignal),
+  );
   expect(text()).toContain(album.goal);
   expect(text()).toContain(site.goal);
   expect(text()).toContain('相册管理');

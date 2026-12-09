@@ -9,6 +9,8 @@ import {
 import { MessageDTO, PresenceMode } from '../../models/api';
 import { buildRealtimeUrl } from '../../services/apiClient';
 import { isConversationState } from '../../services/api/messageApi';
+import { trackRealtimeQueryTransport } from '../../shared/query/realtimeQueryTransport';
+import { invalidateTaskQueries } from '../../shared/query/taskQueryEvents';
 import { realtimeReconnectDelaysMs } from './sessionDefaults';
 import {
   applyPresenceToRelationships,
@@ -118,6 +120,7 @@ export function useRealtimeChannel({
       return undefined;
     }
 
+    const queryTransport = trackRealtimeQueryTransport();
     let reconnectAttempt = 0;
     let closedByEffect = false;
 
@@ -144,22 +147,22 @@ export function useRealtimeChannel({
         if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
           return;
         reconnectAttempt = 0;
+        if (isCurrentSession()) queryTransport.setOnline(true);
         setRealtimeStatus('connected');
       };
       socket.onerror = () => {
         if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
           return;
+        if (isCurrentSession()) queryTransport.setOnline(false);
         resetTyping();
         setRealtimeStatus('error');
       };
       socket.onclose = () => {
-        if (realtimeSocketRef.current?.socket === socket) {
-          realtimeSocketRef.current = null;
-          resetTyping();
-        }
-        if (closedByEffect) {
+        if (closedByEffect || realtimeSocketRef.current?.socket !== socket)
           return;
-        }
+        realtimeSocketRef.current = null;
+        resetTyping();
+        if (isCurrentSession()) queryTransport.setOnline(false);
 
         const delay =
           realtimeReconnectDelaysMs[
@@ -177,6 +180,33 @@ export function useRealtimeChannel({
         const payload = parseRealtimePayload(event.data);
         if (!payload) {
           setRealtimeStatus('error');
+          return;
+        }
+        if (!isCurrentSession()) return;
+
+        if (
+          payload.type === 'connection.ready' ||
+          payload.type === 'connection.events.changed'
+        ) {
+          queryTransport.setTaskEvents(payload.events);
+          invalidateTaskQueries();
+          if (payload.type === 'connection.events.changed') return;
+        }
+
+        if (
+          payload.type === 'tasks.changed' ||
+          payload.type === 'workspaces.changed'
+        ) {
+          const task = payload.type === 'tasks.changed';
+          const id = task ? payload.taskId : payload.workspaceId;
+          if (
+            typeof id === 'string' &&
+            id &&
+            Number.isSafeInteger(payload.revision) &&
+            Number(payload.revision) > 0
+          ) {
+            invalidateTaskQueries(task ? 'tasks' : 'workspaces', id);
+          }
           return;
         }
 
@@ -340,6 +370,7 @@ export function useRealtimeChannel({
     return () => {
       closedByEffect = true;
       clearReconnectTimer();
+      queryTransport.dispose();
       const socket = realtimeSocketRef.current?.socket;
       resetTyping();
       if (socket) {
