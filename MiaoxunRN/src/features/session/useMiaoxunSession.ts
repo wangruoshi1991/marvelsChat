@@ -7,18 +7,14 @@ import {
   AppSyncDTO,
   BootstrapDTO,
   ButlerClientContextPayload,
-  ChatMessageTextAvailabilityDTO,
   ModuleDTO,
-  NoticeDTO,
   OwnedAgentDTO,
   ProductCatalogProductDTO,
   ProductEntitlementDTO,
   PresenceMode,
   ProfileDTO,
   ProfileVisibilityDTO,
-  SearchHistoryDTO,
   StationContentDTO,
-  UserDTO,
 } from '../../models/api';
 import {
   apiClient,
@@ -36,8 +32,8 @@ import {
   clearAIContractSession,
   setAIContractSession,
 } from '../../services/aiContract';
-import { Appearance } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
+import type { Appearance } from '../../shared/theme';
 import {
   defaultProfileVisibility,
   emptyProfile,
@@ -67,6 +63,8 @@ import {
 } from './useRealtimeChannel';
 import { useSocialActions } from './useSocialActions';
 import { useSessionSetter } from './useSessionSetter';
+import { useSessionStore } from './sessionStore';
+import { useSessionQueries } from './useSessionQueries';
 import { useStationActions } from './useStationActions';
 import {
   AlbumAIConsentVersion,
@@ -118,43 +116,53 @@ async function clearLocalSession({ requireTokenClear = false } = {}) {
 }
 
 export function useMiaoxunSession() {
-  const [token, setToken] = useState('');
-  const [user, setUser] = useState<UserDTO | null>(null);
+  const [
+    { token, user, language, appearance, capabilities },
+    { setToken, setUser, setLanguage, setAppearance, setCapabilities },
+  ] = useSessionStore();
+  const {
+    chatMessageText,
+    chatVideoEnabled,
+    chatLocationEnabled,
+    chatOriginalImageEnabled,
+    chatImageAIEnabled,
+    chatBatchDeleteEnabled,
+    chatMergedForwardEnabled,
+    chatConversationManagementEnabled,
+    chatGroupManagementEnabled,
+    chatGroupJoinApprovalEnabled,
+    chatGroupMentionsEnabled,
+    chatGroupUnreadMentionNavigationEnabled,
+    chatGroupMentionAllEnabled,
+    chatGroupMemberMuteEnabled,
+    chatGroupModeratedRecallEnabled,
+    chatTypingEnabled,
+    chatHistoryPaginationEnabled,
+    chatHistoryFiltersEnabled,
+    chatImageHistoryEnabled,
+    chatVoiceCalls,
+    chatMessageReceipts,
+    chatGroupMessageReceipts,
+  } = capabilities;
+  const {
+    threads,
+    setThreadsState,
+    notices,
+    setNotices,
+    unreadNoticeCount,
+    setUnreadNoticeCount,
+    relationships,
+    setRelationships,
+    searchHistory,
+    setSearchHistory,
+    replaceQueryScope,
+    fetchBootstrap,
+    cacheBootstrap,
+  } = useSessionQueries();
   const [profile, setProfile] = useState<ProfileDTO>(emptyProfile);
-  const [threads, setThreadsState] = useState<ChatThread[]>([]);
   const [deletedMessageIds, setDeletedMessageIds] = useState<
     ReadonlyMap<string, ReadonlySet<string>>
   >(() => new Map());
-  const [chatMessageText, setChatMessageText] =
-    useState<ChatMessageTextAvailabilityDTO>();
-  const [chatVideoEnabled, setChatVideoEnabled] = useState(false);
-  const [chatLocationEnabled, setChatLocationEnabled] = useState(false);
-  const [chatOriginalImageEnabled, setChatOriginalImageEnabled] =
-    useState(false);
-  const [chatImageAIEnabled, setChatImageAIEnabled] = useState(false);
-  const [chatBatchDeleteEnabled, setChatBatchDeleteEnabled] = useState(false);
-  const [chatMergedForwardEnabled, setChatMergedForwardEnabled] =
-    useState(false);
-  const [
-    chatConversationManagementEnabled,
-    setChatConversationManagementEnabled,
-  ] = useState(false);
-  const [chatGroupManagementEnabled, setChatGroupManagementEnabled] =
-    useState(false);
-  const [chatGroupJoinApprovalEnabled, setChatGroupJoinApprovalEnabled] =
-    useState(false);
-  const [chatGroupMentionsEnabled, setChatGroupMentionsEnabled] =
-    useState(false);
-  const [
-    chatGroupUnreadMentionNavigationEnabled,
-    setChatGroupUnreadMentionNavigationEnabled,
-  ] = useState(false);
-  const [chatGroupMentionAllEnabled, setChatGroupMentionAllEnabled] =
-    useState(false);
-  const [chatGroupMemberMuteEnabled, setChatGroupMemberMuteEnabled] =
-    useState(false);
-  const [chatGroupModeratedRecallEnabled, setChatGroupModeratedRecallEnabled] =
-    useState(false);
   const [groupMessagePinSync, setGroupMessagePinSync] = useState({
     enabled: false,
     version: 0,
@@ -163,19 +171,7 @@ export function useMiaoxunSession() {
     enabled: false,
     version: 0,
   });
-  const [chatTypingEnabled, setChatTypingEnabled] = useState(false);
-  const [chatHistoryPaginationEnabled, setChatHistoryPaginationEnabled] =
-    useState(false);
-  const [chatHistoryFiltersEnabled, setChatHistoryFiltersEnabled] =
-    useState(false);
-  const [chatImageHistoryEnabled, setChatImageHistoryEnabled] = useState(false);
   const [chatSyncFailed, setChatSyncFailed] = useState(false);
-  const [chatVoiceCalls, setChatVoiceCalls] =
-    useState<BootstrapDTO['chatVoiceCalls']>();
-  const [chatMessageReceipts, setChatMessageReceipts] =
-    useState<BootstrapDTO['chatMessageReceipts']>();
-  const [chatGroupMessageReceipts, setChatGroupMessageReceipts] =
-    useState<BootstrapDTO['chatGroupMessageReceipts']>();
   const [modules, setModules] = useState<Record<string, ModuleDTO>>({});
   const [agents, setAgents] = useState<AgentDTO[]>([]);
   const [agentReadiness, setAgentReadiness] = useState<
@@ -188,16 +184,10 @@ export function useMiaoxunSession() {
   const [products, setProducts] = useState<ProductCatalogProductDTO[]>([]);
   const [entitlements, setEntitlements] = useState<ProductEntitlementDTO[]>([]);
   const [catalogRevision, setCatalogRevision] = useState<string | null>(null);
-  const [notices, setNotices] = useState<NoticeDTO[]>([]);
-  const [unreadNoticeCount, setUnreadNoticeCount] = useState(0);
   const [profileVisibility, setProfileVisibility] =
     useState<ProfileVisibilityDTO>(defaultProfileVisibility);
-  const [searchHistory, setSearchHistory] = useState<SearchHistoryDTO[]>([]);
-  const [relationships, setRelationships] = useState(emptyRelationships);
   const [stationContent, setStationContent] =
     useState<StationContentDTO>(emptyStationContent);
-  const [language, setLanguage] = useState<Language>('zh');
-  const [appearance, setAppearance] = useState<Appearance>('light');
   const [uiPreferences, setUIPreferences] =
     useState<UIPreferences>(defaultUIPreferences);
   const uiPreferencesRef = useRef<UIPreferences>(uiPreferences);
@@ -308,23 +298,26 @@ export function useMiaoxunSession() {
     };
   }, []);
 
-  const setThreads = useCallback((value: SetStateAction<ChatThread[]>) => {
-    const version = sessionVersionRef.current;
-    setThreadsState(current => {
-      if (sessionVersionRef.current !== version) return current;
-      const next = typeof value === 'function' ? value(current) : value;
-      const deletedIdsByThread = deletedMessageIdsRef.current;
-      if (!deletedIdsByThread.size) return next;
+  const setThreads = useCallback(
+    (value: SetStateAction<ChatThread[]>) => {
+      const version = sessionVersionRef.current;
+      setThreadsState(current => {
+        if (sessionVersionRef.current !== version) return current;
+        const next = typeof value === 'function' ? value(current) : value;
+        const deletedIdsByThread = deletedMessageIdsRef.current;
+        if (!deletedIdsByThread.size) return next;
 
-      const reconciled = next.map(thread => {
-        const deletedIds = deletedIdsByThread.get(thread.id);
-        return deletedIds ? removeThreadMessages(thread, deletedIds) : thread;
+        const reconciled = next.map(thread => {
+          const deletedIds = deletedIdsByThread.get(thread.id);
+          return deletedIds ? removeThreadMessages(thread, deletedIds) : thread;
+        });
+        return reconciled.some((thread, index) => thread !== next[index])
+          ? sortThreadsByActivity(reconciled)
+          : next;
       });
-      return reconciled.some((thread, index) => thread !== next[index])
-        ? sortThreadsByActivity(reconciled)
-        : next;
-    });
-  }, []);
+    },
+    [setThreadsState],
+  );
 
   const rememberDeletedMessages = useCallback(
     (messageIdsByThread: Record<string, string[]>) => {
@@ -504,40 +497,20 @@ export function useMiaoxunSession() {
       if (nextToken) {
         expiredTokenRef.current = '';
       }
+      replaceQueryScope();
       tokenRef.current = nextToken;
       setToken(nextToken);
     },
-    [clearChatSyncRetry],
+    [clearChatSyncRetry, replaceQueryScope, setToken],
   );
 
   const resetAuthenticatedState = useCallback(() => {
     setUser(null);
     setProfile(emptyProfile);
     setThreads([]);
-    setChatMessageText(undefined);
-    setChatVideoEnabled(false);
-    setChatLocationEnabled(false);
-    setChatOriginalImageEnabled(false);
-    setChatImageAIEnabled(false);
-    setChatBatchDeleteEnabled(false);
-    setChatMergedForwardEnabled(false);
-    setChatConversationManagementEnabled(false);
-    setChatGroupManagementEnabled(false);
-    setChatGroupJoinApprovalEnabled(false);
-    setChatGroupMentionsEnabled(false);
-    setChatGroupUnreadMentionNavigationEnabled(false);
-    setChatGroupMentionAllEnabled(false);
-    setChatGroupModeratedRecallEnabled(false);
-    setChatGroupMemberMuteEnabled(false);
+    setCapabilities();
     applyGroupMessagePinCapability(false);
     applyGroupAnnouncementCapability(false);
-    setChatTypingEnabled(false);
-    setChatHistoryPaginationEnabled(false);
-    setChatHistoryFiltersEnabled(false);
-    setChatImageHistoryEnabled(false);
-    setChatVoiceCalls(undefined);
-    setChatMessageReceipts(undefined);
-    setChatGroupMessageReceipts(undefined);
     setModules({});
     setAgents([]);
     setAgentReadiness({});
@@ -559,6 +532,12 @@ export function useMiaoxunSession() {
   }, [
     applyGroupAnnouncementCapability,
     applyGroupMessagePinCapability,
+    setCapabilities,
+    setNotices,
+    setRelationships,
+    setSearchHistory,
+    setUnreadNoticeCount,
+    setUser,
     setThreads,
   ]);
 
@@ -633,46 +612,8 @@ export function useMiaoxunSession() {
         bootstrap.agents.registered,
         bootstrap.agents.owned,
       );
-      setChatMessageText(bootstrap.chatMessageText);
-      setChatVideoEnabled(bootstrap.chatVideoEnabled === true);
-      setChatLocationEnabled(bootstrap.chatLocationEnabled === true);
-      setChatOriginalImageEnabled(bootstrap.chatOriginalImageEnabled === true);
-      setChatImageAIEnabled(bootstrap.chatImageAIEnabled === true);
-      setChatBatchDeleteEnabled(bootstrap.chatBatchDeleteEnabled === true);
-      setChatMergedForwardEnabled(bootstrap.chatMergedForwardEnabled === true);
-      setChatConversationManagementEnabled(
-        bootstrap.chatThreadManagementEnabled === true,
-      );
-      setChatGroupManagementEnabled(
-        bootstrap.chatGroupManagementEnabled === true,
-      );
-      setChatGroupJoinApprovalEnabled(
-        bootstrap.chatGroupJoinApprovalEnabled === true,
-      );
-      setChatGroupMentionsEnabled(bootstrap.chatGroupMentionsEnabled === true);
-      setChatGroupUnreadMentionNavigationEnabled(
-        bootstrap.chatGroupUnreadMentionNavigationEnabled === true,
-      );
-      setChatGroupMentionAllEnabled(
-        bootstrap.chatGroupMentionAllEnabled === true,
-      );
-      setChatGroupModeratedRecallEnabled(
-        bootstrap.chatGroupModeratedRecallEnabled === true,
-      );
-      setChatGroupMemberMuteEnabled(
-        bootstrap.chatGroupMemberMuteEnabled === true,
-      );
-      setChatTypingEnabled(bootstrap.chatTypingEnabled === true);
-      setChatHistoryPaginationEnabled(
-        bootstrap.chatHistoryPaginationEnabled === true,
-      );
-      setChatHistoryFiltersEnabled(
-        bootstrap.chatHistoryFiltersEnabled === true,
-      );
-      setChatImageHistoryEnabled(bootstrap.chatImageHistoryEnabled === true);
-      setChatVoiceCalls(bootstrap.chatVoiceCalls);
-      setChatMessageReceipts(bootstrap.chatMessageReceipts);
-      setChatGroupMessageReceipts(bootstrap.chatGroupMessageReceipts);
+      cacheBootstrap(bootstrap);
+      setCapabilities(bootstrap);
       // A bootstrap started before a confirmed save must not restore its older profile snapshot.
       const profileChanged =
         requestedProfileRevision !== profileRevisionRef.current;
@@ -786,6 +727,15 @@ export function useMiaoxunSession() {
       applyGroupAnnouncementCapability,
       applyGroupMessagePinCapability,
       applyProfileUIPreferences,
+      cacheBootstrap,
+      setCapabilities,
+      setNotices,
+      setRelationships,
+      setSearchHistory,
+      setUnreadNoticeCount,
+      setUser,
+      setLanguage,
+      setAppearance,
       setThreads,
     ],
   );
@@ -820,7 +770,7 @@ export function useMiaoxunSession() {
         groupThreadsSyncRevisionRef.current;
       const request = (async () => {
         try {
-          const bootstrap = await apiClient.bootstrap(nextToken);
+          const bootstrap = await fetchBootstrap(nextToken);
           if (sessionVersionRef.current === sessionVersion) {
             if (resetOrdinaryHistory && !bootstrap.chatSyncCursor)
               throw new Error('服务未返回新的聊天同步游标，请重试。');
@@ -858,7 +808,7 @@ export function useMiaoxunSession() {
       );
       return request;
     },
-    [applyBootstrap],
+    [applyBootstrap, fetchBootstrap],
   );
 
   const refreshBootstrap = useCallback(
@@ -1169,44 +1119,7 @@ export function useMiaoxunSession() {
           setProducts(sync.products);
           setEntitlements(sync.entitlements);
           setCatalogRevision(sync.catalogRevision);
-          setChatMessageText(sync.chatMessageText);
-          setChatVideoEnabled(sync.chatVideoEnabled === true);
-          setChatLocationEnabled(sync.chatLocationEnabled === true);
-          setChatOriginalImageEnabled(sync.chatOriginalImageEnabled === true);
-          setChatImageAIEnabled(sync.chatImageAIEnabled === true);
-          setChatBatchDeleteEnabled(sync.chatBatchDeleteEnabled === true);
-          setChatMergedForwardEnabled(sync.chatMergedForwardEnabled === true);
-          setChatConversationManagementEnabled(
-            sync.chatThreadManagementEnabled === true,
-          );
-          setChatGroupManagementEnabled(
-            sync.chatGroupManagementEnabled === true,
-          );
-          setChatGroupJoinApprovalEnabled(
-            sync.chatGroupJoinApprovalEnabled === true,
-          );
-          setChatGroupMentionsEnabled(sync.chatGroupMentionsEnabled === true);
-          setChatGroupUnreadMentionNavigationEnabled(
-            sync.chatGroupUnreadMentionNavigationEnabled === true,
-          );
-          setChatGroupMentionAllEnabled(
-            sync.chatGroupMentionAllEnabled === true,
-          );
-          setChatGroupModeratedRecallEnabled(
-            sync.chatGroupModeratedRecallEnabled === true,
-          );
-          setChatGroupMemberMuteEnabled(
-            sync.chatGroupMemberMuteEnabled === true,
-          );
-          setChatTypingEnabled(sync.chatTypingEnabled === true);
-          setChatHistoryPaginationEnabled(
-            sync.chatHistoryPaginationEnabled === true,
-          );
-          setChatHistoryFiltersEnabled(sync.chatHistoryFiltersEnabled === true);
-          setChatImageHistoryEnabled(sync.chatImageHistoryEnabled === true);
-          setChatVoiceCalls(sync.chatVoiceCalls);
-          setChatMessageReceipts(sync.chatMessageReceipts);
-          setChatGroupMessageReceipts(sync.chatGroupMessageReceipts);
+          setCapabilities(sync);
           lastSyncAtRef.current = sync.serverTime;
           applyGroupMessagePinCapability(
             sync.chatGroupMessagePinEnabled === true,
@@ -1290,6 +1203,9 @@ export function useMiaoxunSession() {
       expireSession,
       isCurrentSession,
       refreshBootstrapSnapshot,
+      setCapabilities,
+      setNotices,
+      setUnreadNoticeCount,
     ],
   );
 
@@ -1424,7 +1340,7 @@ export function useMiaoxunSession() {
       setLanguage(nextLanguage);
       syncStationConfig(nextLanguage, appearance).catch(() => undefined);
     },
-    [appearance, syncStationConfig],
+    [appearance, setLanguage, syncStationConfig],
   );
 
   const setAppearanceAndSync = useCallback(
@@ -1432,7 +1348,7 @@ export function useMiaoxunSession() {
       setAppearance(nextAppearance);
       syncStationConfig(language, nextAppearance).catch(() => undefined);
     },
-    [language, syncStationConfig],
+    [language, setAppearance, syncStationConfig],
   );
 
   const setAgentEnabled = useCallback(

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { choose } from '../../shared/dialog';
 import { MiaoxunApiError } from '../../services/api/http';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
@@ -12,6 +12,15 @@ import type { Language } from '../session/sessionTypes';
 
 type Photo = { id: string; filename: string };
 
+export type StationPhotoViewerProps = {
+  photos: Photo[];
+  initialId: string;
+  token: string;
+  language: Language;
+  onClose: () => void;
+  onUnavailable: (id: string) => void;
+};
+
 export function StationPhotoViewer({
   photos,
   initialId,
@@ -19,14 +28,7 @@ export function StationPhotoViewer({
   language,
   onClose,
   onUnavailable,
-}: {
-  photos: Photo[];
-  initialId: string;
-  token: string;
-  language: Language;
-  onClose: () => void;
-  onUnavailable: (id: string) => void;
-}) {
+}: StationPhotoViewerProps) {
   const reduceMotion = useReduceMotion();
   const scope = useMemo(() => ({ token, initialId }), [token, initialId]);
   const isCurrentScope = useCurrentScope(scope);
@@ -102,10 +104,9 @@ export function StationPhotoViewer({
         setNotice(undefined);
       }}
       onActions={() =>
-        Alert.alert(
-          t('图片操作', 'Image actions'),
-          undefined,
-          [
+        choose({
+          title: t('图片操作', 'Image actions'),
+          buttons: [
             {
               text: t('保存到相册', 'Save to Photos'),
               onPress: () => {
@@ -114,8 +115,8 @@ export function StationPhotoViewer({
             },
             { text: t('取消', 'Cancel'), style: 'cancel' },
           ],
-          { cancelable: true },
-        )
+          options: { cancelable: true },
+        })
       }
       onImageError={async image => {
         try {

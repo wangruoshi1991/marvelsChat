@@ -29,11 +29,12 @@ export const comicRenderApi = {
     return task;
   },
 
-  async list(token: string, comicDiaryId: string) {
+  async list(token: string, comicDiaryId: string, signal?: AbortSignal) {
     assertComicRenderContract(token);
     const value = await request<unknown>(diaryPath(comicDiaryId), {
       token,
       headers: comicRenderHeaders,
+      signal,
     });
     if (!Array.isArray(value) || value.length > 50) throw invalid();
     const tasks = value.map(parseComicRenderTask);
@@ -45,12 +46,13 @@ export const comicRenderApi = {
     return tasks;
   },
 
-  async get(token: string, taskId: string) {
+  async get(token: string, taskId: string, signal?: AbortSignal) {
     assertComicRenderContract(token);
     const task = parseComicRenderTask(
       await request<unknown>(taskPath(taskId), {
         token,
         headers: comicRenderHeaders,
+        signal,
       }),
     );
     if (task.id !== taskId) throw invalid();

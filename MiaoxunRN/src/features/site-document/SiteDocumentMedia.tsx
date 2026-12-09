@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Image,
   Pressable,
@@ -11,7 +12,7 @@ import { Play } from 'lucide-react-native';
 import { StationMediaAssetDTO } from '../../models/api';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState, workspaceTokens } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 
@@ -26,9 +27,9 @@ export function SiteDocumentMedia({
   asset: Pick<StationMediaAssetDTO, 'id' | 'kind'> &
     Partial<Pick<StationMediaAssetDTO, 'caption' | 'originalFilename'>>;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
-  onOpen: () => void;
+  onOpen: (restoreFocus: () => void) => void;
   onReadinessChange?: (ready: boolean) => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -36,6 +37,7 @@ export function SiteDocumentMedia({
   const [failed, setFailed] = useState(false);
   const request = useRef(0);
   const failedRequest = useRef(false);
+  const button = useRef<View>(null);
   useEffect(
     () => () => {
       request.current += 1;
@@ -49,9 +51,15 @@ export function SiteDocumentMedia({
   return (
     <View style={s.card}>
       <Pressable
+        ref={button}
         accessibilityRole="button"
         accessibilityLabel={textFor(language, `查看${title}`, `View ${title}`)}
-        onPress={onOpen}
+        onPress={() =>
+          onOpen(() => {
+            if (button.current)
+              AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+          })
+        }
         style={[s.preview, { backgroundColor: palette.soft }]}
       >
         {asset.kind === 'video' ? (

@@ -2,7 +2,21 @@ import React from 'react';
 import Renderer, { act } from 'react-test-renderer';
 import { ContentPreviewMessageCard } from '../src/features/messages/ContentPreviewMessageCard';
 import { parseContentPreview } from '../src/models/chatContentPreview';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
+
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = jest.requireActual('react-native');
+  return { SafeAreaProvider: View, SafeAreaView: View };
+});
+jest.mock('../src/shared/useReduceMotion', () => ({
+  useReduceMotion: () => false,
+}));
 
 const proposal = {
   id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -55,6 +69,58 @@ const completedTask = {
   createdAt: '2099-01-01T00:00:00Z',
   updatedAt: '2099-01-01T00:00:00Z',
 };
+
+test('a frame opens from the chat card and losing focus clears its viewer', async () => {
+  const render = (viewerActive: boolean) => (
+    <OverlayProvider>
+      <OverlayContent>
+        <ContentPreviewMessageCard
+          preview={parseContentPreview(proposal)}
+          token="owner"
+          palette={palettes.light}
+          language="zh"
+          viewerActive={viewerActive}
+          busy={false}
+          onConfirm={jest.fn()}
+          onReject={jest.fn()}
+          onRefresh={jest.fn()}
+          onOpen={jest.fn()}
+          onSelectContext={jest.fn()}
+        />
+      </OverlayContent>
+      <OverlayHost />
+    </OverlayProvider>
+  );
+  let tree!: Renderer.ReactTestRenderer;
+  await act(async () => {
+    tree = Renderer.create(render(true));
+  });
+  const framePress = (testID: string) =>
+    tree.root
+      .findAllByProps({ testID })
+      .find(node => typeof node.props.onPress === 'function')!.props.onPress;
+  const staleOpen = framePress('comic-frame-4');
+  await act(async () => staleOpen());
+  expect(tree.root.findByType(Sheet).props.exitDuration).toBeGreaterThan(0);
+  expect(
+    tree.root.findByProps({ testID: 'comic-image-viewer-next' }).props.disabled,
+  ).toBe(true);
+  await act(async () => tree.update(render(false)));
+  expect(
+    tree.root.findAllByProps({ testID: 'comic-image-viewer' }),
+  ).toHaveLength(0);
+  await act(async () => tree.update(render(true)));
+  await act(async () => staleOpen());
+  expect(
+    tree.root.findAllByProps({ testID: 'comic-image-viewer' }),
+  ).toHaveLength(0);
+  await act(async () => framePress('comic-frame-1')());
+  expect(
+    tree.root.findByProps({ testID: 'comic-image-viewer-previous' }).props
+      .disabled,
+  ).toBe(true);
+  await act(async () => tree.unmount());
+});
 
 test('offers one explicit generation action and prevents confirmation while busy', async () => {
   const confirm = jest.fn();
@@ -236,5 +302,5 @@ test('opens a selected source image instead of leaving it as a passive thumbnail
   });
   expect(sourceImage.props.accessibilityRole).toBe('button');
   await act(async () => sourceImage.props.onPress());
-  expect(onOpenSource).toHaveBeenCalledWith(mediaAssetId);
+  expect(onOpenSource).toHaveBeenCalledWith(mediaAssetId, expect.any(Function));
 });

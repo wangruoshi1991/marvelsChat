@@ -1,40 +1,104 @@
 import React from 'react';
+import { Platform, ScrollView } from 'react-native';
 import {
-  NativeSyntheticEvent,
-  Platform,
-  requireNativeComponent,
-  ScrollView,
-  StyleSheet,
-  ViewProps,
-} from 'react-native';
-import { FloorTouch, SecondFloorPageScrollProps } from './secondFloorScroll';
+  GestureDetector,
+  useCompetingGestures,
+  useNativeGesture,
+  useSimultaneousGestures,
+} from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedScrollHandler,
+  useSharedValue,
+} from 'react-native-reanimated';
+import type { SecondFloorPageScrollProps } from './secondFloorScroll';
+import { useSecondFloorExitGesture } from './useSecondFloorExitGesture';
 
-const AndroidTouchSurface =
-  Platform.OS === 'android'
-    ? requireNativeComponent<
-        ViewProps & {
-          onFloorTouch: (event: NativeSyntheticEvent<FloorTouch>) => void;
-        }
-      >('MiaoxunSecondFloorTouchSurface')
-    : null;
+type ScrollProps = React.ComponentProps<typeof ScrollView>;
 
-export function SecondFloorScrollView({
-  onFloorTouch,
+const scrollEndTolerance = 3;
+
+function FloorScrollWithExit({
+  floorExit,
+  onLayout,
+  onContentSizeChange,
   ...props
-}: React.ComponentProps<typeof ScrollView> & SecondFloorPageScrollProps) {
-  const scroll = <ScrollView {...props} />;
-  if (!AndroidTouchSurface || !onFloorTouch) return scroll;
-
+}: ScrollProps & Required<SecondFloorPageScrollProps>) {
+  const offset = useSharedValue(0);
+  const contentHeight = useSharedValue(0);
+  const viewportHeight = useSharedValue(0);
+  // Android previously consulted canScrollVertically; iOS used a 3pt tolerance.
+  const tolerance = Platform.OS === 'android' ? 0 : scrollEndTolerance;
+  const readBottom = () => {
+    'worklet';
+    if (contentHeight.value <= 0 || viewportHeight.value <= 0) return null;
+    return (
+      offset.value >= contentHeight.value - viewportHeight.value - tolerance
+    );
+  };
+  const { gesture, isCurrentActivation, latchFirstBottom } =
+    useSecondFloorExitGesture(
+      'second-floor-content-return-pan',
+      floorExit,
+      readBottom,
+    );
+  const android = Platform.OS === 'android';
+  const native = useNativeGesture({
+    simultaneousWith: floorExit.touchObserver,
+    // Android measures scroll deltas in the moving page's coordinates. The
+    // bottom-edge gesture gets first claim, otherwise native scrolling wins.
+    requireToFail: android ? gesture : undefined,
+  });
+  const simultaneous = useSimultaneousGestures(native, gesture);
+  const competing = useCompetingGestures(gesture, native);
+  const updateMetrics = (event: {
+    contentOffset: { y: number };
+    contentSize: { height: number };
+    layoutMeasurement: { height: number };
+  }) => {
+    'worklet';
+    if (!isCurrentActivation()) return;
+    offset.value = Math.max(0, event.contentOffset.y);
+    if (event.contentSize.height > 0)
+      contentHeight.value = event.contentSize.height;
+    if (event.layoutMeasurement.height > 0)
+      viewportHeight.value = event.layoutMeasurement.height;
+  };
+  const scroll = useAnimatedScrollHandler({
+    onScroll: updateMetrics,
+    onBeginDrag: event => {
+      updateMetrics(event);
+      latchFirstBottom();
+    },
+  });
   return (
-    <AndroidTouchSurface
-      style={styles.viewport}
-      onFloorTouch={event => onFloorTouch(event.nativeEvent)}
-    >
-      {scroll}
-    </AndroidTouchSurface>
+    <GestureDetector gesture={android ? competing : simultaneous}>
+      <Animated.ScrollView
+        {...props}
+        alwaysBounceVertical={
+          props.alwaysBounceVertical ?? Platform.OS === 'ios'
+        }
+        onLayout={event => {
+          viewportHeight.value = event.nativeEvent.layout.height;
+          onLayout?.(event);
+        }}
+        onContentSizeChange={(width, height) => {
+          contentHeight.value = height;
+          onContentSizeChange?.(width, height);
+        }}
+        onScroll={scroll}
+        scrollEventThrottle={16}
+      />
+    </GestureDetector>
   );
 }
 
-const styles = StyleSheet.create({
-  viewport: { flex: 1, minHeight: 0 },
-});
+export function SecondFloorScrollView({
+  floorExit,
+  ...props
+}: ScrollProps & SecondFloorPageScrollProps) {
+  return floorExit ? (
+    <FloorScrollWithExit {...props} floorExit={floorExit} />
+  ) : (
+    <ScrollView {...props} />
+  );
+}

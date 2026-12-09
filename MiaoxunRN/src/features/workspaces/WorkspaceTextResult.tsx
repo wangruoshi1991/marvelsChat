@@ -6,7 +6,7 @@ import {
 } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
 import { ChatMessageText } from '../messages/ChatMessageText';
 import { Language } from '../session/sessionTypes';
@@ -19,7 +19,7 @@ type Props = {
   disabled: boolean;
   refreshKey: number;
   collapsedByDefault?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 };
 

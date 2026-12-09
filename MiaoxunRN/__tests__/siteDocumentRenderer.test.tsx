@@ -3,13 +3,19 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaProvider: View, SafeAreaView: View };
 });
 import React from 'react';
-import { Image, Modal, StyleSheet, Text } from 'react-native';
+import { Image, StyleSheet, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SiteDocument } from '../../shared/site-document';
 import { SiteDocumentView } from '../src/models/siteDocument';
 import { StationDiaryEntryDTO, StationMediaAssetDTO } from '../src/models/api';
 import { SiteDocumentRenderer } from '../src/features/site-document/SiteDocumentRenderer';
 import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
 
@@ -114,14 +120,28 @@ let renderer: TestRenderer.ReactTestRenderer | undefined;
 const render = (
   value: SiteDocumentView | null = view(),
   token = 'private-token',
+  language: React.ComponentProps<
+    typeof SiteDocumentRenderer
+  >['language'] = 'zh',
 ) => (
-  <SiteDocumentRenderer
-    view={value}
-    token={token}
-    palette={palettes.light}
-    language="zh"
-  />
+  <OverlayProvider>
+    <OverlayContent>
+      <SiteDocumentRenderer
+        view={value}
+        token={token}
+        palette={palettes.light}
+        language={language}
+      />
+    </OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
 );
+const topSheet = () =>
+  renderer!.root.findByProps({ testID: 'overlay-top-sheet' });
+const advanceTransition = () =>
+  act(() => {
+    jest.advanceTimersByTime(600);
+  });
 const labels = () =>
   renderer!.root
     .findAllByType(Text)
@@ -135,9 +155,11 @@ const button = (label: string) =>
       node.props.accessibilityLabel === label &&
       typeof node.props.onPress === 'function',
   )[0];
+beforeEach(() => jest.useFakeTimers());
 afterEach(() => {
   if (renderer) act(() => renderer!.unmount());
   renderer = undefined;
+  jest.useRealTimers();
 });
 
 test('renders every section in authored order, all text, and only explicitly bound resources', () => {
@@ -251,7 +273,7 @@ test.each([
     expect(labels()).toContain('无法显示此页面结构');
     expect(labels()).not.toContain('第一部分：相册');
     expect(renderer!.root.findAllByType(Image)).toHaveLength(0);
-    expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
   },
 );
 
@@ -264,17 +286,18 @@ test('controlled media and diary actions open their bound local details, then cl
   expect(preview.props.asset.id).toBe(media.id);
   expect(preview.props.token).toBe('private-token');
   act(() => preview.props.onBack());
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
+  advanceTransition();
   act(() => button('打开绑定日记').props.onPress());
-  const modal = renderer!.root.findByType(Modal);
+  const sheet = topSheet();
   expect(
-    modal
+    sheet
       .findAllByType(Text)
       .map(node => node.props.children)
       .join(' '),
   ).toContain(diary.body);
-  act(() => modal.props.onRequestClose());
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  act(() => sheet.props.onAccessibilityEscape());
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
 });
 
 test('unresolved link, message and follow intentions display exact selectable targets without activation handlers', () => {
@@ -337,19 +360,10 @@ test('unresolved link, message and follow intentions display exact selectable ta
     }
   });
   expect(renderer!.root.findAllByType(Image)).toHaveLength(0);
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
   expect(labels().match(/尚未接通/g)).toHaveLength(3);
   expect(JSON.stringify(value)).toBe(original);
-  act(() =>
-    renderer!.update(
-      <SiteDocumentRenderer
-        view={value}
-        token="private-token"
-        palette={palettes.light}
-        language="en"
-      />,
-    ),
-  );
+  act(() => renderer!.update(render(value, 'private-token', 'en')));
   expect(labels().match(/Not connected/g)).toHaveLength(3);
 });
 
@@ -397,7 +411,7 @@ test('missing or removed references have explicit states and cannot open another
     button('查看绑定照片').props.onPress();
     button('打开绑定日记').props.onPress();
   });
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
 });
 
 test('bound video opens the existing private player and a removed resource disables its action', () => {
@@ -409,6 +423,7 @@ test('bound video opens the existing private player and a removed resource disab
   expect(labels()).toContain('播放视频');
   expect(renderer!.root.findAllByType(Image)).toHaveLength(0);
   act(() => button('查看绑定照片').props.onPress());
+  advanceTransition();
   const preview = renderer!.root.findByType(StationMediaPreviewScreen);
   expect(preview.props.asset.kind).toBe('video');
   const player = renderer!.root.findByProps({ testID: 'native-video' });
@@ -431,16 +446,47 @@ test('changing auth or document evidence clears a previously opened detail', () 
     renderer = TestRenderer.create(render(value));
   });
   act(() => button('打开绑定日记').props.onPress());
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(1);
+  expect(topSheet()).toBeDefined();
   act(() => renderer!.update(render(value, 'new-session')));
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'overlay-top-sheet' }),
+  ).toHaveLength(0);
   act(() => button('打开绑定日记').props.onPress());
   act(() =>
     renderer!.update(
       render({ ...value, resourcesHash: 'c'.repeat(64) }, 'new-session'),
     ),
   );
-  expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'overlay-top-sheet' }),
+  ).toHaveLength(0);
+});
+
+test('old detail callbacks cannot close or invalidate a reopened resource', () => {
+  const value = view();
+  value.mediaAssets = [{ ...media, kind: 'video', mimeType: 'video/mp4' }];
+  act(() => {
+    renderer = TestRenderer.create(render(value));
+  });
+  act(() => button('查看绑定照片').props.onPress());
+  advanceTransition();
+  const previous = renderer!.root.findByType(StationMediaPreviewScreen).props;
+  act(() => previous.onBack());
+  advanceTransition();
+  expect(renderer!.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+    0,
+  );
+
+  act(() => button('查看绑定照片').props.onPress());
+  advanceTransition();
+  act(() => {
+    previous.onUnavailable(media.id);
+    previous.onBack();
+  });
+  const current = renderer!.root.findByType(StationMediaPreviewScreen).props;
+  expect(current.asset.id).toBe(media.id);
+  expect(button('查看绑定照片').props.disabled).toBe(false);
+  expect(labels()).not.toContain('引用素材不可用');
 });
 
 test('image failures expose retry and ignore callbacks from the failed load after retry', () => {

@@ -28,6 +28,7 @@ function mountFlows() {
     resolveScanPayload: jest.fn<Promise<PublicProfileDTO>, [string]>(),
     openGroupJoinCode: jest.fn(),
     openModal: jest.fn(),
+    openPersonalQRCode: jest.fn(),
     closePublicProfileModal: jest.fn(),
     showToast: jest.fn(),
   };

@@ -1,9 +1,9 @@
-import { Palette, palettes } from '../../shared/theme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette, xunPalette } from '../../shared/xunPalette';
+import { isV6Scheme, isXunScheme } from '../../shared/theme/schemes';
+import { ThemeColors, palettes } from '../../shared/theme';
+import { xunPalette } from '../../shared/xunPalette';
 
-export function resolveMessagePalette(palette: Palette): Palette {
-  if (isV6Palette(palette) || isXunPalette(palette)) return palette;
+export function resolveMessagePalette(palette: ThemeColors): ThemeColors {
+  if (isV6Scheme(palette.scheme) || isXunScheme(palette.scheme)) return palette;
   if (palette.text !== palettes.light.text) {
     return palette;
   }

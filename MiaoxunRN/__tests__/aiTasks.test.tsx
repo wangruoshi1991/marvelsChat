@@ -94,10 +94,14 @@ test('restores persisted tasks and refreshes results once per terminal revision'
   expect(ready).toHaveBeenCalledTimes(1);
   await act(async () => jest.advanceTimersByTime(3000));
   expect(ready).toHaveBeenCalledTimes(1);
-  expect(list).toHaveBeenCalledWith('owner-a', {
-    kind: 'agent_message',
-    threadId: 'thread-1',
-  });
+  expect(list).toHaveBeenCalledWith(
+    'owner-a',
+    {
+      kind: 'agent_message',
+      threadId: 'thread-1',
+    },
+    expect.any(AbortSignal),
+  );
 });
 
 test('account and thread changes discard old requests and clear their tasks immediately', async () => {
@@ -113,10 +117,14 @@ test('account and thread changes discard old requests and clear their tasks imme
   );
   await act(async () => old.resolve([task()]));
   expect(controller.tasks.map(item => item.id)).toEqual(['new-task']);
-  expect(list).toHaveBeenLastCalledWith('owner-b', {
-    kind: 'agent_message',
-    threadId: 'thread-2',
-  });
+  expect(list).toHaveBeenLastCalledWith(
+    'owner-b',
+    {
+      kind: 'agent_message',
+      threadId: 'thread-2',
+    },
+    expect.any(AbortSignal),
+  );
 });
 
 test('stops polling offscreen and in background, and refreshes on foreground', async () => {

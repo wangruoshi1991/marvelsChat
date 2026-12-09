@@ -9,7 +9,6 @@ import {
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   Share,
@@ -17,12 +16,13 @@ import {
   Text,
   View,
 } from 'react-native';
+import { choose, notify } from '../../shared/dialog';
 
 import { Avatar3DBootstrapDTO } from '../../models/api';
 import { avatar3dModelThumbnailUrl } from '../../services/api/avatar3dApi';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette, productColors } from '../../shared/theme';
+import { ThemeColors, productColors } from '../../shared/theme';
 import {
   AIAssistGestureHandle,
   AIAssistGestureSurface,
@@ -56,7 +56,7 @@ export function StationAvatarSpace({
   /** Embedded mode drops the standalone card chrome so the stage can sit
    *  inside the profile card as a ~35% height region. */
   embedded?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   avatar3d: Avatar3DBootstrapDTO | null;
@@ -176,7 +176,7 @@ export function StationAvatarSpace({
             `My 3D avatar: ${latestModel.title}`,
           );
           Share.share({ message }).catch(error => {
-            Alert.alert(
+            notify(
               textFor(language, '分享失败', 'Sharing failed'),
               error instanceof Error
                 ? error.message
@@ -195,44 +195,47 @@ export function StationAvatarSpace({
         Icon: LayoutGrid,
         accent: '#147D6C',
         onSelect: () => {
-          Alert.alert(textFor(language, '更多', 'More'), undefined, [
-            ...(onOpenOotd
-              ? [
-                  {
-                    text: textFor(language, '今日穿搭', 'OOTD'),
-                    onPress: onOpenOotd,
-                  },
-                ]
-              : []),
-            ...(onOpenCoreAgent
-              ? [{ text: '3D Agent', onPress: onOpenCoreAgent }]
-              : []),
-            ...(onOpenAgents
-              ? [
-                  {
-                    text: textFor(language, 'AI伙伴', 'AI partners'),
-                    onPress: onOpenAgents,
-                  },
-                ]
-              : []),
-            ...(onOpenDiary
-              ? [
-                  {
-                    text: textFor(language, '漫画日记', 'Comic diary'),
-                    onPress: onOpenDiary,
-                  },
-                ]
-              : []),
-            ...(onOpenCallable
-              ? [
-                  {
-                    text: textFor(language, '可被调用', 'Callable'),
-                    onPress: onOpenCallable,
-                  },
-                ]
-              : []),
-            { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-          ]);
+          choose({
+            title: textFor(language, '更多', 'More'),
+            buttons: [
+              ...(onOpenOotd
+                ? [
+                    {
+                      text: textFor(language, '今日穿搭', 'OOTD'),
+                      onPress: onOpenOotd,
+                    },
+                  ]
+                : []),
+              ...(onOpenCoreAgent
+                ? [{ text: '3D Agent', onPress: onOpenCoreAgent }]
+                : []),
+              ...(onOpenAgents
+                ? [
+                    {
+                      text: textFor(language, 'AI伙伴', 'AI partners'),
+                      onPress: onOpenAgents,
+                    },
+                  ]
+                : []),
+              ...(onOpenDiary
+                ? [
+                    {
+                      text: textFor(language, '漫画日记', 'Comic diary'),
+                      onPress: onOpenDiary,
+                    },
+                  ]
+                : []),
+              ...(onOpenCallable
+                ? [
+                    {
+                      text: textFor(language, '可被调用', 'Callable'),
+                      onPress: onOpenCallable,
+                    },
+                  ]
+                : []),
+              { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+            ],
+          });
         },
       },
       {

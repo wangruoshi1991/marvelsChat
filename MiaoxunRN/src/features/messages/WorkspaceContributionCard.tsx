@@ -12,7 +12,7 @@ import {
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
 import { workspaceStatusLabel } from '../workspaces/workspacePresentation';
@@ -38,7 +38,7 @@ export function WorkspaceContributionCard({
   contribution: WorkspaceContribution;
   agents: AgentDTO[];
   token?: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   agentId?: string;
   onDiscuss?: (context: WorkspaceDiscussionContext) => void;

@@ -1,16 +1,24 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   Image,
   Keyboard,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureStateManager,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import {
   Check,
   LocateFixed,
@@ -26,7 +34,8 @@ import {
   type ChatPlace,
 } from '../../services/api/chatLocationApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import {
   chatMapLatitudeLimit,
@@ -40,7 +49,7 @@ import {
 type LocationPickerProps = {
   token: string;
   location: ChatLocation;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   locked: boolean;
   onSelect: (location: ChatLocation) => void;
@@ -324,6 +333,12 @@ export function ChatLocationMapPicker({
   );
 }
 
+type MapOffset = { x: number; y: number };
+type MapDrag = { origin: MapOffset; active: boolean; interrupted: boolean };
+
+const mapDragThreshold = 8;
+const noTranslation: MapOffset = { x: 0, y: 0 };
+
 function ChatRasterMap({
   token,
   location,
@@ -337,7 +352,9 @@ function ChatRasterMap({
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [zoom, setZoom] = useState(16);
-  const translation = useRef(new Animated.ValueXY()).current;
+  const translation = useSharedValue(noTranslation);
+  const drag = useSharedValue<MapDrag | null>(null);
+  const movesMap = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<Record<string, boolean>>({});
   const current = useRef({
@@ -358,39 +375,98 @@ function ChatRasterMap({
   )?.key;
   const canMove = Boolean(centerKey && loaded[centerKey] === true);
   current.current = { location, zoom, locked, onSelect, onMoving, canMove };
-  const interrupted = useRef(false);
-  const pan = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponderCapture: (_event, { dx, dy }) => {
-          const state = current.current;
-          return !state.locked && state.canMove && Math.hypot(dx, dy) > 8;
-        },
-        onPanResponderGrant: () => {
-          interrupted.current = false;
-          current.current.onMoving(true);
-        },
-        onPanResponderMove: (_event, { dx, dy, numberActiveTouches }) => {
-          if (numberActiveTouches > 1) interrupted.current = true;
-          if (!interrupted.current) translation.setValue({ x: dx, y: dy });
-        },
-        onPanResponderRelease: (_event, { dx, dy }) => {
-          const state = current.current;
-          if (!state.locked && !interrupted.current && Math.hypot(dx, dy) > 8) {
-            state.onSelect(
-              moveChatMap(state.location, state.zoom, { x: dx, y: dy }),
-            );
-          }
-          translation.setValue({ x: 0, y: 0 });
-          state.onMoving(false);
-        },
-        onPanResponderTerminate: () => {
-          translation.setValue({ x: 0, y: 0 });
-          current.current.onMoving(false);
-        },
-      }),
-    [translation],
+  const isCurrent = useCurrentScope(token);
+  useLayoutEffect(
+    () => () => {
+      if (movesMap.current) {
+        movesMap.current = false;
+        current.current.onMoving(false);
+      }
+    },
+    [token],
   );
+  const startMoving = () => {
+    const state = current.current;
+    if (!isCurrent() || state.locked || !state.canMove) return;
+    movesMap.current = true;
+    state.onMoving(true);
+  };
+  const finishMoving = (delta: MapOffset | null) => {
+    if (!isCurrent() || !movesMap.current) return;
+    movesMap.current = false;
+    const state = current.current;
+    if (delta && !state.locked && state.canMove)
+      state.onSelect(moveChatMap(state.location, state.zoom, delta));
+    state.onMoving(false);
+  };
+  const pan = usePanGesture({
+    testID: 'chat-location-map-pan',
+    enabled: !locked && canMove,
+    manualActivation: true,
+    onTouchesDown: event => {
+      'worklet';
+      const previous = drag.value;
+      if (previous) {
+        drag.value = { ...previous, interrupted: true };
+        if (!previous.active) GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      const touch = event.allTouches[0];
+      if (event.numberOfTouches === 1 && touch)
+        drag.value = {
+          origin: { x: touch.absoluteX, y: touch.absoluteY },
+          active: false,
+          interrupted: false,
+        };
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const previous = drag.value;
+      if (!previous || previous.interrupted) return;
+      if (event.numberOfTouches > 1) {
+        drag.value = { ...previous, interrupted: true };
+        if (!previous.active) GestureStateManager.fail(event.handlerTag);
+        return;
+      }
+      const touch = event.allTouches[0];
+      if (!touch) return;
+      const point = { x: touch.absoluteX, y: touch.absoluteY };
+      const delta = {
+        x: point.x - previous.origin.x,
+        y: point.y - previous.origin.y,
+      };
+      if (previous.active) translation.value = delta;
+      else if (Math.hypot(delta.x, delta.y) > mapDragThreshold) {
+        // PanResponder measured the settled displacement from acquisition.
+        drag.value = { ...previous, origin: point, active: true };
+        GestureStateManager.activate(event.handlerTag);
+      }
+    },
+    onActivate: () => {
+      'worklet';
+      scheduleOnRN(startMoving);
+    },
+    onDeactivate: event => {
+      'worklet';
+      const delta = translation.value;
+      const commit =
+        !event.canceled &&
+        !drag.value?.interrupted &&
+        Math.hypot(delta.x, delta.y) > mapDragThreshold;
+      translation.value = noTranslation;
+      scheduleOnRN(finishMoving, commit ? delta : null);
+    },
+    onFinalize: () => {
+      'worklet';
+      drag.value = null;
+    },
+  });
+  const tileTranslation = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translation.value.x },
+      { translateY: translation.value.y },
+    ],
+  }));
   const hasFailedTile = tiles.some(tile => loaded[tile.key] === false);
   const canZoom = !locked && Boolean(centerKey);
   const noteTileStatus = (key: string, status: boolean) => {
@@ -408,58 +484,61 @@ function ChatRasterMap({
   };
   return (
     <View>
-      <View
-        {...pan.panHandlers}
-        testID="chat-location-map"
-        onLayout={event => {
-          const { width, height } = event.nativeEvent.layout;
-          setSize({ width, height });
-        }}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={t('地图选点', 'Choose a point on the map')}
-        accessibilityHint={t(
-          '移动地图改变发送位置',
-          'Move the map to change the shared location',
-        )}
-        accessibilityActions={[
-          { name: 'north', label: t('向北移动', 'Move north') },
-          { name: 'south', label: t('向南移动', 'Move south') },
-          { name: 'east', label: t('向东移动', 'Move east') },
-          { name: 'west', label: t('向西移动', 'Move west') },
-        ]}
-        onAccessibilityAction={event => {
-          const next = offsets[event.nativeEvent.actionName];
-          if (!locked && canMove && next)
-            onSelect(moveChatMap(location, zoom, next));
-        }}
-        style={[s.map, { backgroundColor: palette.soft }]}
-      >
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            { transform: translation.getTranslateTransform() },
+      <GestureDetector gesture={pan}>
+        <View
+          testID="chat-location-map"
+          onLayout={event => {
+            const { width, height } = event.nativeEvent.layout;
+            setSize({ width, height });
+          }}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={t('地图选点', 'Choose a point on the map')}
+          accessibilityHint={t(
+            '移动地图改变发送位置',
+            'Move the map to change the shared location',
+          )}
+          accessibilityActions={[
+            { name: 'north', label: t('向北移动', 'Move north') },
+            { name: 'south', label: t('向南移动', 'Move south') },
+            { name: 'east', label: t('向东移动', 'Move east') },
+            { name: 'west', label: t('向西移动', 'Move west') },
           ]}
+          onAccessibilityAction={event => {
+            const next = offsets[event.nativeEvent.actionName];
+            if (!locked && canMove && next)
+              onSelect(moveChatMap(location, zoom, next));
+          }}
+          style={[s.map, { backgroundColor: palette.soft }]}
         >
-          {tiles.map(tile => (
-            <Image
-              accessible={false}
-              key={`${tile.key}:${attempt}`}
-              source={chatLocationApi.tile(token, zoom, tile.x, tile.y)}
-              fadeDuration={0}
-              onLoad={() => noteTileStatus(tile.key, true)}
-              onError={() => noteTileStatus(tile.key, false)}
-              style={[s.tile, { left: tile.left, top: tile.top }]}
-            />
-          ))}
-        </Animated.View>
-        {canMove ? (
-          <View pointerEvents="none" style={s.pin}>
-            <MapPin size={34} fill={palette.mint} color={palette.background} />
-          </View>
-        ) : null}
-      </View>
+          <Animated.View
+            testID="chat-location-map-tiles"
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, tileTranslation]}
+          >
+            {tiles.map(tile => (
+              <Image
+                accessible={false}
+                key={`${tile.key}:${attempt}`}
+                source={chatLocationApi.tile(token, zoom, tile.x, tile.y)}
+                fadeDuration={0}
+                onLoad={() => noteTileStatus(tile.key, true)}
+                onError={() => noteTileStatus(tile.key, false)}
+                style={[s.tile, { left: tile.left, top: tile.top }]}
+              />
+            ))}
+          </Animated.View>
+          {canMove ? (
+            <View pointerEvents="none" style={s.pin}>
+              <MapPin
+                size={34}
+                fill={palette.mint}
+                color={palette.background}
+              />
+            </View>
+          ) : null}
+        </View>
+      </GestureDetector>
       <View style={s.mapControls}>
         <Pressable
           accessibilityRole="button"

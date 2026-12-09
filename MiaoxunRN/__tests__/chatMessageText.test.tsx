@@ -161,7 +161,12 @@ test('a failed explicit link open reports failure without retrying or navigating
     links(tree)[0].props.onPress({ stopPropagation: jest.fn() }),
   );
   expect(open).toHaveBeenCalledTimes(1);
-  expect(alert).toHaveBeenCalledWith('无法打开链接', '请稍后重试。');
+  expect(alert).toHaveBeenCalledWith(
+    '无法打开链接',
+    '请稍后重试。',
+    [{ onPress: expect.any(Function) }],
+    { onDismiss: expect.any(Function) },
+  );
 });
 
 test('six heading levels have hierarchy and do not absorb ordinary hash text', () => {

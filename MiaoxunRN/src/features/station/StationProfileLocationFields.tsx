@@ -12,7 +12,7 @@ import { LocationResolveDTO } from '../../models/api';
 import { getCurrentLocation } from '../../services/location';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationProfileSection } from './StationProfileSection';
 import { StationProfileLocationChoices } from './StationProfileLocationChoices';
@@ -32,7 +32,7 @@ export function StationProfileLocationFields({
   onResolveLocation,
   onResolvingChange,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   disabled: boolean;
   publicLocation: string;

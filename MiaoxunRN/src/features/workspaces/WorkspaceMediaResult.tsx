@@ -1,12 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Play } from 'lucide-react-native';
 import { StationMediaAssetDTO } from '../../models/api';
 import { WorkspaceArtifact } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 
@@ -18,9 +25,13 @@ type Props = {
   revision: number;
   foreground: boolean;
   disabled: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
-  onOpen: (artifact: MediaSelection, index: number) => void;
+  onOpen: (
+    artifact: MediaSelection,
+    index: number,
+    restoreFocus: () => void,
+  ) => void;
 };
 
 export function WorkspaceMediaResult(props: Props) {
@@ -54,6 +65,7 @@ function MediaResult({
   const [error, setError] = useState('');
   const [imageFailed, setImageFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const button = useRef<View>(null);
   useEffect(() => {
     setAsset(null);
     setError('');
@@ -114,6 +126,7 @@ function MediaResult({
     );
   return (
     <Pressable
+      ref={button}
       testID={`workspace-media-${asset.id}`}
       accessibilityRole="button"
       accessibilityLabel={t(
@@ -121,7 +134,12 @@ function MediaResult({
         `Open ${asset.kind}: ${label}`,
       )}
       disabled={disabled}
-      onPress={() => onOpen(artifact, index)}
+      onPress={() =>
+        onOpen(artifact, index, () => {
+          if (button.current)
+            AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+        })
+      }
       style={[
         s.row,
         { borderBottomColor: palette.border },

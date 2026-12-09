@@ -2,24 +2,36 @@ import React from 'react';
 import {
   AccessibilityInfo,
   Alert,
-  GestureResponderEvent,
   Image,
   Linking,
   Modal,
-  PanResponder,
-  PanResponderGestureState,
   Platform,
   StyleSheet,
 } from 'react-native';
+import {
+  GestureStateManager,
+  PointerType,
+  State,
+  type GestureTouchEvent,
+  type PanGesture,
+  type TouchData,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import { ChatAttachmentPreviewHarness } from '../__fixtures__/chatAttachmentPreviewHarness';
 import {
   ChatMessageAttachments,
   ChatMessageAttachmentsHandle,
 } from '../src/features/messages/ChatMessageAttachments';
 import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import type { ChatAttachmentDTO } from '../src/models/api';
-import type { Palette } from '../src/shared/theme';
+import type { ThemeColors } from '../src/shared/theme';
 import * as chatMedia from '../src/services/chatMediaLibrary';
 import * as chatAttachmentApi from '../src/services/api/chatAttachmentApi';
 
@@ -38,7 +50,7 @@ const palette = {
   mint: '#0a8',
   rose: '#c33',
   shadow: '#000',
-} as unknown as Palette;
+} as unknown as ThemeColors;
 
 const image = (id: string): ChatAttachmentDTO => ({
   id,
@@ -64,6 +76,128 @@ const file: ChatAttachmentDTO = {
     '/api/chat-attachments/123e4567-e89b-12d3-a456-426614174000/content',
   data: {},
 };
+
+const photoTouch = (dx = 0, dy = 0, id = 1): TouchData => ({
+  id,
+  x: 100 + dx,
+  y: 200 + dy,
+  absoluteX: 140 + dx,
+  absoluteY: 240 + dy,
+});
+
+function photoDrag() {
+  const gesture = getByGestureTestId(
+    'chat-attachment-viewer-gesture',
+  ) as PanGesture;
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler)
+    throw new Error('Attachment viewer gesture is unavailable');
+  const controller = createGestureController(gesture);
+  const position = (points: TouchData[], velocityY = 0) => ({
+    ...points[0],
+    numberOfPointers: points.length,
+    velocityY,
+  });
+  let active = false;
+  let failed = false;
+  let current = position([photoTouch()]);
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockClear()
+    .mockImplementation(() => {
+      active = true;
+      controller.activate(current);
+    });
+  const failure = jest
+    .spyOn(GestureStateManager, 'fail')
+    .mockClear()
+    .mockImplementation(() => {
+      failed = true;
+      controller.fail(current);
+    });
+  const touch = (
+    eventType: GestureTouchEvent['eventType'],
+    points: TouchData[],
+  ) => {
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: points.length,
+      state: active ? State.ACTIVE : State.BEGAN,
+      eventType,
+      pointerType: PointerType.TOUCH,
+      allTouches: points,
+      changedTouches: points,
+    });
+  };
+  return {
+    activation,
+    failure,
+    begin(points = [photoTouch()]) {
+      current = position(points);
+      controller.begin(current);
+      touch(1, points);
+    },
+    move(points: TouchData[], velocityY?: number) {
+      if (failed) return;
+      current = position(points, velocityY);
+      touch(2, points);
+      if (active && !failed) controller.update(current);
+    },
+    release(releasePoint?: TouchData) {
+      if (!failed)
+        controller.end(releasePoint ? position([releasePoint]) : current);
+    },
+    cancel() {
+      if (!failed) controller.cancel(current);
+    },
+  };
+}
+
+async function openReadyViewer(
+  reduceMotion = false,
+  attachments = [
+    image('123e4567-e89b-12d3-a456-426614174001'),
+    image('123e4567-e89b-12d3-a456-426614174002'),
+  ],
+) {
+  const ref = React.createRef<ChatMessageAttachmentsHandle>();
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(
+      <ChatAttachmentPreviewHarness>
+        <ChatMessageAttachments
+          ref={ref}
+          attachments={attachments}
+          token="token"
+          palette={palette}
+          language="en"
+          reduceMotion={reduceMotion}
+          onActionMessage={jest.fn()}
+        />
+      </ChatAttachmentPreviewHarness>,
+    );
+  });
+  await act(async () => ref.current?.openImageViewer());
+  act(() =>
+    tree.root
+      .findByProps({ testID: 'chat-attachment-viewer-image' })
+      .props.onLoad({
+        nativeEvent: { source: { width: 1200, height: 900 } },
+      }),
+  );
+  return tree;
+}
+
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+const photoTransform = (tree: TestRenderer.ReactTestRenderer, testID: string) =>
+  readAnimatedStyle(
+    tree.root
+      .findAllByProps({ testID })
+      .find(node => node.props.jestAnimatedStyle)!,
+  ).transform;
+
+const finishFrame = (ms = 17) => act(async () => jest.advanceTimersByTime(ms));
 
 describe('chat message attachments', () => {
   beforeEach(() => {
@@ -243,17 +377,19 @@ describe('chat message attachments', () => {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(
-        <ChatMessageAttachments
-          ref={ref}
-          attachments={[
-            image('123e4567-e89b-12d3-a456-426614174001'),
-            image('123e4567-e89b-12d3-a456-426614174002'),
-          ]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={onActionMessage}
-        />,
+        <ChatAttachmentPreviewHarness>
+          <ChatMessageAttachments
+            ref={ref}
+            attachments={[
+              image('123e4567-e89b-12d3-a456-426614174001'),
+              image('123e4567-e89b-12d3-a456-426614174002'),
+            ]}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={onActionMessage}
+          />
+        </ChatAttachmentPreviewHarness>,
       );
     });
     await act(async () => {
@@ -312,145 +448,277 @@ describe('chat message attachments', () => {
   });
 
   it('keeps a pinched photo open, reserves drag for zoom, and closes on a deliberate down swipe', async () => {
-    const createResponder = jest.spyOn(PanResponder, 'create');
-    const ref = React.createRef<ChatMessageAttachmentsHandle>();
-    let tree!: TestRenderer.ReactTestRenderer;
-    await act(async () => {
-      tree = TestRenderer.create(
-        <ChatMessageAttachments
-          ref={ref}
-          attachments={[
-            image('123e4567-e89b-12d3-a456-426614174001'),
-            image('123e4567-e89b-12d3-a456-426614174002'),
-          ]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={jest.fn()}
-        />,
-      );
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
     });
-    await act(async () => ref.current?.openImageViewer());
-    act(() =>
-      tree.root
-        .findByProps({ testID: 'chat-attachment-viewer-image' })
-        .props.onLoad({
-          nativeEvent: { source: { width: 1200, height: 900 } },
-        }),
-    );
-    const handlers = createResponder.mock.calls.find(
-      ([callbacks]) =>
-        callbacks.onStartShouldSetPanResponderCapture &&
-        callbacks.onMoveShouldSetPanResponderCapture,
-    )![0];
-    const touch = (...positions: number[]): GestureResponderEvent =>
-      ({
-        nativeEvent: {
-          touches: positions.map(pageX => ({ pageX, pageY: 200 })),
-        },
-      } as GestureResponderEvent);
-    const gesture = (dx: number, dy: number, vy = 0) =>
-      ({ dx, dy, vy } as PanResponderGestureState);
-    const photo = () =>
-      tree.root.findByProps({ testID: 'chat-attachment-viewer-photo' });
-    const scrollEnabled = () =>
-      tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
-        .scrollEnabled;
-
-    expect(scrollEnabled()).toBe(true);
-    expect(
-      handlers.onStartShouldSetPanResponderCapture?.(
-        touch(100, 180),
-        gesture(0, 0),
-      ),
-    ).toBe(true);
-    act(() => {
-      handlers.onPanResponderGrant?.(touch(100, 180), gesture(0, 0));
-      handlers.onPanResponderMove?.(touch(40, 240), gesture(50, 150));
-      handlers.onPanResponderRelease?.(touch(), gesture(0, 130));
-    });
-    expect(scrollEnabled()).toBe(false);
-    expect(photo()).toBeTruthy();
-
-    act(() =>
-      photo().props.onAccessibilityAction({
-        nativeEvent: { actionName: 'zoom' },
-      }),
-    );
-    expect(scrollEnabled()).toBe(true);
-    expect(
-      handlers.onMoveShouldSetPanResponderCapture?.(touch(100), gesture(25, 8)),
-    ).toBe(false);
-    expect(
-      handlers.onMoveShouldSetPanResponderCapture?.(touch(100), gesture(3, 28)),
-    ).toBe(true);
-    act(() => {
-      handlers.onPanResponderGrant?.(touch(100), gesture(0, 0));
-      handlers.onPanResponderRelease?.(touch(), gesture(3, 28));
-    });
-    expect(photo()).toBeTruthy();
-    act(() => {
-      handlers.onPanResponderGrant?.(touch(100), gesture(0, 0));
-      handlers.onPanResponderRelease?.(touch(), gesture(3, 125));
-    });
-    expect(
-      tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
-    ).toHaveLength(0);
-    act(() => tree.unmount());
-  });
-
-  it('distinguishes a double tap to zoom from a single tap to close', async () => {
-    const ref = React.createRef<ChatMessageAttachmentsHandle>();
-    let tree!: TestRenderer.ReactTestRenderer;
-    await act(async () => {
-      tree = TestRenderer.create(
-        <ChatMessageAttachments
-          ref={ref}
-          attachments={[
-            image('123e4567-e89b-12d3-a456-426614174001'),
-            image('123e4567-e89b-12d3-a456-426614174002'),
-          ]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={jest.fn()}
-        />,
-      );
-    });
-    await act(async () => ref.current?.openImageViewer());
-    act(() =>
-      tree.root
-        .findByProps({ testID: 'chat-attachment-viewer-image' })
-        .props.onLoad({
-          nativeEvent: { source: { width: 1200, height: 900 } },
-        }),
-    );
-    const tap = () =>
-      tree.root
-        .findByProps({ testID: 'chat-attachment-viewer-photo' })
-        .props.onPress();
-    jest.useFakeTimers();
+    let tree: TestRenderer.ReactTestRenderer | undefined;
     try {
-      act(() => {
-        tap();
-        jest.advanceTimersByTime(140);
-        tap();
-        jest.advanceTimersByTime(240);
+      tree = await openReadyViewer();
+      const photo = () =>
+        tree!.root.findByProps({ testID: 'chat-attachment-viewer-photo' });
+      const scrollEnabled = () =>
+        tree!.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
+          .scrollEnabled;
+      const imageTransform = () =>
+        photoTransform(tree!, 'chat-attachment-viewer-transform');
+
+      expect(scrollEnabled()).toBe(true);
+      const pinch = photoDrag();
+      await act(async () => {
+        pinch.begin([photoTouch(), photoTouch(80, 0, 2)]);
+        pinch.move([photoTouch(-60), photoTouch(140, 0, 2)]);
+        pinch.release(photoTouch(0, 130));
       });
-      expect(
-        tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
-          .scrollEnabled,
-      ).toBe(false);
-      act(() => {
-        tap();
-        jest.advanceTimersByTime(240);
+      await finishFrame();
+      expect(pinch.activation).toHaveBeenCalledTimes(1);
+      expect(imageTransform()).toEqual([
+        { translateX: 0 },
+        { translateY: 0 },
+        { scale: 2.5 },
+      ]);
+      expect(scrollEnabled()).toBe(false);
+      expect(photo()).toBeTruthy();
+
+      const pan = photoDrag();
+      await act(async () => {
+        pan.begin();
+        pan.move([photoTouch(8, 0)]);
       });
+      expect(pan.activation).not.toHaveBeenCalled();
+      await act(async () => {
+        pan.move([photoTouch(9, 0)]);
+        pan.move([photoTouch(59, 150)]);
+        pan.release();
+      });
+      await finishFrame();
+      expect(pan.activation).toHaveBeenCalledTimes(1);
+      expect(imageTransform()).toEqual([
+        { translateX: 50 },
+        { translateY: 0 },
+        { scale: 2.5 },
+      ]);
+      expect(scrollEnabled()).toBe(false);
+      expect(photo()).toBeTruthy();
+
+      await act(async () =>
+        photo().props.onAccessibilityAction({
+          nativeEvent: { actionName: 'zoom' },
+        }),
+      );
+      await finishFrame();
+      expect(scrollEnabled()).toBe(true);
+      expect(imageTransform()).toEqual([
+        { translateX: 0 },
+        { translateY: 0 },
+        { scale: 1 },
+      ]);
+
+      const horizontal = photoDrag();
+      await act(async () => {
+        horizontal.begin();
+        horizontal.move([photoTouch(10, 0)]);
+      });
+      expect(horizontal.activation).not.toHaveBeenCalled();
+      expect(horizontal.failure).not.toHaveBeenCalled();
+      await act(async () => {
+        horizontal.move([photoTouch(25, 8)]);
+        horizontal.release();
+      });
+      expect(horizontal.activation).not.toHaveBeenCalled();
+      expect(horizontal.failure).toHaveBeenCalledTimes(1);
+      expect(scrollEnabled()).toBe(true);
+
+      const short = photoDrag();
+      await act(async () => {
+        short.begin();
+        short.move([photoTouch(3, 10)]);
+      });
+      expect(short.activation).not.toHaveBeenCalled();
+      await act(async () => {
+        short.move([photoTouch(3, 11)]);
+        short.move([photoTouch(3, 39)]);
+        short.release(photoTouch(3, 200));
+      });
+      await finishFrame();
+      expect(short.activation).toHaveBeenCalledTimes(1);
+      expect(photo()).toBeTruthy();
+      expect(scrollEnabled()).toBe(true);
+
+      const deliberate = photoDrag();
+      await act(async () => {
+        deliberate.begin();
+        deliberate.move([photoTouch(0, 11)]);
+        deliberate.move([photoTouch(3, 136)]);
+        deliberate.release(photoTouch(0, 11));
+      });
+      await finishFrame();
       expect(
         tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
       ).toHaveLength(0);
     } finally {
+      await act(async () => tree?.unmount());
       jest.useRealTimers();
-      act(() => tree.unmount());
+    }
+  });
+
+  it('allows a single photo to close when a horizontal start turns into a downward drag', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    try {
+      tree = await openReadyViewer(true, [
+        image('123e4567-e89b-12d3-a456-426614174001'),
+      ]);
+      const pager = tree.root.findByProps({
+        testID: 'chat-attachment-viewer-pager',
+      });
+      expect(pager.props.scrollEnabled).toBe(false);
+
+      const drag = photoDrag();
+      await act(async () => {
+        drag.begin();
+        drag.move([photoTouch(12, 0)]);
+      });
+      expect(drag.activation).not.toHaveBeenCalled();
+      await act(async () => {
+        drag.move([photoTouch(12, 22)]);
+        drag.move([photoTouch(12, 132)]);
+        drag.release();
+      });
+      await finishFrame();
+      expect(drag.failure).not.toHaveBeenCalled();
+      expect(drag.activation).toHaveBeenCalledTimes(1);
+      expect(
+        tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+      ).toHaveLength(0);
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  it('returns a cancelled downward drag to the current photo without paging or closing it', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    try {
+      tree = await openReadyViewer();
+      const drag = photoDrag();
+      await act(async () => {
+        drag.begin();
+        drag.move([photoTouch(0, 11)]);
+        drag.move([photoTouch(0, 131)], 850);
+      });
+      await finishFrame();
+      const dismissTransform = () =>
+        photoTransform(tree!, 'chat-attachment-viewer-dismiss-transform');
+      expect(dismissTransform()).toEqual([{ translateY: 120 }]);
+
+      await act(async () => drag.cancel());
+      await finishFrame(65);
+      const transform = dismissTransform();
+      const offset = (transform?.[0] as { translateY: number }).translateY;
+      expect(offset).toBeGreaterThan(0);
+      expect(offset).toBeLessThan(120);
+      await finishFrame(150);
+      expect(dismissTransform()).toEqual([{ translateY: 0 }]);
+      expect(
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
+          .scrollEnabled,
+      ).toBe(true);
+      expect(
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-page' }).props
+          .accessibilityLabel,
+      ).toBe('1/2');
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  it('honors reduced motion while using the original distance and velocity to close', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    try {
+      tree = await openReadyViewer(true);
+      for (const [distance, velocity] of [
+        [96, 0],
+        [44, 651],
+        [45, 650],
+      ]) {
+        const drag = photoDrag();
+        await act(async () => {
+          drag.begin();
+          drag.move([photoTouch(0, 11)]);
+          drag.move([photoTouch(0, 11 + distance)], velocity);
+        });
+        await finishFrame();
+        expect(
+          photoTransform(tree, 'chat-attachment-viewer-dismiss-transform'),
+        ).toEqual([{ translateY: 0 }]);
+        await act(async () => drag.release());
+        await finishFrame();
+        expect(
+          tree.root.findByProps({ testID: 'chat-attachment-viewer-photo' }),
+        ).toBeTruthy();
+      }
+      const fling = photoDrag();
+      await act(async () => {
+        fling.begin();
+        fling.move([photoTouch(0, 11)]);
+        fling.move([photoTouch(0, 56)], 651);
+        fling.release();
+      });
+      await finishFrame();
+      expect(
+        tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+      ).toHaveLength(0);
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  it('distinguishes a double tap to zoom from a single tap to close', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    try {
+      tree = await openReadyViewer();
+      const tap = () =>
+        tree!.root
+          .findByProps({ testID: 'chat-attachment-viewer-photo' })
+          .props.onPress();
+      await act(async () => tap());
+      await finishFrame(140);
+      await act(async () => tap());
+      await finishFrame(240);
+      expect(photoTransform(tree, 'chat-attachment-viewer-transform')).toEqual([
+        { translateX: 0 },
+        { translateY: 0 },
+        { scale: 2.5 },
+      ]);
+      expect(
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-pager' }).props
+          .scrollEnabled,
+      ).toBe(false);
+      await act(async () => tap());
+      await finishFrame(219);
+      expect(
+        tree.root.findByProps({ testID: 'chat-attachment-viewer-photo' }),
+      ).toBeTruthy();
+      await finishFrame(1);
+      expect(
+        tree.root.findAllByProps({ testID: 'chat-attachment-viewer' }),
+      ).toHaveLength(0);
+    } finally {
+      await act(async () => tree?.unmount());
+      jest.useRealTimers();
     }
   });
 
@@ -463,13 +731,15 @@ describe('chat message attachments', () => {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(
-        <ChatMessageAttachments
-          attachments={[attachment]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={onActionMessage}
-        />,
+        <ChatAttachmentPreviewHarness>
+          <ChatMessageAttachments
+            attachments={[attachment]}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={onActionMessage}
+          />
+        </ChatAttachmentPreviewHarness>,
       );
     });
     act(() => {
@@ -539,14 +809,16 @@ describe('chat message attachments', () => {
       let tree!: TestRenderer.ReactTestRenderer;
       await act(async () => {
         tree = TestRenderer.create(
-          <ChatMessageAttachments
-            ref={ref}
-            attachments={[first, second]}
-            token="token"
-            palette={palette}
-            language="en"
-            onActionMessage={actionMessage}
-          />,
+          <ChatAttachmentPreviewHarness>
+            <ChatMessageAttachments
+              ref={ref}
+              attachments={[first, second]}
+              token="token"
+              palette={palette}
+              language="en"
+              onActionMessage={actionMessage}
+            />
+          </ChatAttachmentPreviewHarness>,
         );
       });
       const actions = () =>
@@ -610,27 +882,56 @@ describe('chat message attachments', () => {
       const ref = React.createRef<ChatMessageAttachmentsHandle>();
       await act(async () => {
         tree = TestRenderer.create(
-          <ChatMessageAttachments
-            ref={ref}
-            attachments={[image('123e4567-e89b-12d3-a456-426614174001'), file]}
-            token="token"
-            palette={palette}
-            language="en"
-            reduceMotion={reduceMotion}
-            onActionMessage={jest.fn()}
-          />,
+          <ChatAttachmentPreviewHarness>
+            <ChatMessageAttachments
+              ref={ref}
+              attachments={[
+                image('123e4567-e89b-12d3-a456-426614174001'),
+                file,
+              ]}
+              token="token"
+              palette={palette}
+              language="en"
+              reduceMotion={reduceMotion}
+              onActionMessage={jest.fn()}
+            />
+          </ChatAttachmentPreviewHarness>,
         );
       });
-      const expectVisiblePage = () => {
-        const page = tree.root.findByType(Modal);
-        expect(page.props.presentationStyle).toBe('fullScreen');
-        expect(page.props.animationType).toBe(reduceMotion ? 'none' : 'fade');
-        act(() => page.props.onRequestClose());
-      };
       act(() => ref.current?.openImageViewer());
-      expectVisiblePage();
+      const imageScreen = tree.root.findByProps({
+        testID: 'stack-screen-ChatImagePreview',
+      });
+      expect(imageScreen.props.screenOptions).toMatchObject({
+        presentation: Platform.OS === 'ios' ? 'fullScreenModal' : 'card',
+        animation: reduceMotion ? 'none' : 'fade',
+        gestureEnabled: false,
+      });
+      expect(imageScreen.findAllByType(Modal)).toHaveLength(0);
+      act(() =>
+        imageScreen
+          .findByProps({ testID: 'chat-attachment-viewer-close' })
+          .props.onPress(),
+      );
+      expect(
+        tree.root.findAllByProps({ testID: 'stack-screen-ChatImagePreview' }),
+      ).toHaveLength(0);
       await act(async () => ref.current?.openFilePreview(file.id));
-      expectVisiblePage();
+      const screen = tree.root.findByProps({
+        testID: 'stack-screen-ChatFilePreview',
+      });
+      expect(screen.props.screenOptions.animation).toBe(
+        reduceMotion ? 'none' : 'fade',
+      );
+      expect(screen.findAllByType(Modal)).toHaveLength(0);
+      await act(async () =>
+        screen
+          .findByProps({ testID: 'chat-attachment-file-back' })
+          .props.onPress(),
+      );
+      expect(
+        tree.root.findAllByProps({ testID: 'stack-screen-ChatFilePreview' }),
+      ).toHaveLength(0);
       act(() => tree.unmount());
     },
   );
@@ -642,13 +943,15 @@ describe('chat message attachments', () => {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(
-        <ChatMessageAttachments
-          attachments={[first]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={jest.fn()}
-        />,
+        <ChatAttachmentPreviewHarness>
+          <ChatMessageAttachments
+            attachments={[first]}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={jest.fn()}
+          />
+        </ChatAttachmentPreviewHarness>,
       );
     });
     act(() =>
@@ -671,24 +974,47 @@ describe('chat message attachments', () => {
   });
 
   it('loads file text only when opened and exposes explicit error state', async () => {
+    const read = jest
+      .mocked(chatAttachmentApi.readChatAttachmentText)
+      .mockRejectedValueOnce(new Error('Temporary file error'))
+      .mockResolvedValueOnce('hello attachment');
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(
-        <ChatMessageAttachments
-          attachments={[file]}
-          token="token"
-          palette={palette}
-          language="en"
-          onActionMessage={jest.fn()}
-        />,
+        <ChatAttachmentPreviewHarness>
+          <ChatMessageAttachments
+            attachments={[file]}
+            token="token"
+            palette={palette}
+            language="en"
+            onActionMessage={jest.fn()}
+          />
+        </ChatAttachmentPreviewHarness>,
       );
     });
     const open = tree.root.findByProps({ testID: 'chat-attachment-file' });
+    expect(read).not.toHaveBeenCalled();
     await act(async () => open.props.onPress());
-    expect(chatAttachmentApi.readChatAttachmentText).toHaveBeenCalledWith({
+    expect(read).toHaveBeenCalledWith({
       attachment: file,
       token: 'token',
     });
+    const screen = tree.root.findByProps({
+      testID: 'stack-screen-ChatFilePreview',
+    });
+    expect(
+      screen.findByProps({ accessibilityRole: 'alert' }).props.children,
+    ).toBe('Temporary file error');
+    const retry = screen
+      .findAllByProps({ accessibilityRole: 'button' })
+      .find(
+        node =>
+          typeof node.props.onPress === 'function' &&
+          node.findAllByProps({ children: 'Retry' }).length > 0,
+      );
+    expect(retry).toBeDefined();
+    await act(async () => retry?.props.onPress());
+    expect(read).toHaveBeenCalledTimes(2);
     expect(
       tree.root.findByProps({ testID: 'chat-attachment-file-body' }).props
         .children,
@@ -764,13 +1090,15 @@ describe('chat message attachments', () => {
       let tree!: TestRenderer.ReactTestRenderer;
       act(() => {
         tree = TestRenderer.create(
-          <ChatMessageAttachments
-            attachments={[file, secondFile]}
-            token="token"
-            palette={palette}
-            language="en"
-            onActionMessage={jest.fn()}
-          />,
+          <ChatAttachmentPreviewHarness>
+            <ChatMessageAttachments
+              attachments={[file, secondFile]}
+              token="token"
+              palette={palette}
+              language="en"
+              onActionMessage={jest.fn()}
+            />
+          </ChatAttachmentPreviewHarness>,
         );
       });
       await act(async () =>
@@ -818,13 +1146,15 @@ describe('chat message attachments', () => {
       );
     let tree!: TestRenderer.ReactTestRenderer;
     const render = (token: string) => (
-      <ChatMessageAttachments
-        attachments={[file]}
-        token={token}
-        palette={palette}
-        language="en"
-        onActionMessage={jest.fn()}
-      />
+      <ChatAttachmentPreviewHarness>
+        <ChatMessageAttachments
+          attachments={[file]}
+          token={token}
+          palette={palette}
+          language="en"
+          onActionMessage={jest.fn()}
+        />
+      </ChatAttachmentPreviewHarness>
     );
     act(() => {
       tree = TestRenderer.create(render('account-a'));

@@ -2,10 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { pickStationPhotoFromLibrary } from '../../services/stationMediaPicker';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
-import { secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { SecondFloorAlbumList } from './SecondFloorAlbumList';
@@ -18,7 +15,7 @@ import {
 
 export function SecondFloorAlbums({
   header,
-  palette,
+  theme,
   language,
   session,
   uploadPreference,
@@ -27,7 +24,7 @@ export function SecondFloorAlbums({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   uploadPreference?: UIComponentPreference;
@@ -35,9 +32,7 @@ export function SecondFloorAlbums({
   onBusyChange?: (busy: boolean) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
+  const { colors, v6, xun } = theme;
   const [page, setPage] = useState<'list' | 'create' | 'detail' | 'edit'>(
     'list',
   );
@@ -199,7 +194,7 @@ export function SecondFloorAlbums({
       {message ? (
         <Text
           accessibilityRole="alert"
-          style={[s.message, { color: palette.rose }]}
+          style={[s.message, { color: colors.rose }]}
         >
           {message}
         </Text>
@@ -207,7 +202,7 @@ export function SecondFloorAlbums({
       {page === 'list' ? (
         <SecondFloorAlbumList
           header={header}
-          palette={colors}
+          theme={theme}
           language={language}
           token={session.token}
           albums={session.stationContent.albums}

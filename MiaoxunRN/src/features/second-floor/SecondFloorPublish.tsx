@@ -3,10 +3,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
-import { secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
@@ -23,7 +20,7 @@ import {
  */
 export function SecondFloorPublish({
   header,
-  palette,
+  theme,
   language,
   session,
   onOpenPostComposer,
@@ -31,7 +28,7 @@ export function SecondFloorPublish({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   /** Opens the post composer owned by the app shell. */
@@ -39,8 +36,7 @@ export function SecondFloorPublish({
   onBusyChange?: (busy: boolean) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const xun = isXunPalette(colors);
+  const { colors, v6, xun } = theme;
   const [diaryOpen, setDiaryOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -80,7 +76,7 @@ export function SecondFloorPublish({
         {message ? (
           <Text
             accessibilityRole="alert"
-            style={[s.hint, s.editorError, { color: palette.rose }]}
+            style={[s.hint, s.editorError, { color: colors.rose }]}
           >
             {message}
           </Text>
@@ -131,7 +127,7 @@ export function SecondFloorPublish({
         ]}
       >
         <Send
-          color={isV6Palette(colors) ? colors.mint : colors.text}
+          color={v6 ? colors.mint : colors.text}
           size={20}
           strokeWidth={2}
         />
@@ -159,7 +155,7 @@ export function SecondFloorPublish({
         ]}
       >
         <BookOpen
-          color={isV6Palette(colors) ? colors.mint : colors.text}
+          color={v6 ? colors.mint : colors.text}
           size={20}
           strokeWidth={2}
         />
@@ -176,7 +172,7 @@ export function SecondFloorPublish({
       {message ? (
         <Text
           accessibilityRole="alert"
-          style={[s.hint, { color: palette.rose }]}
+          style={[s.hint, { color: colors.rose }]}
         >
           {message}
         </Text>

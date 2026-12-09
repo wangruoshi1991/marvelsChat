@@ -1,5 +1,6 @@
 import React from 'react';
-import { FlatList, StyleSheet, Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import Renderer, { act } from 'react-test-renderer';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { NoticeList } from '../src/features/messages/NoticeList';
@@ -56,7 +57,7 @@ test.each(['chat', 'tasks'] as const)(
     });
     expect(tree.root.findAllByType(NoticeList)).toHaveLength(0);
     expect(tree.root.findAllByType(AITaskInbox)).toHaveLength(0);
-    expect(tree.root.findAllByType(FlatList)).toHaveLength(0);
+    expect(tree.root.findAllByType(FlashList)).toHaveLength(0);
     expect(
       tree.root.findAllByProps({ testID: 'messages-module-hidden' }).length,
     ).toBeGreaterThan(0);

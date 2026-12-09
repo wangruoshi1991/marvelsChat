@@ -19,7 +19,7 @@ import {
 } from 'lucide-react-native';
 
 import { textFor } from '../../shared/i18n';
-import { Palette, productColors, spacing } from '../../shared/theme';
+import { ThemeColors, productColors, spacing } from '../../shared/theme';
 import type {
   AccountDeletionStatus,
   Language,
@@ -34,7 +34,7 @@ export function DeleteAccountSheet({
   onRecheck,
   onDeleteAccount,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isBusy: boolean;
   status: AccountDeletionStatus;

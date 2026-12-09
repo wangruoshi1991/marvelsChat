@@ -1,8 +1,8 @@
-import React from 'react';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   AppState,
-  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,8 +11,10 @@ import {
 } from 'react-native';
 import { AgentDTO } from '../../models/api';
 import { AgentWorkspace } from '../../models/agentWorkspace';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
+import { Sheet } from '../../shared/overlay/OverlayHost';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language } from '../session/sessionTypes';
 import { MiaoTaskCard } from '../miao/MiaoTaskCard';
 import type { UIPreferences } from '../ui/uiPreferenceTypes';
@@ -30,6 +32,8 @@ import {
   MiaoCardViewState,
   participantProjection,
 } from '../miao/miaoCardState';
+
+type ParticipantSelection = MiaoParticipantProjection & { scope: string };
 
 export function AgentWorkspaceCard({
   workspace,
@@ -50,7 +54,7 @@ export function AgentWorkspaceCard({
   token: string;
   active: boolean;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: () => void;
   onOpenParticipant?: (step: AgentWorkspace['steps'][number]) => void;
@@ -71,8 +75,40 @@ export function AgentWorkspaceCard({
     });
     return () => subscription.remove();
   }, []);
-  const [selectedParticipant, setSelectedParticipant] =
-    useState<MiaoParticipantProjection | null>(null);
+  const scope =
+    active && foreground && token
+      ? `${token}:${workspace.id}:${workspace.currentRound}`
+      : null;
+  const isCurrent = useCurrentScope(scope);
+  const [selection, setSelection] = useState<ParticipantSelection | null>(null);
+  const currentSelection = useRef<ParticipantSelection | null>(null);
+  const detailActions = useRef(new Map<string, View>());
+  const participantGoal = useRef<Text>(null);
+  const selectedParticipant = selection?.scope === scope ? selection : null;
+  const duration = reduceMotion ? 0 : Platform.OS === 'android' ? 200 : 500;
+  const modalSheetStyle = [
+    s.modalSheet,
+    { backgroundColor: palette.surface, borderColor: palette.border },
+  ];
+  useLayoutEffect(() => {
+    if (selection && !selectedParticipant) {
+      currentSelection.current = null;
+      setSelection(null);
+    }
+  }, [selection, selectedParticipant]);
+
+  const openParticipant = (participant: MiaoParticipantProjection) => {
+    if (!scope || !isCurrent() || currentSelection.current) return;
+    const selected = { ...participant, scope };
+    currentSelection.current = selected;
+    setSelection(selected);
+  };
+  const closeParticipant = (participant: ParticipantSelection) => {
+    if (!isCurrent() || currentSelection.current !== participant) return false;
+    currentSelection.current = null;
+    setSelection(null);
+    return true;
+  };
   const participantItems = participantProjection(workspace, agents).filter(
     item => item.step.round === workspace.currentRound,
   );
@@ -197,13 +233,18 @@ export function AgentWorkspaceCard({
                           </Text>
                         </View>
                         <Pressable
+                          ref={button => {
+                            if (button)
+                              detailActions.current.set(step.id, button);
+                            else detailActions.current.delete(step.id);
+                          }}
                           accessibilityRole="button"
                           accessibilityLabel={`查看 ${taskAgentDisplayName(
                             agent || undefined,
                             language,
                           )} 详情`}
                           onPress={() =>
-                            setSelectedParticipant({
+                            openParticipant({
                               step,
                               agentId: step.agentId,
                               agent,
@@ -329,127 +370,148 @@ export function AgentWorkspaceCard({
           </View>
         ) : null}
       </MiaoTaskCard>
-      <Modal
-        visible={Boolean(selectedParticipant)}
-        transparent
-        animationType={reduceMotion ? 'none' : 'slide'}
-        onRequestClose={() => setSelectedParticipant(null)}
-      >
-        <View
-          accessible={false}
-          accessibilityViewIsModal
-          onAccessibilityEscape={() => setSelectedParticipant(null)}
-          style={s.modalContainer}
+      {selectedParticipant ? (
+        <Sheet
+          transition="slide"
+          enterDuration={duration}
+          exitDuration={duration}
+          exitContent={
+            // The old iOS modal collapsed to its frame before sliding away.
+            Platform.OS === 'ios' ? (
+              <View style={s.modalContainer}>
+                <View style={s.modalBackdrop} />
+                <View style={modalSheetStyle} />
+              </View>
+            ) : undefined
+          }
+          onRequestClose={() => closeParticipant(selectedParticipant)}
+          onShow={() => {
+            if (
+              participantGoal.current &&
+              currentSelection.current === selectedParticipant &&
+              isCurrent()
+            )
+              AccessibilityInfo.sendAccessibilityEvent(
+                participantGoal.current,
+                'focus',
+              );
+          }}
+          onDismiss={() => {
+            if (!isCurrent() || currentSelection.current) return;
+            const button = detailActions.current.get(
+              selectedParticipant.step.id,
+            );
+            if (button)
+              AccessibilityInfo.sendAccessibilityEvent(button, 'focus');
+          }}
         >
-          <Pressable
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={textFor(
-              language,
-              '关闭 Agent 详情',
-              'Close Agent details',
-            )}
-            style={s.modalBackdrop}
-            onPress={() => setSelectedParticipant(null)}
-          />
           <View
             accessible={false}
-            style={[
-              s.modalSheet,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
+            testID="workspace-participant-details"
+            style={s.modalContainer}
           >
-            {selectedParticipant ? (
-              <>
-                <View style={s.modalHeader}>
-                  <View style={s.modalAgent}>
-                    <MiaoTaskAgent
-                      agentId={selectedParticipant.agentId}
-                      agent={selectedParticipant.agent || undefined}
-                      palette={palette}
-                      language={language}
-                      compact
-                    />
-                  </View>
-                  <Pressable
-                    accessible
-                    accessibilityRole="button"
-                    accessibilityLabel={textFor(language, '关闭', 'Close')}
-                    onPress={() => setSelectedParticipant(null)}
-                    style={s.closeButton}
-                  >
-                    <Text style={[s.detailLink, { color: palette.text }]}>
-                      ×
-                    </Text>
-                  </Pressable>
+            <Pressable
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={textFor(
+                language,
+                '关闭 Agent 详情',
+                'Close Agent details',
+              )}
+              style={s.modalBackdrop}
+              onPress={() => closeParticipant(selectedParticipant)}
+            />
+            <View accessible={false} style={modalSheetStyle}>
+              <View style={s.modalHeader}>
+                <View style={s.modalAgent}>
+                  <MiaoTaskAgent
+                    agentId={selectedParticipant.agentId}
+                    agent={selectedParticipant.agent || undefined}
+                    palette={palette}
+                    language={language}
+                    compact
+                  />
                 </View>
-                <ScrollView
-                  accessible={false}
-                  testID="workspace-participant-reader"
-                  directionalLockEnabled
-                  nestedScrollEnabled
-                  style={s.modalBody}
-                  contentContainerStyle={s.modalBodyContent}
-                >
-                  <Text style={[s.modalRole, { color: palette.text }]}>
-                    {selectedParticipant.step.goal}
-                  </Text>
-                  <Text style={[s.modalMeta, { color: palette.secondaryText }]}>
-                    {workspaceUpdatedLabel(
-                      selectedParticipant.step.updatedAt,
-                      language,
-                    )}
-                    {' · '}
-                    {workspaceStatusLabel(
-                      selectedParticipant.step.status,
-                      language,
-                      workspace.executionMode,
-                    )}
-                  </Text>
-                  <Text
-                    style={[s.modalSummary, { color: palette.secondaryText }]}
-                  >
-                    {selectedParticipant.step.summary.trim() ||
-                      textFor(
-                        language,
-                        '该 Agent 尚未提交摘要。',
-                        'This Agent has not submitted a summary yet.',
-                      )}
-                  </Text>
-                </ScrollView>
                 <Pressable
                   accessible
                   accessibilityRole="button"
-                  accessibilityLabel={textFor(
-                    language,
-                    onOpenParticipant ? '打开 Agent 对话' : '查看协作详情',
-                    onOpenParticipant
-                      ? 'Open Agent chat'
-                      : 'View collaboration details',
-                  )}
-                  onPress={() => {
-                    setSelectedParticipant(null);
-                    if (onOpenParticipant)
-                      onOpenParticipant(selectedParticipant.step);
-                    else onOpen();
-                  }}
-                  style={[s.modalAction, { backgroundColor: palette.text }]}
+                  accessibilityLabel={textFor(language, '关闭', 'Close')}
+                  onPress={() => closeParticipant(selectedParticipant)}
+                  style={s.closeButton}
                 >
-                  <Text style={[s.modalActionText, { color: palette.surface }]}>
-                    {onOpenParticipant
-                      ? textFor(language, '打开 Agent 对话', 'Open Agent chat')
-                      : textFor(
-                          language,
-                          '查看协作详情',
-                          'View collaboration details',
-                        )}
-                  </Text>
+                  <Text style={[s.detailLink, { color: palette.text }]}>×</Text>
                 </Pressable>
-              </>
-            ) : null}
+              </View>
+              <ScrollView
+                accessible={false}
+                testID="workspace-participant-reader"
+                directionalLockEnabled
+                nestedScrollEnabled
+                style={s.modalBody}
+                contentContainerStyle={s.modalBodyContent}
+              >
+                <Text
+                  ref={participantGoal}
+                  accessibilityRole="header"
+                  style={[s.modalRole, { color: palette.text }]}
+                >
+                  {selectedParticipant.step.goal}
+                </Text>
+                <Text style={[s.modalMeta, { color: palette.secondaryText }]}>
+                  {workspaceUpdatedLabel(
+                    selectedParticipant.step.updatedAt,
+                    language,
+                  )}
+                  {' · '}
+                  {workspaceStatusLabel(
+                    selectedParticipant.step.status,
+                    language,
+                    workspace.executionMode,
+                  )}
+                </Text>
+                <Text
+                  style={[s.modalSummary, { color: palette.secondaryText }]}
+                >
+                  {selectedParticipant.step.summary.trim() ||
+                    textFor(
+                      language,
+                      '该 Agent 尚未提交摘要。',
+                      'This Agent has not submitted a summary yet.',
+                    )}
+                </Text>
+              </ScrollView>
+              <Pressable
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={textFor(
+                  language,
+                  onOpenParticipant ? '打开 Agent 对话' : '查看协作详情',
+                  onOpenParticipant
+                    ? 'Open Agent chat'
+                    : 'View collaboration details',
+                )}
+                onPress={() => {
+                  if (!closeParticipant(selectedParticipant)) return;
+                  if (onOpenParticipant)
+                    onOpenParticipant(selectedParticipant.step);
+                  else onOpen();
+                }}
+                style={[s.modalAction, { backgroundColor: palette.text }]}
+              >
+                <Text style={[s.modalActionText, { color: palette.surface }]}>
+                  {onOpenParticipant
+                    ? textFor(language, '打开 Agent 对话', 'Open Agent chat')
+                    : textFor(
+                        language,
+                        '查看协作详情',
+                        'View collaboration details',
+                      )}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        </View>
-      </Modal>
+        </Sheet>
+      ) : null}
     </>
   );
 }

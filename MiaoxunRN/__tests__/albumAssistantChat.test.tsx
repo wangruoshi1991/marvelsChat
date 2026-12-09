@@ -1,5 +1,15 @@
 import React from 'react';
-import { AppState, AppStateStatus, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  AppStateStatus,
+  BackHandler,
+  DeviceEventEmitter,
+  Image,
+  NativeModules,
+  Platform,
+  View,
+} from 'react-native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import { AlbumAssistantResults } from '../src/features/messages/AlbumAssistantResults';
 import { ChatMessageText } from '../src/features/messages/ChatMessageText';
@@ -8,6 +18,8 @@ import { mergeMessages } from '../src/features/session/sessionMappers';
 import { useMessageActions } from '../src/features/session/useMessageActions';
 import { apiClient } from '../src/services/apiClient';
 import type { MessageDTO } from '../src/models/api';
+import { AlbumPhotoPickerSheet } from '../src/features/messages/AlbumPhotoPickerSheet';
+import { AlbumScopePickerSheet } from '../src/features/messages/AlbumScopePickerSheet';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { albumChangeApi } from '../src/services/api/albumChangeApi';
@@ -21,6 +33,11 @@ import type {
   ChatMessage,
   ChatThread,
 } from '../src/features/session/sessionTypes';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 
 jest.mock('../src/features/messages/AlbumAssistantResults', () => ({
@@ -119,6 +136,47 @@ const historicalWorkspace: ChatMessage = {
 let renderer: ReactTestRenderer;
 const originalAppState = AppState.currentState;
 const composer = () => renderer.root.findByType(ChatComposer);
+const control = (testID: string) =>
+  renderer.root
+    .findAllByProps({ testID })
+    .find(node => typeof node.props.onPress === 'function')!;
+const press = (testID: string) =>
+  act(async () => control(testID).props.onPress());
+
+function androidBack() {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const subscribers = new Set<
+    Parameters<typeof BackHandler.addEventListener>[1]
+  >();
+  jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockImplementation((_event, listener) => {
+      subscribers.add(listener);
+      return { remove: () => subscribers.delete(listener) };
+    });
+  return (expected = true) =>
+    act(async () => {
+      const handled = [...subscribers]
+        .reverse()
+        .some(listener =>
+          listener({ type: 'hardwareBackPress', timeStamp: 0 }),
+        );
+      expect(handled).toBe(expected);
+    });
+}
+
+function chat(props: React.ComponentProps<typeof ChatScreen>) {
+  return (
+    <OverlayProvider
+      scope={`${props.token}:${props.currentUserId}:${props.thread.id}`}
+    >
+      <OverlayContent>
+        <ChatScreen {...props} />
+      </OverlayContent>
+      <OverlayHost />
+    </OverlayProvider>
+  );
+}
 
 async function mountChat(
   extra: Partial<React.ComponentProps<typeof ChatScreen>> = {},
@@ -144,7 +202,7 @@ async function mountChat(
     ...extra,
   };
   await act(async () => {
-    renderer = create(<ChatScreen {...props} />);
+    renderer = create(chat(props));
   });
   return props;
 }
@@ -272,13 +330,8 @@ test('selecting a specific Station album disambiguates the rename without sendin
   const props = await mountChat();
   await act(async () => composer().props.onSelectStationAlbum());
   expect(pages).toHaveBeenCalledWith('owner-token', 'owner', null);
-  const press = (id: string) =>
-    renderer.root
-      .findAllByProps({ testID: id })
-      .find(node => typeof node.props.onPress === 'function')!
-      .props.onPress();
-  await act(async () => press(`album-scope-item-${item.id}`));
-  await act(async () => press('album-scope-confirm'));
+  await press(`album-scope-item-${item.id}`);
+  await press('album-scope-confirm');
   expect(composer().props.contextRefs).toEqual([albumRef]);
   expect(props.onSend).not.toHaveBeenCalled();
   await act(async () => composer().props.onChangeDraft('改名叫新册'));
@@ -320,24 +373,16 @@ test('photo and private album pickers preserve both explicit references until se
   const props = await mountChat({
     agentGrantedScopes: ['album:read', 'station:read'],
   });
-  const control = (id: string) =>
-    renderer.root
-      .findAllByProps({ testID: id })
-      .find(node => typeof node.props.onPress === 'function')!;
   await act(async () => composer().props.onSelectStationPhoto());
   expect(photos).toHaveBeenCalledWith('owner-token', 'owner');
-  await act(async () =>
-    control(`album-photo-item-${photo.id}`).props.onPress(),
-  );
-  await act(async () => control('album-photo-confirm').props.onPress());
+  await press(`album-photo-item-${photo.id}`);
+  await press('album-photo-confirm');
   await act(async () => composer().props.onSelectStationAlbum());
   expect(control(`album-scope-item-${friendsAlbum.id}`).props.disabled).toBe(
     true,
   );
-  await act(async () =>
-    control(`album-scope-item-${source.id}`).props.onPress(),
-  );
-  await act(async () => control('album-scope-confirm').props.onPress());
+  await press(`album-scope-item-${source.id}`);
+  await press('album-scope-confirm');
   expect(composer().props.contextHint).toContain('仅添加标签');
   expect(props.onSend).not.toHaveBeenCalled();
   await act(async () => composer().props.onChangeDraft('移动这张照片'));
@@ -351,6 +396,246 @@ test('photo and private album pickers preserve both explicit references until se
       albumRef,
     ],
   ]);
+});
+
+test('recycling a Station photo row discards the old press and thumbnail failure', async () => {
+  const original = {
+    id: 'photo-1',
+    userId: 'owner',
+    originalFilename: 'one.jpg',
+  };
+  const replacement = {
+    ...original,
+    id: 'photo-2',
+    originalFilename: 'two.jpg',
+  };
+  jest
+    .spyOn(stationContentApi, 'listRecentOwnedPhotos')
+    .mockResolvedValueOnce([original])
+    .mockResolvedValueOnce([replacement]);
+  const props = {
+    token: 'owner-token',
+    userId: 'owner',
+    currentPhotoId: original.id,
+    palette: palettes.light,
+    language: 'zh' as const,
+    onSelect: jest.fn(),
+    onClose: jest.fn(),
+  };
+  await act(async () => {
+    renderer = create(<AlbumPhotoPickerSheet {...props} />);
+  });
+  const confirm = () => control('album-photo-confirm');
+  expect(confirm().props.disabled).toBe(false);
+  const originalId = `album-photo-item-${original.id}`;
+  const cell = control(originalId).parent;
+  const responder = renderer.root
+    .findAllByProps({ testID: originalId })
+    .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  const oldImageError = renderer.root.findByType(Image).props.onError;
+  await act(async () => {
+    responder.onResponderGrant(touch);
+    oldImageError();
+  });
+  expect(renderer.root.findAllByType(Image)).toHaveLength(0);
+
+  await act(async () => {
+    renderer.update(
+      <AlbumPhotoPickerSheet {...props} token="refreshed-token" />,
+    );
+  });
+  const replacementId = `album-photo-item-${replacement.id}`;
+  expect(control(replacementId).parent).toBe(cell);
+  await act(async () => {
+    responder.onResponderRelease(touch);
+    oldImageError();
+  });
+  expect(confirm().props.disabled).toBe(true);
+  expect(renderer.root.findByType(Image).props.source).toEqual({
+    uri: expect.stringContaining(`/media-assets/${replacement.id}/file`),
+    headers: { Authorization: 'Bearer refreshed-token' },
+  });
+
+  await press(replacementId);
+  await press('album-photo-confirm');
+  expect(props.onSelect).toHaveBeenCalledTimes(1);
+  expect(props.onSelect).toHaveBeenCalledWith(replacement);
+});
+
+test('cancel restores focus, preserves the album draft and rejects stale picker callbacks', async () => {
+  jest.useFakeTimers();
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  const focus = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => undefined);
+  const focusedLabel = () => {
+    const [target, event] = focus.mock.lastCall ?? [];
+    expect(event).toBe('focus');
+    const props = (
+      target as unknown as
+        | { props: { accessibilityLabel?: string; children?: unknown } }
+        | undefined
+    )?.props;
+    return props?.accessibilityLabel ?? props?.children;
+  };
+  const alternative = {
+    id: '22222222-2222-4222-8222-222222222222',
+    userId: 'owner',
+    title: '另一相册',
+    visibility: 'private' as const,
+    createdAt: '2026-11-22T10:00:00.000Z',
+  };
+  jest.spyOn(stationContentApi, 'listOwnedAlbums').mockResolvedValue({
+    albums: [alternative],
+    nextCursor: null,
+  });
+  const props = await mountChat({ initialContextRefs: [albumRef] });
+  const openPicker = async () => {
+    const tools = composer()
+      .findAllByProps({ accessibilityLabel: '更多功能' })
+      .find(node => typeof node.props.onPress === 'function')!;
+    await act(async () => tools.props.onPress());
+    await press('chat-choose-station-album');
+  };
+  await act(async () => composer().props.onChangeDraft('保留待发送草稿'));
+  await openPicker();
+  const { onSelect, onClose } = renderer.root.findByType(
+    AlbumScopePickerSheet,
+  ).props;
+  expect(focusedLabel()).toBe('选择小站相册');
+  expect(
+    renderer.root
+      .findByProps({ testID: 'app-overlay-host' })
+      .findByType(AlbumScopePickerSheet),
+  ).toBeDefined();
+  await press(`album-scope-item-${alternative.id}`);
+  await press('album-scope-cancel');
+  expect(renderer.root.findAllByType(AlbumScopePickerSheet)).toHaveLength(0);
+  await act(async () => jest.advanceTimersByTime(17));
+  expect(focusedLabel()).toBe('更多功能');
+
+  await openPicker();
+  const nextPicker = renderer.root.findByType(AlbumScopePickerSheet);
+  await act(async () => {
+    onSelect(alternative);
+    onClose();
+  });
+  expect(renderer.root.findByType(AlbumScopePickerSheet)).toBe(nextPicker);
+  expect(composer().props.contextRefs).toEqual([albumRef]);
+  expect(composer().props.draft).toBe('保留待发送草稿');
+  expect(props.onBack).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+
+  await press(`album-scope-item-${alternative.id}`);
+  await press('album-scope-confirm');
+  expect(composer().props.contextRefs).toEqual([
+    { kind: 'station-album', id: alternative.id, title: alternative.title },
+  ]);
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+test('Android Back closes the Station photo picker without closing the chat or dropping its draft', async () => {
+  const back = androidBack();
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  jest.spyOn(stationContentApi, 'listRecentOwnedPhotos').mockResolvedValue([]);
+  const props = await mountChat({ initialContextRefs: [albumRef] });
+  await act(async () => composer().props.onChangeDraft('保留待发送草稿'));
+  await act(async () => composer().props.onSelectStationPhoto());
+  expect(control('album-photo-cancel')).toBeDefined();
+
+  await back();
+  expect(control('album-photo-cancel')).toBeUndefined();
+  expect(composer().props.contextRefs).toEqual([albumRef]);
+  expect(composer().props.draft).toBe('保留待发送草稿');
+  expect(props.onBack).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+test('Android keyboard Escape closes only the current Station picker', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const setEscapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner as (
+      owner: string | null,
+    ) => void,
+  );
+  setEscapeOwner.mockClear();
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  jest.spyOn(stationContentApi, 'listRecentOwnedPhotos').mockResolvedValue([]);
+  const props = await mountChat({ initialContextRefs: [albumRef] });
+  await act(async () => composer().props.onChangeDraft('保留待发送草稿'));
+  const showPicker = () =>
+    act(async () => composer().props.onSelectStationPhoto());
+  const escape = (owner: string | null | undefined) =>
+    act(async () => {
+      DeviceEventEmitter.emit('miaoxunOverlayEscape', owner);
+    });
+
+  await showPicker();
+  const firstOwner = setEscapeOwner.mock.lastCall?.[0];
+  expect(typeof firstOwner).toBe('string');
+  await escape(firstOwner);
+  expect(control('album-photo-cancel')).toBeUndefined();
+  expect(setEscapeOwner).toHaveBeenLastCalledWith(null);
+
+  await showPicker();
+  const secondOwner = setEscapeOwner.mock.lastCall?.[0];
+  expect(typeof secondOwner).toBe('string');
+  expect(secondOwner).not.toBe(firstOwner);
+  await escape(firstOwner);
+  expect(control('album-photo-cancel')).toBeDefined();
+  await escape(secondOwner);
+  expect(control('album-photo-cancel')).toBeUndefined();
+  expect(setEscapeOwner).toHaveBeenLastCalledWith(null);
+  expect(composer().props.contextRefs).toEqual([albumRef]);
+  expect(composer().props.draft).toBe('保留待发送草稿');
+  expect(props.onBack).not.toHaveBeenCalled();
+  expect(props.onSend).not.toHaveBeenCalled();
+});
+
+test('a retained chat drops its picker on route blur and restores chat Back after returning', async () => {
+  const back = androidBack();
+  setAIContractSession('owner-token', { albumChanges: 1 }, true);
+  const item = {
+    id: albumRef.id,
+    userId: 'owner',
+    title: albumRef.title,
+    visibility: 'private' as const,
+    createdAt: '2026-11-22T10:00:00.000Z',
+  };
+  jest.spyOn(stationContentApi, 'listOwnedAlbums').mockResolvedValue({
+    albums: [item],
+    nextCursor: null,
+  });
+  const props = await mountChat();
+  await act(async () => composer().props.onSelectStationAlbum());
+  const oldSelection = renderer.root.findByType(AlbumScopePickerSheet).props
+    .onSelect;
+
+  await act(async () =>
+    renderer.update(chat({ ...props, routeFocused: false })),
+  );
+  expect(renderer.root.findAllByType(AlbumScopePickerSheet)).toHaveLength(0);
+  await back(false);
+  await act(async () => renderer.update(chat(props)));
+  expect(renderer.root.findAllByType(AlbumScopePickerSheet)).toHaveLength(0);
+
+  await act(async () => composer().props.onSelectStationAlbum());
+  const nextPicker = renderer.root.findByType(AlbumScopePickerSheet);
+  await act(async () => oldSelection(item));
+  expect(renderer.root.findByType(AlbumScopePickerSheet)).toBe(nextPicker);
+  expect(composer().props.contextRefs).toEqual([]);
+  expect(props.onSend).not.toHaveBeenCalled();
+
+  await back();
+  expect(renderer.root.findAllByType(AlbumScopePickerSheet)).toHaveLength(0);
+  expect(props.onBack).not.toHaveBeenCalled();
+  await back();
+  expect(props.onBack).toHaveBeenCalledTimes(1);
 });
 
 test('a restored album reference can still be removed and the normal upload entry works', async () => {
@@ -381,10 +666,10 @@ test('the same reply updates inline and historical workspace cards remain availa
   for (const reply of [noMatch, error, found]) {
     await act(async () =>
       renderer.update(
-        <ChatScreen
-          {...props}
-          thread={{ ...albumThread, messages: [historicalWorkspace, reply] }}
-        />,
+        chat({
+          ...props,
+          thread: { ...albumThread, messages: [historicalWorkspace, reply] },
+        }),
       ),
     );
     expect(messageText()).toBe(reply.content);
@@ -413,14 +698,14 @@ test('refreshes only the visible foreground conversation while a search is pendi
   await act(async () => jest.advanceTimersByTime(3000));
   expect(refresh).toHaveBeenCalledTimes(1);
   await act(async () =>
-    renderer.update(<ChatScreen {...props} receiptActive={false} />),
+    renderer.update(chat({ ...props, receiptActive: false })),
   );
   await act(async () => jest.advanceTimersByTime(6000));
   expect(refresh).toHaveBeenCalledTimes(1);
   await act(async () => {
     for (const subscriber of subscribers) subscriber('background');
   });
-  await act(async () => renderer.update(<ChatScreen {...props} />));
+  await act(async () => renderer.update(chat(props)));
   await act(async () => jest.advanceTimersByTime(6000));
   expect(refresh).toHaveBeenCalledTimes(1);
   await act(async () => {
@@ -430,7 +715,7 @@ test('refreshes only the visible foreground conversation while a search is pendi
   expect(refresh).toHaveBeenCalledTimes(2);
   await act(async () =>
     renderer.update(
-      <ChatScreen {...props} thread={{ ...albumThread, messages: [found] }} />,
+      chat({ ...props, thread: { ...albumThread, messages: [found] } }),
     ),
   );
   await act(async () => jest.advanceTimersByTime(6000));

@@ -9,7 +9,7 @@ import {
   workspaceAttemptStore,
 } from '../../services/workspaceAttemptStore';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspaceState,
@@ -20,7 +20,7 @@ import { Language } from '../session/sessionTypes';
 type Props = {
   token: string;
   userId: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onCreated: (workspace: AgentWorkspace) => void;
 };

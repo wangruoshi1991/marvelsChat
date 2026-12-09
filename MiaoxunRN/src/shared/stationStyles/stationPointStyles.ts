@@ -1,3 +1,5 @@
+import { fontSizes } from '../theme/tokens';
+
 export const stationPointStyles = {
   miaoPointsScreen: { flex: 1 },
   miaoPointsBackground: {
@@ -22,7 +24,7 @@ export const stationPointStyles = {
   miaoPointsBackIcon: { height: 22, width: 22 },
   miaoPointsHeaderTitle: {
     flex: 1,
-    fontSize: 16,
+    fontSize: fontSizes.size16,
     fontWeight: '600',
     lineHeight: 18,
     textAlign: 'center',
@@ -48,19 +50,19 @@ export const stationPointStyles = {
   },
   miaoPointsHeroLabel: {
     color: '#000000',
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '500',
     lineHeight: 21,
   },
   miaoPointsHeroValue: {
     color: '#0B8271',
-    fontSize: 30,
+    fontSize: fontSizes.size30,
     fontWeight: '500',
     lineHeight: 42,
   },
   miaoPointsHeroDescription: {
     color: 'rgba(0,0,0,0.60)',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 16.5,
   },
   miaoPointsList: { gap: 9, marginHorizontal: 12.5 },
@@ -85,17 +87,21 @@ export const stationPointStyles = {
     width: 45,
   },
   miaoPointAmount: {
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '600',
     lineHeight: 21,
     maxWidth: 42,
   },
   miaoPointRowCopy: { flex: 1, gap: 5, minWidth: 0 },
-  miaoPointTitle: { fontSize: 15, fontWeight: '500', lineHeight: 21 },
-  miaoPointDescription: { fontSize: 12, lineHeight: 16.5 },
+  miaoPointTitle: {
+    fontSize: fontSizes.size15,
+    fontWeight: '500',
+    lineHeight: 21,
+  },
+  miaoPointDescription: { fontSize: fontSizes.size12, lineHeight: 16.5 },
   miaoPointTime: {
     alignSelf: 'flex-start',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 16.5,
     marginTop: 15.5,
     maxWidth: 92,
@@ -110,13 +116,13 @@ export const stationPointStyles = {
     padding: 18,
   },
   miaoPointsStateTitle: {
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '600',
     lineHeight: 21,
     textAlign: 'center',
   },
   miaoPointsStateMessage: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 16.5,
     textAlign: 'center',
   },
@@ -137,13 +143,17 @@ export const stationPointStyles = {
   },
   miaoPointsEmptyAmount: {
     color: '#0B8271',
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '600',
     lineHeight: 21,
   },
   miaoPointsEmptyCopy: { flex: 1, gap: 5, minWidth: 0 },
-  miaoPointsEmptyTitle: { fontSize: 15, fontWeight: '500', lineHeight: 21 },
-  miaoPointsEmptyMessage: { fontSize: 12, lineHeight: 16.5 },
+  miaoPointsEmptyTitle: {
+    fontSize: fontSizes.size15,
+    fontWeight: '500',
+    lineHeight: 21,
+  },
+  miaoPointsEmptyMessage: { fontSize: fontSizes.size12, lineHeight: 16.5 },
   miaoPointsRetryButton: {
     alignItems: 'center',
     borderRadius: 6,
@@ -151,5 +161,9 @@ export const stationPointStyles = {
     minHeight: 36,
     paddingHorizontal: 18,
   },
-  miaoPointsRetryText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  miaoPointsRetryText: {
+    color: '#FFFFFF',
+    fontSize: fontSizes.size13,
+    fontWeight: '600',
+  },
 } as const;

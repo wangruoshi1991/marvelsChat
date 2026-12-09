@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import {
   ComicRenderTaskDTO,
@@ -16,6 +18,7 @@ type State = {
 };
 type Context = {
   current: () => boolean;
+  poll: (signal: AbortSignal) => Promise<void>;
   mutate: (
     operation: () => Promise<ComicRenderTaskDTO>,
   ) => Promise<ComicRenderTaskDTO | undefined>;
@@ -66,19 +69,14 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
     let requestSequence = 0;
     let mutating = false;
     let tasks: ComicRenderTaskDTO[] = [];
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reads = new AbortController();
     const current = () =>
       alive &&
       epoch === generation.current &&
       identityRef.current === identity &&
       foregroundRef.current &&
       supportsComicRenders(token);
-    const clearTimer = () => {
-      if (timer) clearTimeout(timer);
-      timer = undefined;
-    };
     const fail = (issue: unknown) => {
-      clearTimer();
       tasks = [];
       setState({
         identity,
@@ -99,35 +97,31 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
         ? tasks.map(task => (task.id === accepted.id ? accepted : task))
         : [accepted, ...tasks];
     };
-    const schedule = () => {
-      clearTimer();
-      if (current() && !mutating && tasks.some(isActiveComicRender))
-        timer = setTimeout(poll, 3000);
-    };
-    const poll = async () => {
-      if (!current() || mutating) return;
+    const poll = async (signal: AbortSignal) => {
+      if (!current() || mutating || signal.aborted) return;
       const sequence = ++requestSequence;
       try {
         const next = await Promise.all(
           tasks
             .filter(isActiveComicRender)
-            .map(task => comicRenderApi.get(token, task.id)),
+            .map(task => comicRenderApi.get(token, task.id, signal)),
         );
-        if (!current() || sequence !== requestSequence) return;
+        if (!current() || signal.aborted || sequence !== requestSequence)
+          return;
         next.forEach(merge);
         publish();
-        schedule();
       } catch (issue) {
-        if (current() && sequence === requestSequence) fail(issue);
+        if (current() && !signal.aborted && sequence === requestSequence)
+          fail(issue);
       }
     };
     const context: Context = {
       current,
+      poll,
       async mutate(operation) {
         if (!current() || mutating) return;
         mutating = true;
         requestSequence += 1;
-        clearTimer();
         setState(old => ({ ...old, busy: true, error: '' }));
         try {
           const task = await operation();
@@ -144,7 +138,6 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
           mutating = false;
           if (current()) {
             setState(old => ({ ...old, busy: false }));
-            schedule();
           }
         }
       },
@@ -153,12 +146,11 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
     setState({ identity, tasks: [], loaded: false, error: '', busy: false });
     if (supported && foreground && token) {
       const sequence = ++requestSequence;
-      comicRenderApi.list(token, comicDiaryId).then(
+      comicRenderApi.list(token, comicDiaryId, reads.signal).then(
         next => {
           if (!current() || sequence !== requestSequence) return;
           tasks = next;
           publish();
-          schedule();
         },
         issue => {
           if (current() && sequence === requestSequence) fail(issue);
@@ -167,7 +159,7 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
     }
     return () => {
       alive = false;
-      clearTimer();
+      reads.abort();
       if (contextRef.current === context) contextRef.current = null;
     };
   }, [identity, token, comicDiaryId, supported, foreground, activation]);
@@ -197,6 +189,14 @@ export function useComicRenderTasks(token: string, comicDiaryId: string) {
       Boolean(context && contextRef.current === context && context.current());
   }, []);
   const visible = supported && foreground && state.identity === identity;
+  const queryScope = useMemo(createMobileQueryScope, [identity]);
+  useMobilePolling({
+    queryKey: ['comic-render', queryScope, activation],
+    enabled: visible && !state.busy && state.tasks.some(isActiveComicRender),
+    initialDelayMs: 3000,
+    intervalMs: 3000,
+    run: async signal => contextRef.current?.poll(signal),
+  });
   return {
     tasks: visible ? state.tasks : [],
     loaded: visible && state.loaded,

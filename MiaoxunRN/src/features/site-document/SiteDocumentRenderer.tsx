@@ -1,13 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Modal,
+  AccessibilityInfo,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   assertSiteDocument,
   type SiteDocumentSection,
@@ -15,7 +16,7 @@ import {
 import { StationDiaryEntryDTO } from '../../models/api';
 import { SiteDocumentView } from '../../models/siteDocument';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspacePanel,
@@ -26,16 +27,22 @@ import { Language } from '../session/sessionTypes';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { SiteDocumentMedia } from './SiteDocumentMedia';
 import { siteDocumentTheme } from './siteDocumentTheme';
+import { Sheet } from '../../shared/overlay/OverlayHost';
+import { useSystemReduceMotion } from '../../shared/useReduceMotion';
 
 export type SiteDocumentRendererProps = {
   view: SiteDocumentView | null;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onReadinessChange?: (ready: boolean) => void;
 };
 
 type Selection = { kind: 'view-media' | 'view-diary'; id: string };
+type DetailSelection = Selection & {
+  restoreFocus: () => void;
+  dismissed: boolean;
+};
 
 // Both previews and applied pages enter here. No model HTML, URLs, or arbitrary
 // navigation actions are interpreted by this renderer.
@@ -126,13 +133,21 @@ function DocumentContent({
   language,
   onReadinessChange,
 }: SiteDocumentRendererProps & { view: SiteDocumentView }) {
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selection, setSelection] = useState<DetailSelection | null>(null);
+  const [shownVideo, setShownVideo] = useState<DetailSelection | null>(null);
+  const currentSelection = useRef<DetailSelection | null>(null);
+  const mediaTitle = useRef<Text>(null);
+  const detailBack = useRef<View>(null);
+  const actions = useRef(new Map<string, View>());
   const [unavailable, setUnavailable] = useState<string[]>([]);
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({});
   const alive = useRef(true);
   const readiness = useRef(onReadinessChange);
   readiness.current = onReadinessChange;
-  useEffect(() => {
+  const reduceMotion = useSystemReduceMotion();
+  const detailMotionReady = Platform.OS !== 'android' || reduceMotion !== null;
+  const duration = Platform.OS === 'android' ? (reduceMotion ? 0 : 200) : 500;
+  useLayoutEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
@@ -156,14 +171,28 @@ function DocumentContent({
     action.kind === 'view-media'
       ? section.assetIds.includes(action.id) && !!mediaAvailable(action.id)
       : section.diaryEntryIds.includes(action.id) && diaryById.has(action.id);
-  const open = (section: SiteDocumentSection, action: Selection) => {
-    if (canOpen(section, action)) setSelection(action);
+  const open = (
+    section: SiteDocumentSection,
+    action: Selection,
+    restoreFocus: () => void,
+  ) => {
+    if (!alive.current || currentSelection.current || !canOpen(section, action))
+      return;
+    const next = { ...action, restoreFocus, dismissed: false };
+    currentSelection.current = next;
+    setSelection(next);
   };
   const selectedMedia =
     selection?.kind === 'view-media' ? mediaAvailable(selection.id) : null;
   const selectedDiary =
     selection?.kind === 'view-diary' ? diaryById.get(selection.id) : null;
-  const close = () => setSelection(null);
+  const close = (detail: DetailSelection) => {
+    if (!alive.current || currentSelection.current !== detail) return;
+    detail.dismissed = true;
+    currentSelection.current = null;
+    setSelection(null);
+    setShownVideo(null);
+  };
   const missingMedia = textFor(
     language,
     '引用素材不可用',
@@ -272,8 +301,12 @@ function DocumentContent({
                                 : { ...previous, [key]: loaded },
                             );
                           }}
-                          onOpen={() =>
-                            open(section, { kind: 'view-media', id })
+                          onOpen={restoreFocus =>
+                            open(
+                              section,
+                              { kind: 'view-media', id },
+                              restoreFocus,
+                            )
                           }
                         />
                       ) : (
@@ -343,6 +376,7 @@ function DocumentContent({
                     );
                   }
                   const target = { kind: action.kind, id: action.targetId };
+                  const actionKey = `${section.id}:${actionIndex}`;
                   return (
                     <WorkspaceButton
                       key={`${action.kind}:${action.targetId}`}
@@ -350,7 +384,20 @@ function DocumentContent({
                       variant="secondary"
                       label={action.label}
                       disabled={!canOpen(section, target)}
-                      onPress={() => open(section, target)}
+                      buttonRef={button => {
+                        if (button) actions.current.set(actionKey, button);
+                        else actions.current.delete(actionKey);
+                      }}
+                      onPress={() =>
+                        open(section, target, () => {
+                          const button = actions.current.get(actionKey);
+                          if (button)
+                            AccessibilityInfo.sendAccessibilityEvent(
+                              button,
+                              'focus',
+                            );
+                        })
+                      }
                     />
                   );
                 })}
@@ -359,58 +406,81 @@ function DocumentContent({
           </WorkspacePanel>
         ))}
       </ScrollView>
-      {selection ? (
-        <Modal visible animationType="slide" onRequestClose={close}>
-          <SafeAreaProvider>
-            <SafeAreaView
-              style={[s.screen, { backgroundColor: colors.background }]}
-            >
-              {selectedMedia ? (
-                <StationMediaPreviewScreen
-                  asset={selectedMedia}
-                  token={token}
-                  timestampMs={null}
+      {selection && detailMotionReady ? (
+        <Sheet
+          transition="slide"
+          needsViewController
+          enterDuration={duration}
+          exitDuration={duration}
+          discardExitOnBackground
+          animateExit={() => selection.dismissed}
+          onRequestClose={() => close(selection)}
+          onShow={() => {
+            if (currentSelection.current !== selection) return;
+            if (Platform.OS === 'ios' && selectedMedia?.kind === 'video')
+              setShownVideo(selection);
+            const heading = mediaTitle.current ?? detailBack.current;
+            if (heading)
+              AccessibilityInfo.sendAccessibilityEvent(heading, 'focus');
+          }}
+          onDismiss={() => {
+            if (alive.current && !currentSelection.current)
+              selection.restoreFocus();
+          }}
+        >
+          <SafeAreaView
+            testID="site-document-detail"
+            style={[s.screen, { backgroundColor: colors.background }]}
+          >
+            {selectedMedia ? (
+              <StationMediaPreviewScreen
+                asset={selectedMedia}
+                token={token}
+                timestampMs={null}
+                palette={colors}
+                language={language}
+                titleRef={mediaTitle}
+                mountVideo={Platform.OS !== 'ios' || shownVideo === selection}
+                onBack={() => close(selection)}
+                onUnavailable={id => {
+                  if (!alive.current || currentSelection.current !== selection)
+                    return;
+                  readiness.current?.(false);
+                  setUnavailable(previous => [...previous, id]);
+                }}
+              />
+            ) : (
+              <>
+                <WorkspaceButton
                   palette={colors}
-                  language={language}
-                  onBack={close}
-                  onUnavailable={id => {
-                    if (!alive.current) return;
-                    readiness.current?.(false);
-                    setUnavailable(previous => [...previous, id]);
-                  }}
+                  variant="ghost"
+                  label={textFor(language, '返回页面', 'Back to page')}
+                  buttonRef={detailBack}
+                  onPress={() => close(selection)}
                 />
-              ) : (
-                <>
-                  <WorkspaceButton
-                    palette={colors}
-                    variant="ghost"
-                    label={textFor(language, '返回页面', 'Back to page')}
-                    onPress={close}
-                  />
-                  <ScrollView contentContainerStyle={s.content}>
-                    {selectedDiary ? (
-                      <DiaryContent
-                        entry={selectedDiary}
-                        palette={colors}
-                        language={language}
-                      />
-                    ) : (
-                      <WorkspaceState
-                        palette={colors}
-                        tone="error"
-                        title={
-                          selection.kind === 'view-media'
-                            ? missingMedia
-                            : missingDiary
-                        }
-                      />
-                    )}
-                  </ScrollView>
-                </>
-              )}
-            </SafeAreaView>
-          </SafeAreaProvider>
-        </Modal>
+                <ScrollView contentContainerStyle={s.content}>
+                  {selectedDiary ? (
+                    <DiaryContent
+                      entry={selectedDiary}
+                      palette={colors}
+                      language={language}
+                    />
+                  ) : (
+                    <WorkspaceState
+                      palette={colors}
+                      tone="error"
+                      title={
+                        selection.kind === 'view-media'
+                          ? missingMedia
+                          : missingDiary
+                      }
+                    />
+                  )}
+                </ScrollView>
+              </>
+            )}
+          </SafeAreaView>
+        </Sheet>
       ) : null}
     </View>
   );
@@ -422,7 +492,7 @@ function DiaryContent({
   language,
 }: {
   entry: StationDiaryEntryDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
 }) {
   return (

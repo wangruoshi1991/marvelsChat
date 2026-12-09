@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import {
   Animated,
+  BackHandler,
   Easing,
-  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -12,7 +13,7 @@ import {
 } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { styles } from '../../shared/styles';
 import {
   iosBackEdge,
@@ -31,11 +32,10 @@ export function PublicProfilePage({
   backLabel: string;
   voiceCallOverlay?: React.ReactNode;
   onBack: () => void;
-  palette: Palette;
+  palette: ThemeColors;
   reduceMotion: boolean;
   title: string;
 }>) {
-  const [presented, setPresented] = useState(false);
   const { width } = useWindowDimensions();
   const translateX = useRef(
     new Animated.Value(reduceMotion ? 0 : width),
@@ -43,8 +43,6 @@ export function PublicProfilePage({
   const closing = useRef(false);
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
-
-  useEffect(() => () => translateX.stopAnimation(), [translateX]);
 
   const navigation = useMemo(() => {
     function slideTo(offset: number, done?: () => void) {
@@ -77,6 +75,24 @@ export function PublicProfilePage({
       },
     };
   }, [reduceMotion, translateX, width]);
+  const openOnMount = useRef(navigation.open);
+  useEffect(() => {
+    openOnMount.current();
+    return () => translateX.stopAnimation();
+  }, [translateX]);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
+      const subscription = BackHandler.addEventListener(
+        'hardwareBackPress',
+        () => {
+          navigation.close();
+          return true;
+        },
+      );
+      return () => subscription.remove();
+    }, [navigation]),
+  );
   const edgeBack = useIOSBackGesture({
     enabled: !closing.current,
     onBack: navigation.close,
@@ -87,66 +103,51 @@ export function PublicProfilePage({
   });
 
   return (
-    <Modal
-      transparent
-      statusBarTranslucent
-      navigationBarTranslucent
-      presentationStyle="overFullScreen"
-      animationType="none"
-      onShow={() => {
-        setPresented(true);
-        navigation.open();
-      }}
-      onRequestClose={navigation.close}
-    >
-      <SafeAreaProvider>
-        <Animated.View
-          accessibilityViewIsModal
-          onAccessibilityEscape={navigation.close}
-          style={[
-            pageStyles.frame,
-            {
-              backgroundColor: palette.background,
-              transform: [{ translateX }],
-            },
-          ]}
-        >
-          <SafeAreaView style={pageStyles.frame}>
-            <View
-              style={[styles.header, { borderBottomColor: palette.border }]}
+    <SafeAreaProvider>
+      <Animated.View
+        accessibilityViewIsModal
+        onAccessibilityEscape={navigation.close}
+        style={[
+          pageStyles.frame,
+          {
+            backgroundColor: palette.background,
+            transform: [{ translateX }],
+          },
+        ]}
+      >
+        <SafeAreaView style={pageStyles.frame}>
+          <View style={[styles.header, { borderBottomColor: palette.border }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={backLabel}
+              onPress={navigation.close}
+              style={pageStyles.backButton}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={backLabel}
-                onPress={navigation.close}
-                style={pageStyles.backButton}
-              >
-                <ChevronLeft color={palette.text} size={26} />
-              </Pressable>
-              <Text
-                accessibilityRole="header"
-                style={[styles.headerTitle, { color: palette.text }]}
-              >
-                {title}
-              </Text>
-              <View style={pageStyles.headerSpacer} />
-            </View>
-            <View style={pageStyles.frame}>
-              {children}
-              {Platform.OS === 'ios' ? (
-                <View
-                  {...edgeBack}
-                  accessible={false}
-                  importantForAccessibility="no"
-                  style={iosBackEdge}
-                />
-              ) : null}
-            </View>
-            {presented ? voiceCallOverlay : null}
-          </SafeAreaView>
-        </Animated.View>
-      </SafeAreaProvider>
-    </Modal>
+              <ChevronLeft color={palette.text} size={26} />
+            </Pressable>
+            <Text
+              accessibilityRole="header"
+              style={[styles.headerTitle, { color: palette.text }]}
+            >
+              {title}
+            </Text>
+            <View style={pageStyles.headerSpacer} />
+          </View>
+          <View style={pageStyles.frame}>
+            {children}
+            {Platform.OS === 'ios' ? (
+              <View
+                {...edgeBack}
+                accessible={false}
+                importantForAccessibility="no"
+                style={iosBackEdge}
+              />
+            ) : null}
+          </View>
+          {voiceCallOverlay}
+        </SafeAreaView>
+      </Animated.View>
+    </SafeAreaProvider>
   );
 }
 

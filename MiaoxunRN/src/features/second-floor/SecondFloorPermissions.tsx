@@ -2,32 +2,26 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, ShieldCheck } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
 import { workspaceStyles, workspaceTokens } from '../../shared/workspaceUi';
 import { Language } from '../session/useMiaoxunSession';
-import { secondFloorAccent, secondFloorPalette } from './secondFloorTheme';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 
 export function SecondFloorPermissions({
   header,
-  palette,
+  theme,
   language,
   onOpenSettings,
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   onOpenSettings: () => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
-  const accent = secondFloorAccent(colors);
+  const { colors, v6, xun, accent } = theme;
   return (
     <SecondFloorScrollView
       {...scrollProps}

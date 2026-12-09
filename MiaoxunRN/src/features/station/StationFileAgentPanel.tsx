@@ -4,7 +4,7 @@ import { Text, TextInput, View } from 'react-native';
 import { StationFileAssetDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { StationModule } from './StationHomeModules';
 
@@ -16,7 +16,7 @@ export function StationFileAgentPanel({
   onActionMessage,
   onActionError,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   fileAssets: StationFileAssetDTO[];
   onCreateFileAsset: (payload: {

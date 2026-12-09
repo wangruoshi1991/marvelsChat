@@ -15,6 +15,7 @@ import {
 } from "./request-observability.js";
 import { createRealtimeGateway } from "./realtime-gateway.js";
 import { installGracefulShutdown } from "./server-shutdown.js";
+import { createTaskRealtimeListener } from "./task-realtime-listener.js";
 import { registerAdminRoutes } from "./routes/admin-routes.js";
 import { registerAccountRoutes } from "./routes/account-routes.js";
 import { registerAgentRunRoutes } from "./routes/agent-run-routes.js";
@@ -81,6 +82,10 @@ const {
   sendPresenceChanged,
   sendRealtimeToUser,
 } = realtimeGateway;
+const taskRealtimeListener = createTaskRealtimeListener({
+  sendRealtimeToUser,
+  setTaskEventsAvailable: realtimeGateway.setTaskEventsAvailable,
+});
 
 const sendNotificationChanged = (userId, reason, notification = null) => {
   sendRealtimeToUser(userId, {
@@ -178,7 +183,7 @@ installGracefulShutdown({
   realtimeGateway,
   jobRunner: avatar3dJobRunner,
   closeDatabase: async () => {
-    try { await voiceCalls.close(); }
+    try { await Promise.all([voiceCalls.close(), taskRealtimeListener.close()]); }
     finally { await closeDatabase(); }
   },
   logger: console,
@@ -186,5 +191,6 @@ installGracefulShutdown({
 
 server.listen(port, host, () => {
   console.log(`marvelsChat backend listening on http://${host}:${port}`);
+  taskRealtimeListener.start();
   avatar3dJobRunner.start();
 });

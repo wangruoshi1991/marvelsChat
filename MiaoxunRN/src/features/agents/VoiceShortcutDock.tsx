@@ -1,18 +1,21 @@
+import { isV6Scheme, isXunScheme } from '../../shared/theme/schemes';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Animated,
   AppState,
   BackHandler,
-  Easing,
   Linking,
-  PanResponder,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  type SharedValue,
+  useAnimatedStyle,
+} from 'react-native-reanimated';
 import { Mic, X } from 'lucide-react-native';
 import Svg, {
   Circle,
@@ -22,7 +25,7 @@ import Svg, {
   Rect,
   Stop,
 } from 'react-native-svg';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
 import {
@@ -32,22 +35,21 @@ import {
   startSpeechRecognition,
 } from '../../services/speechToText';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
-import {
-  easeOutCss,
-  entranceCurve,
-  radialCurve,
-  useReduceMotion,
-} from '../../shared/useReduceMotion';
+import { useReduceMotion } from '../../shared/useReduceMotion';
 import { triggerAIAssistHaptic } from '../assist/assistHaptics';
-import { singleTouch } from '../../shared/gestures/singleTouch';
+import {
+  type VoiceShortcutAction as Action,
+  type VoiceShortcutTone as Tone,
+  useVoiceShortcutGesture,
+  voiceShortcutOptions as shortcutOptions,
+} from './useVoiceShortcutGesture';
+import { useVoiceShortcutMotion } from './useVoiceShortcutMotion';
 import {
   MiaoShortcutCard,
   miaoShortcutCardColors,
 } from '../miao/MiaoShortcutCard';
 
-type Action = 'keyboard' | 'butler' | 'feed';
+export { voiceShortcutActionAt } from './useVoiceShortcutGesture';
 type Phase =
   | 'idle'
   | 'authorizing'
@@ -58,37 +60,12 @@ type Phase =
   | 'ready'
   | 'submitting'
   | 'error';
-type Tone = 'miao' | 'xun';
 type HeldVoiceCapture = {
   releasedToButler: boolean;
   onRelease?: () => void;
 };
-type ShortcutTouch = {
-  identifier: string;
-  pageX: number;
-  pageY: number;
-  offsetX: number;
-  offsetY: number;
-  moved: boolean;
-};
 const miaoTriggerSize = 55;
 const miaoTriggerTouchSize = 75;
-const miaoHoldDelay = 400;
-const miaoHoldDrift = 24;
-const miaoTargetRadius = 32;
-const miaoTargetExitPadding = 6;
-const xunHoldDelay = 480;
-const xunHoldDrift = 14;
-// Both tabs use the same three-way long-press gesture and option centers.
-//
-// V15 places the radial options about 80pt from the trigger center. Miao's
-// option circles are 54pt wide. Xun uses the more compact 49pt circles
-// shown in its shell. The radial spacing leaves a distinct neutral area.
-const shortcutOptions: { action: Action; x: number; y: number }[] = [
-  { action: 'keyboard', x: 0, y: -80 },
-  { action: 'butler', x: -80, y: 0 },
-  { action: 'feed', x: 0, y: 80 },
-];
 
 function AssistantMark({ color }: { color: string }) {
   return (
@@ -190,30 +167,8 @@ function ShortcutIcon({
   );
 }
 
-export function voiceShortcutActionAt(
-  dx: number,
-  dy: number,
-  hitRadius = 27,
-): Action | null {
-  return (
-    shortcutOptions.find(
-      option => Math.hypot(dx - option.x, dy - option.y) <= hitRadius,
-    )?.action ?? null
-  );
-}
-
-function miaoShortcutActionAt(dx: number, dy: number, current: Action | null) {
-  const option = shortcutOptions.find(item => item.action === current);
-  if (
-    option &&
-    Math.hypot(dx - option.x, dy - option.y) <=
-      miaoTargetRadius + miaoTargetExitPadding
-  )
-    return option.action;
-  return voiceShortcutActionAt(dx, dy, miaoTargetRadius);
-}
 type Props = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   bottomOffset?: number;
   active?: boolean;
@@ -245,7 +200,7 @@ export function VoiceShortcutDock({
   const statusColors =
     tone === 'miao'
       ? miaoShortcutCardColors(palette)
-      : isV6Palette(palette) || isXunPalette(palette)
+      : isV6Scheme(palette.scheme) || isXunScheme(palette.scheme)
       ? {
           surface: '#FFFFFF',
           text: '#10121E',
@@ -255,27 +210,8 @@ export function VoiceShortcutDock({
   const triggerSize = tone === 'xun' ? 54 : miaoTriggerSize;
   const triggerTouchSize = tone === 'xun' ? triggerSize : miaoTriggerTouchSize;
   const triggerTouchInset = (triggerTouchSize - triggerSize) / 2;
-  const toneRef = useRef(tone);
-  toneRef.current = tone;
-  const triggerTouchSizeRef = useRef(triggerTouchSize);
-  triggerTouchSizeRef.current = triggerTouchSize;
   const optionSize = tone === 'xun' ? 49 : 54;
   const optionRadius = optionSize / 2;
-  const optionRadiusRef = useRef(optionRadius);
-  optionRadiusRef.current = optionRadius;
-  // Opacity and position ease on different curves in the prototype, and the
-  // third option alone lags .035s, so each option owns its own pair of values.
-  const optionFade = useRef(
-    shortcutOptions.map(() => new Animated.Value(0)),
-  ).current;
-  const optionSlide = useRef(
-    shortcutOptions.map(() => new Animated.Value(0)),
-  ).current;
-  // Prototype `.voice-input-panel` enters from `translateY(-12px) scale(.98)`
-  // over `opacity .22s ease` + `transform .28s cubic-bezier(.2,.8,.2,1)`.
-  const statusFade = useRef(new Animated.Value(0)).current;
-  const statusSlide = useRef(new Animated.Value(0)).current;
-  const cancelMotion = useRef(new Animated.Value(0)).current;
   const [expanded, setExpanded] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const reduceMotion = useReduceMotion();
@@ -301,68 +237,18 @@ export function VoiceShortcutDock({
     : tone === 'xun'
     ? ['#FBFCFE', '#EDF0F6']
     : ['#F7F9FF', '#E1E7F1'];
-  useEffect(() => {
-    statusFade.stopAnimation();
-    statusSlide.stopAnimation();
-    if (!statusShown) {
-      statusFade.setValue(0);
-      statusSlide.setValue(0);
-      return;
-    }
-    if (reduceMotion) {
-      statusFade.setValue(1);
-      statusSlide.setValue(1);
-      return;
-    }
-    const animation = Animated.parallel([
-      Animated.timing(statusFade, {
-        toValue: 1,
-        duration: 220,
-        easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-        useNativeDriver: true,
-      }),
-      Animated.timing(statusSlide, {
-        toValue: 1,
-        duration: 280,
-        easing: Easing.bezier(...entranceCurve),
-        useNativeDriver: true,
-      }),
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [statusShown, statusFade, statusSlide, reduceMotion]);
-  useEffect(() => {
-    cancelMotion.stopAnimation();
-    if (!statusShown || reduceMotion) {
-      cancelMotion.setValue(cancelPreview ? 1 : 0);
-      return;
-    }
-    const animation = Animated.timing(cancelMotion, {
-      toValue: cancelPreview ? 1 : 0,
-      duration: 150,
-      easing: Easing.out(Easing.quad),
-      useNativeDriver: true,
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [cancelMotion, cancelPreview, reduceMotion, statusShown]);
   const callbacksRef = useRef(callbacks);
   callbacksRef.current = callbacks;
   const expandedRef = useRef(false);
   const phaseRef = useRef<Phase>('idle');
-  const selectedRef = useRef<Action | null>(null);
   const session = useRef<SpeechRecognitionSession | null>(null);
   const permissionSession = useRef<SpeechPermissionPreparation | null>(null);
   const generation = useRef(0);
-  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
-  const touchRef = useRef<ShortcutTouch | null>(null);
   const observedButlerRequest = useRef<object | undefined>(undefined);
   const activeButlerRequest = useRef<object | undefined>(undefined);
   const heldVoice = useRef<HeldVoiceCapture | null>(null);
   const submission = useRef<AbortController | null>(null);
-  const pulse = useRef(new Animated.Value(0)).current;
-  const pulseLate = useRef(new Animated.Value(0)).current;
   const changePhase = (value: Phase) => {
     if (phaseRef.current === value) return;
     phaseRef.current = value;
@@ -375,15 +261,14 @@ export function VoiceShortcutDock({
     setExpanded(value);
     callbacksRef.current.onExpandedChange(value);
   };
-  const clearHold = () => {
-    if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = null;
-  };
-  const close = ({ immediate = false, notifyCancellation = true } = {}) => {
+  const close = ({
+    immediate = false,
+    notifyCancellation = true,
+    preserveGesture = false,
+  } = {}) => {
     const request = activeButlerRequest.current;
     activeButlerRequest.current = undefined;
-    clearHold();
-    touchRef.current = null;
+    if (!preserveGesture) resetHoldGesture();
     generation.current += 1;
     session.current?.cancel();
     permissionSession.current?.cancel();
@@ -393,7 +278,6 @@ export function VoiceShortcutDock({
     submission.current?.abort();
     submission.current = null;
     held.current = false;
-    selectedRef.current = null;
     setSelected(null);
     setHoveredButler(false);
     setDraft('');
@@ -405,8 +289,6 @@ export function VoiceShortcutDock({
       // A route transition removes the dock from interaction immediately.
       // Do not leave the exit animation's disabled option labels mounted for
       // the next route to reveal when the dock is retained and shown again.
-      optionFade.forEach(value => value.setValue(0));
-      optionSlide.forEach(value => value.setValue(0));
       setMenuVisible(false);
     }
     if (request && notifyCancellation)
@@ -574,19 +456,18 @@ export function VoiceShortcutDock({
     else callbacksRef.current.onOpenButler?.(undefined);
   };
   const openShortcuts = (physicalHold = false) => {
-    const touch = touchRef.current;
     if (
       !active ||
-      (physicalHold ? !touch || touch.moved : expandedRef.current) ||
+      (!physicalHold && expandedRef.current) ||
       held.current ||
       session.current ||
       permissionSession.current ||
       submission.current
     )
       return;
-    clearHold();
-    if (phaseRef.current !== 'idle') close();
-    touchRef.current = physicalHold ? touch : null;
+    if (phaseRef.current !== 'idle') close({ preserveGesture: physicalHold });
+    setSelected(null);
+    setHoveredButler(false);
     held.current = physicalHold;
     triggerAIAssistHaptic('activation');
     changeExpanded(true);
@@ -595,9 +476,8 @@ export function VoiceShortcutDock({
   };
   const authorize = () => {
     if (permissionSession.current) return;
-    clearHold();
+    resetHoldGesture();
     held.current = false;
-    touchRef.current = null;
     setPermissionAction(null);
     setError('');
     changePhase('authorizing');
@@ -633,157 +513,51 @@ export function VoiceShortcutDock({
       fail(cause);
     }
   };
-  const actionsRef = useRef({ start, close, perform, openShortcuts });
-  actionsRef.current = { start, close, perform, openShortcuts };
-  const shortcutAt = (origin: ShortcutTouch, dx: number, dy: number) => {
-    const x = origin.offsetX + dx;
-    const y = origin.offsetY + dy;
-    return toneRef.current === 'miao'
-      ? miaoShortcutActionAt(x, y, selectedRef.current)
-      : voiceShortcutActionAt(x, y, optionRadiusRef.current);
-  };
-  const [responder] = useState(() =>
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderGrant: event => {
-        const point = singleTouch(event);
-        touchRef.current = null;
-        if (
-          !point ||
-          session.current ||
-          permissionSession.current ||
-          submission.current
-        )
-          return;
+  const {
+    gesture,
+    highlight,
+    overlayTouch,
+    triggerFrame,
+    reset: resetHoldGesture,
+  } = useVoiceShortcutGesture({
+    active,
+    canBegin:
+      !session.current && !permissionSession.current && !submission.current,
+    tone,
+    optionRadius,
+    onOpen: () => openShortcuts(true),
+    onHover: action => {
+      if (!held.current) return;
+      if (action) triggerAIAssistHaptic('hover');
+      setSelected(action);
+      if (tone === 'miao' && action === 'butler') setHoveredButler(true);
+    },
+    onEnd: (kind, action) => {
+      if (kind === 'hold') {
+        if (!held.current) return;
         held.current = false;
-        const center = triggerTouchSizeRef.current / 2;
-        touchRef.current = {
-          identifier: point.identifier,
-          pageX: point.pageX,
-          pageY: point.pageY,
-          offsetX: point.locationX - center,
-          offsetY: point.locationY - center,
-          moved: false,
-        };
-        selectedRef.current = null;
-        setSelected(null);
-        clearHold();
-        holdTimer.current = setTimeout(
-          () => actionsRef.current.openShortcuts(true),
-          toneRef.current === 'miao' ? miaoHoldDelay : xunHoldDelay,
-        );
+        if (action) perform(action);
+        else close();
+      } else if (kind === 'cancel' || expandedRef.current) close();
+    },
+  });
+  const { statusEntrance, cancelStyle, optionStyles, pulseStyles } =
+    useVoiceShortcutMotion({
+      active,
+      tone,
+      expanded,
+      menuVisible,
+      statusShown,
+      cancelPreview,
+      pulsing: tone === 'miao' && phase === 'listening',
+      reduceMotion,
+      options: shortcutOptions,
+      onExit: () => {
+        if (!expandedRef.current) setMenuVisible(false);
       },
-      onPanResponderStart: event => {
-        if (touchRef.current && event.nativeEvent.touches.length !== 1)
-          actionsRef.current.close();
-      },
-      onPanResponderMove: event => {
-        const origin = touchRef.current;
-        if (!origin) return;
-        const point = singleTouch(event);
-        if (!point || point.identifier !== origin.identifier) {
-          actionsRef.current.close();
-          return;
-        }
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        if (!held.current) {
-          const drift =
-            toneRef.current === 'miao' ? miaoHoldDrift : xunHoldDrift;
-          if (Math.hypot(dx, dy) > drift) {
-            origin.moved = true;
-            clearHold();
-          }
-          return;
-        }
-        const action = shortcutAt(origin, dx, dy);
-        if (action === selectedRef.current) return;
-        if (action) triggerAIAssistHaptic('hover');
-        selectedRef.current = action;
-        setSelected(action);
-        if (toneRef.current === 'miao' && action === 'butler')
-          setHoveredButler(true);
-      },
-      onPanResponderRelease: event => {
-        clearHold();
-        const origin = touchRef.current;
-        touchRef.current = null;
-        if (!origin) return;
-        const point = singleTouch(event, true);
-        if (!point || point.identifier !== origin.identifier) {
-          actionsRef.current.close();
-          return;
-        }
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        if (held.current) {
-          held.current = false;
-          const action = shortcutAt(origin, dx, dy);
-          if (action) actionsRef.current.perform(action);
-          else actionsRef.current.close();
-        } else if (
-          !origin.moved &&
-          Math.hypot(dx, dy) <= 10 &&
-          expandedRef.current
-        ) {
-          // A tap can dismiss an already-open menu, but it can never open one.
-          // Opening remains an intentional long press, matching the V15 FAB.
-          actionsRef.current.close();
-        }
-      },
-      onPanResponderTerminate: () => actionsRef.current.close(),
-      onPanResponderTerminationRequest: () => true,
-    }),
-  );
-  useEffect(() => {
-    if (!menuVisible) return;
-    optionFade.forEach(value => value.stopAnimation());
-    optionSlide.forEach(value => value.stopAnimation());
-    if (reduceMotion) {
-      optionFade.forEach(value => value.setValue(expanded ? 1 : 0));
-      optionSlide.forEach(value => value.setValue(expanded ? 1 : 0));
-      if (!expanded) setMenuVisible(false);
-      return;
-    }
-    // Prototype `.radial-option` is `opacity .18s ease` + `transform .38s
-    // cubic-bezier(.18,.88,.28,1.18)`, and collapse starts from `scale(.42)`.
-    // Only the third option declares `transition-delay: .035s`; the `.07s` rule
-    // targets `:nth-of-type(4)`, which is the trigger, so it matches nothing.
-    const target = expanded ? 1 : 0;
-    const fade = (value: Animated.Value, delay: number) =>
-      Animated.sequence([
-        Animated.delay(delay),
-        Animated.timing(value, {
-          toValue: target,
-          duration: tone === 'miao' ? 130 : 180,
-          easing: Easing.bezier(0.25, 0.1, 0.25, 1),
-          useNativeDriver: true,
-        }),
-      ]);
-    const slide = (value: Animated.Value, delay: number) =>
-      Animated.sequence([
-        Animated.delay(delay),
-        Animated.timing(value, {
-          toValue: target,
-          duration: tone === 'miao' ? 220 : 380,
-          easing: Easing.bezier(...radialCurve),
-          useNativeDriver: true,
-        }),
-      ]);
-    const animation = Animated.parallel(
-      shortcutOptions.flatMap((_option, index) => {
-        const delay = tone === 'xun' && index === 2 ? 35 : 0;
-        return [
-          fade(optionFade[index], delay),
-          slide(optionSlide[index], delay),
-        ];
-      }),
-    );
-    animation.start(({ finished }) => {
-      if (finished && !expandedRef.current) setMenuVisible(false);
     });
-    return () => animation.stop();
-  }, [expanded, menuVisible, optionFade, optionSlide, reduceMotion, tone]);
+  const actionsRef = useRef({ start, close, resetHoldGesture });
+  actionsRef.current = { start, close, resetHoldGesture };
   useEffect(() => {
     if (!active) actionsRef.current.close({ immediate: true });
   }, [active]);
@@ -812,16 +586,14 @@ export function VoiceShortcutDock({
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'inactive' && phaseRef.current === 'authorizing') {
         // System permission UI may interrupt touch, but preparation cannot record audio.
-        clearHold();
+        actionsRef.current.resetHoldGesture();
         held.current = false;
-        touchRef.current = null;
         return;
       }
       if (state !== 'active') actionsRef.current.close({ immediate: true });
     });
     return () => {
       subscription.remove();
-      clearHold();
       generation.current += 1;
       session.current?.cancel();
       permissionSession.current?.cancel();
@@ -832,37 +604,6 @@ export function VoiceShortcutDock({
       callbacksRef.current.onExpandedChange(false);
     };
   }, []);
-  useEffect(() => {
-    // The Xun prototype keeps the trigger quiet once the Voice card opens.
-    // The pulse belongs to Miao's listening state only; leaving it on Xun
-    // creates a second halo behind the confirmation card after the menu closes.
-    if (phase !== 'listening' || reduceMotion || tone !== 'miao') {
-      pulse.setValue(0);
-      pulseLate.setValue(0);
-      return;
-    }
-    // Prototype draws two rings on the same `voice-pulse 1.45s ease-out infinite`
-    // (`::before` and `::after`), and only the `::after` carries
-    // `animation-delay: .55s`. A CSS delay applies to the first iteration only,
-    // so the second ring is a delay followed by its own loop.
-    const ring = (value: Animated.Value) =>
-      Animated.loop(
-        Animated.timing(value, {
-          toValue: 1,
-          duration: 1450,
-          easing: Easing.bezier(...easeOutCss),
-          useNativeDriver: true,
-        }),
-      );
-    const first = ring(pulse);
-    const second = Animated.sequence([Animated.delay(550), ring(pulseLate)]);
-    first.start();
-    second.start();
-    return () => {
-      first.stop();
-      second.stop();
-    };
-  }, [phase, pulse, pulseLate, reduceMotion, tone]);
   if (!active) return null;
   // Prototype `#miaoVoiceCluster` reads 键盘 / 妙管家 / 瀑布, while
   // `x3AiMenu()` reads 语音 / 未读 / 规划 — the same three
@@ -957,25 +698,12 @@ export function VoiceShortcutDock({
     phase === 'permissionReady'
       ? textFor(language, '开始说话', 'Start speaking')
       : textFor(language, '重新说', 'Speak again');
-  const statusEntrance = {
-    opacity: statusFade,
-    transform: [
-      {
-        translateY: statusSlide.interpolate({
-          inputRange: [0, 1],
-          outputRange: [-12, 0],
-        }),
-      },
-      {
-        scale: statusSlide.interpolate({
-          inputRange: [0, 1],
-          outputRange: [0.98, 1],
-        }),
-      },
-    ],
-  };
-  return (
-    <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+  const dock = (
+    <Animated.View
+      animatedProps={overlayTouch}
+      pointerEvents="box-none"
+      style={StyleSheet.absoluteFill}
+    >
       {expanded ? (
         <Pressable
           testID="voice-menu-backdrop"
@@ -1192,23 +920,7 @@ export function VoiceShortcutDock({
           <>
             <View style={s.statusIdentity} testID="butler-voice-identity">
               <Animated.View
-                style={[
-                  s.statusIcon,
-                  {
-                    opacity: cancelMotion.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [1, 0.62],
-                    }),
-                    transform: [
-                      {
-                        scale: cancelMotion.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [1, 0.9],
-                        }),
-                      },
-                    ],
-                  },
-                ]}
+                style={[s.statusIcon, cancelStyle]}
                 testID="butler-voice-mark"
               >
                 {cancelPreview ? (
@@ -1343,30 +1055,8 @@ export function VoiceShortcutDock({
                 style={[
                   s.optionPosition,
                   tone === 'xun' && s.optionPositionXun,
-                  {
-                    bottom: bottomOffset + (triggerSize - optionSize) / 2,
-                    opacity: optionFade[index],
-                    transform: [
-                      {
-                        translateX: Animated.multiply(
-                          optionSlide[index],
-                          option.x,
-                        ),
-                      },
-                      {
-                        translateY: Animated.multiply(
-                          optionSlide[index],
-                          option.y,
-                        ),
-                      },
-                      {
-                        scale: optionSlide[index].interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.42, 1],
-                        }),
-                      },
-                    ],
-                  },
+                  { bottom: bottomOffset + (triggerSize - optionSize) / 2 },
+                  optionStyles[index],
                 ]}
               >
                 <Pressable
@@ -1403,23 +1093,11 @@ export function VoiceShortcutDock({
                       >
                         <Stop
                           offset="0"
-                          stopColor={
-                            tone === 'xun'
-                              ? '#FBFCFF'
-                              : selected === option.action
-                              ? '#B9F6EF'
-                              : '#F6F8FF'
-                          }
+                          stopColor={tone === 'xun' ? '#FBFCFF' : '#F6F8FF'}
                         />
                         <Stop
                           offset="1"
-                          stopColor={
-                            tone === 'xun'
-                              ? '#E3E8F2'
-                              : selected === option.action
-                              ? '#77DED8'
-                              : '#E1E7F1'
-                          }
+                          stopColor={tone === 'xun' ? '#E3E8F2' : '#E1E7F1'}
                         />
                       </LinearGradient>
                     </Defs>
@@ -1430,6 +1108,14 @@ export function VoiceShortcutDock({
                       width="100%"
                     />
                   </Svg>
+                  {tone === 'miao' ? (
+                    <VoiceShortcutHighlight
+                      action={option.action}
+                      highlight={highlight}
+                      radius={optionRadius}
+                      id={`${optionGradientId}-selected-${option.action}`}
+                    />
+                  ) : null}
                   <ShortcutIcon
                     action={option.action}
                     tone={tone}
@@ -1445,7 +1131,7 @@ export function VoiceShortcutDock({
             ))
           : null}
         {tone === 'miao' && phase === 'listening'
-          ? [pulse, pulseLate].map((value, index) => (
+          ? pulseStyles.map((pulseStyle, index) => (
               // Prototype `voice-pulse`: `from { opacity: .8; scale(.82) }` →
               // `to { opacity: 0; scale(1.38) }`, drawn twice with the second
               // ring delayed .55s.
@@ -1459,188 +1145,226 @@ export function VoiceShortcutDock({
                     bottom: bottomOffset + (triggerSize - 48) / 2,
                     right: 20 + (triggerSize - 48) / 2,
                     borderColor: colors.text,
-                    opacity: value.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.8, 0],
-                    }),
-                    transform: [
-                      { rotate: '45deg' },
-                      {
-                        scale: value.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [0.82, 1.38],
-                        }),
-                      },
-                    ],
                   },
+                  pulseStyle,
                 ]}
               />
             ))
           : null}
         <View
           key={`voice-trigger-${tone}`}
-          {...responder.panHandlers}
-          accessible
-          accessibilityRole="button"
-          accessibilityLabel={textFor(
-            language,
-            tone === 'xun' ? '打开语音快捷菜单' : '长按打开妙页快捷菜单',
-            tone === 'xun' ? 'Open voice shortcuts' : 'Hold for Miao shortcuts',
-          )}
-          accessibilityHint={textFor(
-            language,
-            tone === 'xun'
-              ? '长按后滑向语音、未读或规划；原地松开取消。轻点仅关闭已展开的快捷入口。'
-              : '按住说话，滑到妙管家松手发送。也可滑到键盘或瀑布。移到选项外松手取消。轻点仅关闭已展开的快捷入口。',
-            tone === 'xun'
-              ? 'Hold and slide to Voice, Unread or Plan. Release in place to cancel. A tap only closes an open menu.'
-              : 'Hold to speak, then slide to Butler and release to send. Slide to Type or Feed. Release outside an option to cancel. A tap only closes an open menu.',
-          )}
-          accessibilityState={{
-            expanded,
-            busy: ['preparing', 'finishing', 'submitting'].includes(phase),
+          testID="voice-shortcut-trigger-frame"
+          onLayout={event => {
+            triggerFrame.value = event.nativeEvent.layout;
           }}
-          accessibilityActions={[
-            {
-              name: 'longpress',
-              label: textFor(
-                language,
-                tone === 'xun' ? '打开语音菜单' : '打开妙页快捷菜单',
-                tone === 'xun' ? 'Open voice menu' : 'Open Miao shortcuts',
-              ),
-            },
-            ...(tone === 'miao'
-              ? [
-                  {
-                    name: 'open-shortcuts',
-                    label: textFor(
-                      language,
-                      '打开快捷菜单',
-                      'Open shortcut menu',
-                    ),
-                  },
-                  {
-                    name: 'toggle-task-layout',
-                    label: textFor(
-                      language,
-                      '切换任务布局',
-                      'Switch task layout',
-                    ),
-                  },
-                ]
-              : []),
-          ]}
-          onAccessibilityAction={event => {
-            if (!active) return;
-            const { actionName } = event.nativeEvent;
-            if (actionName === 'longpress' || actionName === 'open-shortcuts')
-              openShortcuts();
-            else if (tone === 'miao' && actionName === 'toggle-task-layout') {
-              close();
-              callbacksRef.current.onToggleFeed();
-            }
-          }}
-          onAccessibilityTap={() => {
-            if (expandedRef.current) close();
-          }}
+          pointerEvents="box-none"
           style={[
-            s.triggerTouch,
+            s.triggerTouchPosition,
             {
               bottom: bottomOffset - triggerTouchInset,
               right: (tone === 'xun' ? 22 : 20) - triggerTouchInset,
-              width: triggerTouchSize,
-              height: triggerTouchSize,
             },
           ]}
         >
-          {triggerActive ? (
-            <>
-              <View
-                pointerEvents="none"
-                testID="voice-trigger-halo"
-                style={[
-                  s.triggerHalo,
-                  tone === 'xun' && s.triggerHaloXun,
-                  {
-                    width: triggerSize + 14,
-                    height: triggerSize + 14,
-                    transform: [{ rotate: tone === 'miao' ? '45deg' : '0deg' }],
-                  },
-                ]}
-              />
-              <View
-                pointerEvents="none"
-                style={[
-                  s.triggerOutline,
-                  tone === 'xun' && s.triggerOutlineXun,
-                  {
-                    width: triggerSize + 10,
-                    height: triggerSize + 10,
-                    transform: [{ rotate: tone === 'miao' ? '45deg' : '0deg' }],
-                  },
-                ]}
-              />
-            </>
-          ) : null}
           <View
-            pointerEvents="none"
-            style={[
-              s.trigger,
-              tone === 'xun' && s.triggerXun,
-              triggerActive && s.triggerExpanded,
-              expanded && tone === 'xun' && s.triggerExpandedXun,
+            testID="voice-shortcut-trigger"
+            accessible
+            accessibilityRole="button"
+            accessibilityLabel={textFor(
+              language,
+              tone === 'xun' ? '打开语音快捷菜单' : '长按打开妙页快捷菜单',
+              tone === 'xun'
+                ? 'Open voice shortcuts'
+                : 'Hold for Miao shortcuts',
+            )}
+            accessibilityHint={textFor(
+              language,
+              tone === 'xun'
+                ? '长按后滑向语音、未读或规划；原地松开取消。轻点仅关闭已展开的快捷入口。'
+                : '按住说话，滑到妙管家松手发送。也可滑到键盘或瀑布。移到选项外松手取消。轻点仅关闭已展开的快捷入口。',
+              tone === 'xun'
+                ? 'Hold and slide to Voice, Unread or Plan. Release in place to cancel. A tap only closes an open menu.'
+                : 'Hold to speak, then slide to Butler and release to send. Slide to Type or Feed. Release outside an option to cancel. A tap only closes an open menu.',
+            )}
+            accessibilityState={{
+              expanded,
+              busy: ['preparing', 'finishing', 'submitting'].includes(phase),
+            }}
+            accessibilityActions={[
               {
-                width: triggerSize,
-                height: triggerSize,
-                transform: [{ rotate: tone === 'miao' ? '45deg' : '0deg' }],
+                name: 'longpress',
+                label: textFor(
+                  language,
+                  tone === 'xun' ? '打开语音菜单' : '打开妙页快捷菜单',
+                  tone === 'xun' ? 'Open voice menu' : 'Open Miao shortcuts',
+                ),
               },
+              ...(tone === 'miao'
+                ? [
+                    {
+                      name: 'open-shortcuts',
+                      label: textFor(
+                        language,
+                        '打开快捷菜单',
+                        'Open shortcut menu',
+                      ),
+                    },
+                    {
+                      name: 'toggle-task-layout',
+                      label: textFor(
+                        language,
+                        '切换任务布局',
+                        'Switch task layout',
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
+            onAccessibilityAction={event => {
+              if (!active) return;
+              const { actionName } = event.nativeEvent;
+              if (actionName === 'longpress' || actionName === 'open-shortcuts')
+                openShortcuts();
+              else if (tone === 'miao' && actionName === 'toggle-task-layout') {
+                close();
+                callbacksRef.current.onToggleFeed();
+              }
+            }}
+            onAccessibilityTap={() => {
+              if (expandedRef.current) close();
+            }}
+            style={[
+              s.triggerTouch,
+              { width: triggerTouchSize, height: triggerTouchSize },
             ]}
           >
-            <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
-              <Defs>
-                <LinearGradient
-                  id={triggerGradientId}
-                  x1="0"
-                  x2="1"
-                  y1="0"
-                  y2="1"
-                >
-                  <Stop offset="0" stopColor={triggerGradient[0]} />
-                  <Stop offset="1" stopColor={triggerGradient[1]} />
-                </LinearGradient>
-              </Defs>
-              <Rect
-                fill={`url(#${triggerGradientId})`}
-                height="100%"
-                rx={tone === 'xun' ? 19 : 21}
-                width="100%"
-              />
-            </Svg>
+            {triggerActive ? (
+              <>
+                <View
+                  pointerEvents="none"
+                  testID="voice-trigger-halo"
+                  style={[
+                    s.triggerHalo,
+                    tone === 'xun' && s.triggerHaloXun,
+                    {
+                      width: triggerSize + 14,
+                      height: triggerSize + 14,
+                      transform: [
+                        { rotate: tone === 'miao' ? '45deg' : '0deg' },
+                      ],
+                    },
+                  ]}
+                />
+                <View
+                  pointerEvents="none"
+                  style={[
+                    s.triggerOutline,
+                    tone === 'xun' && s.triggerOutlineXun,
+                    {
+                      width: triggerSize + 10,
+                      height: triggerSize + 10,
+                      transform: [
+                        { rotate: tone === 'miao' ? '45deg' : '0deg' },
+                      ],
+                    },
+                  ]}
+                />
+              </>
+            ) : null}
             <View
-              style={{
-                transform: [{ rotate: tone === 'miao' ? '-45deg' : '0deg' }],
-              }}
+              pointerEvents="none"
+              style={[
+                s.trigger,
+                tone === 'xun' && s.triggerXun,
+                triggerActive && s.triggerExpanded,
+                expanded && tone === 'xun' && s.triggerExpandedXun,
+                {
+                  width: triggerSize,
+                  height: triggerSize,
+                  transform: [{ rotate: tone === 'miao' ? '45deg' : '0deg' }],
+                },
+              ]}
             >
-              {tone === 'miao' && statusShown ? (
-                <AssistantMark color="#FFFFFF" />
-              ) : phase === 'preparing' || phase === 'finishing' ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : tone === 'xun' ? (
-                <AssistantMark color={expanded ? '#FFFFFF' : '#070B11'} />
-              ) : (
-                <Mic size={32} color={expanded ? '#FFFFFF' : '#070B11'} />
-              )}
+              <Svg height="100%" style={StyleSheet.absoluteFill} width="100%">
+                <Defs>
+                  <LinearGradient
+                    id={triggerGradientId}
+                    x1="0"
+                    x2="1"
+                    y1="0"
+                    y2="1"
+                  >
+                    <Stop offset="0" stopColor={triggerGradient[0]} />
+                    <Stop offset="1" stopColor={triggerGradient[1]} />
+                  </LinearGradient>
+                </Defs>
+                <Rect
+                  fill={`url(#${triggerGradientId})`}
+                  height="100%"
+                  rx={tone === 'xun' ? 19 : 21}
+                  width="100%"
+                />
+              </Svg>
+              <View
+                style={{
+                  transform: [{ rotate: tone === 'miao' ? '-45deg' : '0deg' }],
+                }}
+              >
+                {tone === 'miao' && statusShown ? (
+                  <AssistantMark color="#FFFFFF" />
+                ) : phase === 'preparing' || phase === 'finishing' ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : tone === 'xun' ? (
+                  <AssistantMark color={expanded ? '#FFFFFF' : '#070B11'} />
+                ) : (
+                  <Mic size={32} color={expanded ? '#FFFFFF' : '#070B11'} />
+                )}
+              </View>
             </View>
           </View>
         </View>
       </View>
-    </View>
+    </Animated.View>
+  );
+  return <GestureDetector gesture={gesture}>{dock}</GestureDetector>;
+}
+
+function VoiceShortcutHighlight({
+  action,
+  highlight,
+  radius,
+  id,
+}: {
+  action: Action;
+  highlight: SharedValue<Action | null>;
+  radius: number;
+  id: string;
+}) {
+  const style = useAnimatedStyle(() => ({
+    opacity: highlight.value === action ? 1 : 0,
+  }));
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, style]}
+    >
+      <Svg height="100%" width="100%">
+        <Defs>
+          <LinearGradient id={id} x1="0" x2="1" y1="0" y2="1">
+            <Stop offset="0" stopColor="#B9F6EF" />
+            <Stop offset="1" stopColor="#77DED8" />
+          </LinearGradient>
+        </Defs>
+        <Rect fill={`url(#${id})`} height="100%" rx={radius} width="100%" />
+      </Svg>
+    </Animated.View>
   );
 }
+
 const s = StyleSheet.create({
   cluster: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  triggerTouchPosition: { position: 'absolute' },
   triggerTouch: {
-    position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
   },

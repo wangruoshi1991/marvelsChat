@@ -174,11 +174,12 @@ export const agentWorkspaceApi = {
       scannedIds: ids,
     };
   },
-  async list(token: string) {
+  async list(token: string, signal?: AbortSignal) {
     assertAgentWorkspaceContract(token);
     const result = await request<unknown>(`${path}?limit=30`, {
       token,
       headers: agentWorkspaceHeaders,
+      signal,
     });
     if (!Array.isArray(result) || result.length > 30)
       throw new Error('协作列表格式不受支持。');
@@ -187,12 +188,13 @@ export const agentWorkspaceApi = {
       throw new Error('协作列表包含重复项目。');
     return workspaces;
   },
-  async get(token: string, id: string) {
+  async get(token: string, id: string, signal?: AbortSignal) {
     assertAgentWorkspaceContract(token);
     return accept(
       await request<unknown>(`${path}/${encodeURIComponent(id)}`, {
         token,
         headers: agentWorkspaceHeaders,
+        signal,
       }),
       id,
     );

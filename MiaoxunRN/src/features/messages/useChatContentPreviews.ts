@@ -13,6 +13,8 @@ import { MiaoxunApiError } from '../../services/api/http';
 import { comicRenderApi } from '../../services/api/comicRenderApi';
 import { supportsChatContent } from '../../services/aiContract';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { ChatMessage } from '../session/sessionTypes';
 
 export type PreviewEntry = {
@@ -24,11 +26,18 @@ export type PreviewEntry = {
   error?: string;
 };
 type Operations = {
+  poll: (signal: AbortSignal) => Promise<void>;
   refresh: (id: string) => Promise<void>;
   confirm: (id: string) => Promise<void>;
   reject: (id: string) => Promise<void>;
 };
 const noop = async () => {};
+const idleOperations: Operations = {
+  poll: noop,
+  refresh: noop,
+  confirm: noop,
+  reject: noop,
+};
 const isDefiniteRejection = (issue: unknown) =>
   issue instanceof MiaoxunApiError &&
   !issue.isNetworkError &&
@@ -56,6 +65,10 @@ export function useChatContentPreviews({
   active: boolean;
 }) {
   const identity = `${token}:${userId}:${threadId}`;
+  const queryScope = useMemo(
+    () => (identity ? createMobileQueryScope() : 0),
+    [identity],
+  );
   const supported = supportsChatContent(token);
   const identityRef = useRef(identity);
   identityRef.current = identity;
@@ -82,11 +95,7 @@ export function useChatContentPreviews({
     entries: Record<string, PreviewEntry>;
   }>({ identity, entries: {} });
   const epoch = useRef(0);
-  const operations = useRef<Operations>({
-    refresh: noop,
-    confirm: noop,
-    reject: noop,
-  });
+  const operations = useRef(idleOperations);
   const keys = useRef(new Map<string, string>());
   const uncertain = useRef(new Set<string>());
   const revisions = useRef(new Map<string, number>());
@@ -101,12 +110,11 @@ export function useChatContentPreviews({
   }, []);
   useEffect(() => {
     const version = ++epoch.current;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reads = new AbortController();
     const entries: Record<string, PreviewEntry> = {};
     const pending = new Set<string>();
     const current = () =>
-      alive &&
+      !reads.signal.aborted &&
       epoch.current === version &&
       identityRef.current === identity &&
       foregroundRef.current &&
@@ -130,40 +138,31 @@ export function useChatContentPreviews({
       revisions.current.set(`${identity}:${id}`, preview.revision);
       entries[id] = { ...entries[id], preview, loading: false, error: '' };
     };
-    const readTask = async (id: string) => {
+    const readTask = async (id: string, signal = reads.signal) => {
       const preview = entries[id]?.preview;
       if (!preview || preview.kind !== 'comic' || !preview.result) return;
       const task = await comicRenderApi.get(
         token,
         preview.result.comicRenderTaskId,
+        signal,
       );
-      if (!current()) return;
+      if (!current() || signal.aborted) return;
       if (task.comicDiaryId !== preview.result.comicDiaryId)
         throw new Error('漫画任务与当前作品不一致。');
       const previous = entries[id]?.task;
       if (!previous || task.revision >= previous.revision)
         entries[id] = { ...entries[id], task };
     };
-    const schedule = () => {
-      if (timer) clearTimeout(timer);
-      if (
-        current() &&
-        Object.values(entries).some(
-          entry => entry.task && isActiveComicRender(entry.task),
-        )
-      )
-        timer = setTimeout(poll, 3000);
-    };
-    const poll = async () => {
-      if (!current()) return;
+    const poll = async (signal: AbortSignal) => {
+      if (!current() || signal.aborted) return;
       await Promise.all(
         Object.entries(entries)
           .filter(([, entry]) => entry.task && isActiveComicRender(entry.task))
           .map(async ([id]) => {
             try {
-              await readTask(id);
+              await readTask(id, signal);
             } catch (issue) {
-              if (current())
+              if (current() && !signal.aborted)
                 entries[id] = {
                   ...entries[id],
                   task: undefined,
@@ -175,15 +174,14 @@ export function useChatContentPreviews({
             }
           }),
       );
-      publish();
-      schedule();
+      if (!signal.aborted) publish();
     };
     const refresh = async (id: string) => {
       if (!current() || pending.has(id)) return;
       entries[id] = { ...entries[id], loading: true, error: '' };
       publish();
       try {
-        const preview = await chatContentApi.get(token, id);
+        const preview = await chatContentApi.get(token, id, reads.signal);
         if (!current()) return;
         accept(id, preview);
         entries[id] = {
@@ -207,7 +205,6 @@ export function useChatContentPreviews({
           };
       }
       publish();
-      schedule();
     };
     const mutate = async (id: string, operation: 'confirm' | 'reject') => {
       const preview = entries[id]?.preview;
@@ -257,11 +254,11 @@ export function useChatContentPreviews({
         if (current()) {
           entries[id] = { ...entries[id], busy: false };
           publish();
-          schedule();
         }
       }
     };
     const context: Operations = {
+      poll,
       refresh,
       confirm: id => mutate(id, 'confirm'),
       reject: id => mutate(id, 'reject'),
@@ -271,10 +268,8 @@ export function useChatContentPreviews({
     if (current())
       Promise.all(selected.map(ref => refresh(ref.id))).catch(() => undefined);
     return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-      if (operations.current === context)
-        operations.current = { refresh: noop, confirm: noop, reject: noop };
+      reads.abort();
+      if (operations.current === context) operations.current = idleOperations;
     };
   }, [
     identity,
@@ -287,6 +282,19 @@ export function useChatContentPreviews({
     foreground,
     activation,
   ]);
+  const visible = state.identity === identity && foreground && active;
+  useMobilePolling({
+    queryKey: ['chat-content-render', queryScope, selection, activation],
+    enabled:
+      visible &&
+      supported &&
+      Object.values(state.entries).some(
+        entry => entry.task && isActiveComicRender(entry.task),
+      ),
+    initialDelayMs: 3000,
+    intervalMs: 3000,
+    run: signal => operations.current.poll(signal),
+  });
   const refresh = useCallback(
     (id: string) => operations.current.refresh(id),
     [],
@@ -297,8 +305,7 @@ export function useChatContentPreviews({
   );
   const reject = useCallback((id: string) => operations.current.reject(id), []);
   return {
-    entries:
-      state.identity === identity && foreground && active ? state.entries : {},
+    entries: visible ? state.entries : {},
     refresh,
     confirm,
     reject,

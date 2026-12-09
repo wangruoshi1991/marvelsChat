@@ -1,0 +1,478 @@
+{
+  "src/features/agents/VoiceShortcutDock.tsx": {
+    "#000": 1,
+    "#000000": 2,
+    "#00000033": 2,
+    "#00000047": 1,
+    "#00c7cb": 4,
+    "#060b10": 2,
+    "#070b11": 2,
+    "#073b3d": 3,
+    "#10121e": 1,
+    "#171722": 8,
+    "#243e5d": 1,
+    "#667087": 1,
+    "#72e6df45": 1,
+    "#737373": 1,
+    "#777777": 5,
+    "#77ded8": 1,
+    "#94e4db": 1,
+    "#b7eee8": 1,
+    "#b9ede244": 1,
+    "#b9f6ef": 1,
+    "#cbd5dd": 1,
+    "#ccd6df": 1,
+    "#cdd7e2": 1,
+    "#ced8e3": 2,
+    "#e1e7f1": 2,
+    "#e3e8f2": 1,
+    "#edf0f6": 1,
+    "#f4f6f9": 2,
+    "#f6f8ff": 1,
+    "#f7f9ff": 1,
+    "#fbfcfe": 1,
+    "#fbfcff": 1,
+    "#ffffff": 7
+  },
+  "src/features/ai/AIRequestComposer.tsx": {
+    "rgba(6,8,16,0.28)": 1
+  },
+  "src/features/ai/XunTaskCard.tsx": {
+    "#234055": 1,
+    "#64a52e": 1,
+    "#d5f7dd": 1,
+    "#e28a29": 1,
+    "#fff1e5": 1
+  },
+  "src/features/assist/AIAssistProvider.tsx": {
+    "#ffffff": 3,
+    "rgba(0,0,0,0.58)": 1,
+    "rgba(255,255,255,0.10)": 1,
+    "rgba(255,255,255,0.12)": 1,
+    "rgba(255,255,255,0.28)": 1,
+    "rgba(255,255,255,0.30)": 1
+  },
+  "src/features/auth/AuthScreen.tsx": {
+    "#ffffff": 2,
+    "rgba(255,255,255,0.16)": 1
+  },
+  "src/features/avatar/AvatarViews.tsx": {
+    "#050505": 1,
+    "#151515": 6,
+    "#1f2937": 4,
+    "#25211f": 2,
+    "#2a211b": 3,
+    "#50342a": 2,
+    "#b3a993": 2,
+    "#f2576b": 1,
+    "#ffe7d6": 1,
+    "#ffffff": 8,
+    "rgba(0,0,0,0.12)": 1,
+    "rgba(0,0,0,0.13)": 2,
+    "rgba(0,0,0,0.16)": 2,
+    "rgba(0,0,0,0.18)": 3,
+    "rgba(255,255,255,0.14)": 1,
+    "rgba(255,255,255,0.18)": 1,
+    "rgba(255,255,255,0.2)": 4,
+    "rgba(255,255,255,0.22)": 2,
+    "rgba(255,255,255,0.23)": 1,
+    "rgba(255,255,255,0.25)": 1,
+    "rgba(255,255,255,0.26)": 1,
+    "rgba(255,255,255,0.72)": 2
+  },
+  "src/features/avatar/avatarConfig.ts": {
+    "#06080b": 1,
+    "#0f1319": 1,
+    "#111111": 1,
+    "#111827": 1,
+    "#12233b": 1,
+    "#12352c": 1,
+    "#14264a": 1,
+    "#142748": 1,
+    "#15191f": 1,
+    "#161c24": 1,
+    "#17110e": 1,
+    "#171717": 1,
+    "#171a2c": 1,
+    "#18203d": 1,
+    "#1a1f1c": 1,
+    "#1e1713": 1,
+    "#1f242d": 1,
+    "#203f66": 1,
+    "#241d38": 1,
+    "#243f75": 2,
+    "#25324a": 1,
+    "#273142": 1,
+    "#2c3440": 1,
+    "#2d3c69": 1,
+    "#2ead85": 2,
+    "#2f3552": 1,
+    "#315a8d": 1,
+    "#353b47": 1,
+    "#3c1821": 1,
+    "#3c2f28": 1,
+    "#3fbf9f": 1,
+    "#46505f": 1,
+    "#481923": 1,
+    "#4a5276": 1,
+    "#4d96ff": 2,
+    "#4f2f22": 1,
+    "#513522": 1,
+    "#595242": 1,
+    "#727b89": 1,
+    "#735b12": 1,
+    "#7a4b35": 1,
+    "#7c5cff": 1,
+    "#8f5638": 1,
+    "#9d927c": 1,
+    "#a94f24": 1,
+    "#a95f58": 1,
+    "#bd7c54": 1,
+    "#c8d0da": 1,
+    "#c96f66": 1,
+    "#c9825a": 1,
+    "#c9c0aa": 1,
+    "#d7dce2": 1,
+    "#df8a78": 1,
+    "#e7ad82": 1,
+    "#e7edf5": 1,
+    "#eef2f7": 1,
+    "#efb38f": 1,
+    "#f2576b": 3,
+    "#f3a4a4": 1,
+    "#f5c449": 3,
+    "#f5f7fb": 1,
+    "#ffcf5a": 3,
+    "#ffd8bd": 1,
+    "#ffffff": 2
+  },
+  "src/features/media-retrieval/mediaRetrievalStyles.ts": {
+    "#ffffff": 1
+  },
+  "src/features/messages/AgentGlyphAvatar.tsx": {
+    "#b91c1c": 1,
+    "#dc2626": 1,
+    "#f4f5fa": 1,
+    "#fee2e2": 1
+  },
+  "src/features/messages/ChatAttachmentReview.tsx": {
+    "#092522": 2,
+    "#101416": 1,
+    "#13171bc2": 1,
+    "#ffffff": 1
+  },
+  "src/features/messages/ChatAttachmentViewer.tsx": {
+    "#000000": 2,
+    "#ffffff": 1,
+    "rgba(0,0,0,0.60)": 1,
+    "rgba(0,0,0,0.70)": 1
+  },
+  "src/features/messages/ChatComposer.tsx": {
+    "#cad5e0": 1
+  },
+  "src/features/messages/ChatConversationImageViewer.tsx": {
+    "#000000": 1,
+    "#242424": 1,
+    "#ffffff": 2
+  },
+  "src/features/messages/ChatDeleteSheet.tsx": {
+    "rgba(0,0,0,0.28)": 1
+  },
+  "src/features/messages/ChatGroupMessagePin.tsx": {
+    "rgba(0,0,0,0.28)": 1
+  },
+  "src/features/messages/ChatMessageItem.tsx": {
+    "#ffffff": 1
+  },
+  "src/features/messages/ChatMessageMenu.tsx": {
+    "#ad2333": 1,
+    "#ffa1ab": 1
+  },
+  "src/features/messages/ChatPhotoAlbum.tsx": {
+    "#000000": 6,
+    "#00000055": 1,
+    "#087a45": 3,
+    "#222222": 1,
+    "#262626": 1,
+    "#41d698": 1,
+    "#ffffff": 15
+  },
+  "src/features/messages/ChatPhotoEditor.tsx": {
+    "#000000": 1,
+    "#0000009c": 1,
+    "#087a45": 1,
+    "#cccccc": 1,
+    "#ffb4bc": 1,
+    "#ffffff": 5
+  },
+  "src/features/messages/ConversationActionsSheet.tsx": {
+    "rgba(0,0,0,0.28)": 1
+  },
+  "src/features/messages/GroupChatManagementScreen.tsx": {
+    "#a6253b": 1,
+    "#ffffff": 1
+  },
+  "src/features/messages/GroupJoinManagementScreen.tsx": {
+    "#fff": 1
+  },
+  "src/features/messages/NoticeList.tsx": {
+    "#ffffff": 1,
+    "rgba(0,0,0,0.6)": 1
+  },
+  "src/features/messages/ThreadListScreen.tsx": {
+    "#00c7cb": 2,
+    "#092f32": 2,
+    "#151720": 1,
+    "#3a4257": 1,
+    "#727272": 1,
+    "#a5b7bd": 2,
+    "#cddfe4": 1,
+    "#d4dde5": 1,
+    "#e7ebf2": 2,
+    "#ff484f": 1
+  },
+  "src/features/messages/chatLayoutStyles.ts": {
+    "#ffffff": 1
+  },
+  "src/features/miao/MiaoShortcutCard.tsx": {
+    "#000000": 1,
+    "#10121e": 1,
+    "#777777": 1,
+    "#ffffff": 1
+  },
+  "src/features/qr/QRCodeSheet.tsx": {
+    "#17302a": 1,
+    "#1b2945": 1,
+    "#1f2b21": 1,
+    "#241d38": 1,
+    "#2d1d28": 1,
+    "#30bced": 1,
+    "#3fbf9f": 1,
+    "#4d96ff": 1,
+    "#52b788": 1,
+    "#7c5cff": 1,
+    "#8bd3ff": 1,
+    "#b8df88": 1,
+    "#c7a7ff": 1,
+    "#e94b5f": 1,
+    "#f08a5d": 1,
+    "#f3fbff": 1,
+    "#f4efff": 1,
+    "#f6b73c": 1,
+    "#f7f3e8": 1,
+    "#ff7a59": 1,
+    "#ff9ab3": 1,
+    "#ffbe3d": 1,
+    "#ffcf5a": 1,
+    "#fff1f4": 1,
+    "#fff7df": 1,
+    "rgba(0,0,0,0.5)": 1
+  },
+  "src/features/search/SearchScreen.tsx": {
+    "#0b8271": 3,
+    "#2a00ff": 1,
+    "#a5b7bd": 2,
+    "#f1effa": 1,
+    "#ffffff": 1,
+    "rgba(0,0,0,0.5)": 1,
+    "rgba(0,0,0,0.6)": 2
+  },
+  "src/features/second-floor/SecondFloorAssets.tsx": {
+    "#00c7cb": 2,
+    "#263a50": 1,
+    "#748293": 1,
+    "#cce7e7": 1,
+    "#e0f5f3": 1,
+    "#ecf0f8": 1,
+    "rgba(0,143,149,0.09)": 1
+  },
+  "src/features/second-floor/SecondFloorFiles.tsx": {
+    "#073b3d": 1,
+    "#263a50": 1,
+    "#f6f7fa": 1
+  },
+  "src/features/second-floor/SecondFloorInformation.tsx": {
+    "#007c82": 3,
+    "#263a50": 1,
+    "#487879": 2,
+    "#c9e8e5": 1,
+    "#e0f5f3": 1,
+    "#e7f6f5": 1,
+    "#f6f7fa": 1
+  },
+  "src/features/second-floor/SecondFloorPermissions.tsx": {
+    "#263a50": 1,
+    "#487879": 1,
+    "#aebdca": 1,
+    "#c9e8e5": 1,
+    "#ccd6e0": 2,
+    "#e7f6f5": 1,
+    "#fff": 1
+  },
+  "src/features/second-floor/SecondFloorRelationships.tsx": {
+    "#007c82": 1,
+    "#00c7cb": 2,
+    "#173d48": 1,
+    "#56717c": 1,
+    "#cce7e7": 1,
+    "#e0f5f3": 3,
+    "#ecf0f8": 1,
+    "rgba(0,142,150,0.063)": 1
+  },
+  "src/features/second-floor/SecondFloorScreen.tsx": {
+    "#00c7cb": 1,
+    "#073b3d": 3,
+    "#093337": 2,
+    "#152839": 1,
+    "#171b31": 1,
+    "#242a3a": 1,
+    "#25394d": 1,
+    "#294458": 1,
+    "#404e83": 1,
+    "#526577": 1,
+    "#64cbd5": 1,
+    "#6a7f92": 1,
+    "#718295": 1,
+    "#7c8598": 2,
+    "#cafbf6": 1,
+    "#e5ecf3": 1,
+    "#e6edf3": 1
+  },
+  "src/features/second-floor/SecondFloorSourceIcon.tsx": {
+    "#222d42": 1,
+    "#557488": 1
+  },
+  "src/features/second-floor/secondFloorTheme.ts": {
+    "#008f95": 1,
+    "#073b3d": 1,
+    "#172333": 1,
+    "#425b71": 1,
+    "#748293": 1,
+    "#cedae5": 1,
+    "#e5ebf1": 1,
+    "#e6edf3": 1,
+    "rgba(38,58,80,0.06)": 1
+  },
+  "src/features/settings/DeleteAccountSheet.tsx": {
+    "#ffffff": 6
+  },
+  "src/features/settings/SettingsScreen.tsx": {
+    "#0000001a": 1
+  },
+  "src/features/site-document/siteDocumentTheme.ts": {
+    "#101115": 1,
+    "#121c22": 1,
+    "#153545": 1,
+    "#1b1d23": 1,
+    "#1d2b33": 1,
+    "#20242e": 1,
+    "#211c18": 1,
+    "#226175": 1,
+    "#2a3a45": 1,
+    "#2e313a": 1,
+    "#302822": 1,
+    "#335a94": 1,
+    "#352b24": 1,
+    "#3a3028": 1,
+    "#3a515f": 1,
+    "#3c414c": 1,
+    "#526e7c": 1,
+    "#544435": 1,
+    "#626b7a": 1,
+    "#756357": 1,
+    "#925a2f": 1,
+    "#9fcedc": 1,
+    "#b8caed": 1,
+    "#bcd0da": 1,
+    "#bfc4d2": 1,
+    "#cdbcaf": 1,
+    "#cfdfe7": 1,
+    "#dde1e8": 1,
+    "#e3eff3": 1,
+    "#e6e9ef": 1,
+    "#e7ba8f": 1,
+    "#e7dcd0": 1,
+    "#edf7fc": 1,
+    "#f1e7da": 1,
+    "#f1f2f5": 1,
+    "#f1f7f9": 1,
+    "#f3f4fa": 1,
+    "#f8efe4": 1,
+    "#fbf6ee": 1,
+    "#fffdfa": 1,
+    "#ffffff": 2
+  },
+  "src/features/station/Avatar3DCreateScreen.tsx": {
+    "#000000": 1,
+    "#0b8271": 1,
+    "#1b9a68": 2,
+    "#d6ede7": 1,
+    "#e6f4f0": 1,
+    "#e8435a": 1,
+    "#e9f6f2": 1,
+    "#ffffff": 3,
+    "rgba(0,0,0,0.60)": 1
+  },
+  "src/features/station/Avatar3DJobView.tsx": {
+    "#ffffff": 2
+  },
+  "src/features/station/Avatar3DModelManager.tsx": {
+    "#ffffff": 1
+  },
+  "src/features/station/Avatar3DViewer.tsx": {
+    "#00c7cb": 1,
+    "#202636": 1,
+    "rgba(41,46,63,0.88)": 1
+  },
+  "src/features/station/MiaoPointsScreen.tsx": {
+    "#000000": 2,
+    "#0b8271": 2,
+    "#d94a61": 1,
+    "#e6f4f0": 3,
+    "#ffffff": 3,
+    "rgba(0,0,0,0.60)": 2
+  },
+  "src/features/station/StationAvatarSpace.tsx": {
+    "#147d6c": 1,
+    "#c94668": 1,
+    "#e46845": 1,
+    "#f7f8fc": 1,
+    "#ffffff": 1,
+    "rgba(14,16,15,0.78)": 1,
+    "rgba(247,248,252,0.58)": 1
+  },
+  "src/features/station/StationContentListScreen.tsx": {
+    "#ffffff": 1
+  },
+  "src/features/station/StationCreateSheet.tsx": {
+    "#ffffff": 1
+  },
+  "src/features/station/StationHeader.tsx": {
+    "#ffffff": 1
+  },
+  "src/features/station/StationPostComposerContent.tsx": {
+    "#c3e6de": 1,
+    "#ffffff": 1
+  },
+  "src/features/station/StationPostComposerScreen.tsx": {
+    "#000000": 1,
+    "#0b8271": 1,
+    "#d6ede7": 1,
+    "#d9364f": 2,
+    "#e6f4f0": 2,
+    "#e9f6f2": 1,
+    "#ffffff": 2,
+    "rgba(0,0,0,0.60)": 1
+  },
+  "src/features/station/StationPostsPanel.tsx": {
+    "#ffffff": 2
+  },
+  "src/features/station/avatar3dCreateStyles.ts": {
+    "#ffffff": 3,
+    "rgba(0,0,0,0.66)": 1
+  },
+  "src/features/workspaces/AgentWorkspaceCard.tsx": {
+    "#d9d9d9": 1,
+    "rgba(0,0,0,0.42)": 1
+  }
+}

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { PublicProfileDTO, UserDTO } from '../../models/api';
 import { scanQRCode } from '../../services/qrScanner';
 import { parseGroupJoinQRCode } from '../../services/groupJoinQRCode';
@@ -8,6 +9,12 @@ import { Language } from '../session/useMiaoxunSession';
 
 const miaoxunScanPayloadPattern =
   /^(miaoxun:\/\/ai\/[A-Za-z0-9]{12}(?:[?&][^#\s]+)?|[A-Za-z0-9]{12})$/;
+
+export type PersonalQRCodeRequest = {
+  aiId: string;
+  payload: string;
+  restoreFocus?: () => void;
+};
 
 type ProfileFlowsOptions = {
   sessionOwner: string;
@@ -18,7 +25,8 @@ type ProfileFlowsOptions = {
   resolveScanPayload: (payload: string) => Promise<PublicProfileDTO>;
   openGroupJoinCode: (code: string) => void;
   showToast: (message: string) => void;
-  openModal: (route: 'qr-code' | 'public-profile') => void;
+  openModal: (route: 'public-profile') => void;
+  openPersonalQRCode: (request: PersonalQRCodeRequest) => void;
   closePublicProfileModal: () => void;
 };
 
@@ -32,9 +40,9 @@ export function useProfileFlows({
   openGroupJoinCode,
   showToast,
   openModal,
+  openPersonalQRCode,
   closePublicProfileModal,
 }: ProfileFlowsOptions) {
-  const [qrPayload, setQrPayload] = useState('');
   const [publicProfile, setPublicProfile] = useState<PublicProfileDTO | null>(
     null,
   );
@@ -48,7 +56,6 @@ export function useProfileFlows({
   }, []);
   useLayoutEffect(() => {
     resetProfile();
-    setQrPayload('');
     closePublicProfileModal();
     return () => {
       generation.current += 1;
@@ -76,23 +83,29 @@ export function useProfileFlows({
     );
   };
 
-  const openQRCode = useCallback(() => {
-    const aiId = user?.aiId || '';
-    if (!aiId) {
-      showToast(
-        textFor(
-          language,
-          '登录后可查看 AI ID 动态码',
-          'Log in to view the AI ID code',
-        ),
-      );
-      return;
-    }
-    setQrPayload(
-      `miaoxun://ai/${aiId}?e=${Math.floor(Date.now() / 1000) + 120}`,
-    );
-    openModal('qr-code');
-  }, [language, openModal, showToast, user?.aiId]);
+  const openQRCode = useCallback(
+    (restoreFocus?: () => void) => {
+      const aiId = user?.aiId || '';
+      if (!aiId) {
+        showToast(
+          textFor(
+            language,
+            '登录后可查看 AI ID 动态码',
+            'Log in to view the AI ID code',
+          ),
+        );
+        return;
+      }
+      openPersonalQRCode({
+        aiId,
+        payload: `miaoxun://ai/${aiId}?e=${
+          Math.floor(Date.now() / 1000) + 120
+        }`,
+        restoreFocus,
+      });
+    },
+    [language, openPersonalQRCode, showToast, user?.aiId],
+  );
 
   const openPublicProfileByAiId = useCallback(
     async (aiId: string) => {
@@ -166,34 +179,34 @@ export function useProfileFlows({
           : undefined;
       if (code === 'scanner_cancelled') return;
       if (code === 'camera_denied') {
-        Alert.alert(
-          textFor(language, '需要相机权限', 'Camera access needed'),
-          textFor(
+        confirm({
+          title: textFor(language, '需要相机权限', 'Camera access needed'),
+          message: textFor(
             language,
             '可在系统设置中允许妙讯使用相机，然后重新扫码。',
             'Allow camera access in Settings, then scan again.',
           ),
-          [
-            { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-            {
-              text: textFor(language, '打开设置', 'Open Settings'),
-              onPress: () => {
-                if (generation.current !== request) return;
-                Linking.openSettings().catch(() => {
-                  if (generation.current === request) {
-                    showToast(
-                      textFor(
-                        language,
-                        '无法打开系统设置',
-                        'Cannot open Settings',
-                      ),
-                    );
-                  }
-                });
-              },
+          cancel: {
+            text: textFor(language, '取消', 'Cancel'),
+          },
+          accept: {
+            text: textFor(language, '打开设置', 'Open Settings'),
+            onPress: () => {
+              if (generation.current !== request) return;
+              Linking.openSettings().catch(() => {
+                if (generation.current === request) {
+                  showToast(
+                    textFor(
+                      language,
+                      '无法打开系统设置',
+                      'Cannot open Settings',
+                    ),
+                  );
+                }
+              });
             },
-          ],
-        );
+          },
+        });
         return;
       }
       showToast(appErrorText(language, error, '扫码失败', 'Scan failed'));
@@ -211,7 +224,6 @@ export function useProfileFlows({
   ]);
 
   return {
-    qrPayload,
     publicProfile,
     loadingProfile,
     isScanning: () => isScanningRef.current,

@@ -1,22 +1,39 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import {
   messageApi,
   type ChatHistorySearchSender,
 } from '../../services/api/messageApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
+
+const statusRow = { kind: 'status' } as const;
+type SenderListItem = ChatHistorySearchSender | typeof statusRow;
+const isStatusRow = (item: SenderListItem): item is typeof statusRow =>
+  item === statusRow;
+const senderItemKey = (item: SenderListItem) =>
+  isStatusRow(item) ? 'chat-search-sender-status' : item.userId;
+const senderItemType = (item: SenderListItem) =>
+  isStatusRow(item) ? 'status' : 'sender';
+const contentPosition = { disabled: true };
+const emptySenders: ChatHistorySearchSender[] = [];
 
 export function ChatHistorySenderFilter({
   threadId,
@@ -29,13 +46,16 @@ export function ChatHistorySenderFilter({
 }: {
   threadId: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selected?: ChatHistorySearchSender;
   onChoose: (value?: ChatHistorySearchSender) => void;
   onClose: () => void;
 }) {
-  const t = (zh: string, en: string) => textFor(language, zh, en);
+  const t = useCallback(
+    (zh: string, en: string) => textFor(language, zh, en),
+    [language],
+  );
   const [input, setInput] = useState('');
   const q = input.trim();
   const scope = useMemo(() => ({ token, threadId, q }), [token, threadId, q]);
@@ -49,7 +69,7 @@ export function ChatHistorySenderFilter({
   }>();
   const displayed = result?.q === q ? result : undefined;
   const operation = useRef<{ scope: typeof scope } | null>(null);
-  const load = React.useCallback(
+  const load = useCallback(
     async (cursor?: string) => {
       if (!isCurrent() || operation.current?.scope === scope) return;
       const request = { scope };
@@ -98,6 +118,79 @@ export function ChatHistorySenderFilter({
     const timer = setTimeout(() => load(), q ? 220 : 0);
     return () => clearTimeout(timer);
   }, [load, q]);
+  const chooseSender = useCallback(
+    (sender: ChatHistorySearchSender) => {
+      if (isCurrent()) onChoose(sender);
+    },
+    [isCurrent, onChoose],
+  );
+  const senders = displayed?.items ?? emptySenders;
+  const phase = displayed?.phase;
+  const nextCursor = displayed?.nextCursor;
+  const failedCursor = displayed?.failedCursor;
+  const statusContent = useMemo(() => {
+    if (!phase || phase === 'loading')
+      return (
+        <ActivityIndicator
+          accessibilityLabel={t('正在读取发送者', 'Loading senders')}
+          color={palette.mint}
+        />
+      );
+    if (phase === 'error')
+      return (
+        <Pressable
+          testID="chat-search-sender-retry"
+          accessibilityRole="button"
+          style={styles.row}
+          onPress={() => load(failedCursor)}
+        >
+          <Text accessibilityRole="alert" style={{ color: palette.rose }}>
+            {t('发送者加载失败，点此重试', 'Could not load senders. Retry')}
+          </Text>
+        </Pressable>
+      );
+    if (nextCursor)
+      return (
+        <Pressable
+          testID="chat-search-sender-more"
+          accessibilityRole="button"
+          style={styles.row}
+          onPress={() => load(nextCursor)}
+        >
+          <Text style={{ color: palette.text }}>
+            {t('加载更多', 'Load more')}
+          </Text>
+        </Pressable>
+      );
+    if (!senders.length)
+      return (
+        <Text style={[styles.row, { color: palette.secondaryText }]}>
+          {t('没有符合条件的发送者', 'No matching senders')}
+        </Text>
+      );
+    return null;
+  }, [failedCursor, load, nextCursor, palette, phase, senders.length, t]);
+  // Include paging actions in the recycler's measured content and hit testing.
+  const hasStatus = statusContent !== null;
+  const items = useMemo<SenderListItem[]>(
+    () => (hasStatus ? [...senders, statusRow] : senders),
+    [hasStatus, senders],
+  );
+  const selectedId = selected?.userId;
+  const renderItem = useCallback<ListRenderItem<SenderListItem>>(
+    ({ item }) =>
+      isStatusRow(item) ? (
+        statusContent
+      ) : (
+        <SenderRow
+          sender={item}
+          selected={selectedId === item.userId}
+          palette={palette}
+          onChoose={chooseSender}
+        />
+      ),
+    [chooseSender, palette, selectedId, statusContent],
+  );
 
   return (
     <View style={styles.screen}>
@@ -122,6 +215,7 @@ export function ChatHistorySenderFilter({
       />
       {selected ? (
         <Pressable
+          testID="chat-search-sender-clear"
           accessibilityRole="button"
           style={styles.row}
           onPress={() => onChoose()}
@@ -131,59 +225,45 @@ export function ChatHistorySenderFilter({
           </Text>
         </Pressable>
       ) : null}
-      <FlatList
+      <FlashList
         keyboardShouldPersistTaps="handled"
-        data={displayed?.items ?? []}
-        keyExtractor={item => item.userId}
-        renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: selected?.userId === item.userId }}
-            testID={`chat-search-sender-${item.userId}`}
-            onPress={() => onChoose(item)}
-            style={[styles.row, { borderBottomColor: palette.border }]}
-          >
-            <Text style={{ color: palette.text }} numberOfLines={2}>
-              {item.displayName}
-            </Text>
-          </Pressable>
-        )}
-        ListFooterComponent={
-          !displayed || displayed.phase === 'loading' ? (
-            <ActivityIndicator
-              accessibilityLabel={t('正在读取发送者', 'Loading senders')}
-              color={palette.mint}
-            />
-          ) : displayed.phase === 'error' ? (
-            <Pressable
-              accessibilityRole="button"
-              style={styles.row}
-              onPress={() => load(displayed.failedCursor)}
-            >
-              <Text accessibilityRole="alert" style={{ color: palette.rose }}>
-                {t('发送者加载失败，点此重试', 'Could not load senders. Retry')}
-              </Text>
-            </Pressable>
-          ) : displayed.nextCursor ? (
-            <Pressable
-              accessibilityRole="button"
-              style={styles.row}
-              onPress={() => load(displayed.nextCursor ?? undefined)}
-            >
-              <Text style={{ color: palette.text }}>
-                {t('加载更多', 'Load more')}
-              </Text>
-            </Pressable>
-          ) : !displayed.items.length ? (
-            <Text style={[styles.row, { color: palette.secondaryText }]}>
-              {t('没有符合条件的发送者', 'No matching senders')}
-            </Text>
-          ) : null
-        }
+        data={items}
+        keyExtractor={senderItemKey}
+        getItemType={senderItemType}
+        maintainVisibleContentPosition={contentPosition}
+        renderItem={renderItem}
       />
     </View>
   );
 }
+
+const SenderRow = React.memo(function SenderOption({
+  sender,
+  selected,
+  palette,
+  onChoose,
+}: {
+  sender: ChatHistorySearchSender;
+  selected: boolean;
+  palette: ThemeColors;
+  onChoose: (sender: ChatHistorySearchSender) => void;
+}) {
+  return (
+    <Pressable
+      // Cancel Pressability's pending responder when a different sender takes this cell.
+      key={sender.userId}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      testID={`chat-search-sender-${sender.userId}`}
+      onPress={() => onChoose(sender)}
+      style={[styles.row, { borderBottomColor: palette.border }]}
+    >
+      <Text style={{ color: palette.text }} numberOfLines={2}>
+        {sender.displayName}
+      </Text>
+    </Pressable>
+  );
+});
 
 const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: 16 },

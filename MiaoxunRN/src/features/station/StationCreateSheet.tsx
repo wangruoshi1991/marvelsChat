@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   Image,
   Platform,
   Pressable,
@@ -9,6 +8,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { choose, confirm, notify } from '../../shared/dialog';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import {
   ChevronRight,
@@ -32,11 +32,11 @@ import {
   SettingsSegmentRow,
 } from '../../shared/settingsUi';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl, SheetHeader } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 import { StationContentEditorHeader } from './StationContentEditorUi';
-import { StationCreateKind } from './stationTypes';
+import { StationCreateKind, type StationOutfitPayload } from './stationTypes';
 import type { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 
 type StationCreatePayload =
@@ -55,16 +55,11 @@ type StationCreatePayload =
       visibility: StationVisibility;
       media: PickedStationMedia[];
     }
-  | {
-      kind: 'outfit';
-      title: string;
-      note: string;
-      visibility: StationVisibility;
-    };
+  | ({ kind: 'outfit' } & StationOutfitPayload);
 
 type StationCreateSheetProps = {
   kind: StationCreateKind;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isSaving: boolean;
   fullScreen?: boolean;
@@ -187,29 +182,30 @@ export function StationCreateSheet({
       : true;
 
   const openVisibilityMenu = () => {
-    Alert.alert(textFor(language, '谁可以看', 'Visibility'), undefined, [
-      {
-        text: textFor(language, '仅自己可见', 'Only Me'),
-        onPress: () => setVisibility('private'),
-      },
-      {
-        text: textFor(language, '好友可见', 'Friends'),
-        onPress: () => setVisibility('friends'),
-      },
-      {
-        text: textFor(language, '公开', 'Public'),
-        onPress: () => setVisibility('public'),
-      },
-      { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-    ]);
+    choose({
+      title: textFor(language, '谁可以看', 'Visibility'),
+      buttons: [
+        {
+          text: textFor(language, '仅自己可见', 'Only Me'),
+          onPress: () => setVisibility('private'),
+        },
+        {
+          text: textFor(language, '好友可见', 'Friends'),
+          onPress: () => setVisibility('friends'),
+        },
+        {
+          text: textFor(language, '公开', 'Public'),
+          onPress: () => setVisibility('public'),
+        },
+        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+      ],
+    });
   };
 
   const addAlbumImages = async () => {
     const remaining = 9 - albumMedia.length;
     if (remaining <= 0) {
-      Alert.alert(
-        textFor(language, '最多选择 9 张照片', 'Nine photos maximum'),
-      );
+      notify(textFor(language, '最多选择 9 张照片', 'Nine photos maximum'));
       return;
     }
     try {
@@ -218,7 +214,7 @@ export function StationCreateSheet({
         item => item.byteSize === null || item.byteSize <= 25 * 1024 * 1024,
       );
       if (valid.length !== picked.length) {
-        Alert.alert(
+        notify(
           textFor(language, '图片过大', 'Image Too Large'),
           textFor(
             language,
@@ -282,25 +278,22 @@ export function StationCreateSheet({
       onBack();
       return;
     }
-    Alert.alert(
-      textFor(language, '放弃此次编辑？', 'Discard this draft?'),
-      textFor(
+    confirm({
+      title: textFor(language, '放弃此次编辑？', 'Discard this draft?'),
+      message: textFor(
         language,
         '已编辑的内容不会保留。',
         'Your changes will not be saved.',
       ),
-      [
-        {
-          text: textFor(language, '继续编辑', 'Keep Editing'),
-          style: 'cancel',
-        },
-        {
-          text: textFor(language, '放弃', 'Discard'),
-          style: 'destructive',
-          onPress: onBack,
-        },
-      ],
-    );
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续编辑', 'Keep Editing'),
+      },
+      accept: {
+        text: textFor(language, '放弃', 'Discard'),
+        onPress: onBack,
+      },
+    });
   };
 
   if (fullScreen && (kind === 'diary' || kind === 'album')) {

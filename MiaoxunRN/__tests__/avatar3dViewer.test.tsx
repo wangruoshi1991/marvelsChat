@@ -70,7 +70,7 @@ describe('Avatar3DViewer', () => {
     expect(webView.props.source).toBeDefined();
     expect(webView.props.cacheEnabled).toBe(true);
     expect(webView.props.textInteractionEnabled).toBe(false);
-    expect(webView.props.dataDetectorTypes).toBe('none');
+    expect(webView.props.dataDetectorTypes).toEqual(['none']);
     expect(webView.props.originWhitelist).toEqual([
       'file://*',
       'http://*',

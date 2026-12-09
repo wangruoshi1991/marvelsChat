@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, PanelsTopLeft } from 'lucide-react-native';
 import { StationComicDiaryDTO } from '../../models/api';
 import { chatContentApi } from '../../services/api/chatContentApi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Header } from '../../shared/ui';
 import {
@@ -16,12 +16,14 @@ export function MyComicsScreen({
   token,
   palette,
   language,
+  titleRef,
   onBack,
   onOpen,
 }: {
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   onOpen: (id: string) => void;
 }) {
@@ -62,6 +64,7 @@ export function MyComicsScreen({
     >
       <Header
         title={t('我的漫画', 'My comics')}
+        titleRef={titleRef}
         palette={palette}
         onBack={onBack}
         backAccessibilityLabel={t('返回聊天', 'Back to chat')}

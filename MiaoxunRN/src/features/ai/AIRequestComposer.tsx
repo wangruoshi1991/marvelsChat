@@ -1,3 +1,4 @@
+import { isV6Scheme } from '../../shared/theme/schemes';
 import React, {
   forwardRef,
   useEffect,
@@ -20,7 +21,7 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft, ArrowUpRight, X } from 'lucide-react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {
   WorkspaceButton,
@@ -30,7 +31,6 @@ import {
 } from '../../shared/workspaceUi';
 import { Language } from '../session/sessionTypes';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isV6Palette } from '../../shared/v6Palette';
 import { xunPalette } from '../../shared/xunPalette';
 import {
   AIAssistObjectReference,
@@ -47,8 +47,11 @@ import { AIContextReference } from '../../models/aiTask';
 import { MiaoShortcutCard } from '../miao/MiaoShortcutCard';
 import { androidKeyboardOverlap } from '../messages/keyboardGeometry';
 
-export function requestComposerPalette(palette: Palette, miaoCard: boolean) {
-  return miaoCard && isV6Palette(palette)
+export function requestComposerPalette(
+  palette: ThemeColors,
+  miaoCard: boolean,
+) {
+  return miaoCard && isV6Scheme(palette.scheme)
     ? xunPalette(palette)
     : workspacePalette(palette);
 }
@@ -58,7 +61,7 @@ export type AIRequestComposerHandle = {
 };
 
 type AIRequestComposerProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token?: string;
   draft: string;
@@ -433,7 +436,7 @@ function MiaoKeyboardCard({
 }: {
   children: React.ReactNode;
   onClose: () => void;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
   const { top } = useSafeAreaInsets();
   useEffect(() => {

@@ -1,0 +1,332 @@
+import { isXunScheme } from '../shared/theme/schemes';
+import React, { useCallback, useRef, useState } from 'react';
+import {
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { ApplicantGroupJoinSheet } from '../features/messages/ApplicantGroupJoinSheet';
+import {
+  ChatThread,
+  useMiaoxunSession,
+} from '../features/session/useMiaoxunSession';
+import {
+  LoadingState,
+  PublicProfileScreen,
+} from '../features/profile/PublicProfileScreen';
+import { PublicProfilePage } from '../features/profile/PublicProfilePage';
+import { useReduceMotion } from '../shared/useReduceMotion';
+import { useProfileFlows } from '../features/profile/useProfileFlows';
+import { SearchScreen } from '../features/search/SearchScreen';
+import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
+import { textFor } from '../shared/i18n';
+import { styles } from '../shared/styles';
+import { ThemeColors } from '../shared/theme';
+import { resolveMessagePalette } from '../features/messages/messagePalette';
+import { xunV3Palette } from '../shared/xunPalette';
+import { useAndroidEscape } from '../shared/overlay/useAndroidEscape';
+
+type ScreenProps = {
+  palette: ThemeColors;
+  session: ReturnType<typeof useMiaoxunSession>;
+  voiceCallOverlay?: React.ReactNode;
+};
+
+type RenderUserAvatar = (props: {
+  text: string;
+  config?: AvatarConfigDTO;
+  small?: boolean;
+}) => React.ReactNode;
+
+type OpenFriendThread = (
+  friendUserId: string,
+  isProfileCurrent?: () => boolean,
+) => Promise<void>;
+
+export function StationAvatar3dStackScreen({
+  backgroundColor,
+  callOwnsBack,
+  children,
+  onBack,
+  voiceCallOverlay,
+}: React.PropsWithChildren<{
+  backgroundColor: string;
+  callOwnsBack: boolean;
+  onBack: () => void;
+  voiceCallOverlay?: React.ReactNode;
+}>) {
+  const focused = useIsFocused();
+  useAndroidEscape(focused && !callOwnsBack, onBack);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        edges={['top', 'bottom']}
+        style={[styles.safeArea, { backgroundColor }]}
+      >
+        {children}
+      </SafeAreaView>
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
+
+export function GroupJoinStackScreen({
+  palette,
+  session,
+  voiceCallOverlay,
+  code,
+  onCloseGroupJoin,
+  onOpenApprovedGroupThread,
+  isGroupJoinCurrent,
+}: ScreenProps & {
+  code?: string;
+  onCloseGroupJoin: () => void;
+  onOpenApprovedGroupThread: (threadId: string) => Promise<void>;
+  isGroupJoinCurrent: () => boolean;
+}) {
+  const navigation = useNavigation();
+  const cancelConfirmation = useRef<(() => void) | undefined>(undefined);
+  const [confirmationOpen, setConfirmationOpen] = useState(false);
+  const rememberConfirmationBack = useCallback((cancel?: () => void) => {
+    cancelConfirmation.current = cancel;
+    setConfirmationOpen(Boolean(cancel));
+  }, []);
+
+  usePreventRemove(confirmationOpen, ({ data }) => {
+    const cancel = isGroupJoinCurrent() && cancelConfirmation.current;
+    if (cancel) cancel();
+    else navigation.dispatch(data.action);
+  });
+
+  if (!session.token) return null;
+  const messagePalette = resolveMessagePalette(palette);
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        style={[
+          styles.safeArea,
+          { backgroundColor: messagePalette.background },
+        ]}
+      >
+        <ApplicantGroupJoinSheet
+          token={session.token}
+          palette={messagePalette}
+          language={session.language}
+          code={code}
+          onClose={onCloseGroupJoin}
+          onOpenThread={onOpenApprovedGroupThread}
+          onConfirmationBackChange={rememberConfirmationBack}
+        />
+        {voiceCallOverlay}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+export function SearchStackScreen({
+  active,
+  palette,
+  session,
+  voiceCallOverlay,
+  searchQuery,
+  renderUserAvatar,
+  onCloseModal,
+  onOpenThread,
+  onSelectTab,
+  onComposeWithButler,
+  onOpenTaskInbox,
+  onAssistantExpandedChange,
+  onSearchQueryChange,
+  onOpenFriendThread,
+  onToast,
+}: ScreenProps & {
+  active: boolean;
+  searchQuery: string;
+  renderUserAvatar: RenderUserAvatar;
+  onCloseModal: () => void;
+  onOpenThread: (thread: ChatThread) => void;
+  onSelectTab: (tab: 'agents' | 'messages' | 'station') => void;
+  onComposeWithButler: (draft?: string) => void;
+  onOpenTaskInbox: () => void;
+  onAssistantExpandedChange: (expanded: boolean) => void;
+  onSearchQueryChange: (query: string) => void;
+  onOpenFriendThread: OpenFriendThread;
+  onToast: (message: string) => void;
+}) {
+  if (!session.token) return null;
+  const messagePalette = resolveMessagePalette(palette);
+  // Search uses the cooler V15 canvas from the other xun-v3 states.
+  const searchPalette = isXunScheme(messagePalette.scheme)
+    ? xunV3Palette(messagePalette)
+    : messagePalette;
+  const composeWithButler = (draft?: string) => {
+    onCloseModal();
+    onComposeWithButler(draft);
+  };
+
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView
+        testID="app-modal-search"
+        edges={['top']}
+        style={[styles.safeArea, { backgroundColor: searchPalette.background }]}
+      >
+        <SafeAreaView
+          edges={['bottom']}
+          style={[
+            styles.safeArea,
+            styles.searchBottomSafeArea,
+            { backgroundColor: searchPalette.surface },
+          ]}
+        >
+          <SearchScreen
+            active={active}
+            palette={searchPalette}
+            language={session.language}
+            query={searchQuery}
+            threads={session.threads}
+            agents={session.agents}
+            friends={session.relationships.friends}
+            searchHistory={session.searchHistory}
+            renderUserAvatar={renderUserAvatar}
+            onBack={onCloseModal}
+            onSelectTab={tab => {
+              onCloseModal();
+              onSelectTab(tab);
+            }}
+            onChangeQuery={onSearchQueryChange}
+            onOpenThread={onOpenThread}
+            onOpenFriend={onOpenFriendThread}
+            onSaveSearch={session.saveSearchQuery}
+            onClearSearchHistory={session.clearSearchHistory}
+            onDeleteSearchHistory={session.deleteSearchHistoryItem}
+            onError={onToast}
+            onComposeAssistant={composeWithButler}
+            onOpenAssistant={composeWithButler}
+            onOpenTasks={() => {
+              onCloseModal();
+              onOpenTaskInbox();
+            }}
+            onAssistantExpandedChange={onAssistantExpandedChange}
+          />
+          {voiceCallOverlay}
+        </SafeAreaView>
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+export function PublicProfileStackScreen({
+  palette,
+  session,
+  voiceCallOverlay,
+  profileFlows,
+  renderUserAvatar,
+  onOpenFriendThread,
+  onToast,
+}: ScreenProps & {
+  profileFlows: ReturnType<typeof useProfileFlows>;
+  renderUserAvatar: RenderUserAvatar;
+  onOpenFriendThread: OpenFriendThread;
+  onToast: (message: string) => void;
+}) {
+  const reduceMotion = useReduceMotion();
+  if (!session.token) return null;
+  const profile = profileFlows.publicProfile;
+  const finishRelationChange = async (
+    relation: Partial<PublicProfileDTO['relation']>,
+    notice: string,
+  ) => {
+    profileFlows.updateRelation(relation);
+    await session.refreshBootstrap(session.token, false);
+    await session.refreshRelationships();
+    if (profileFlows.isCurrentProfile()) onToast(notice);
+  };
+
+  return (
+    <PublicProfilePage
+      voiceCallOverlay={voiceCallOverlay}
+      backLabel={textFor(session.language, '返回', 'Back')}
+      onBack={profileFlows.closeProfile}
+      palette={palette}
+      reduceMotion={reduceMotion}
+      title={textFor(session.language, '用户主页', 'Profile')}
+    >
+      {profile ? (
+        <PublicProfileScreen
+          key={profile.user.id}
+          palette={palette}
+          language={session.language}
+          profile={profile}
+          renderUserAvatar={renderUserAvatar}
+          onOpenFriendThread={() =>
+            onOpenFriendThread(profile.user.id, profileFlows.isCurrentProfile)
+          }
+          onFollow={async () => {
+            await session.followUser(profile.user.id);
+            await finishRelationChange(
+              { isFollowing: true },
+              textFor(session.language, '已关注', 'Followed'),
+            );
+          }}
+          onUnfollow={async () => {
+            await session.unfollowUser(profile.user.id);
+            await finishRelationChange(
+              { isFollowing: false },
+              textFor(session.language, '已取消关注', 'Unfollowed'),
+            );
+          }}
+          onRequestFriend={async () => {
+            const request = await session.requestFriend(profile.user.id);
+            await finishRelationChange(
+              { pendingFriendRequestId: request.id },
+              textFor(
+                session.language,
+                '好友申请已发送',
+                'Friend request sent',
+              ),
+            );
+          }}
+          onAcceptFriendRequest={async () => {
+            const requestId = profile.relation.incomingFriendRequestId;
+            if (!requestId) return;
+            await session.acceptFriendRequest(requestId);
+            await finishRelationChange(
+              {
+                isFriend: true,
+                pendingFriendRequestId: null,
+                incomingFriendRequestId: null,
+              },
+              textFor(session.language, '已成为好友', 'You are now friends'),
+            );
+          }}
+          onCancelFriendRequest={async () => {
+            const requestId = profile.relation.pendingFriendRequestId;
+            if (!requestId) {
+              return;
+            }
+            await session.cancelFriendRequest(requestId);
+            await finishRelationChange(
+              { pendingFriendRequestId: null },
+              textFor(
+                session.language,
+                '已取消好友申请',
+                'Friend request cancelled',
+              ),
+            );
+          }}
+        />
+      ) : profileFlows.loadingProfile ? (
+        <LoadingState
+          palette={palette}
+          message={textFor(
+            session.language,
+            '正在打开用户主页',
+            'Opening profile',
+          )}
+        />
+      ) : null}
+    </PublicProfilePage>
+  );
+}

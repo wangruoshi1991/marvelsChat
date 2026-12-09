@@ -18,7 +18,7 @@ import { socialApi } from '../../services/api/socialApi';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { ChatHeader } from '../../shared/ui';
 
@@ -31,7 +31,7 @@ export function GroupChatCreateScreen({
   onActionError,
 }: {
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onBack: () => void;
   onCreated: (result: CreateGroupChatResult) => void;

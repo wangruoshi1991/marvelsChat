@@ -11,7 +11,7 @@ import {
   type GroupJoinManagerRequestDTO,
 } from '../../services/api/groupChatJoinApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import type { Language } from '../session/sessionTypes';
 import {
@@ -26,7 +26,7 @@ type Props = {
   groupId: string;
   groupTitle: string;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   page: 'join-code' | 'join-requests';
   onBack: () => void;

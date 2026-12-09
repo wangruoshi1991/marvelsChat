@@ -11,8 +11,9 @@ import { Pause, Play, RotateCcw } from 'lucide-react-native';
 import type { ChatAttachmentDTO } from '../../models/api';
 import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
+import type { AIAssistPoint } from '../assist/aiAssistTypes';
 import { chatLayoutStyles } from './chatLayoutStyles';
 import { chatMessageToolsPressProps } from './chatMessageTools';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
@@ -42,7 +43,7 @@ export function ChatVoiceMessage({
 }: {
   attachment: ChatAttachmentDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onActionMessage: (message: string) => void;
   standalone?: boolean;
@@ -52,6 +53,7 @@ export function ChatVoiceMessage({
     event?: GestureResponderEvent,
     attachmentId?: string,
     measureSource?: MeasureMessageMenuSource,
+    point?: AIAssistPoint,
   ) => void;
 }) {
   const bubble = useRef<View>(null);
@@ -206,7 +208,20 @@ export function ChatVoiceMessage({
           showElapsed={playing || paused}
           largeText={largeText}
           onSeek={seekToFraction}
-          onLongPress={openTools}
+          onLongPress={
+            onOpenMessageActions
+              ? point => {
+                  if (point)
+                    onOpenMessageActions(
+                      undefined,
+                      attachment.id,
+                      measureBubble,
+                      point,
+                    );
+                  else openTools?.();
+                }
+              : undefined
+          }
         />
         <Pressable
           {...toolsPressProps}

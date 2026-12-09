@@ -11,7 +11,7 @@ import { WorkspaceButton } from '../../shared/workspaceUi';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   siteTaskAttemptStore,
   SiteTaskAttempt,
@@ -35,7 +35,7 @@ export function StationSiteBuilderPanel({
 }: {
   token: string;
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   profile: ProfileDTO;
   readiness?: AgentReadinessDTO;

@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import type { WorkspaceContributionUnavailableCounts } from '../../models/agentWorkspace';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export function WorkspaceContributionNotice({
@@ -15,7 +15,7 @@ export function WorkspaceContributionNotice({
   onOpenAgentAccess,
 }: {
   reasons: WorkspaceContributionUnavailableCounts;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   loading: boolean;
   onRetry: () => Promise<void>;

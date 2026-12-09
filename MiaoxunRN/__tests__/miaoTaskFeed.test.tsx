@@ -1,9 +1,6 @@
 import React, { useState } from 'react';
 import {
   AppState,
-  Animated,
-  FlatList,
-  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,12 +8,18 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import TestRenderer, { act } from 'react-test-renderer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { useAITasks } from '../src/features/ai/useAITasks';
 import { useAgentWorkspaces } from '../src/features/workspaces/useAgentWorkspaces';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import {
+  createMiaoCardDrag,
+  miaoCardPan,
+  swipeMiaoCard,
+} from '../__fixtures__/miaoCardPan';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { AITaskDTO } from '../src/models/aiTask';
 import { AgentDTO } from '../src/models/api';
@@ -240,6 +243,38 @@ test('task cards show only their recorded executor and open the original task wi
   expect(useTasks).toHaveBeenCalledWith({ token: 'owner', active: true });
 });
 
+test('reusing a feed row cancels a press that started on the previous task', () => {
+  const original = task();
+  const replacement = task({ id: 'replacement', goal: '另一项任务' });
+  const onOpenTask = jest.fn();
+  useTasks.mockReturnValue(state({ tasks: [original] }));
+  act(() => {
+    renderer = TestRenderer.create(feed({ onOpenTask }));
+  });
+  const row = () =>
+    renderer!.root
+      .findAllByProps({ testID: 'miao-feed-row' })
+      .find(node => node.type === View);
+  const cell = row();
+  expect(cell).toBeDefined();
+  const responder = cell!
+    .findAllByProps({ testID: `miao-task-${original.id}` })
+    .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  act(() => responder.onResponderGrant(touch));
+  useTasks.mockReturnValue(state({ tasks: [replacement] }));
+  act(() => renderer!.update(feed({ onOpenTask })));
+  expect(row()).toBe(cell);
+  act(() => responder.onResponderRelease(touch));
+  expect(onOpenTask).not.toHaveBeenCalled();
+  act(() => renderer!.root.findByType(AIAssistGestureSurface).props.onPress());
+  expect(onOpenTask).toHaveBeenCalledWith(replacement);
+});
+
 test('hiding the task feed stops polling and shows the recovery path without task contents', () => {
   const preferences = defaultUIPreferences();
   preferences.hiddenModules.miao = ['taskFeed'];
@@ -249,14 +284,14 @@ test('hiding the task feed stops polling and shows the recovery path without tas
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
     );
   });
-  expect(renderer!.root.findAllByType(FlatList)).toHaveLength(0);
+  expect(renderer!.root.findAllByType(FlashList)).toHaveLength(0);
   expect(text()).not.toContain(task().goal);
   expect(text()).toContain('恢复默认界面');
   expect(useTasks).toHaveBeenCalledWith({ token: 'owner', active: false });
   expect(useWorkspaces).toHaveBeenCalledWith({ token: 'owner', active: false });
 });
 
-test('an inactive retained collaboration feed cannot capture a new horizontal touch', () => {
+test('an inactive retained collaboration feed cannot capture a new horizontal touch', async () => {
   useWorkspaces.mockReturnValue({
     workspaces: [agentWorkspace()],
     loaded: true,
@@ -264,55 +299,13 @@ test('an inactive retained collaboration feed cannot capture a new horizontal to
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const options = { onOpenWorkspace: jest.fn() };
-  act(() => {
+  await act(async () => {
     renderer = TestRenderer.create(feed(options));
   });
-  const surface = () =>
-    renderer!.root
-      .findByType(MiaoTaskCard)
-      .findAllByType(Animated.View)
-      .find(node => node.props.onResponderMove)!;
-  const first = {
-    nativeEvent: { touches: [{ identifier: 0, pageX: 100, pageY: 100 }] },
-    touchHistory: {
-      numberActiveTouches: 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: 1000,
-      touchBank: [
-        {
-          touchActive: true,
-          startTimeStamp: 1000,
-          startPageX: 100,
-          startPageY: 100,
-          previousTimeStamp: 1000,
-          previousPageX: 100,
-          previousPageY: 100,
-          currentTimeStamp: 1000,
-          currentPageX: 100,
-          currentPageY: 100,
-        },
-      ],
-    },
-  };
-  const moved = {
-    ...first,
-    touchHistory: {
-      ...first.touchHistory,
-      mostRecentTimeStamp: 1020,
-      touchBank: [
-        {
-          ...first.touchHistory.touchBank[0],
-          currentTimeStamp: 1020,
-          currentPageX: 140,
-        },
-      ],
-    },
-  };
-  surface().props.onStartShouldSetResponderCapture(first);
-  expect(surface().props.onMoveShouldSetResponderCapture(moved)).toBe(true);
-  act(() => renderer!.update(feed({ ...options, active: false })));
-  surface().props.onStartShouldSetResponderCapture(first);
-  expect(surface().props.onMoveShouldSetResponderCapture(moved)).toBe(false);
+  expect(await swipeMiaoCard(40)).toBe(true);
+  await act(async () => renderer!.update(feed({ ...options, active: false })));
+  expect(miaoCardPan().config.enabled).toBe(false);
+  expect(await swipeMiaoCard(40)).toBe(false);
 });
 
 test('the feed uses the V6 dark palette and dims its content while the voice menu is open', () => {
@@ -322,7 +315,7 @@ test('the feed uses the V6 dark palette and dims its content while the voice men
   });
 
   const listStyle = StyleSheet.flatten(
-    renderer!.root.findByType(FlatList).props.style,
+    renderer!.root.findByType(FlashList).props.style,
   );
   expect(listStyle).toMatchObject({
     backgroundColor: '#11121e',
@@ -460,7 +453,7 @@ test('task actions preserve the page, real task state and input reference before
   expect(open).not.toHaveBeenCalled();
 });
 
-test('collaboration cards honor confirmed detail swipe distance from the feed', () => {
+test('collaboration cards honor confirmed detail swipe distance from the feed', async () => {
   useWorkspaces.mockReturnValue({
     workspaces: [agentWorkspace()],
     loaded: true,
@@ -472,39 +465,16 @@ test('collaboration cards honor confirmed detail swipe distance from the feed', 
     ...preferences.gestures['miao.taskCard.detailsSwipe']!,
     distance: 140,
   };
-  const pan = jest.spyOn(PanResponder, 'create');
-  act(() => {
+  await act(async () => {
     renderer = TestRenderer.create(
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
     );
   });
-  const config = pan.mock.calls.at(-1)?.[0];
-  expect(config).toBeDefined();
-  act(() => {
-    config!.onPanResponderRelease?.(
-      {} as never,
-      {
-        dx: -120,
-        dy: 0,
-        vx: 0,
-        vy: 0,
-      } as never,
-    );
-  });
+  expect(await swipeMiaoCard(-120)).toBe(true);
   expect(
     renderer!.root.findAllByProps({ testID: 'miao-workspace-detail' }),
   ).toHaveLength(0);
-  act(() => {
-    config!.onPanResponderRelease?.(
-      {} as never,
-      {
-        dx: -140,
-        dy: 0,
-        vx: 0,
-        vy: 0,
-      } as never,
-    );
-  });
+  expect(await swipeMiaoCard(-140)).toBe(true);
   expect(
     renderer!.root.findAllByProps({ testID: 'miao-workspace-detail' }).length,
   ).toBeGreaterThan(0);
@@ -857,7 +827,7 @@ test('read failures remain explicit, retry and pull-to-refresh call the actual t
   expect(text()).toContain(task().goal);
   expect(text()).toContain('网络连接中断');
   await act(async () =>
-    renderer!.root.findByType(FlatList).props.refreshControl.props.onRefresh(),
+    renderer!.root.findByType(FlashList).props.refreshControl.props.onRefresh(),
   );
   expect(refresh).toHaveBeenCalledTimes(2);
 });
@@ -870,7 +840,7 @@ test.each(['success', 'failure'] as const)(
       renderer = TestRenderer.create(feed());
     });
     const control = () =>
-      renderer!.root.findByType(FlatList).props.refreshControl.props;
+      renderer!.root.findByType(FlashList).props.refreshControl.props;
     expect(control().refreshing).toBe(false);
     let finish!: () => void;
     refresh.mockImplementationOnce(
@@ -912,7 +882,7 @@ type FeedRow = {
   fullWidth: boolean;
 };
 const feedRows = (): FeedRow[] =>
-  renderer!.root.findByType(FlatList).props.data;
+  renderer!.root.findByType(FlashList).props.data;
 const rowIds = () =>
   feedRows().map(row =>
     row.entries.map(entry => `${entry.kind}:${entry.task.id}`),
@@ -934,7 +904,7 @@ test('the same tasks switch row layout without generating data and large text ke
   act(() => {
     renderer = TestRenderer.create(feed({ waterfall: true }));
   });
-  expect(renderer!.root.findByType(FlatList).props.numColumns).toBe(1);
+  expect(renderer!.root.findByType(FlashList).props.numColumns).toBe(1);
   expect(rowIds()).toEqual([['task:task-1', 'task:task-2']]);
   expect(feedRows()[0].fullWidth).toBe(false);
   expect(
@@ -1348,7 +1318,6 @@ test('S2 expands the same card for a long result while the outer feed owns verti
     title: '已保存的分镜',
     content: prose,
   });
-  const pan = jest.spyOn(PanResponder, 'create');
   await act(async () => {
     renderer = TestRenderer.create(
       feed({ onOpenWorkspace: jest.fn(), uiPreferences: preferences }),
@@ -1366,11 +1335,16 @@ test('S2 expands the same card for a long result while the outer feed owns verti
   expect(reader.findAllByType(ChatMessageText)[0].props.children).toBe(prose);
   expect(reader.findAllByType(ScrollView)).toHaveLength(0);
   expect(StyleSheet.flatten(reader.props.style).maxHeight).toBeUndefined();
-  const responder = pan.mock.calls.at(-1)![0];
-  expect(
-    responder.onMoveShouldSetPanResponderCapture!(
-      {} as never,
-      { dx: 5, dy: -120 } as never,
-    ),
-  ).toBe(false);
+  const drag = createMiaoCardDrag();
+  try {
+    await act(async () => {
+      drag.begin();
+      drag.move(5, -120);
+      drag.move(160);
+      drag.release();
+    });
+    expect(drag.activated).toBe(false);
+  } finally {
+    drag.restore();
+  }
 });

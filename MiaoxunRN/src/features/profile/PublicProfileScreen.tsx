@@ -19,7 +19,7 @@ import {
   textFor,
 } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SettingGroup } from '../../shared/settingsUi';
 import { Language } from '../session/useMiaoxunSession';
 import { UserAvatarRenderer } from '../messages/MessagesScreen';
@@ -36,7 +36,7 @@ export function PublicProfileScreen({
   onCancelFriendRequest,
   onAcceptFriendRequest,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   profile: PublicProfileDTO;
   renderUserAvatar: UserAvatarRenderer;
@@ -281,7 +281,7 @@ function ProfileAction({
   disabled,
   onPress,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   label: string;
   primary?: boolean;
   busy: boolean;
@@ -327,7 +327,7 @@ export function LoadingState({
   palette,
   message,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   message: string;
 }) {
   return (
@@ -351,7 +351,7 @@ function PublicProfileStat({
   title,
   value,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   value: number;
 }) {
@@ -385,7 +385,7 @@ function ProfileDataRow({
 }: {
   title: string;
   value: string;
-  palette: Palette;
+  palette: ThemeColors;
   onPress?: () => void;
 }) {
   const content = (

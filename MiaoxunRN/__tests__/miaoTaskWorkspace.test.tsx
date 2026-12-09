@@ -7,8 +7,17 @@ import { AITaskDTO } from '../src/models/aiTask';
 import { aiTaskApi, AITaskEventPage } from '../src/services/api/aiTaskApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import { stationAgentApi } from '../src/services/api/stationAgentApi';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 
+jest.mock('react-native-safe-area-context', () => {
+  const { View } = require('react-native');
+  return { SafeAreaProvider: View, SafeAreaView: View };
+});
 jest.mock('../src/services/api/aiTaskApi', () => ({
   aiTaskApi: { get: jest.fn(), events: jest.fn(), decide: jest.fn() },
 }));
@@ -57,7 +66,7 @@ const deferred = <T,>() => {
   return { promise, resolve };
 };
 let renderer: TestRenderer.ReactTestRenderer | undefined;
-const view = (
+const taskView = (
   options: Partial<React.ComponentProps<typeof MiaoTaskWorkspace>> = {},
 ) => (
   <MiaoTaskWorkspace
@@ -111,6 +120,12 @@ const view = (
     onOpenSource={jest.fn()}
     {...options}
   />
+);
+const view = (options?: Parameters<typeof taskView>[0]) => (
+  <OverlayProvider>
+    <OverlayContent>{taskView(options)}</OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
 );
 const text = () =>
   renderer!.root
@@ -227,7 +242,11 @@ test('never displays the list snapshot before authentication and discards old ow
   events.mockResolvedValueOnce(page(fresh));
   await act(async () => replacement.resolve(fresh));
   expect(text()).toContain('当前账号目标');
-  expect(get).toHaveBeenLastCalledWith('owner-b', 'task-1');
+  expect(get).toHaveBeenLastCalledWith(
+    'owner-b',
+    'task-1',
+    expect.any(AbortSignal),
+  );
   expect(events).toHaveBeenCalledTimes(1);
 });
 
@@ -345,7 +364,11 @@ test('cancellation uses the freshly read revision and ignores its completion aft
   });
   expect(text()).toContain('另一个账号的任务');
   expect(text()).not.toContain('旧账号的任务');
-  expect(get).toHaveBeenLastCalledWith('owner-b', 'task-1');
+  expect(get).toHaveBeenLastCalledWith(
+    'owner-b',
+    'task-1',
+    expect.any(AbortSignal),
+  );
 });
 
 test('approval opens the existing preview and never directly confirms or invents a retry action', async () => {

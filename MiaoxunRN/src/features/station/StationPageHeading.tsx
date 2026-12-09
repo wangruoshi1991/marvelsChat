@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { resolveStationColors } from './stationTheme';
 
 export function StationPageHeading({
@@ -12,7 +12,7 @@ export function StationPageHeading({
 }: {
   title: string;
   detail: string;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
   const colors = resolveStationColors(palette);
   return (

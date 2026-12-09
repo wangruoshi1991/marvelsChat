@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
 export function ChatHistoryHeader({
@@ -13,7 +13,7 @@ export function ChatHistoryHeader({
   locating = false,
   onLoad,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   loading: boolean;
   error?: string;
@@ -75,7 +75,7 @@ export function ChatHistoryReturn({
   fromQuote,
   onPress,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   searchWindow: boolean;
   fromGroupPin?: boolean;

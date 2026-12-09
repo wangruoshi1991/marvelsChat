@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AgentDTO, OwnedAgentDTO } from '../../models/api';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { StationAgentsPanel } from './StationAgentsPanel';
@@ -32,7 +32,7 @@ export function StationPanel({
   onActionError,
 }: {
   active: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selectedTab: StationTab;
   token: string;

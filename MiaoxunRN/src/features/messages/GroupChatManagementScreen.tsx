@@ -26,7 +26,7 @@ import { MiaoxunApiError } from '../../services/api/http';
 import type { GroupAnnouncementState } from '../../services/api/groupAnnouncementApi';
 import { textFor } from '../../shared/i18n';
 import { SettingsLinkRow, SettingsSection } from '../../shared/settingsUi';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
@@ -91,7 +91,7 @@ type Props = {
   groupAnnouncementReadEnabled?: boolean;
   groupAnnouncementVersion?: number;
   groupAnnouncementSyncVersion?: number;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onBack: () => void;
   onNestedBackChange: (close?: () => void) => void;
@@ -1312,7 +1312,7 @@ type MemberDisplay = {
   member: Member;
   name: string;
   role: string;
-  palette: Palette;
+  palette: ThemeColors;
   onPress?: () => void;
 };
 
@@ -1467,7 +1467,7 @@ function GroupPage({
   children,
 }: {
   title: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onBack: () => void;
   children: React.ReactNode;
@@ -1494,7 +1494,7 @@ function Label({
   palette,
   children,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   children: React.ReactNode;
 }) {
@@ -1508,7 +1508,7 @@ function Feedback({
   error = false,
   children,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   error?: boolean;
   children: React.ReactNode;
 }) {
@@ -1533,7 +1533,7 @@ function Action({
   busy,
   onPress,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   label: string;
   id: string;

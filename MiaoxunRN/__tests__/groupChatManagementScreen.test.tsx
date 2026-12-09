@@ -1,13 +1,17 @@
 import React from 'react';
 import { TextInput } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
+import { GroupChatInvitePicker } from '../src/features/messages/GroupChatInvitePicker';
 import { GroupChatManagementScreen } from '../src/features/messages/GroupChatManagementScreen';
+import type { RelationshipProfileDTO } from '../src/models/api';
 import {
   groupChatApi,
   type GroupChatDetailsDTO,
 } from '../src/services/api/groupChatApi';
 import { MiaoxunApiError } from '../src/services/api/http';
 import { groupAnnouncementApi } from '../src/services/api/groupAnnouncementApi';
+import { socialApi } from '../src/services/api/socialApi';
+import { emptyProfile } from '../src/features/session/sessionDefaults';
 import { palettes } from '../src/shared/theme';
 import { ChatHeader } from '../src/shared/ui';
 
@@ -27,8 +31,12 @@ jest.mock('../src/services/api/groupChatApi', () => ({
 jest.mock('../src/services/api/groupAnnouncementApi', () => ({
   groupAnnouncementApi: { get: jest.fn(), confirmRead: jest.fn() },
 }));
+jest.mock('../src/services/api/socialApi', () => ({
+  socialApi: { relationships: jest.fn() },
+}));
 
 const api = jest.mocked(groupChatApi);
+const relationships = jest.mocked(socialApi.relationships);
 const onGroupChanged = jest.fn();
 const group: GroupChatDetailsDTO = {
   id: 'group',
@@ -43,11 +51,24 @@ const group: GroupChatDetailsDTO = {
     { id: 'member', name: '小乔', avatarText: '乔', role: 'member' },
   ],
 };
+const friend = (id: string): RelationshipProfileDTO => ({
+  user: { id, displayName: `好友 ${id}`, aiId: '' },
+  profile: { ...emptyProfile, userId: id, nickname: `好友 ${id}` },
+  relationType: 'friend',
+  cursor: { createdAt: '2026-12-08T00:00:00Z', relationId: id },
+});
 let tree: Renderer.ReactTestRenderer;
 const search = (id: string) => tree.root.findAllByProps({ testID: id });
 const button = (id: string) =>
   search(id).find(node => typeof node.props.onPress === 'function');
 const press = (id: string) => act(async () => button(id)!.props.onPress());
+const pressLabel = (label: string) =>
+  act(async () =>
+    tree.root
+      .findAllByProps({ accessibilityLabel: label })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
 
 async function mount(
   details: GroupChatDetailsDTO,
@@ -77,9 +98,132 @@ async function mount(
   });
 }
 
-beforeEach(() => jest.resetAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  for (const method of Object.values(api)) method.mockReset();
+  for (const method of Object.values(jest.mocked(groupAnnouncementApi)))
+    method.mockReset();
+  relationships.mockReset();
+});
 afterEach(async () => {
   await act(async () => tree.unmount());
+});
+
+test('invite keeps the earlier selection through a page retry and submits unique friends in selection order', async () => {
+  const members = [
+    ...group.members,
+    ...Array.from({ length: 36 }, (_, index) => ({
+      id: `member-${index}`,
+      name: `成员 ${index}`,
+      avatarText: '员',
+      role: 'member' as const,
+    })),
+  ];
+  const details = { ...group, members, maxMembers: 41 };
+  const first = friend('first');
+  relationships
+    .mockResolvedValueOnce([...members.map(member => friend(member.id)), first])
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce([first, friend('second'), friend('third')]);
+  const submitted = { ...details, revision: 2 };
+  api.invite.mockResolvedValueOnce(submitted);
+  await mount(details);
+  await press('group-management-invite');
+  expect(relationships).toHaveBeenNthCalledWith(1, 'friends', 'account', {
+    limit: 40,
+    before: undefined,
+  });
+  expect(button('group-invite-friend-member')).toBeUndefined();
+  await press('group-invite-friend-first');
+  await pressLabel('加载更多好友');
+  expect(
+    button('group-invite-friend-first')?.props.accessibilityState.checked,
+  ).toBe(true);
+  await pressLabel('重试读取好友');
+  for (const call of [2, 3]) {
+    expect(relationships).toHaveBeenNthCalledWith(call, 'friends', 'account', {
+      limit: 40,
+      before: first.cursor,
+    });
+  }
+  expect(
+    search('group-invite-friend-first').filter(node => node.props.onPress),
+  ).toHaveLength(1);
+  await press('group-invite-friend-second');
+  expect(button('group-invite-friend-third')?.props.disabled).toBe(true);
+  expect(button('group-invite-friend-first')?.props.disabled).toBe(false);
+  await press('group-invite-submit');
+  expect(api.invite).toHaveBeenCalledWith(
+    group.id,
+    { memberUserIds: ['first', 'second'], baseRevision: 1 },
+    'account',
+  );
+  expect(onGroupChanged).toHaveBeenCalledWith(submitted);
+});
+
+test('invite can load the next page when all first-page friends are already members', async () => {
+  const members = [
+    ...group.members,
+    ...Array.from({ length: 37 }, (_, index) => ({
+      id: `member-${index}`,
+      name: `成员 ${index}`,
+      avatarText: '员',
+      role: 'member' as const,
+    })),
+  ];
+  const page = members.map(member => friend(member.id));
+  relationships
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce([friend('new')]);
+  await mount({ ...group, members });
+  await press('group-management-invite');
+  expect(button('group-invite-submit')?.props.disabled).toBe(true);
+  await pressLabel('加载更多好友');
+  expect(relationships).toHaveBeenNthCalledWith(2, 'friends', 'account', {
+    limit: 40,
+    before: page.at(-1)?.cursor,
+  });
+  await press('group-invite-friend-new');
+  expect(button('group-invite-submit')?.props.disabled).toBe(false);
+});
+
+test('recycling a friend checkbox cancels a press started on the previous friend', async () => {
+  relationships.mockResolvedValueOnce([friend('first'), friend('second')]);
+  const picker = (ids: string[]) => (
+    <GroupChatInvitePicker
+      token="account"
+      memberIds={new Set(ids)}
+      availableSlots={1}
+      palette={palettes.light}
+      language="zh"
+      busy={false}
+      error=""
+      onBack={jest.fn()}
+      onSubmit={jest.fn()}
+    />
+  );
+  await act(async () => {
+    tree = Renderer.create(picker(['second']));
+  });
+  const rowId = 'group-invite-friend-first';
+  const cell = button(rowId)?.parent;
+  expect(cell).toBeDefined();
+  const responder = search(rowId).find(
+    node => node.props.onResponderGrant,
+  )!.props;
+  const touch = {
+    persist: jest.fn(),
+    currentTarget: { measure: jest.fn() },
+    nativeEvent: { pageX: 100, pageY: 200 },
+  };
+  await act(async () => responder.onResponderGrant(touch));
+  await act(async () => tree.update(picker(['first'])));
+  const replacement = 'group-invite-friend-second';
+  expect(button(replacement)?.parent).toBe(cell);
+  await act(async () => responder.onResponderRelease(touch));
+  expect(button(replacement)?.props.accessibilityState.checked).toBe(false);
+  await press(replacement);
+  expect(button(replacement)?.props.accessibilityState.checked).toBe(true);
 });
 
 test('keeps the overview compact and preserves return to all members after member actions', async () => {

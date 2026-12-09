@@ -11,7 +11,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatComposerPanels } from '../src/features/messages/ChatComposerPanels';
 import { useChatTyping } from '../src/features/messages/useChatTyping';
-import { palettes, type Palette } from '../src/shared/theme';
+import { palettes, type ThemeColors } from '../src/shared/theme';
 import { xunV3Palette } from '../src/shared/xunPalette';
 import type { ChatAttachmentDraft } from '../src/features/messages/useChatAttachments';
 
@@ -40,7 +40,7 @@ function ControlledComposer({
   onTypingChange,
 }: {
   initialDraft: string;
-  palette: Palette;
+  palette: ThemeColors;
   isSending?: boolean;
   quickCommands?: string[];
   contextAccessWarning?: string;

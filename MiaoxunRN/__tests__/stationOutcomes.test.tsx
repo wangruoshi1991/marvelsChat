@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import React from 'react';
 import { AppState, AppStateStatus, Image, Modal, Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
@@ -572,7 +573,7 @@ test('second floor files keeps generated outcomes out of the file list', async (
   await act(async () => {
     renderer = Renderer.create(
       <SecondFloorFiles
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
       />,

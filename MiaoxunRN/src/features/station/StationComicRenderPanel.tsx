@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { StationComicDiaryDTO } from '../../models/api';
 import {
   ComicRenderTaskDTO,
@@ -8,7 +9,7 @@ import {
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
 import { SettingsActionButton } from '../../shared/settingsUi';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 import { useComicRenderTasks } from './useComicRenderTasks';
 import { ComicFrameGrid } from '../messages/ComicFrameGrid';
@@ -23,7 +24,7 @@ export function StationComicRenderPanel({
 }: {
   draft: StationComicDiaryDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onActionMessage: (message: string) => void;
   onActionError: (error: unknown) => void;
@@ -46,48 +47,45 @@ export function StationComicRenderPanel({
     const frameCount = draft.frames.length;
     const stillCurrent = render.captureCurrent();
     let confirmed = false;
-    Alert.alert(
-      t('生成漫画画面', 'Generate comic images'),
-      t(
+    confirm({
+      title: t('生成漫画画面', 'Generate comic images'),
+      message: t(
         `将为这份已保存分镜的 ${frameCount} 格生成画面。确认后创建图片生成任务。`,
         `Generate images for all ${frameCount} frames of this saved storyboard. Confirm to create a render task.`,
       ),
-      [
-        {
-          text: t('取消', 'Cancel'),
-          style: 'cancel',
-          onPress: () => {
-            confirmationOpen.current = false;
-          },
+      cancel: {
+        text: t('取消', 'Cancel'),
+        onPress: () => {
+          confirmationOpen.current = false;
         },
-        {
-          text: t('确认生成', 'Generate'),
-          onPress: async () => {
-            confirmationOpen.current = false;
-            if (confirmed || !stillCurrent()) return;
-            confirmed = true;
-            const key = attempt.current || createIdempotencyKey();
-            attempt.current = key;
-            try {
-              const task = await render.create(key);
-              if (task && render.isCurrent()) {
-                attempt.current = null;
-                onActionMessage(
-                  t('漫画画面任务已提交', 'Comic render task submitted'),
-                );
-              }
-            } catch (issue) {
-              if (render.isCurrent()) onActionError(issue);
+      },
+      accept: {
+        text: t('确认生成', 'Generate'),
+        onPress: async () => {
+          confirmationOpen.current = false;
+          if (confirmed || !stillCurrent()) return;
+          confirmed = true;
+          const key = attempt.current || createIdempotencyKey();
+          attempt.current = key;
+          try {
+            const task = await render.create(key);
+            if (task && render.isCurrent()) {
+              attempt.current = null;
+              onActionMessage(
+                t('漫画画面任务已提交', 'Comic render task submitted'),
+              );
             }
-          },
+          } catch (issue) {
+            if (render.isCurrent()) onActionError(issue);
+          }
         },
-      ],
-      {
+      },
+      options: {
         onDismiss: () => {
           confirmationOpen.current = false;
         },
       },
-    );
+    });
   };
 
   return (
@@ -163,7 +161,7 @@ function ComicRenderTask({
 }: {
   task: ComicRenderTaskDTO;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   busy: boolean;
   onCancel: () => void;

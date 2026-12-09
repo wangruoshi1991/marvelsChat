@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Platform,
   Pressable,
   StatusBar,
   StyleSheet,
@@ -194,7 +195,9 @@ export function ChatPhotoEditor({
   const renderHeight = sideways ? frameWidth : frameHeight;
   return (
     <View testID="chat-photo-editor" style={styles.page}>
-      <StatusBar barStyle="light-content" />
+      {Platform.OS === 'android' ? (
+        <StatusBar barStyle="light-content" />
+      ) : null}
       <View style={styles.header}>
         <Pressable
           testID="chat-photo-editor-cancel"

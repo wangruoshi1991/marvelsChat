@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, {
   memo,
   useCallback,
@@ -7,12 +8,19 @@ import React, {
   useState,
 } from 'react';
 import {
+  type ParamListBase,
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import {
   AccessibilityInfo,
   ActivityIndicator,
   AppState,
   FlatList,
   Image,
-  PanResponder,
+  Platform,
   Pressable,
   ScrollView,
   StatusBar,
@@ -21,6 +29,16 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  GestureStateManager,
+  type TouchData,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, ChevronDown, ImageOff } from 'lucide-react-native';
 import {
   chatPhotoAccess,
@@ -40,27 +58,95 @@ import {
   type ChatPhotoPermission,
 } from '../../services/chatPhotoLibrary';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { ChatHeader } from '../../shared/ui';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { Language } from '../session/sessionTypes';
-import { ChatPageModal } from './ChatPageModal';
+import {
+  ChatPageStatusBar,
+  ChatPageSurface,
+  useChatPageStatusBarOverride,
+} from './ChatPageSurface';
 import { ChatPhotoEditor } from './ChatPhotoEditor';
 
 const columns = 3;
 const gap = 3;
-type AlbumProps = {
-  palette: Palette;
+const previewSwipeStart = 12;
+const previewSwipeDistance = 42;
+const previewSwipeAxisRatio = 1.4;
+type PreviewDrag = {
+  touches: TouchData[];
+  dx: number;
+  dy: number;
+  active: boolean;
+};
+export type ChatPhotoAlbumProps = {
+  palette: ThemeColors;
   language: Language;
   limit: number;
   originalEnabled?: boolean;
   onClose: () => void;
-  embeddedBack?: React.RefObject<(() => void) | undefined>;
   // A true result transfers responsibility for releasing the exported photos.
   onSend: (photos: ChatPhotoExport[]) => boolean;
 };
 type AlbumStatus = 'loading' | 'ready' | 'failed';
 type PhotoPreview = { id: string; selection?: string[] };
 type PhotoEditDraft = { edit: ChatPhotoEdit; photo: ChatPhotoExport };
+
+export function ChatPhotoAlbumScreen({
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+  reduceMotion,
+  onClose,
+  ...props
+}: ChatPhotoAlbumProps & {
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+}) {
+  const navigation = useNavigation<NativeStackNavigationProp<ParamListBase>>();
+  const focused = useIsFocused();
+  const closing = useRef(false);
+  const back = useRef<(() => void) | undefined>(undefined);
+  const baseStatusBar = isXunScheme(props.palette.scheme) ? 'dark' : 'light';
+  const setStatusBar = useCallback(
+    (style?: 'dark' | 'light') => {
+      if (Platform.OS === 'ios')
+        navigation.setOptions({ statusBarStyle: style ?? baseStatusBar });
+    },
+    [baseStatusBar, navigation],
+  );
+  const close = () => {
+    if (closing.current || !navigation.isFocused()) return;
+    closing.current = true;
+    onClose();
+    if (navigation.isFocused()) navigation.goBack();
+  };
+  usePreventRemove(true, ({ data }) => {
+    if (closing.current || allowRemoval() || data.action.type === 'RESET') {
+      closing.current = true;
+      navigation.dispatch(data.action);
+    } else if (navigation.isFocused() && !callOwnsBack) back.current?.();
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => back.current?.());
+  return (
+    <SafeAreaProvider>
+      <ChatPageStatusBar.Provider value={setStatusBar}>
+        <ChatPhotoAlbum
+          {...props}
+          onClose={close}
+          routeBack={back}
+          reduceMotion={reduceMotion}
+          callOwnsBack={callOwnsBack}
+        />
+      </ChatPageStatusBar.Provider>
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
+  );
+}
 
 export function ChatPhotoAlbum({
   palette,
@@ -69,8 +155,16 @@ export function ChatPhotoAlbum({
   originalEnabled = false,
   onClose,
   embeddedBack,
+  routeBack,
+  reduceMotion = true,
+  callOwnsBack = false,
   onSend,
-}: AlbumProps) {
+}: ChatPhotoAlbumProps & {
+  embeddedBack?: React.RefObject<(() => void) | undefined>;
+  routeBack?: React.RefObject<(() => void) | undefined>;
+  reduceMotion?: boolean;
+  callOwnsBack?: boolean;
+}) {
   const { width } = useWindowDimensions();
   const [frameWidth, setFrameWidth] = useState(0);
   const tileWidth = Math.max(
@@ -313,6 +407,7 @@ export function ChatPhotoAlbum({
   };
 
   const close = () => {
+    if (callOwnsBack) return;
     if (editingRef.current) {
       closeEditor();
     } else if (exportBusy.current) {
@@ -325,10 +420,11 @@ export function ChatPhotoAlbum({
     } else onClose();
   };
   useLayoutEffect(() => {
-    if (!embeddedBack) return;
-    embeddedBack.current = close;
+    const back = embeddedBack ?? routeBack;
+    if (!back) return;
+    back.current = close;
     return () => {
-      embeddedBack.current = undefined;
+      back.current = undefined;
     };
   });
 
@@ -455,6 +551,13 @@ export function ChatPhotoAlbum({
   };
 
   const footerTextColor = displayed ? '#FFFFFF' : palette.text;
+  // Recreate the standalone Android footer when leaving the dark preview.
+  const footerKey =
+    Platform.OS === 'android' && routeBack
+      ? displayed
+        ? 'preview'
+        : 'grid'
+      : undefined;
   const previewHasMore = !previewItems && hasMore;
   const previewCount = previewItems?.length ?? items.length;
   const movePreview = async (step: number) => {
@@ -477,15 +580,77 @@ export function ChatPhotoAlbum({
       selection: selection.includes(id) ? selection : selectedRef.current,
     });
   };
-  const previewSwipe = PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dx, dy }) =>
-      !exportBusy.current &&
-      Math.abs(dx) > 12 &&
-      Math.abs(dx) > Math.abs(dy) * 1.4,
-    onPanResponderRelease: (_, { dx }) => {
-      if (Math.abs(dx) > 42) movePreview(dx < 0 ? 1 : -1);
+  const currentPreview = useCurrentScope(preview);
+  const movePreviewFromSwipe = (step: number) => {
+    if (currentPreview() && !editingRef.current) movePreview(step);
+  };
+  const previewDrag = useSharedValue<PreviewDrag | null>(null);
+  const previewSwipe = usePanGesture({
+    testID: 'chat-album-preview-swipe',
+    enabled: Boolean(displayed && !editing && !busy),
+    activeOffsetX: [-previewSwipeStart, previewSwipeStart],
+    manualActivation: true,
+    onTouchesDown: event => {
+      'worklet';
+      const previous = previewDrag.value;
+      previewDrag.value = {
+        touches: event.allTouches,
+        dx: previous?.dx ?? 0,
+        dy: previous?.dy ?? 0,
+        active: previous?.active ?? false,
+      };
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const previous = previewDrag.value;
+      if (!previous) return;
+      let deltaX = 0;
+      let deltaY = 0;
+      let moved = 0;
+      for (const touch of event.changedTouches) {
+        const before = previous.touches.find(point => point.id === touch.id);
+        if (!before) continue;
+        const x = touch.absoluteX - before.absoluteX;
+        const y = touch.absoluteY - before.absoluteY;
+        if (!x && !y) continue;
+        deltaX += x;
+        deltaY += y;
+        moved++;
+      }
+      // The old responder used the movement of changed touches. An unmoving
+      // finger or a finger joining or leaving cannot dilute or add travel.
+      const dx = previous.dx + (moved ? deltaX / moved : 0);
+      const dy = previous.dy + (moved ? deltaY / moved : 0);
+      const touches = event.allTouches;
+      if (
+        !previous.active &&
+        Math.abs(dx) > previewSwipeStart &&
+        Math.abs(dx) > Math.abs(dy) * previewSwipeAxisRatio
+      ) {
+        // PanResponder used to reset its measured distance on acquisition.
+        previewDrag.value = { touches, dx: 0, dy: 0, active: true };
+        GestureStateManager.activate(event.handlerTag);
+      } else {
+        previewDrag.value = { touches, dx, dy, active: previous.active };
+      }
+    },
+    onDeactivate: event => {
+      'worklet';
+      const drag = previewDrag.value;
+      if (
+        !event.canceled &&
+        drag?.active &&
+        Math.abs(drag.dx) > previewSwipeDistance
+      )
+        scheduleOnRN(movePreviewFromSwipe, drag.dx < 0 ? 1 : -1);
+    },
+    onFinalize: () => {
+      'worklet';
+      previewDrag.value = null;
     },
   });
+  const darkChrome = Boolean(displayed || editing);
+  useChatPageStatusBarOverride(darkChrome ? 'light' : undefined);
   const initialError = status === 'failed';
   const content = editing ? (
     <ChatPhotoEditor
@@ -500,7 +665,9 @@ export function ChatPhotoAlbum({
     <>
       {displayed ? (
         <View style={styles.previewHeader}>
-          <StatusBar barStyle="light-content" />
+          {Platform.OS === 'android' ? (
+            <StatusBar barStyle="light-content" />
+          ) : null}
           <Pressable
             testID="chat-photo-album-back"
             accessibilityRole="button"
@@ -732,19 +899,21 @@ export function ChatPhotoAlbum({
         </View>
         {displayed ? (
           <View style={styles.preview}>
-            <View {...previewSwipe.panHandlers} style={styles.previewImage}>
-              <AlbumPhoto
-                key={displayed}
-                localUri={edits.current.get(displayed)?.photo.uri}
-                id={displayed}
-                preview
-                color="#FFFFFF"
-                retryLabel={t(
-                  '照片读取失败，点击重试',
-                  'Photo unavailable. Tap to retry.',
-                )}
-              />
-            </View>
+            <GestureDetector gesture={previewSwipe}>
+              <View style={styles.previewImage} collapsable={false}>
+                <AlbumPhoto
+                  key={displayed}
+                  localUri={edits.current.get(displayed)?.photo.uri}
+                  id={displayed}
+                  preview
+                  color="#FFFFFF"
+                  retryLabel={t(
+                    '照片读取失败，点击重试',
+                    'Photo unavailable. Tap to retry.',
+                  )}
+                />
+              </View>
+            </GestureDetector>
             <View style={styles.previewNavigation}>
               {supportsChatPhotoEditing() ? (
                 <AlbumTextButton
@@ -844,6 +1013,7 @@ export function ChatPhotoAlbum({
       ) : null}
       {choosingGroup ? null : (
         <View
+          key={footerKey}
           style={[
             styles.footer,
             displayed
@@ -939,6 +1109,14 @@ export function ChatPhotoAlbum({
       )}
     </>
   );
+  const gestureContent =
+    Platform.OS === 'android' ? (
+      <GestureHandlerRootView style={styles.fill}>
+        {content}
+      </GestureHandlerRootView>
+    ) : (
+      content
+    );
   return embeddedBack ? (
     <View
       testID="chat-photo-album"
@@ -951,17 +1129,18 @@ export function ChatPhotoAlbum({
           : { backgroundColor: palette.background },
       ]}
     >
-      {content}
+      {gestureContent}
     </View>
   ) : (
-    <ChatPageModal
+    <ChatPageSurface
       backgroundColor={displayed || editing ? '#000000' : palette.background}
-      backGestureEnabled={!editing}
+      backGestureEnabled={!editing && !callOwnsBack}
+      reduceMotion={reduceMotion}
       onBack={close}
       testID="chat-photo-album"
     >
-      {content}
-    </ChatPageModal>
+      {gestureContent}
+    </ChatPageSurface>
   );
 }
 

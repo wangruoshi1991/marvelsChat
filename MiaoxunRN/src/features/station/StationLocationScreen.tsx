@@ -7,7 +7,7 @@ import { LocationResolveDTO } from '../../models/api';
 import { getCurrentLocation } from '../../services/location';
 import { displayText, normalizeLocationText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SettingsActionButton } from '../../shared/settingsUi';
 import { SheetHeader } from '../../shared/ui';
 import { LocationCandidateSection } from './StationLocationFields';
@@ -55,7 +55,7 @@ export function StationLocationScreen({
   onUpdateProfile,
   onActionError,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   profile: ReturnType<typeof useMiaoxunSession>['profile'];
   onBack: () => void;

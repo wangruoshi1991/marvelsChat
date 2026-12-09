@@ -1,14 +1,22 @@
 import React from 'react';
-import Renderer from 'react-test-renderer';
-import { Animated, StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, Text } from 'react-native';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { createMiaoCardDrag, swipeMiaoCard } from '../__fixtures__/miaoCardPan';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import { MiaoTaskCard } from '../src/features/miao/MiaoTaskCard';
-import { palettes } from '../src/shared/theme';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
-import { useMiaoCardGesture } from '../src/features/miao/useMiaoCardGesture';
-const valueOf = (value: Animated.Value) =>
-  (value as Animated.Value & { __getValue: () => number }).__getValue();
-const ui = (preferences = defaultUIPreferences(), active = true) => (
+import { palettes } from '../src/shared/theme';
+
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+
+const card = (
+  preferences = defaultUIPreferences(),
+  active = true,
+  onViewStateChange = jest.fn(),
+) => (
   <AIAssistProvider routeKey="jitter-review" onAskButler={() => {}}>
     <MiaoTaskCard
       object={{ kind: 'ai-task', id: 'task', title: 'Title' }}
@@ -24,337 +32,203 @@ const ui = (preferences = defaultUIPreferences(), active = true) => (
       openLabel="open"
       uiPreferences={preferences}
       active={active}
+      onViewStateChange={onViewStateChange}
       renderState={state => <Text testID="continuity-state">{state}</Text>}
     />
   </AIAssistProvider>
 );
 
-function GestureHarness({
-  translation,
-  enabled = true,
-  finish = () => {},
-}: {
-  translation: Animated.Value;
-  enabled?: boolean;
-  finish?: (dx: number, dy: number, vx: number) => void;
-}) {
-  const handlers = useMiaoCardGesture({
-    translation,
-    enabled,
-    width: 400,
-    finish,
-    reset: () => translation.setValue(0),
+let tree: ReactTestRenderer | undefined;
+let drag: ReturnType<typeof createMiaoCardDrag>;
+const translateX = () => {
+  const content = tree!.root
+    .findAllByProps({ testID: 'miao-card-animated-content' })
+    .find(node => node.props.jestAnimatedStyle)!;
+  const transform = readAnimatedStyle(content).transform;
+  const offset = Array.isArray(transform) ? transform[0] : undefined;
+  if (typeof offset?.translateX !== 'number')
+    throw new Error('Miao card has no numeric horizontal translation');
+  return offset.translateX;
+};
+const state = () =>
+  tree!.root.findAllByProps({ testID: 'continuity-state' })[0]?.props
+    .children ?? 'summary';
+const wait = (ms: number) => act(async () => jest.advanceTimersByTime(ms));
+async function mount(options?: Parameters<typeof card>) {
+  await act(async () => {
+    tree = create(card(...(options ?? [])));
   });
-  return <Animated.View testID="regrab-gesture" {...handlers} />;
 }
 
-test('regrabbing a returning card preserves its native offset and accumulates new movement', async () => {
-  const translation = new Animated.Value(-45);
-  const finish = jest.fn();
-  const stopped: ((value: number) => void)[] = [];
-  jest.spyOn(translation, 'stopAnimation').mockImplementation(callback => {
-    if (callback) stopped.push(callback);
+function runDrag(x: number, y = 0, speed = 0) {
+  drag = createMiaoCardDrag();
+  drag.begin();
+  drag.move(Math.sign(x) * 9);
+  drag.move(x, y, speed);
+}
+
+beforeEach(() => {
+  jest.useFakeTimers({
+    doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
   });
-  let tree: Renderer.ReactTestRenderer | undefined;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(
-        <GestureHarness translation={translation} finish={finish} />,
-      );
-    });
-    const handlers = tree!.root.findByProps({ testID: 'regrab-gesture' }).props;
-    handlers.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    Renderer.act(() => handlers.onResponderGrant(touch(300, 280, 1020)));
-    expect(valueOf(translation)).toBe(-45);
-    Renderer.act(() => handlers.onResponderMove(touch(280, 260, 1040)));
-    // Native getValue is asynchronous. Keep the frozen frame until its offset
-    // arrives, then replay the latest finger movement without a zero frame.
-    expect(valueOf(translation)).toBe(-45);
-    Renderer.act(() => stopped[0](-45));
-    expect(valueOf(translation)).toBe(-65);
-    Renderer.act(() => handlers.onResponderMove(touch(260, 250, 1060)));
-    expect(valueOf(translation)).toBe(-75);
-    Renderer.act(() =>
-      handlers.onResponderRelease(touch(250, 250, 1080, false)),
-    );
-    // The previous animation's offset affects only presentation, not whether
-    // this new finger has travelled far enough to change the card state.
-    expect(finish.mock.calls[0][0]).toBe(-30);
-  } finally {
-    if (tree) await Renderer.act(async () => tree!.unmount());
-    jest.restoreAllMocks();
-  }
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(false);
 });
 
-test('an old native offset receipt cannot overwrite a newer drag or its completed transition', async () => {
-  const translation = new Animated.Value(-45);
-  const stopped: ((value: number) => void)[] = [];
-  const finish = jest.fn();
-  jest.spyOn(translation, 'stopAnimation').mockImplementation(callback => {
-    if (callback) stopped.push(callback);
+afterEach(async () => {
+  drag?.restore();
+  await act(async () => tree?.unmount());
+  tree = undefined;
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+test('regrabbing a returning card keeps its current offset and uses only new movement for commit', async () => {
+  await mount();
+  await act(async () => runDrag(-69));
+  await wait(17);
+  expect(translateX()).toBe(-60);
+  await act(async () => drag.release());
+  await wait(48);
+  const returning = translateX();
+  expect(returning).toBeGreaterThan(-60);
+  expect(returning).toBeLessThan(0);
+  drag.restore();
+
+  await act(async () => runDrag(-74));
+  await wait(17);
+  expect(translateX()).toBeCloseTo(returning - 65);
+  await act(async () => drag.release());
+  expect(state()).toBe('summary');
+});
+
+test('the stopped spring cannot overwrite a newer drag or its completed transition', async () => {
+  await mount();
+  await act(async () => {
+    runDrag(-49);
+    drag.release();
   });
-  let tree: Renderer.ReactTestRenderer | undefined;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(
-        <GestureHarness translation={translation} finish={finish} />,
-      );
-    });
-    const handlers = tree!.root.findByProps({ testID: 'regrab-gesture' }).props;
-    handlers.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    Renderer.act(() => handlers.onResponderGrant(touch(300, 280, 1020)));
-    Renderer.act(() =>
-      handlers.onResponderRelease(touch(280, 280, 1040, false)),
-    );
-    translation.setValue(-12);
-    handlers.onStartShouldSetResponderCapture(touch(300, 300, 2000));
-    Renderer.act(() => handlers.onResponderGrant(touch(300, 280, 2020)));
-    Renderer.act(() => handlers.onResponderMove(touch(280, 260, 2040)));
-    expect(stopped).toHaveLength(2);
-    Renderer.act(() => stopped[0](-45));
-    expect(valueOf(translation)).toBe(-12);
-    Renderer.act(() => stopped[1](-12));
-    expect(valueOf(translation)).toBe(-32);
-    Renderer.act(() =>
-      handlers.onResponderRelease(touch(260, 260, 2060, false)),
-    );
-    translation.setValue(0);
-    Renderer.act(() => stopped[1](-12));
-    expect(valueOf(translation)).toBe(0);
-    expect(finish).toHaveBeenCalledTimes(2);
-  } finally {
-    if (tree) await Renderer.act(async () => tree!.unmount());
-    jest.restoreAllMocks();
-  }
+  await wait(32);
+  const returning = translateX();
+  drag.restore();
+  await act(async () => runDrag(-119));
+  await wait(880);
+  expect(translateX()).toBeCloseTo(returning - 110);
+  await act(async () => drag.release());
+  expect(state()).toBe('detail');
+  await wait(256);
+  expect(translateX()).toBe(0);
+});
+
+test('a touch that never acquires the native pan leaves the return spring running', async () => {
+  await mount();
+  await act(async () => {
+    runDrag(-69);
+    drag.release();
+  });
+  await wait(32);
+  const returning = translateX();
+  expect(returning).toBeLessThan(0);
+  drag.restore();
+
+  drag = createMiaoCardDrag(false);
+  await act(async () => {
+    drag.begin();
+    drag.move(-12);
+  });
+  await wait(48);
+  expect(drag.activated).toBe(false);
+  expect(translateX()).toBeGreaterThan(returning);
+  await act(async () => drag.cancel());
+  expect(state()).toBe('summary');
 });
 
 test.each(['disable', 'unmount'] as const)(
-  'a queued native offset cannot change the card after %s',
+  'a departing drag cannot change the card after %s',
   async ending => {
-    const translation = new Animated.Value(-45);
-    const stopped: ((value: number) => void)[] = [];
-    const finish = jest.fn();
-    jest.spyOn(translation, 'stopAnimation').mockImplementation(callback => {
-      if (callback) stopped.push(callback);
-    });
-    let tree: Renderer.ReactTestRenderer | undefined;
-    try {
-      await Renderer.act(async () => {
-        tree = Renderer.create(
-          <GestureHarness translation={translation} finish={finish} />,
-        );
-      });
-      const handlers = tree!.root.findByProps({
-        testID: 'regrab-gesture',
-      }).props;
-      handlers.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-      Renderer.act(() => handlers.onResponderGrant(touch(300, 280, 1020)));
-      expect(stopped).toHaveLength(1);
-      if (ending === 'disable') {
-        await Renderer.act(async () =>
-          tree!.update(
-            <GestureHarness
-              translation={translation}
-              enabled={false}
-              finish={finish}
-            />,
-          ),
-        );
-      } else {
-        await Renderer.act(async () => tree!.unmount());
-        tree = undefined;
-      }
-      translation.setValue(9);
-      Renderer.act(() => stopped[0](-45));
-      expect(valueOf(translation)).toBe(9);
-      expect(finish).not.toHaveBeenCalled();
-    } finally {
-      if (tree) await Renderer.act(async () => tree!.unmount());
-      jest.restoreAllMocks();
+    const changed = jest.fn();
+    await mount([undefined, true, changed]);
+    await act(async () => runDrag(-139));
+    await wait(17);
+    expect(translateX()).toBe(-130);
+    if (ending === 'disable') {
+      await act(async () => tree!.update(card(undefined, false, changed)));
+      await wait(17);
+      expect(translateX()).toBe(0);
+    } else {
+      await act(async () => tree!.unmount());
+      tree = undefined;
     }
+    await act(async () => drag.release());
+    await wait(250);
+    expect(changed).not.toHaveBeenCalled();
   },
 );
 
-test('a retained inactive card cancels its finger and cannot revive it when shown again', async () => {
-  let tree: Renderer.ReactTestRenderer | undefined;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(ui());
-    });
-    const surface = () =>
-      tree!.root
-        .findAllByType(Animated.View)
-        .find(node => node.props.onResponderMove)!;
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    Renderer.act(() => {
-      surface().props.onResponderGrant(touch(300, 280, 1020));
-      surface().props.onResponderMove(touch(280, 150, 1100));
-    });
-    await Renderer.act(async () => tree!.update(ui(undefined, false)));
-    await Renderer.act(async () => tree!.update(ui()));
-    Renderer.act(() =>
-      surface().props.onResponderRelease(touch(150, 150, 1120, false)),
-    );
-    expect(
-      tree!.root.findAllByProps({ testID: 'continuity-state' }),
-    ).toHaveLength(0);
-    expect(
-      tree!.root.findByProps({ testID: 'miao-card-details-action' }).props
-        .accessibilityState.expanded,
-    ).toBe(false);
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 2000));
-    Renderer.act(() => {
-      surface().props.onResponderGrant(touch(300, 280, 2020));
-      surface().props.onResponderMove(touch(280, 150, 2100));
-      surface().props.onResponderRelease(touch(150, 150, 2120, false));
-    });
-    expect(
-      tree!.root.findByProps({ testID: 'continuity-state' }).props.children,
-    ).toBe('detail');
-  } finally {
-    if (tree) await Renderer.act(async () => tree!.unmount());
-  }
-});
-const touch = (
-  previousX: number,
-  currentX: number,
-  timestamp: number,
-  active = true,
-) => ({
-  nativeEvent: {
-    timestamp,
-    touches: active ? [{ identifier: 0, pageX: currentX, pageY: 100 }] : [],
-  },
-  touchHistory: {
-    numberActiveTouches: active ? 1 : 0,
-    indexOfSingleActiveTouch: 0,
-    mostRecentTimeStamp: timestamp,
-    touchBank: [
-      {
-        touchActive: active,
-        startTimeStamp: 1000,
-        startPageX: 300,
-        startPageY: 100,
-        previousTimeStamp: timestamp - 20,
-        previousPageX: previousX,
-        previousPageY: 100,
-        currentTimeStamp: timestamp,
-        currentPageX: currentX,
-        currentPageY: 100,
-      },
-    ],
-  },
-});
-test('same card rerender during active drag keeps dx accumulated', async () => {
-  let tree: any;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(ui());
-    });
-    const surface = () =>
-      tree.root
-        .findAllByType(Animated.View)
-        .find((n: any) => n.props.onResponderMove);
-    const dx = () => {
-      const body = tree.root
-        .findAllByType(Animated.View)
-        .find(
-          (node: any) => node.props.testID === 'miao-card-animated-content',
-        );
-      const v = StyleSheet.flatten(body.props.style).transform[0].translateX;
-      return typeof v === 'number' ? v : v.__getValue();
-    };
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    expect(
-      surface().props.onMoveShouldSetResponderCapture(touch(300, 280, 1020)),
-    ).toBe(true);
-    Renderer.act(() => {
-      surface().props.onResponderGrant(touch(300, 280, 1020));
-      surface().props.onResponderMove(touch(280, 150, 1100));
-    });
-    expect(dx()).toBe(-130);
-    await Renderer.act(async () => tree.update(ui()));
-    Renderer.act(() => surface().props.onResponderMove(touch(150, 145, 1120)));
-    expect(dx()).toBe(-135);
-  } finally {
-    if (tree) await Renderer.act(async () => tree.unmount());
-  }
+test('a retained inactive card cannot revive a swipe when shown again', async () => {
+  await mount();
+  await act(async () => runDrag(-139));
+  await act(async () => tree!.update(card(undefined, false)));
+  await wait(17);
+  await act(async () => tree!.update(card()));
+  await act(async () => drag.release());
+  expect(state()).toBe('summary');
+  drag.restore();
+  await swipeMiaoCard(-130);
+  expect(state()).toBe('detail');
 });
 
-test('preference refresh does not change the active swipe threshold halfway through', async () => {
-  let tree: any;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(ui());
-    });
-    const surface = () =>
-      tree.root
-        .findAllByType(Animated.View)
-        .find((n: any) => n.props.onResponderMove);
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    expect(
-      surface().props.onMoveShouldSetResponderCapture(touch(300, 280, 1020)),
-    ).toBe(true);
-    Renderer.act(() => {
-      surface().props.onResponderGrant(touch(300, 280, 1020));
-      surface().props.onResponderMove(touch(280, 150, 1620));
-    });
-    const refreshed = defaultUIPreferences();
-    refreshed.gestures['miao.taskCard.detailsSwipe']!.distance = 200;
-    await Renderer.act(async () => tree.update(ui(refreshed)));
-    Renderer.act(() => {
-      surface().props.onResponderMove(touch(150, 145, 1720));
-      surface().props.onResponderRelease(touch(145, 145, 1740, false));
-    });
-    expect(
-      tree.root.findByProps({ testID: 'continuity-state' }).props.children,
-    ).toBe('detail');
-  } finally {
-    if (tree) await Renderer.act(async () => tree.unmount());
-  }
+test('same card rerender during active drag keeps displacement accumulated', async () => {
+  await mount();
+  await act(async () => runDrag(-139));
+  await wait(17);
+  expect(translateX()).toBe(-130);
+  await act(async () => tree!.update(card()));
+  await act(async () => drag.move(-144));
+  await wait(17);
+  expect(translateX()).toBe(-135);
 });
 
-test('vertical reading stays owned by the feed even if the finger later drifts horizontally', async () => {
-  let tree: any;
-  try {
-    await Renderer.act(async () => {
-      tree = Renderer.create(ui());
-    });
-    const surface = () =>
-      tree.root
-        .findAllByType(Animated.View)
-        .find((n: any) => n.props.onResponderMove);
-    const vertical = (
-      previousX: number,
-      currentX: number,
-      previousY: number,
-      currentY: number,
-      timestamp: number,
-    ) => {
-      const event = touch(previousX, currentX, timestamp);
-      event.nativeEvent.touches[0].pageY = currentY;
-      event.touchHistory.touchBank[0].previousPageY = previousY;
-      event.touchHistory.touchBank[0].currentPageY = currentY;
-      return event;
-    };
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 1000));
-    expect(
-      surface().props.onMoveShouldSetResponderCapture(
-        vertical(300, 305, 100, 125, 1020),
-      ),
-    ).toBe(false);
-    // Once vertical reading wins, subsequent x movement cannot steal the
-    // parent list's gesture. A fresh touch may choose a new axis.
-    expect(
-      surface().props.onMoveShouldSetResponderCapture(
-        vertical(305, 400, 125, 130, 1120),
-      ),
-    ).toBe(false);
-    surface().props.onStartShouldSetResponderCapture(touch(300, 300, 2000));
-    expect(
-      surface().props.onMoveShouldSetResponderCapture(touch(300, 280, 2020)),
-    ).toBe(true);
-  } finally {
-    if (tree) await Renderer.act(async () => tree.unmount());
-  }
+test('preference refresh only changes the distance threshold for the next finger', async () => {
+  await mount();
+  await act(async () => runDrag(-139));
+  const refreshed = defaultUIPreferences();
+  refreshed.gestures['miao.taskCard.detailsSwipe']!.distance = 200;
+  await act(async () => tree!.update(card(refreshed)));
+  await act(async () => {
+    drag.move(-144);
+    drag.release();
+  });
+  expect(state()).toBe('detail');
+  drag.restore();
+  await swipeMiaoCard(135);
+  expect(state()).toBe('detail');
+  await swipeMiaoCard(205);
+  expect(state()).toBe('summary');
+});
+
+test('vertical reading stays with the feed when the finger drifts horizontally', async () => {
+  await mount();
+  drag = createMiaoCardDrag();
+  await act(async () => {
+    drag.begin();
+    drag.move(5, 25);
+    drag.move(100, 30);
+    drag.release();
+  });
+  expect(drag.activated).toBe(false);
+  expect(translateX()).toBe(0);
+  expect(state()).toBe('summary');
+  drag.restore();
+  expect(await swipeMiaoCard(-130)).toBe(true);
+  expect(state()).toBe('detail');
+});
+
+test('the configured fast-swipe threshold uses points per millisecond and the signed direction', async () => {
+  await mount();
+  await swipeMiaoCard(-30, 0, -349);
+  expect(state()).toBe('summary');
+  await swipeMiaoCard(-30, 0, 350);
+  expect(state()).toBe('summary');
+  await swipeMiaoCard(-30, 0, -350);
+  expect(state()).toBe('detail');
 });

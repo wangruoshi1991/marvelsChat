@@ -11,7 +11,7 @@ import {
   type GroupJoinRequestDTO,
 } from '../../services/api/groupChatJoinApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import type { Language } from '../session/sessionTypes';
 import {
@@ -25,7 +25,7 @@ import {
 type Props = {
   token: string;
   code?: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onOpenThread: (threadId: string) => Promise<void>;

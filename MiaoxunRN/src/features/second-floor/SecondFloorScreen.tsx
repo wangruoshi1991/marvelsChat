@@ -1,14 +1,13 @@
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
-  Animated,
   BackHandler,
-  Easing,
   GestureResponderEvent,
   Keyboard,
   Platform,
@@ -19,7 +18,21 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  Extrapolation,
+  interpolate,
+  ReduceMotion,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import {
   FileText,
   Images,
@@ -32,18 +45,11 @@ import {
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
-import { Palette } from '../../shared/theme';
+import { useTheme } from '../../shared/theme/ThemeProvider';
 import { textFor } from '../../shared/i18n';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
-import { secondFloorPalette } from './secondFloorTheme';
-import { singleTouch } from '../../shared/gestures/singleTouch';
-import {
-  isDirectedDrag,
-  secondFloorGestureMinimum,
-} from '../../shared/gestures/secondFloorGesture';
-import { useStablePanResponder } from '../../shared/gestures/useStablePanResponder';
-import { isV6Palette } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import { secondFloorTheme } from './secondFloorTheme';
+import { secondFloorGestureMinimum } from '../../shared/gestures/secondFloorGesture';
 import { triggerHaptic } from '../../shared/haptics';
 import { entranceCurve, useReduceMotion } from '../../shared/useReduceMotion';
 import { SecondFloorAlbums } from './SecondFloorAlbums';
@@ -55,10 +61,13 @@ import { SecondFloorPermissions } from './SecondFloorPermissions';
 import { SecondFloorPublish } from './SecondFloorPublish';
 import { SecondFloorSettings } from './SecondFloorSettings';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
+import type { SecondFloorPageScrollProps } from './secondFloorScroll';
 import {
-  SecondFloorPageScrollEvent,
-  SecondFloorPageScrollProps,
-} from './secondFloorScroll';
+  useSecondFloorExitGesture,
+  useSecondFloorExitTouchObserver,
+  type SecondFloorExitDirection,
+  type SecondFloorExitMotion,
+} from './useSecondFloorExitGesture';
 import {
   componentUIPreference,
   gestureUIPreference,
@@ -72,8 +81,6 @@ import {
 const AnimatedKeyboardAvoidingView =
   Animated.createAnimatedComponent(KeyboardAvoidingView);
 const returnTapMovementTolerance = 4;
-const scrollEndTolerance = 3;
-type ExitDrag = { base: number | null; movement: number };
 
 /**
  * The prototype's floor holds six tools. `publish` and `settings` are the
@@ -121,7 +128,7 @@ const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
 
 export function SecondFloorScreen({
   active = true,
-  palette,
+  progress: sharedProgress,
   language,
   session,
   onClose,
@@ -135,7 +142,7 @@ export function SecondFloorScreen({
   onOpenFileAgent,
 }: {
   active?: boolean;
-  palette: Palette;
+  progress?: SharedValue<number>;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onClose: () => void;
@@ -154,9 +161,12 @@ export function SecondFloorScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
-  const colors = useMemo(() => secondFloorPalette(palette), [palette]);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
+  const { scheme, appearance } = useTheme();
+  const theme = useMemo(
+    () => secondFloorTheme(scheme, appearance),
+    [scheme, appearance],
+  );
+  const { colors, v6, xun } = theme;
   const exitGesture = gestureUIPreference(
     session.uiPreferences,
     'secondFloor.swipeToExit',
@@ -235,7 +245,10 @@ export function SecondFloorScreen({
     (visibleTools.length - toolSlots) * toolStep,
   );
   const toolListRef = useRef<ScrollView>(null);
-  const toolScroll = useRef(new Animated.Value(0)).current;
+  const toolScroll = useSharedValue(0);
+  const onToolScroll = useAnimatedScrollHandler(event => {
+    toolScroll.value = event.contentOffset.x;
+  });
   // V15 opens on the personal-space landing state; legacy themes retain the
   // existing direct-to-albums behavior.
   const [selected, setSelected] = useState<SecondFloorTool | null>(
@@ -243,76 +256,76 @@ export function SecondFloorScreen({
   );
   const [exitReady, setExitReady] = useState(false);
   const closing = useRef(false);
-  const exitTransition = useRef<object | null>(null);
-  const exitProgress = useRef(new Animated.Value(0)).current;
-  const exitDrag = useRef<ExitDrag | null>(null);
-  const exitOrigin = useRef<ReturnType<typeof singleTouch>>(null);
+  const closingOnUI = useSharedValue(false);
+  const exitTransition = useRef(0);
+  const localProgress = useSharedValue(1);
+  const progress = sharedProgress ?? localProgress;
+  const motionDirection =
+    useSharedValue<SecondFloorExitDirection>(exitGestureDirection);
   const returnTouchStart = useRef<{ x: number; y: number } | null>(null);
   const returnTapCancelled = useRef(false);
   const pending = useRef(false);
   const exitActive = useRef(active);
   exitActive.current = active;
+  const hasBeenActive = useRef(active);
+  const closeLatest = useRef(onClose);
+  closeLatest.current = onClose;
   // Prototype `.xun-floor-panel` runs `xun-floor-panel-in .24s
   // cubic-bezier(.2,.8,.2,1)` — `opacity 0 → 1` with `translateY(12px) → 0`.
-  const panelEntrance = useRef(new Animated.Value(1)).current;
+  const panelEntrance = useSharedValue(1);
   const reduceMotion = useReduceMotion();
-  const reduceMotionRef = useRef(reduceMotion);
-  reduceMotionRef.current = reduceMotion;
-  const horizontalExit =
-    exitGestureDirection === 'left' || exitGestureDirection === 'right';
-  const reverseExit =
-    exitGestureDirection === 'up' || exitGestureDirection === 'left';
-  const exitExtent = horizontalExit ? width : height;
-  const moveExit = useCallback(
-    (touch: ExitDrag) => {
-      if (
-        touch.base === null ||
-        reduceMotion ||
-        closing.current ||
-        pending.current
-      )
-        return;
-      const directed = reverseExit ? -touch.movement : touch.movement;
-      exitProgress.setValue(
-        Math.max(0, Math.min(0.4, touch.base + (directed * 0.9) / exitExtent)),
-      );
-    },
-    [exitExtent, exitProgress, reduceMotion, reverseExit],
+  const exitMotion = useMemo<SecondFloorExitMotion>(
+    () => ({
+      direction: exitGestureDirection,
+      extent:
+        exitGestureDirection === 'left' || exitGestureDirection === 'right'
+          ? width
+          : height,
+      duration: exitGesture.animationMs,
+      reduceMotion,
+    }),
+    [
+      exitGesture.animationMs,
+      exitGestureDirection,
+      height,
+      reduceMotion,
+      width,
+    ],
   );
-  const restoreExitProgress = useCallback(() => {
-    if (reduceMotionRef.current) {
-      exitProgress.setValue(0);
-      return;
-    }
-    Animated.spring(exitProgress, {
-      toValue: 0,
-      useNativeDriver: true,
-      speed: 22,
-      bounciness: 3,
-    }).start();
-  }, [exitProgress]);
+  const exitStyle = useAnimatedStyle(() => {
+    const departure = active ? 1 - progress.value : 0;
+    const direction = motionDirection.value;
+    const fraction =
+      direction === 'left' || direction === 'up' ? -departure : departure;
+    return {
+      opacity: interpolate(departure, [0, 0.75, 1], [1, 1, 0]),
+      transform: [
+        direction === 'left' || direction === 'right'
+          ? { translateX: fraction * width }
+          : { translateY: fraction * height },
+      ],
+    };
+  });
   useEffect(() => {
-    if (selected === null) {
-      // Closing during the entrance animation must restore the landing state.
-      panelEntrance.stopAnimation();
-      panelEntrance.setValue(1);
+    cancelAnimation(panelEntrance);
+    if (selected === null || reduceMotion) {
+      panelEntrance.value = 1;
       return;
     }
-    panelEntrance.stopAnimation();
-    if (reduceMotion) {
-      panelEntrance.setValue(1);
-      return;
-    }
-    panelEntrance.setValue(0);
-    const animation = Animated.timing(panelEntrance, {
-      toValue: 1,
-      duration: exitGesture?.animationMs ?? 240,
+    panelEntrance.value = 0;
+    panelEntrance.value = withTiming(1, {
+      duration: exitGesture.animationMs,
       easing: Easing.bezier(...entranceCurve),
-      useNativeDriver: true,
+      reduceMotion: ReduceMotion.Never,
     });
-    animation.start();
-    return () => animation.stop();
-  }, [exitGesture?.animationMs, selected, panelEntrance, reduceMotion]);
+    return () => cancelAnimation(panelEntrance);
+  }, [exitGesture.animationMs, selected, panelEntrance, reduceMotion]);
+  const panelStyle = useAnimatedStyle(() => ({
+    opacity: panelEntrance.value,
+    transform: [
+      { translateY: interpolate(panelEntrance.value, [0, 1], [12, 0]) },
+    ],
+  }));
   useEffect(() => {
     onToolChange?.(selected);
   }, [selected, onToolChange]);
@@ -323,97 +336,23 @@ export function SecondFloorScreen({
   }, [selected, visibleTools, xun]);
   const [visited, setVisited] = useState<SecondFloorTool[]>(['albums']);
   const [busy, setBusy] = useState(false);
-  // Observe the scroller's own touch stream: after native scrolling starts,
-  // ScrollView refuses responder termination, so a parent PanResponder cannot
-  // reliably take over a bottom-edge swipe on a device.
-  const android = Platform.OS === 'android';
-  const pageStartAtBottom = useRef<boolean | null>(null);
-  const measuredPage = useMemo(() => ({ selected, xun }), [selected, xun]);
-  const pageScrollScope = useMemo(
-    () => ({ active, measuredPage }),
-    [active, measuredPage],
-  );
-  const currentPageScrollScope = useRef(pageScrollScope);
-  currentPageScrollScope.current = pageScrollScope;
-  const pageTouch = useRef<{
-    scope: typeof pageScrollScope;
-    x: number;
-    y: number;
-    distance: number;
-    identifier?: NonNullable<ReturnType<typeof singleTouch>>['identifier'];
-    preview: ExitDrag | null;
-  } | null>(null);
-  const pageNativeDragging = useRef(false);
-  const pageContentHeight = useRef(0);
-  const pageViewportHeight = useRef(0);
-  const pageOffsetY = useRef(0);
-  const clearPageScrollState = useCallback(
-    (restore = true) => {
-      const hadPreview = Boolean(pageTouch.current?.preview);
-      pageStartAtBottom.current = null;
-      setExitReady(false);
-      pageTouch.current = null;
-      pageNativeDragging.current = false;
-      if (restore && hadPreview && !closing.current) restoreExitProgress();
-    },
-    [restoreExitProgress],
-  );
-  useEffect(() => {
-    clearPageScrollState();
-  }, [pageScrollScope, clearPageScrollState]);
-  // The landing scroll view may finish layout while the floor is still a
-  // passive entrance preview. Keep those measurements when it becomes active.
-  useEffect(() => {
-    pageContentHeight.current = 0;
-    pageViewportHeight.current = 0;
-    pageOffsetY.current = 0;
-  }, [measuredPage]);
-  const ownsPageScroll = useCallback(
-    (source: SecondFloorTool | null, scope: typeof pageScrollScope) =>
-      currentPageScrollScope.current === scope &&
-      scope.active &&
-      scope.measuredPage.xun &&
-      scope.measuredPage.selected === source &&
-      (source === null || swipeReturnTools.has(source)),
-    [],
-  );
-  const readPageBottom = useCallback(
-    () =>
-      pageContentHeight.current > 0 && pageViewportHeight.current > 0
-        ? pageOffsetY.current >=
-          pageContentHeight.current -
-            pageViewportHeight.current -
-            scrollEndTolerance
-        : null,
-    [],
-  );
-  const updatePageScrollPosition = useCallback(
-    (event: SecondFloorPageScrollEvent) => {
-      const { contentOffset, contentSize, layoutMeasurement } =
-        event.nativeEvent;
-      const offsetY = Math.max(0, contentOffset?.y ?? 0);
-      const contentHeight = contentSize?.height ?? 0;
-      const viewportHeight = layoutMeasurement?.height ?? 0;
-      pageOffsetY.current = offsetY;
-      if (contentHeight > 0) pageContentHeight.current = contentHeight;
-      if (viewportHeight > 0) pageViewportHeight.current = viewportHeight;
-    },
-    [],
-  );
-  const panelPalette = useMemo(
+  const panelTheme = useMemo(
     () => ({
-      ...colors,
-      background: v6 || xun ? colors.background : colors.surface,
-      input: v6 ? colors.input : colors.surface,
+      ...theme,
+      colors: {
+        ...colors,
+        background: v6 || xun ? colors.background : colors.surface,
+        input: v6 ? colors.input : colors.surface,
+      },
     }),
-    [colors, v6, xun],
+    [theme, colors, v6, xun],
   );
   const selectedContentThemeStyle = useMemo(
     () => ({
-      backgroundColor: panelPalette.background,
+      backgroundColor: panelTheme.colors.background,
       borderColor: v6 || xun ? 'transparent' : colors.border,
     }),
-    [colors.border, panelPalette.background, v6, xun],
+    [colors.border, panelTheme.colors.background, v6, xun],
   );
   const toolThemeStyle = useCallback(
     (key: SecondFloorTool) => ({
@@ -447,55 +386,66 @@ export function SecondFloorScreen({
     pending.current = value;
     setBusy(value);
   }, []);
-  const closeFloor = useCallback(() => {
-    if (!active || pending.current || closing.current) return false;
-    clearPageScrollState(false);
-    Keyboard.dismiss();
-    closing.current = true;
-    exitDrag.current = null;
-    if (reduceMotion) {
-      closing.current = false;
-      onClose();
-      return true;
-    }
-    exitProgress.stopAnimation();
-    const transition = {};
-    exitTransition.current = transition;
-    Animated.timing(exitProgress, {
-      toValue: 1,
-      duration: exitGesture.animationMs,
-      easing: Easing.bezier(...entranceCurve),
-      useNativeDriver: true,
-    }).start(({ finished }) => {
+  const completeExit = useCallback(
+    (transition: number, finished: boolean) => {
       if (exitTransition.current !== transition || !exitActive.current) return;
-      exitTransition.current = null;
+      exitTransition.current += 1;
       if (finished) {
-        // Keep the departed floor offscreen until its parent removes it.
-        onClose();
-      } else {
-        closing.current = false;
-        exitProgress.setValue(0);
+        // Keep the departed floor offscreen until the parent removes it.
+        closeLatest.current();
+        return;
       }
-    });
-    return true;
-  }, [
-    active,
-    clearPageScrollState,
-    exitGesture.animationMs,
-    exitProgress,
-    onClose,
-    reduceMotion,
-  ]);
-  const closeBySwipe = useCallback(() => {
-    if (!closeFloor()) return false;
-    triggerHaptic('hover');
-    return true;
-  }, [closeFloor]);
-  const resetExitDrag = () => {
-    exitDrag.current = null;
-    exitOrigin.current = null;
-    setExitReady(false);
-    restoreExitProgress();
+      closing.current = false;
+      scheduleOnUI(() => {
+        'worklet';
+        closingOnUI.value = false;
+        progress.value = 1;
+      });
+    },
+    [closingOnUI, progress],
+  );
+  const startExit = useCallback(
+    (motion: SecondFloorExitMotion) => {
+      if (!exitActive.current || pending.current || closing.current)
+        return false;
+      setExitReady(false);
+      Keyboard.dismiss();
+      closing.current = true;
+      if (motion.reduceMotion) {
+        closing.current = false;
+        closeLatest.current();
+        return true;
+      }
+      const transition = ++exitTransition.current;
+      scheduleOnUI(() => {
+        'worklet';
+        closingOnUI.value = true;
+        motionDirection.value = motion.direction;
+        cancelAnimation(progress);
+        progress.value = withTiming(
+          0,
+          {
+            duration: motion.duration,
+            easing: Easing.bezier(...entranceCurve),
+            reduceMotion: ReduceMotion.Never,
+          },
+          finished => {
+            scheduleOnRN(completeExit, transition, finished === true);
+          },
+        );
+      });
+      return true;
+    },
+    [closingOnUI, completeExit, motionDirection, progress],
+  );
+  const closeFloor = useCallback(
+    () => startExit(exitMotion),
+    [exitMotion, startExit],
+  );
+  const closeBySwipe = (motion: SecondFloorExitMotion) => {
+    const accepted = startExit(motion);
+    if (accepted) triggerHaptic('hover');
+    return accepted;
   };
   const trackReturnTapMovement = useCallback(
     (event: GestureResponderEvent, release = false) => {
@@ -528,264 +478,74 @@ export function SecondFloorScreen({
     },
     [closeFloor, trackReturnTapMovement],
   );
-  useEffect(() => {
-    if (active) return;
+  useLayoutEffect(() => {
+    if (active) {
+      hasBeenActive.current = true;
+      return;
+    }
     setExitReady(false);
-    exitDrag.current = null;
     closing.current = false;
-    exitTransition.current = null;
-    exitProgress.stopAnimation();
-    exitProgress.setValue(0);
-  }, [active, exitProgress]);
-  useEffect(
-    () => () => {
-      exitDrag.current = null;
-      exitTransition.current = null;
-      exitProgress.stopAnimation();
-    },
-    [exitProgress],
-  );
-  type PageTouch = NonNullable<typeof pageTouch.current>;
-  const movePageExit = useCallback(
-    (origin: PageTouch, dx: number, dy: number, atBottom: boolean) => {
-      const moved = Math.hypot(dx, dy) >= 12;
-      if (moved && !isDirectedDrag('up', dx, dy, 10)) {
-        clearPageScrollState();
-        return;
-      }
-      setExitReady(atBottom && isDirectedDrag('up', dx, dy, origin.distance));
-      if (!atBottom) {
-        if (origin.preview) {
-          origin.preview = null;
-          restoreExitProgress();
-        }
-        return;
-      }
-      if (reduceMotion || (!moved && !origin.preview)) return;
-      if (origin.preview) {
-        origin.preview.movement = dy;
-        moveExit(origin.preview);
-        return;
-      }
-      const preview: ExitDrag = { base: null, movement: dy };
-      origin.preview = preview;
-      exitProgress.stopAnimation(value => {
-        if (
-          !exitActive.current ||
-          pageTouch.current !== origin ||
-          origin.preview !== preview
-        )
-          return;
-        preview.base = value;
-        moveExit(preview);
+    exitTransition.current += 1;
+    // The shared value also drives the parent's passive entrance preview.
+    // Reset only a floor that has already become interactive.
+    if (!sharedProgress || hasBeenActive.current) {
+      scheduleOnUI(() => {
+        'worklet';
+        closingOnUI.value = false;
+        cancelAnimation(progress);
+        progress.value = 1;
       });
+    }
+  }, [active, closingOnUI, progress, sharedProgress]);
+  useLayoutEffect(
+    () => () => {
+      exitTransition.current += 1;
     },
-    [
-      clearPageScrollState,
-      exitProgress,
-      moveExit,
-      reduceMotion,
-      restoreExitProgress,
-    ],
+    [],
   );
-  const finishPageExit = useCallback(
-    (origin: PageTouch, dx: number, dy: number, atBottom: boolean) => {
-      if (atBottom && isDirectedDrag('up', dx, dy, origin.distance)) {
-        if (origin.preview) {
-          origin.preview.movement = dy;
-          moveExit(origin.preview);
-        }
-        if (closeBySwipe()) return;
-      }
-      clearPageScrollState();
+  const swipeEnabled = active && !busy && exitGesture.enabled;
+  const { touchObserver, pointerGeneration } =
+    useSecondFloorExitTouchObserver(swipeEnabled);
+  useEffect(() => setExitReady(false), [selected, swipeEnabled]);
+  const gestureOptions = {
+    enabled: swipeEnabled,
+    motion: exitMotion,
+    distance: exitGestureDistance,
+    progress,
+    motionDirection,
+    closing: closingOnUI,
+    touchObserver,
+    pointerGeneration,
+    onReady: setExitReady,
+    onCommit: closeBySwipe,
+  };
+  const { gesture: returnGesture } = useSecondFloorExitGesture(
+    'second-floor-return-pan',
+    {
+      ...gestureOptions,
+      onAcquire: () => {
+        returnTapCancelled.current = true;
+      },
     },
-    [clearPageScrollState, closeBySwipe, moveExit],
   );
-  const pageScrollProps = useMemo(() => {
-    if (!xun) return undefined;
-    const sources: (SecondFloorTool | null)[] = [
-      null,
-      ...visibleTools.map(tool => tool.key),
-    ];
-    return Object.fromEntries(
-      sources.map(source => {
-        const isCurrent = () => ownsPageScroll(source, pageScrollScope);
-        const measuresCurrent = () =>
-          currentPageScrollScope.current.measuredPage === measuredPage &&
-          measuredPage.selected === source;
-        const props: SecondFloorPageScrollProps = {
-          alwaysBounceVertical: true,
-          onContentSizeChange: (_width, contentHeight) => {
-            if (measuresCurrent()) pageContentHeight.current = contentHeight;
+  const pageScroll = (
+    source: SecondFloorTool | null,
+  ): SecondFloorPageScrollProps | undefined =>
+    xun && (source === null || swipeReturnTools.has(source))
+      ? {
+          floorExit: {
+            ...gestureOptions,
+            enabled:
+              gestureOptions.enabled &&
+              exitGestureDirection === 'up' &&
+              selected === source,
+            distance: contentExitDistance,
           },
-          onLayout: event => {
-            if (measuresCurrent())
-              pageViewportHeight.current = event.nativeEvent.layout.height;
-          },
-          onScroll: event => {
-            if (isCurrent()) updatePageScrollPosition(event);
-          },
-          onScrollBeginDrag: event => {
-            if (!isCurrent()) return;
-            pageNativeDragging.current = true;
-            updatePageScrollPosition(event);
-            // Native drag metrics may be the first available layout. They
-            // cannot turn a touch that started up-page into an exit swipe.
-            if (pageTouch.current && pageStartAtBottom.current !== false)
-              pageStartAtBottom.current = readPageBottom();
-          },
-          onScrollEndDrag: _event => {
-            if (!isCurrent()) return;
-            pageNativeDragging.current = false;
-            // iOS may emit this before touchEnd. Keep the same touch's origin
-            // and bottom latch until its release instead of losing the swipe.
-            if (!pageTouch.current) clearPageScrollState();
-          },
-          onMomentumScrollEnd: _event => {
-            if (!isCurrent() || pageNativeDragging.current || pageTouch.current)
-              return;
-            clearPageScrollState();
-          },
-          onTouchStart: event => {
-            if (
-              !isCurrent() ||
-              pending.current ||
-              closing.current ||
-              !exitGesture.enabled ||
-              exitGestureDirection !== 'up'
-            )
-              return;
-            const touch = singleTouch(event);
-            if (!touch) {
-              clearPageScrollState();
-              return;
-            }
-            clearPageScrollState();
-            pageTouch.current = {
-              scope: pageScrollScope,
-              x: touch.pageX,
-              y: touch.pageY,
-              identifier: touch.identifier,
-              distance: contentExitDistance,
-              preview: null,
-            };
-            pageStartAtBottom.current = readPageBottom();
-          },
-          onTouchMove: event => {
-            if (!isCurrent()) return;
-            const origin = pageTouch.current;
-            if (!origin) return;
-            const touch = singleTouch(event);
-            if (!touch || touch.identifier !== origin.identifier) {
-              clearPageScrollState();
-              return;
-            }
-            movePageExit(
-              origin,
-              touch.pageX - origin.x,
-              touch.pageY - origin.y,
-              pageStartAtBottom.current === true && readPageBottom() === true,
-            );
-          },
-          onTouchStartCapture: event => {
-            props.onTouchStart?.(event);
-          },
-          onTouchEnd: event => {
-            if (!isCurrent()) return;
-            const origin = pageTouch.current;
-            const touch = singleTouch(event, true);
-            if (
-              !origin ||
-              origin.scope !== pageScrollScope ||
-              !touch ||
-              touch.identifier !== origin.identifier ||
-              !exitGesture.enabled ||
-              exitGestureDirection !== 'up'
-            ) {
-              clearPageScrollState();
-              return;
-            }
-            finishPageExit(
-              origin,
-              touch.pageX - origin.x,
-              touch.pageY - origin.y,
-              pageStartAtBottom.current === true && readPageBottom() === true,
-            );
-          },
-          onTouchEndCapture: event => {
-            props.onTouchEnd?.(event);
-          },
-          onTouchCancel: _event => {
-            if (isCurrent()) clearPageScrollState();
-          },
-          scrollEventThrottle: 16,
-        };
-        if (android) {
-          return [
-            source ?? 'landing',
-            {
-              onFloorTouch: ({ phase, x, y, atBottom }) => {
-                if (!isCurrent()) return;
-                if (phase === 'start') {
-                  clearPageScrollState();
-                  if (
-                    !atBottom ||
-                    pending.current ||
-                    closing.current ||
-                    !exitGesture.enabled ||
-                    exitGestureDirection !== 'up'
-                  )
-                    return;
-                  pageTouch.current = {
-                    scope: pageScrollScope,
-                    x,
-                    y,
-                    distance: contentExitDistance,
-                    preview: null,
-                  };
-                  return;
-                }
-                const origin = pageTouch.current;
-                if (!origin || origin.scope !== pageScrollScope) return;
-                if (phase === 'cancel') {
-                  clearPageScrollState();
-                  return;
-                }
-                const dx = x - origin.x;
-                const dy = y - origin.y;
-                if (phase === 'end') {
-                  if (exitGesture.enabled && exitGestureDirection === 'up')
-                    finishPageExit(origin, dx, dy, atBottom);
-                  else clearPageScrollState();
-                  return;
-                }
-                movePageExit(origin, dx, dy, atBottom);
-              },
-            } satisfies SecondFloorPageScrollProps,
-          ];
         }
-        return [source ?? 'landing', props];
-      }),
-    ) as Record<SecondFloorTool | 'landing', SecondFloorPageScrollProps>;
-  }, [
-    android,
-    clearPageScrollState,
-    finishPageExit,
-    measuredPage,
-    movePageExit,
-    ownsPageScroll,
-    pageScrollScope,
-    readPageBottom,
-    updatePageScrollPosition,
-    visibleTools,
-    exitGesture,
-    exitGestureDirection,
-    xun,
-    contentExitDistance,
-  ]);
+      : undefined;
   const selectTool = (key: SecondFloorTool) => {
     if (!active || pending.current || closing.current) return;
-    clearPageScrollState();
+    setExitReady(false);
     Keyboard.dismiss();
     setVisited(current =>
       current.includes(key) ? current : [...current, key],
@@ -819,86 +579,6 @@ export function SecondFloorScreen({
     });
     return () => listener.remove();
   }, [active, closeFloor]);
-  const canStartReturnSwipe = (event: GestureResponderEvent) => {
-    const origin = exitOrigin.current;
-    const point = singleTouch(event);
-    if (
-      closing.current ||
-      pending.current ||
-      !origin ||
-      !point ||
-      point.identifier !== origin.identifier
-    )
-      return false;
-    const dx = point.pageX - origin.pageX;
-    const dy = point.pageY - origin.pageY;
-    if (Math.hypot(dx, dy) < 12) return false;
-    const directed = isDirectedDrag(exitGestureDirection, dx, dy, 10);
-    if (!directed) exitOrigin.current = null;
-    return directed;
-  };
-  const responder = useStablePanResponder(
-    {
-      onStartShouldSetPanResponderCapture: event => {
-        exitOrigin.current = singleTouch(event);
-        return false;
-      },
-      onMoveShouldSetPanResponderCapture: canStartReturnSwipe,
-      onMoveShouldSetPanResponder: canStartReturnSwipe,
-      onPanResponderGrant: () => {
-        returnTapCancelled.current = true;
-        const touch = { base: null as number | null, movement: 0 };
-        exitDrag.current = touch;
-        exitProgress.stopAnimation(value => {
-          if (!exitActive.current || exitDrag.current !== touch) return;
-          touch.base = value;
-          moveExit(touch);
-        });
-      },
-      onPanResponderMove: event => {
-        const origin = exitOrigin.current;
-        const point = singleTouch(event);
-        const touch = exitDrag.current;
-        if (
-          !origin ||
-          !point ||
-          !touch ||
-          point.identifier !== origin.identifier
-        )
-          return;
-        const dx = point.pageX - origin.pageX;
-        const dy = point.pageY - origin.pageY;
-        const horizontal =
-          exitGestureDirection === 'left' || exitGestureDirection === 'right';
-        touch.movement = horizontal ? dx : dy;
-        moveExit(touch);
-        setExitReady(
-          isDirectedDrag(exitGestureDirection, dx, dy, exitGestureDistance),
-        );
-      },
-      onPanResponderTerminate: resetExitDrag,
-      onPanResponderRelease: event => {
-        const origin = exitOrigin.current;
-        const point = singleTouch(event, true);
-        exitOrigin.current = null;
-        if (
-          exitDrag.current &&
-          origin &&
-          point &&
-          point.identifier === origin.identifier &&
-          isDirectedDrag(
-            exitGestureDirection,
-            point.pageX - origin.pageX,
-            point.pageY - origin.pageY,
-            exitGestureDistance,
-          )
-        )
-          closeBySwipe();
-        else resetExitDrag();
-      },
-    },
-    active && !busy && exitGesture.enabled,
-  );
   // In V15 the floor header belongs to the page's scroller, while the tool
   // tray and return gesture stay fixed below it.
   const pageHeader = xun ? (
@@ -947,40 +627,14 @@ export function SecondFloorScreen({
       <View style={s.floorHeaderSpacer} />
     </View>
   ) : null;
-  return (
+  const floor = (
     <AnimatedKeyboardAvoidingView
       testID="second-floor"
       keyboardVerticalOffset={insets.top}
       style={[
         s.screen,
         { backgroundColor: colors.background, paddingBottom: insets.bottom },
-        {
-          opacity: exitProgress.interpolate({
-            inputRange: [0, 0.75, 1],
-            outputRange: [1, 1, 0],
-          }),
-          transform: [
-            exitGestureDirection === 'left' || exitGestureDirection === 'right'
-              ? {
-                  translateX: exitProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [
-                      0,
-                      exitGestureDirection === 'left' ? -width : width,
-                    ],
-                  }),
-                }
-              : {
-                  translateY: exitProgress.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [
-                      0,
-                      exitGestureDirection === 'down' ? height : -height,
-                    ],
-                  }),
-                },
-          ],
-        },
+        exitStyle,
       ]}
       behavior={
         Platform.OS === 'ios' && selected === 'files' ? 'padding' : undefined
@@ -995,22 +649,7 @@ export function SecondFloorScreen({
           selected !== null && selectedContentThemeStyle,
         ]}
       >
-        <Animated.View
-          style={[
-            s.screen,
-            {
-              opacity: panelEntrance,
-              transform: [
-                {
-                  translateY: panelEntrance.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [12, 0],
-                  }),
-                },
-              ],
-            },
-          ]}
-        >
+        <Animated.View style={[s.screen, panelStyle]}>
           {visited.includes('albums') ? (
             <View
               style={[s.screen, selected !== 'albums' && s.hidden]}
@@ -1022,24 +661,23 @@ export function SecondFloorScreen({
             >
               <SecondFloorAlbums
                 header={selected === 'albums' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 uploadPreference={albumUploadPreference}
                 buttonScale={secondFloorButtonScale}
                 onBusyChange={onBusyChange}
-                scrollProps={pageScrollProps?.albums}
+                scrollProps={pageScroll('albums')}
               />
             </View>
           ) : null}
           {selected === null && xun ? (
             <SecondFloorScrollView
-              {...pageScrollProps?.landing}
+              {...pageScroll(null)}
               testID="floor-landing-scroll"
               style={s.screen}
               contentContainerStyle={s.landingScroller}
               onLayout={event => {
-                pageScrollProps?.landing?.onLayout?.(event);
                 setLandingViewportHeight(event.nativeEvent.layout.height);
               }}
               showsVerticalScrollIndicator={false}
@@ -1119,7 +757,7 @@ export function SecondFloorScreen({
             >
               <SecondFloorFiles
                 header={selected === 'files' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 uploadPreference={fileUploadPreference}
@@ -1127,49 +765,49 @@ export function SecondFloorScreen({
                 active={active && selected === 'files'}
                 onBusyChange={onBusyChange}
                 onOpenFileAgent={onOpenFileAgent}
-                scrollProps={pageScrollProps?.files}
+                scrollProps={pageScroll('files')}
               />
             </View>
           ) : null}
           {selected === 'relationships' ? (
             <SecondFloorRelationships
               header={selected === 'relationships' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               session={session}
               onOpenFriendThread={onOpenFriendThread}
               onOpenProfile={onOpenProfile}
-              scrollProps={pageScrollProps?.relationships}
+              scrollProps={pageScroll('relationships')}
             />
           ) : null}
           {selected === 'assets' ? (
             <SecondFloorAssets
               header={selected === 'assets' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               miaoPoints={session.profile.miaoPoints}
               onLoadEntries={session.listMiaoPointLedger}
-              scrollProps={pageScrollProps?.assets}
+              scrollProps={pageScroll('assets')}
             />
           ) : null}
           {selected === 'information' ? (
             <SecondFloorInformation
               header={selected === 'information' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               notices={session.notices}
               unreadCount={session.unreadNoticeCount}
               onOpenNotices={onOpenNotices}
-              scrollProps={pageScrollProps?.information}
+              scrollProps={pageScroll('information')}
             />
           ) : null}
           {selected === 'permissions' ? (
             <SecondFloorPermissions
               header={selected === 'permissions' ? pageHeader : null}
-              palette={panelPalette}
+              theme={panelTheme}
               language={language}
               onOpenSettings={onOpenSettings}
-              scrollProps={pageScrollProps?.permissions}
+              scrollProps={pageScroll('permissions')}
             />
           ) : null}
           {visited.includes('publish') ? (
@@ -1183,12 +821,12 @@ export function SecondFloorScreen({
             >
               <SecondFloorPublish
                 header={selected === 'publish' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 onOpenPostComposer={onOpenPostComposer}
                 onBusyChange={onBusyChange}
-                scrollProps={pageScrollProps?.publish}
+                scrollProps={pageScroll('publish')}
               />
             </View>
           ) : null}
@@ -1203,11 +841,11 @@ export function SecondFloorScreen({
             >
               <SecondFloorSettings
                 header={selected === 'settings' ? pageHeader : null}
-                palette={panelPalette}
+                theme={panelTheme}
                 language={language}
                 session={session}
                 onOpenDeleteAccount={onOpenDeleteAccount}
-                scrollProps={pageScrollProps?.settings}
+                scrollProps={pageScroll('settings')}
               />
             </View>
           ) : null}
@@ -1240,31 +878,16 @@ export function SecondFloorScreen({
           snapToAlignment="start"
           bounces={false}
           scrollEventThrottle={16}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { x: toolScroll } } }],
-            { useNativeDriver: true },
-          )}
+          onScroll={onToolScroll}
         >
           {visibleTools.map(({ key, label, icon: Icon, symbol }, index) => (
-            <Animated.View
+            <FloorToolMotion
               key={key}
-              style={{
-                width: toolWidth,
-                transform: [
-                  {
-                    scale: toolScroll.interpolate({
-                      inputRange: [
-                        (index - 5) * toolStep,
-                        (index - 4) * toolStep,
-                        index * toolStep,
-                        (index + 1) * toolStep,
-                      ],
-                      outputRange: xun ? [1, 1, 1, 1] : [0.92, 1, 1, 0.92],
-                      extrapolate: 'clamp',
-                    }),
-                  },
-                ],
-              }}
+              scroll={toolScroll}
+              index={index}
+              width={toolWidth}
+              step={toolStep}
+              scale={!xun}
             >
               <Pressable
                 testID={`floor-tool-${key}`}
@@ -1336,99 +959,139 @@ export function SecondFloorScreen({
                   {textFor(language, label[0], label[1])}
                 </Text>
               </Pressable>
-            </Animated.View>
+            </FloorToolMotion>
           ))}
         </Animated.ScrollView>
       </View>
-      <View {...responder.panHandlers} testID="floor-return-swipe-area">
-        <Pressable
-          testID="floor-return-gesture"
-          accessible
-          accessibilityRole="button"
-          accessibilityState={{ disabled: busy || !active, busy }}
-          accessibilityLabel={textFor(
-            language,
-            '返回对话',
-            'Back to conversations',
-          )}
-          accessibilityHint={textFor(
-            language,
-            busy
-              ? '正在保存，完成后可返回对话'
-              : exitGesture.enabled
-              ? {
-                  up: '向上滑动返回',
-                  down: '向下滑动返回',
-                  left: '向左滑动返回',
-                  right: '向右滑动返回',
-                }[exitGestureDirection]
-              : '轻点返回对话',
-            busy
-              ? 'Saving. Return after it completes.'
-              : exitGesture.enabled
-              ? `Swipe ${exitGestureDirection} to return`
-              : 'Tap to return to conversations',
-          )}
-          accessibilityActions={[{ name: 'activate' }]}
-          onAccessibilityAction={event => {
-            if (event.nativeEvent.actionName === 'activate') closeFloor();
-          }}
-          onTouchStart={event => {
-            const { touches } = event.nativeEvent;
-            const touch = touches[0];
-            const valid =
-              touches.length === 1 &&
-              Number.isFinite(touch?.pageX) &&
-              Number.isFinite(touch?.pageY);
-            returnTapCancelled.current = !valid;
-            returnTouchStart.current = valid
-              ? { x: touch.pageX, y: touch.pageY }
-              : null;
-          }}
-          onTouchMove={trackReturnTapMovement}
-          onTouchEnd={event => trackReturnTapMovement(event, true)}
-          onTouchCancel={() => {
-            returnTouchStart.current = null;
-            returnTapCancelled.current = true;
-          }}
-          // Pressability can retain a press after a small drag. Only a still
-          // touch may use tap-to-return; movement uses the swipe thresholds.
-          onPress={xun ? closeFromReturnTap : undefined}
-          onAccessibilityTap={closeFloor}
-          onAccessibilityEscape={closeFloor}
-          style={[s.return, xun && s.returnXun]}
-        >
-          {!xun ? (
-            <View
-              style={[s.handle, { backgroundColor: colors.secondaryText }]}
-            />
-          ) : null}
-          {xun ? (
-            <Text style={s.returnText}>
-              {textFor(
-                language,
-                exitReady
-                  ? '松开返回讯'
-                  : exitGesture.enabled
-                  ? {
-                      up: '⌃  上滑返回讯',
-                      down: '⌄  下滑返回讯',
-                      left: '‹  左滑返回讯',
-                      right: '›  右滑返回讯',
-                    }[exitGestureDirection]
-                  : '返回讯',
-                exitReady
-                  ? 'Release to return'
-                  : exitGesture.enabled
-                  ? `Swipe ${exitGestureDirection} to return`
-                  : 'Back to conversations',
-              )}
-            </Text>
-          ) : null}
-        </Pressable>
-      </View>
+      <GestureDetector gesture={returnGesture}>
+        <View testID="floor-return-swipe-area">
+          <Pressable
+            testID="floor-return-gesture"
+            accessible
+            accessibilityRole="button"
+            accessibilityState={{ disabled: busy || !active, busy }}
+            accessibilityLabel={textFor(
+              language,
+              '返回对话',
+              'Back to conversations',
+            )}
+            accessibilityHint={textFor(
+              language,
+              busy
+                ? '正在保存，完成后可返回对话'
+                : exitGesture.enabled
+                ? {
+                    up: '向上滑动返回',
+                    down: '向下滑动返回',
+                    left: '向左滑动返回',
+                    right: '向右滑动返回',
+                  }[exitGestureDirection]
+                : '轻点返回对话',
+              busy
+                ? 'Saving. Return after it completes.'
+                : exitGesture.enabled
+                ? `Swipe ${exitGestureDirection} to return`
+                : 'Tap to return to conversations',
+            )}
+            accessibilityActions={[{ name: 'activate' }]}
+            onAccessibilityAction={event => {
+              if (event.nativeEvent.actionName === 'activate') closeFloor();
+            }}
+            onTouchStart={event => {
+              const { touches } = event.nativeEvent;
+              const touch = touches[0];
+              const valid =
+                touches.length === 1 &&
+                Number.isFinite(touch?.pageX) &&
+                Number.isFinite(touch?.pageY);
+              returnTapCancelled.current = !valid;
+              returnTouchStart.current = valid
+                ? { x: touch.pageX, y: touch.pageY }
+                : null;
+            }}
+            onTouchMove={trackReturnTapMovement}
+            onTouchEnd={event => trackReturnTapMovement(event, true)}
+            onTouchCancel={() => {
+              returnTouchStart.current = null;
+              returnTapCancelled.current = true;
+            }}
+            // Pressability can retain a press after a small drag. Only a still
+            // touch may use tap-to-return; movement uses the swipe thresholds.
+            onPress={xun ? closeFromReturnTap : undefined}
+            onAccessibilityTap={closeFloor}
+            onAccessibilityEscape={closeFloor}
+            style={[s.return, xun && s.returnXun]}
+          >
+            {!xun ? (
+              <View
+                style={[s.handle, { backgroundColor: colors.secondaryText }]}
+              />
+            ) : null}
+            {xun ? (
+              <Text style={s.returnText}>
+                {textFor(
+                  language,
+                  exitReady
+                    ? '松开返回讯'
+                    : exitGesture.enabled
+                    ? {
+                        up: '⌃  上滑返回讯',
+                        down: '⌄  下滑返回讯',
+                        left: '‹  左滑返回讯',
+                        right: '›  右滑返回讯',
+                      }[exitGestureDirection]
+                    : '返回讯',
+                  exitReady
+                    ? 'Release to return'
+                    : exitGesture.enabled
+                    ? `Swipe ${exitGestureDirection} to return`
+                    : 'Back to conversations',
+                )}
+              </Text>
+            ) : null}
+          </Pressable>
+        </View>
+      </GestureDetector>
     </AnimatedKeyboardAvoidingView>
   );
+  return <GestureDetector gesture={touchObserver}>{floor}</GestureDetector>;
+}
+
+function FloorToolMotion({
+  children,
+  scroll,
+  index,
+  width,
+  step,
+  scale,
+}: {
+  children: React.ReactNode;
+  scroll: SharedValue<number>;
+  index: number;
+  width: number;
+  step: number;
+  scale: boolean;
+}) {
+  const motion = useAnimatedStyle(() => ({
+    transform: [
+      {
+        scale: scale
+          ? interpolate(
+              scroll.value,
+              [
+                (index - 5) * step,
+                (index - 4) * step,
+                index * step,
+                (index + 1) * step,
+              ],
+              [0.92, 1, 1, 0.92],
+              Extrapolation.CLAMP,
+            )
+          : 1,
+      },
+    ],
+  }));
+  return <Animated.View style={[{ width }, motion]}>{children}</Animated.View>;
 }
 
 const s = StyleSheet.create({

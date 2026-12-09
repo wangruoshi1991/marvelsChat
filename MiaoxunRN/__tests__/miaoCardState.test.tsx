@@ -7,21 +7,35 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import {
   AccessibilityInfo,
-  Animated,
   LayoutAnimation,
-  PanResponder,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { withSpring, withTiming } from 'react-native-reanimated';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { AIContextActions } from '../src/features/assist/AIContextActions';
 import { MiaoTaskCard } from '../src/features/miao/MiaoTaskCard';
 import { palettes } from '../src/shared/theme';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import {
+  createMiaoCardDrag,
+  miaoCardPan,
+  swipeMiaoCard,
+} from '../__fixtures__/miaoCardPan';
 import { AgentDTO } from '../src/models/api';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    withSpring: jest.fn(reanimated.withSpring),
+    withTiming: jest.fn(reanimated.withTiming),
+  };
+});
 
 const agent = (key: string, name: string): AgentDTO => ({
   key,
@@ -85,22 +99,6 @@ describe('Miao card view state', () => {
     );
   }
 
-  function cardPanConfig(pan: jest.SpyInstance) {
-    const config = pan.mock.calls.at(-1)?.[0];
-    if (!config) throw new Error('Miao card did not create a pan responder');
-    return config as {
-      onMoveShouldSetPanResponder?: (
-        event: unknown,
-        gesture: { dx: number; dy: number },
-      ) => boolean;
-      onPanResponderGrant?: () => void;
-      onPanResponderRelease?: (
-        event: unknown,
-        gesture: { dx: number; dy: number; vx: number; vy: number },
-      ) => void;
-    };
-  }
-
   function renderedState(renderer: ReactTestRenderer.ReactTestRenderer) {
     const expanded = renderer.root.findAllByProps({
       testID: 'miao-card-state',
@@ -128,8 +126,8 @@ describe('Miao card view state', () => {
           renderer = renderCard();
         });
         const layout = jest.spyOn(LayoutAnimation, 'configureNext');
-        const spring = jest.spyOn(Animated, 'spring');
-        const timing = jest.spyOn(Animated, 'timing');
+        const spring = jest.mocked(withSpring).mockClear();
+        const timing = jest.mocked(withTiming).mockClear();
         ReactTestRenderer.act(() =>
           renderer.root
             .findByProps({ testID: `miao-card-${action}-action` })
@@ -373,51 +371,30 @@ describe('Miao card view state', () => {
     },
   );
 
-  test('keeps the horizontal card responder when the list asks to terminate it', () => {
-    const pan = jest.spyOn(PanResponder, 'create');
-    let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+  test('keeps the acquired horizontal card pan when the finger passes through a vertical move', async () => {
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      renderer = renderCard();
+    });
+    const drag = createMiaoCardDrag();
     try {
-      ReactTestRenderer.act(() => {
-        renderer = ReactTestRenderer.create(
-          React.createElement(AIAssistProvider, {
-            routeKey: 'miao-test',
-            onAskButler: jest.fn(),
-            children: React.createElement(
-              MiaoTaskCard,
-              {
-                object: {
-                  kind: 'ai-task',
-                  id: 'task-1',
-                  title: '协作任务',
-                },
-                goal: '整理协作结果',
-                status: '协作中',
-                participantIds: ['miaoxun-butler'],
-                agents: [agent('miaoxun-butler', '妙管家')],
-                palette: palettes.light,
-                language: 'zh',
-                grid: false,
-                failed: false,
-                openLabel: '查看协作',
-                onOpen: jest.fn(),
-              },
-              React.createElement(Text, null, '摘要'),
-            ),
-          }),
-        );
+      await ReactTestRenderer.act(async () => {
+        drag.begin();
+        drag.move(-9);
+        drag.move(-10, 100);
+        drag.move(-169);
       });
-      const config = pan.mock.calls.at(-1)?.[0];
-      expect(
-        config?.onPanResponderTerminationRequest?.({} as never, {} as never),
-      ).toBe(false);
+      expect(drag.activated).toBe(true);
+      expect(renderedState(renderer)).toBe('summary');
+      await ReactTestRenderer.act(async () => drag.release());
+      expect(renderedState(renderer)).toBe('detail');
     } finally {
-      if (renderer) ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      drag.restore();
+      await ReactTestRenderer.act(async () => renderer.unmount());
     }
   });
 
-  test('uses the configured detail distance threshold and transition state', () => {
-    const pan = jest.spyOn(PanResponder, 'create');
+  test('uses the configured detail distance threshold and transition state', async () => {
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
       const preferences = defaultUIPreferences();
@@ -425,76 +402,56 @@ describe('Miao card view state', () => {
         ...preferences.gestures['miao.taskCard.detailsSwipe']!,
         distance: 140,
       };
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(preferences);
       });
-      const config = cardPanConfig(pan);
-      ReactTestRenderer.act(() => {
-        config.onPanResponderRelease?.({}, { dx: -120, dy: 0, vx: 0, vy: 0 });
-      });
+      expect(await swipeMiaoCard(-120)).toBe(true);
       expect(renderedState(renderer!)).toBe('summary');
 
-      ReactTestRenderer.act(() => {
-        config.onPanResponderRelease?.({}, { dx: -140, dy: 0, vx: 0, vy: 0 });
-      });
+      expect(await swipeMiaoCard(-140)).toBe(true);
       expect(renderedState(renderer!)).toBe('detail');
     } finally {
-      if (renderer) ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
     }
   });
 
-  test('swapped horizontal directions open and close their configured states', () => {
-    const pan = jest.spyOn(PanResponder, 'create');
+  test('swapped horizontal directions open and close their configured states', async () => {
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
       const preferences = defaultUIPreferences();
       preferences.gestures['miao.taskCard.participantsSwipe']!.direction =
         'left';
       preferences.gestures['miao.taskCard.detailsSwipe']!.direction = 'right';
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(preferences);
       });
-      const swipe = (dx: number) =>
-        ReactTestRenderer.act(() => {
-          cardPanConfig(pan).onPanResponderRelease?.(
-            {},
-            { dx, dy: 0, vx: 0, vy: 0 },
-          );
-        });
-      swipe(-160);
+      await swipeMiaoCard(-160);
       expect(renderedState(renderer!)).toBe('agents');
-      swipe(160);
+      await swipeMiaoCard(160);
       expect(renderedState(renderer!)).toBe('summary');
-      swipe(160);
+      await swipeMiaoCard(160);
       expect(renderedState(renderer!)).toBe('detail');
-      swipe(-160);
+      await swipeMiaoCard(-160);
       expect(renderedState(renderer!)).toBe('summary');
     } finally {
-      if (renderer) ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
     }
   });
 
-  test('does not enter the participant state when its component is hidden', () => {
-    const pan = jest.spyOn(PanResponder, 'create');
+  test('does not enter the participant state when its component is hidden', async () => {
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
       const preferences = defaultUIPreferences();
       preferences.components.miao = {
         'miao.taskCard.participants': { visible: false },
       };
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(preferences);
       });
-      const config = cardPanConfig(pan);
-      ReactTestRenderer.act(() => {
-        config.onPanResponderRelease?.({}, { dx: 160, dy: 0, vx: 0, vy: 0 });
-      });
+      await swipeMiaoCard(160);
       expect(renderedState(renderer!)).toBe('summary');
     } finally {
-      if (renderer) ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
     }
   });
 
@@ -731,12 +688,11 @@ describe('Miao card view state', () => {
     }
   });
 
-  test('a legacy card without an inline renderer opens its task and never exposes an empty S1 or S2', () => {
+  test('a legacy card without an inline renderer opens its task and never exposes an empty S1 or S2', async () => {
     const onOpen = jest.fn();
-    const pan = jest.spyOn(PanResponder, 'create');
     let renderer!: ReactTestRenderer.ReactTestRenderer;
     try {
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(undefined, undefined, {
           onOpen,
           inlineStates: false,
@@ -750,16 +706,9 @@ describe('Miao card view state', () => {
           testID: 'miao-card-participants-action',
         }),
       ).toHaveLength(0);
+      expect(miaoCardPan().config.enabled).toBe(false);
       for (const dx of [-160, 160]) {
-        expect(
-          cardPanConfig(pan).onMoveShouldSetPanResponder?.({}, { dx, dy: 0 }),
-        ).toBe(false);
-        ReactTestRenderer.act(() =>
-          cardPanConfig(pan).onPanResponderRelease?.(
-            {},
-            { dx, dy: 0, vx: 0, vy: 0 },
-          ),
-        );
+        expect(await swipeMiaoCard(dx)).toBe(false);
       }
       expect(
         renderer.root.findByProps({ testID: 'miao-card-summary-marker' }).props
@@ -774,31 +723,22 @@ describe('Miao card view state', () => {
           .children,
       ).toBe('摘要');
     } finally {
-      ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
     }
   });
 
-  test('a press delivered immediately after a reverse swipe cannot reopen the details', () => {
-    const pan = jest.spyOn(PanResponder, 'create');
+  test('a press delivered immediately after a reverse swipe cannot reopen the details', async () => {
     let now = 1000;
     const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
     const onOpen = jest.fn();
     let renderer!: ReactTestRenderer.ReactTestRenderer;
     try {
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(undefined, undefined, { onOpen });
       });
-      const swipe = (dx: number) =>
-        ReactTestRenderer.act(() =>
-          cardPanConfig(pan).onPanResponderRelease?.(
-            {},
-            { dx, dy: 0, vx: 0, vy: 0 },
-          ),
-        );
-      swipe(-160);
+      await swipeMiaoCard(-160);
       expect(renderedState(renderer)).toBe('detail');
-      swipe(160);
+      await swipeMiaoCard(160);
       expect(renderedState(renderer)).toBe('summary');
       ReactTestRenderer.act(() =>
         renderer.root.findByType(AIAssistGestureSurface).props.onPress(),
@@ -811,9 +751,8 @@ describe('Miao card view state', () => {
       expect(renderedState(renderer)).toBe('detail');
       expect(onOpen).not.toHaveBeenCalled();
     } finally {
-      ReactTestRenderer.act(() => renderer?.unmount());
+      await ReactTestRenderer.act(async () => renderer?.unmount());
       clock.mockRestore();
-      pan.mockRestore();
     }
   });
 
@@ -849,32 +788,25 @@ describe('Miao card view state', () => {
     }
   });
 
-  test('a hidden details component disables its swipe without hiding the current task status', () => {
+  test('a hidden details component disables its swipe without hiding the current task status', async () => {
     const preferences = defaultUIPreferences();
     preferences.components.miao = {
       'miao.taskCard.details': { visible: false },
       'miao.taskCard.participants': { visible: false },
     };
-    const pan = jest.spyOn(PanResponder, 'create');
     let renderer!: ReactTestRenderer.ReactTestRenderer;
     try {
-      ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = renderCard(preferences);
       });
-      ReactTestRenderer.act(() =>
-        cardPanConfig(pan).onPanResponderRelease?.(
-          {},
-          { dx: -160, dy: 0, vx: 0, vy: 0 },
-        ),
-      );
+      expect(await swipeMiaoCard(-160)).toBe(false);
       expect(renderedState(renderer)).toBe('summary');
       expect(
         renderer.root.findByProps({ testID: 'miao-task-status' }).props
           .children,
       ).toBe('协作中');
     } finally {
-      ReactTestRenderer.act(() => renderer?.unmount());
-      pan.mockRestore();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
     }
   });
 

@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import React from 'react';
 import { Alert, Image, Share } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
@@ -212,7 +213,7 @@ describe('Station home content actions', () => {
               mediaAssets={[]}
               token=""
               language="zh"
-              palette={palettes.light}
+              theme={secondFloorTheme('auth', 'light')}
               onOpen={open}
               onEdit={edit}
               onCreate={jest.fn()}
@@ -260,7 +261,8 @@ describe('Station home content actions', () => {
       const cancel = alert.mock.calls
         .at(-1)![2]!
         .find(button => button.style === 'cancel')!;
-      expect(cancel.onPress).toBeUndefined();
+      expect(cancel.text).toBe('取消');
+      await ReactTestRenderer.act(() => cancel.onPress?.());
       expect(open).not.toHaveBeenCalled();
       mockAssist.askButler.mockClear();
     }

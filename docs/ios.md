@@ -164,7 +164,7 @@ xcrun simctl launch --terminate-running-process <SIMULATOR_UDID> \
 
 真机与模拟器互扫测试时，必须同时更新两端 App，并保证两端 `MIAOXUN_API_BASE_URL` 指向同一个服务。模拟器更新后需要重新安装并启动，否则二维码页和扫码处理逻辑可能仍是旧版本。
 
-扫码入口的展示顺序必须是 RN `+` 菜单关闭完成后，再调用原生扫码页；不得在 RN Modal 仍处于关闭动画或交互处理中时直接 present `QRCodeScannerViewController`。iOS 需要在 present 前检查 `AVCaptureDevice.default(for: .video)`，没有可用摄像头时直接返回错误；模拟器不能打开无预览的黑屏扫码页。
+从 `+` 菜单进入扫码时，原生导航栈先关闭菜单，待无动画的透明承载页出现后再调用原生扫码页。取消或失败返回根页，识别成功时替换成对应的入群或公开主页路由。iOS 需要在 present 前检查 `AVCaptureDevice.default(for: .video)`，没有可用摄像头时直接返回错误；模拟器不能打开无预览的黑屏扫码页。
 
 查看已连接设备：
 

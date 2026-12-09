@@ -562,9 +562,10 @@ export const messageApi = {
     return data;
   },
 
-  messages(threadId: string, token: string) {
+  messages(threadId: string, token: string, signal?: AbortSignal) {
     return request<MessageDTO[]>(`/api/threads/${threadId}/messages`, {
       token,
+      signal,
     });
   },
 

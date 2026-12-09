@@ -13,7 +13,7 @@ import { Language } from '../session/useMiaoxunSession';
 import { ProfileVisibilityDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Appearance, Palette } from '../../shared/theme';
+import { Appearance, ThemeColors } from '../../shared/theme';
 import {
   SettingsLinkRow,
   SettingsSection,
@@ -22,7 +22,6 @@ import {
   SettingsSwitchRow,
 } from '../../shared/settingsUi';
 import { ChatHeader, SegmentedControl } from '../../shared/ui';
-import { isXunPalette } from '../../shared/xunPalette';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 import type {
@@ -48,7 +47,7 @@ const profileVisibilityRows = [
   readonly [keyof ProfileVisibilityDTO, string, string]
 >;
 
-function expansionIcon(expanded: boolean, palette: Palette) {
+function expansionIcon(expanded: boolean, palette: ThemeColors) {
   const Icon = expanded ? ChevronUp : ChevronDown;
   return <Icon size={16} color={palette.secondaryText} />;
 }
@@ -83,7 +82,7 @@ export function SettingsScreen({
   footer?: React.ReactNode;
   scrollProps?: SecondFloorPageScrollProps;
   scrollable?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   userName: string;
   userRole: string;
   language: Language;
@@ -104,7 +103,7 @@ export function SettingsScreen({
    * no dismiss button — the floor owns those. The rows and fields are the same
    * component either way.
    */
-  embedded?: boolean;
+  embedded?: false | 'standard' | 'xun';
   uiPreferences?: UIPreferences;
   onPreviewUIPreferences?: (
     instruction: string,
@@ -584,7 +583,7 @@ export function SettingsScreen({
   const contentStyle = [
     styles.settingsContent,
     embedded && styles.settingsContentEmbedded,
-    embedded && isXunPalette(palette) && s.floorContent,
+    embedded === 'xun' && s.floorContent,
     embedded && scrollable && s.floorContentGrow,
   ];
   if (!scrollable) return <View style={contentStyle}>{content}</View>;

@@ -21,7 +21,7 @@ import {
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationComicDiaryPanel } from './StationComicDiaryPanel';
 import {
@@ -38,7 +38,7 @@ type ContentViewProps = {
   albumMedia: StationMediaAssetDTO[];
   comicDiaries: StationComicDiaryDTO[];
   missing: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   token: string;
   session: ReturnType<typeof useMiaoxunSession>;
@@ -483,7 +483,7 @@ function AlbumMediaGrid({
   albumMedia: StationMediaAssetDTO[];
   emptyText: string;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   token: string;
   deletingAssetId?: string | null;
   onDeleteMediaAsset?: (assetId: string) => void;

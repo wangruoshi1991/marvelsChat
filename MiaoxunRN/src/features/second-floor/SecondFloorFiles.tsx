@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   AppState,
   Pressable,
   ScrollView,
@@ -10,9 +9,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import { ChevronRight, FileText, Plus } from 'lucide-react-native';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import {
   WorkspaceButton,
@@ -22,12 +21,10 @@ import {
 } from '../../shared/workspaceUi';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import {
-  secondFloorAccent,
-  secondFloorPalette,
   secondFloorXunStyles,
+  type SecondFloorTheme,
 } from './secondFloorTheme';
-import { isV6Palette, v6Colors } from '../../shared/v6Palette';
-import { isXunPalette } from '../../shared/xunPalette';
+import { v6Colors } from '../../shared/v6Palette';
 import { SecondFloorXunSourceIcon } from './SecondFloorSourceIcon';
 import { AIContextReference } from '../../models/aiTask';
 import { StationFileAssetDTO } from '../../models/api';
@@ -87,7 +84,7 @@ function fileStatusText(status: string, language: Language) {
 
 export function SecondFloorFiles({
   header,
-  palette,
+  theme,
   language,
   session,
   uploadPreference,
@@ -98,7 +95,7 @@ export function SecondFloorFiles({
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   uploadPreference?: UIComponentPreference;
@@ -108,10 +105,7 @@ export function SecondFloorFiles({
   onOpenFileAgent?: (reference: AIContextReference) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
-  const v6 = isV6Palette(colors);
-  const xun = isXunPalette(colors);
-  const accent = secondFloorAccent(colors);
+  const { scheme, colors, v6, xun, accent } = theme;
   const uploadVisible = uploadPreference?.visible !== false;
   const uploadLabel =
     uploadPreference?.label ||
@@ -453,6 +447,7 @@ export function SecondFloorFiles({
           <WorkspaceState palette={colors} tone="error" title={error} />
         ) : null}
         <WorkspaceButton
+          scheme={scheme}
           palette={colors}
           variant="secondary"
           label={textFor(language, '返回文件列表', 'Back to files')}
@@ -511,6 +506,7 @@ export function SecondFloorFiles({
               </Text>
             ) : null}
             <WorkspaceButton
+              scheme={scheme}
               palette={colors}
               variant="secondary"
               label={textFor(language, '重新读取正文', 'Reload content')}
@@ -525,6 +521,7 @@ export function SecondFloorFiles({
             />
             {detail?.reference && detail.content !== null && onOpenFileAgent ? (
               <WorkspaceButton
+                scheme={scheme}
                 palette={colors}
                 label={textFor(language, '交给文件Agent', 'Ask File Agent')}
                 disabled={busy}
@@ -553,40 +550,38 @@ export function SecondFloorFiles({
               />
             ) : null}
             <WorkspaceButton
+              scheme={scheme}
               palette={colors}
               variant="ghost"
               label={textFor(language, '删除文件', 'Delete file')}
               disabled={busy}
               onPress={() =>
-                Alert.alert(
-                  textFor(language, '删除文件？', 'Delete file?'),
-                  textFor(
+                confirm({
+                  title: textFor(language, '删除文件？', 'Delete file?'),
+                  message: textFor(
                     language,
                     '删除后正文及原有引用将失效。',
                     'Content and existing references will become unavailable.',
                   ),
-                  [
-                    {
-                      text: textFor(language, '取消', 'Cancel'),
-                      style: 'cancel',
-                    },
-                    {
-                      text: textFor(language, '删除', 'Delete'),
-                      style: 'destructive',
-                      onPress: () =>
-                        perform(async () => {
-                          await session.deleteStationFileAsset(selectedFile.id);
-                          if (
-                            alive.current &&
-                            latest.current.token === session.token
-                          ) {
-                            setSelectedId(null);
-                            setDetail(null);
-                          }
-                        }),
-                    },
-                  ],
-                )
+                  destructive: true,
+                  cancel: {
+                    text: textFor(language, '取消', 'Cancel'),
+                  },
+                  accept: {
+                    text: textFor(language, '删除', 'Delete'),
+                    onPress: () =>
+                      perform(async () => {
+                        await session.deleteStationFileAsset(selectedFile.id);
+                        if (
+                          alive.current &&
+                          latest.current.token === session.token
+                        ) {
+                          setSelectedId(null);
+                          setDetail(null);
+                        }
+                      }),
+                  },
+                })
               }
             />
             <Text
@@ -675,6 +670,7 @@ export function SecondFloorFiles({
             </Pressable>
           ) : !xun && uploadVisible ? (
             <WorkspaceButton
+              scheme={scheme}
               palette={colors}
               accessibilityLabel={
                 uploadFile
@@ -714,6 +710,7 @@ export function SecondFloorFiles({
       </View>
       {uploadFile && !busy ? (
         <WorkspaceButton
+          scheme={scheme}
           palette={colors}
           variant="ghost"
           label={textFor(language, '放弃本次上传', 'Discard upload')}
@@ -845,6 +842,7 @@ export function SecondFloorFiles({
         />
       )}
       <WorkspaceButton
+        scheme={scheme}
         palette={colors}
         label={textFor(
           language,
@@ -915,6 +913,7 @@ export function SecondFloorFiles({
             ]}
           />
           <WorkspaceButton
+            scheme={scheme}
             palette={colors}
             label={textFor(
               language,

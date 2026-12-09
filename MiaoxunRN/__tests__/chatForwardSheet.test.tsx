@@ -1,7 +1,17 @@
 import React from 'react';
-import { FlatList, Modal, Text, TextInput } from 'react-native';
+import { Modal, Text, TextInput } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+} from '@react-navigation/native';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import {
+  ChatForwardTestStack,
+  chatForwardTestOptions,
+  type ChatForwardTestRoutes,
+} from '../__fixtures__/chatForwardHarness';
 import { ChatForwardSheet } from '../src/features/messages/ChatForwardSheet';
 import type {
   ChatMessage,
@@ -54,6 +64,30 @@ function pendingRequest() {
 
 describe('ChatForwardSheet', () => {
   let renderer: TestRenderer.ReactTestRenderer | undefined;
+  let navigation = createNavigationContainerRef<ChatForwardTestRoutes>();
+  const renderPicker = (
+    props: React.ComponentProps<typeof ChatForwardSheet>,
+  ) => (
+    <NavigationContainer
+      ref={navigation}
+      initialState={{
+        index: 1,
+        routes: [{ name: 'Chat' }, { name: 'ChatForward' }],
+      }}
+    >
+      <ChatForwardTestStack.Navigator>
+        <ChatForwardTestStack.Screen name="Chat">
+          {() => null}
+        </ChatForwardTestStack.Screen>
+        <ChatForwardTestStack.Screen
+          name="ChatForward"
+          options={chatForwardTestOptions(props.reduceMotion)}
+        >
+          {() => <ChatForwardSheet {...props} />}
+        </ChatForwardTestStack.Screen>
+      </ChatForwardTestStack.Navigator>
+    </NavigationContainer>
+  );
   const render = (
     overrides: Partial<React.ComponentProps<typeof ChatForwardSheet>> = {},
   ) => {
@@ -64,14 +98,18 @@ describe('ChatForwardSheet', () => {
       requestKeys: new Map<string, string>(),
       palette: palettes.light,
       language: 'en' as const,
+      reduceMotion: true,
+      callOwnsBack: false,
+      allowRemoval: () => false,
       onClose: jest.fn(),
       onForward: jest
         .fn<Promise<void>, [ChatMessage, ChatThread, string]>()
         .mockResolvedValue(undefined),
       ...overrides,
     };
+    navigation = createNavigationContainerRef<ChatForwardTestRoutes>();
     act(() => {
-      renderer = TestRenderer.create(<ChatForwardSheet {...props} />);
+      renderer = TestRenderer.create(renderPicker(props));
     });
     return props;
   };
@@ -82,7 +120,6 @@ describe('ChatForwardSheet', () => {
   const confirm = () => button('chat-forward-confirm')!;
   const choose = (target = group) =>
     act(() => button(`chat-forward-choice-${target.id}`)!.props.onPress());
-  const modal = () => renderer!.root.findByType(Modal);
   const summary = () =>
     renderer!.root.findAllByProps({ testID: 'chat-forward-summary' })[0]?.props
       .children;
@@ -100,7 +137,11 @@ describe('ChatForwardSheet', () => {
     const request = pendingRequest();
     const onForward = jest.fn(() => request.promise);
     const { onClose } = render({ onForward });
-    expect(modal().props.animationType).toBe('none');
+    expect(
+      renderer!.root.findByProps({ testID: 'stack-screen-ChatForward' }).props
+        .screenOptions.animation,
+    ).toBe('none');
+    expect(renderer!.root.findAllByType(Modal)).toHaveLength(0);
     expect(confirm().props.disabled).toBe(true);
     const query = renderer!.root.findByType(TextInput);
     act(() => query.props.onChangeText('other'));
@@ -122,7 +163,7 @@ describe('ChatForwardSheet', () => {
     act(() => {
       pressConfirm();
       pressConfirm();
-      modal().props.onRequestClose();
+      navigation.goBack();
       button('chat-forward-cancel')!.props.onPress();
     });
     expect(onForward).toHaveBeenCalledTimes(1);
@@ -133,9 +174,11 @@ describe('ChatForwardSheet', () => {
     });
     expect(button('chat-forward-cancel')!.props.disabled).toBe(true);
     expect(onClose).not.toHaveBeenCalled();
+    expect(navigation.getCurrentRoute()?.name).toBe('ChatForward');
 
     await act(async () => request.resolve());
     expect(onClose).toHaveBeenCalledWith(true);
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
   });
 
   it('scrolls source details and forwarding mode with the destinations while keeping search in place', () => {
@@ -143,7 +186,7 @@ describe('ChatForwardSheet', () => {
       messages: [one, two],
       onForwardMerged: jest.fn().mockResolvedValue(undefined),
     });
-    const results = renderer!.root.findByType(FlatList);
+    const results = renderer!.root.findByType(FlashList);
     expect(
       results.findByProps({ testID: 'chat-forward-mode-merged' }),
     ).toBeDefined();
@@ -153,13 +196,38 @@ describe('ChatForwardSheet', () => {
     );
   });
 
+  it('cancels a pending press when a destination row is recycled', async () => {
+    const props = render({ threads: [direct] });
+    const oldId = `chat-forward-choice-${direct.id}`;
+    const cell = button(oldId)?.parent;
+    expect(cell).toBeDefined();
+    const responder = renderer!.root
+      .findAllByProps({ testID: oldId })
+      .find(node => typeof node.props.onResponderGrant === 'function')!.props;
+    const touch = {
+      persist: jest.fn(),
+      currentTarget: { measure: jest.fn() },
+      nativeEvent: { pageX: 100, pageY: 200 },
+    };
+    await act(async () => responder.onResponderGrant(touch));
+    await act(async () =>
+      renderer!.update(renderPicker({ ...props, threads: [group] })),
+    );
+    const replacement = button(`chat-forward-choice-${group.id}`);
+    expect(replacement?.parent).toBe(cell);
+    await act(async () => responder.onResponderRelease(touch));
+    expect(confirm().props.disabled).toBe(true);
+    expect(props.onForward).not.toHaveBeenCalled();
+    await choose(group);
+    expect(confirm().props.disabled).toBe(false);
+    expect(confirm().props.accessibilityHint).toBe(group.title);
+  });
+
   it('keeps invalidated recipients and messages from submitting and handles Cancel without sending', () => {
     const props = render();
     choose();
     act(() =>
-      renderer!.update(
-        <ChatForwardSheet {...props} sourcesAvailable={false} />,
-      ),
+      renderer!.update(renderPicker({ ...props, sourcesAvailable: false })),
     );
     expect(confirm().props.disabled).toBe(true);
     expect(hasText(one.content)).toBe(false);
@@ -168,15 +236,15 @@ describe('ChatForwardSheet', () => {
         'A selected message was deleted or recalled. Return to the chat to choose again.',
       ),
     ).toBe(true);
-    act(() => renderer!.update(<ChatForwardSheet {...props} messages={[]} />));
+    act(() => renderer!.update(renderPicker({ ...props, messages: [] })));
     expect(confirm().props.disabled).toBe(true);
     act(() => confirm().props.onPress());
-    act(() => renderer!.update(<ChatForwardSheet {...props} threads={[]} />));
+    act(() => renderer!.update(renderPicker({ ...props, threads: [] })));
     expect(confirm().props.disabled).toBe(true);
     expect(hasText('No conversations available')).toBe(true);
     act(() => {
       confirm().props.onPress();
-      modal().props.onRequestClose();
+      navigation.goBack();
     });
     expect(props.onForward).not.toHaveBeenCalled();
     expect(props.onClose).toHaveBeenCalledWith(false);
@@ -209,9 +277,7 @@ describe('ChatForwardSheet', () => {
     expect(button('chat-forward-retry-one')).toBeUndefined();
     expect(props.requestKeys.size).toBe(1);
     const failedKey = onForward.mock.calls[1][2];
-    act(() =>
-      renderer!.update(<ChatForwardSheet {...props} threads={[direct]} />),
-    );
+    act(() => renderer!.update(renderPicker({ ...props, threads: [direct] })));
     const retry = button('chat-forward-retry-two')!.props.onPress;
     await act(async () => {
       retry();
@@ -261,7 +327,7 @@ describe('ChatForwardSheet', () => {
     choose(direct);
     await act(async () => confirm().props.onPress());
     const key = onForward.mock.calls[0][2];
-    act(() => modal().props.onRequestClose());
+    act(() => navigation.goBack());
     expect(first.onClose).toHaveBeenCalledWith(false);
     act(() => renderer!.unmount());
     render({ requestKeys, onForward });
@@ -281,7 +347,7 @@ describe('ChatForwardSheet', () => {
     await act(async () => confirm().props.onPress());
     expect(summary()).toBe('1 sent, 1 unconfirmed.');
     const key = onForward.mock.calls[0][2];
-    act(() => modal().props.onRequestClose());
+    act(() => navigation.goBack());
     expect(props.onClose).toHaveBeenCalledWith(true, [one.id]);
     act(() => renderer!.unmount());
     render({ requestKeys, onForward, messages: [one] });
@@ -310,9 +376,7 @@ describe('ChatForwardSheet', () => {
         renderer = undefined;
       } else {
         act(() =>
-          renderer!.update(
-            <ChatForwardSheet {...props} scope="other:source" />,
-          ),
+          renderer!.update(renderPicker({ ...props, scope: 'other:source' })),
         );
       }
       await act(async () => request.resolve());

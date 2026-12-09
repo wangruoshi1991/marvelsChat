@@ -1,6 +1,8 @@
 import React from 'react';
 import { Alert, Image, Text, TextInput, View } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import { stationPostIconAssets } from '../src/assets/icons';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
@@ -15,6 +17,8 @@ import {
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
 import { palettes } from '../src/shared/theme';
+
+const Stack = createNativeStackNavigator();
 
 jest.mock('../src/features/workspaces/useAgentWorkspaces', () => ({
   useAgentWorkspaces: () => ({
@@ -554,14 +558,21 @@ describe('Station post experience', () => {
 
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <StationPostComposerScreen
-          language="zh"
-          palette={palettes.light}
-          session={session}
-          onActionError={onActionError}
-          onClose={jest.fn()}
-          onPublished={jest.fn()}
-        />,
+        <NavigationContainer>
+          <Stack.Navigator>
+            <Stack.Screen name="StationPostComposer">
+              {() => (
+                <StationPostComposerScreen
+                  language="zh"
+                  palette={palettes.light}
+                  session={session}
+                  onActionError={onActionError}
+                  onPublished={jest.fn()}
+                />
+              )}
+            </Stack.Screen>
+          </Stack.Navigator>
+        </NavigationContainer>,
       );
     });
     const input = renderer!.root.findByType(TextInput);

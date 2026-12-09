@@ -9,7 +9,7 @@ import {
 
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -117,7 +117,7 @@ export function GroupJoinPage({
   onBack,
   children,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   title: string;
   label: string;
@@ -172,7 +172,7 @@ export function GroupJoinCard({
   detail,
   children,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   detail?: string;
   children?: React.ReactNode;
@@ -206,7 +206,7 @@ export function GroupJoinConfirmation({
   onConfirm,
   onCancel,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   question: string;
   confirm: string;

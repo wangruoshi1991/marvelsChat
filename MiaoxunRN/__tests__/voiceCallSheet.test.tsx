@@ -1,25 +1,41 @@
 import React from 'react';
 import {
   AccessibilityInfo,
-  Modal,
+  AppState,
+  BackHandler,
+  DeviceEventEmitter,
+  Keyboard,
+  NativeModules,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
 } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import {
+  VoiceCallLayer,
   VoiceCallSheet,
   VoiceCallDisplay,
 } from '../src/features/voiceCalls/VoiceCallSheet';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
+import { useSystemReduceMotion } from '../src/shared/useReduceMotion';
 
 jest.mock('react-native-safe-area-context', () => {
   const { View } = jest.requireActual('react-native');
   return { SafeAreaProvider: View, SafeAreaView: View };
 });
 jest.mock('../src/shared/useReduceMotion', () => ({
-  useReduceMotion: () => true,
+  useSystemReduceMotion: jest.fn(),
 }));
+const reducesMotion = jest.mocked(useSystemReduceMotion);
+const initialAppState = AppState.currentState;
 const peer = 'Synthetic peer';
 const display = (phase: VoiceCallDisplay['phase']): VoiceCallDisplay => ({
   peerName: peer,
@@ -43,11 +59,22 @@ const button = (id: string) =>
     .find(node => typeof node.props.onPress === 'function')!;
 const text = (id: string) =>
   tree.root.findAllByProps({ testID: id })[0]?.props.children;
+const sheet = () => tree.root.findByType(Sheet);
+const sheetLayer = () => tree.root.findByProps({ testID: 'overlay-top-sheet' });
+const requestClose = () => sheet().props.onRequestClose();
+const accessibilityEscape = () => sheetLayer().props.onAccessibilityEscape();
+const withHost = (children: React.ReactNode) => (
+  <OverlayProvider>
+    <OverlayContent>{children}</OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
+);
 const render = async (next: Partial<typeof props> = {}) => {
   props = { ...props, ...next };
-  await act(async () => tree.update(<VoiceCallSheet {...props} />));
+  await act(async () => tree.update(withHost(<VoiceCallSheet {...props} />)));
 };
 beforeEach(async () => {
+  reducesMotion.mockReturnValue(true);
   props = {
     display: null,
     palette: palettes.light,
@@ -59,17 +86,21 @@ beforeEach(async () => {
     onDismiss: jest.fn(),
   };
   await act(async () => {
-    tree = Renderer.create(<VoiceCallSheet {...props} />);
+    tree = Renderer.create(withHost(<VoiceCallSheet {...props} />));
   });
 });
 afterEach(() => {
   act(() => tree.unmount());
+  AppState.currentState = initialAppState;
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
 
 test('absent calls render nothing and mounting real phases never invokes an action', async () => {
-  expect(tree.toJSON()).toBeNull();
+  expect(tree.root.findAllByType(Sheet)).toHaveLength(0);
+  expect(tree.root.findAllByProps({ testID: 'voice-call-sheet' })).toHaveLength(
+    0,
+  );
   for (const phase of [
     'dialing',
     'outgoing',
@@ -81,7 +112,8 @@ test('absent calls render nothing and mounting real phases never invokes an acti
   ] as const) {
     await render({ display: display(phase) });
     expect(text('voice-call-peer')).toBe(peer);
-    expect(tree.root.findByType(Modal).props.animationType).toBe('none');
+    expect(sheet().props.enterDuration).toBe(0);
+    expect(sheet().props.exitDuration).toBe(0);
   }
   for (const key of [
     'onAccept',
@@ -129,7 +161,7 @@ test('pending actions block duplicate taps and show ending without claiming the 
   act(() => {
     pending = press();
     press();
-    tree.root.findByType(Modal).props.onRequestClose();
+    requestClose();
   });
   expect(props.onEnd).toHaveBeenCalledTimes(1);
   expect(text('voice-call-status')).toBe('正在结束通话…');
@@ -218,22 +250,114 @@ test('stale failures cannot overwrite a new phase or a reopened call', async () 
   ).toHaveLength(0);
 });
 
+test('restoring during the exit fade leaves one active call and ignores a stale action', async () => {
+  jest.useFakeTimers();
+  reducesMotion.mockReturnValue(false);
+  const active = { ...display('connected'), connectedAt: Date.now() };
+  const previousEnd = jest.fn();
+  await render({ display: active, onEnd: previousEnd });
+  const staleEnd = button('voice-call-end').props.onPress;
+  await render({ display: null });
+  expect(sheetLayer().props.accessibilityElementsHidden).toBe(true);
+
+  const currentEnd = jest.fn();
+  await render({ display: active, onEnd: currentEnd });
+  expect(tree.root.findAllByType(Sheet)).toHaveLength(1);
+  expect(
+    tree.root
+      .findAllByType(Text)
+      .filter(node => node.props.testID === 'voice-call-peer'),
+  ).toHaveLength(1);
+  await act(async () => {
+    await staleEnd();
+    await button('voice-call-end').props.onPress();
+  });
+  expect(previousEnd).not.toHaveBeenCalled();
+  expect(currentEnd).toHaveBeenCalledTimes(1);
+});
+
 test('native back and accessibility escape preserve active call actions and only dismiss terminal calls', async () => {
   await render({ display: display('incoming') });
-  await act(async () => tree.root.findByType(Modal).props.onRequestClose());
+  await act(async () => requestClose());
   expect(props.onDecline).toHaveBeenCalledTimes(1);
   expect(props.onDismiss).not.toHaveBeenCalled();
   await render({ display: display('connecting') });
-  await act(async () =>
-    tree.root
-      .findAllByProps({ testID: 'voice-call-sheet' })[0]
-      .props.onAccessibilityEscape(),
-  );
+  await act(async () => accessibilityEscape());
   expect(props.onEnd).toHaveBeenCalledTimes(1);
   await render({ display: display('ended') });
-  await act(async () => tree.root.findByType(Modal).props.onRequestClose());
+  await act(async () => requestClose());
   expect(props.onDismiss).toHaveBeenCalledTimes(1);
 });
+
+test('the Android overlay routes hardware Back and keyboard Escape to the call', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+  const setEscapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner as (
+      owner: string | null,
+    ) => void,
+  );
+  const onMinimize = jest.fn();
+  await render({ display: display('incoming'), onMinimize });
+  const back = backHandler.mock.lastCall![1];
+  await act(async () =>
+    expect(back({ type: 'hardwareBackPress', timeStamp: 0 })).toBe(true),
+  );
+  expect(props.onDecline).toHaveBeenCalledTimes(1);
+  expect(onMinimize).not.toHaveBeenCalled();
+
+  await render({
+    display: { ...display('connected'), connectedAt: Date.now() },
+  });
+  const owner = setEscapeOwner.mock.lastCall?.[0];
+  expect(owner).toEqual(expect.any(String));
+  await act(async () => DeviceEventEmitter.emit('miaoxunOverlayEscape', owner));
+  expect(onMinimize).toHaveBeenCalledTimes(1);
+  expect(props.onEnd).not.toHaveBeenCalled();
+  expect(props.onDismiss).not.toHaveBeenCalled();
+});
+
+test.each([
+  ['android', true],
+  ['android', false],
+  ['ios', true],
+  ['ios', false],
+] as const)(
+  '%s restores the keyboard after call exit only for the same scope: %s',
+  async (platform, sameScope) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    AppState.currentState = 'active';
+    jest.useFakeTimers();
+    reducesMotion.mockReturnValue(false);
+    const focus = jest.fn();
+    const field = { focus } as unknown as ReturnType<
+      typeof TextInput.State.currentlyFocusedInput
+    >;
+    const focusedInput = jest
+      .spyOn(TextInput.State, 'currentlyFocusedInput')
+      .mockReturnValue(field);
+    jest.spyOn(Keyboard, 'isVisible').mockReturnValue(platform === 'android');
+    const dismissed = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {
+      focusedInput.mockReturnValue(null as unknown as typeof field);
+    });
+    const layer = (active: boolean, scope: string) => (
+      <VoiceCallLayer restoreKeyboardScope={scope}>
+        <VoiceCallSheet
+          {...props}
+          display={active ? display('incoming') : null}
+        />
+      </VoiceCallLayer>
+    );
+    await act(async () => tree.update(layer(true, 'source-route')));
+    expect(dismissed).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      tree.update(layer(false, sameScope ? 'source-route' : 'other-route')),
+    );
+    expect(focus).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(focus).toHaveBeenCalledTimes(sameScope ? 1 : 0);
+  },
+);
 
 test('duration uses the real connection time only and interval stops when the call ends', async () => {
   jest.useFakeTimers();
@@ -266,6 +390,9 @@ test('duration uses the real connection time only and interval stops when the ca
 
 test('large text remains scalable and untruncated inside a scrollable safe-area sheet', async () => {
   const longName = 'A very long peer name '.repeat(10);
+  const focus = jest
+    .spyOn(AccessibilityInfo, 'sendAccessibilityEvent')
+    .mockImplementation(() => undefined);
   await render({
     display: {
       ...display('incoming'),
@@ -288,23 +415,24 @@ test('large text remains scalable and untruncated inside a scrollable safe-area 
   expect(
     StyleSheet.flatten(button('voice-call-accept').props.style).height,
   ).toBeUndefined();
-  expect(
-    tree.root.findAllByProps({ testID: 'voice-call-sheet' })[0].props
-      .accessibilityViewIsModal,
-  ).toBe(true);
-  jest
-    .spyOn(AccessibilityInfo, 'setAccessibilityFocus')
-    .mockImplementation(() => undefined);
-  expect(() => tree.root.findByType(Modal).props.onShow()).not.toThrow();
+  expect(sheetLayer().props.accessibilityViewIsModal).toBe(true);
+  expect(focus).toHaveBeenCalledWith(
+    expect.objectContaining({
+      props: expect.objectContaining({ testID: 'voice-call-peer' }),
+    }),
+    'focus',
+  );
 });
 
 test('strict effect setup preserves action ownership', async () => {
   props = { ...props, display: display('incoming') };
   await act(async () =>
     tree.update(
-      <React.StrictMode>
-        <VoiceCallSheet {...props} />
-      </React.StrictMode>,
+      withHost(
+        <React.StrictMode>
+          <VoiceCallSheet {...props} />
+        </React.StrictMode>,
+      ),
     ),
   );
   await act(async () => button('voice-call-accept').props.onPress());
@@ -377,12 +505,8 @@ test('native back and VoiceOver escape minimize connected and reconnecting calls
       display: { ...display(phase), connectedAt: Date.now() },
       onMinimize,
     });
-    await act(async () => tree.root.findByType(Modal).props.onRequestClose());
-    await act(async () =>
-      tree.root
-        .findAllByProps({ testID: 'voice-call-sheet' })[0]
-        .props.onAccessibilityEscape(),
-    );
+    await act(async () => requestClose());
+    await act(async () => accessibilityEscape());
   }
   expect(text('voice-call-status')).toBe('正在恢复语音连接…');
   expect(onMinimize).toHaveBeenCalledTimes(4);
@@ -390,7 +514,7 @@ test('native back and VoiceOver escape minimize connected and reconnecting calls
   expect(props.onDecline).not.toHaveBeenCalled();
   expect(props.onDismiss).not.toHaveBeenCalled();
   await render({ display: display('incoming'), onMinimize });
-  await act(async () => tree.root.findByType(Modal).props.onRequestClose());
+  await act(async () => requestClose());
   expect(props.onDecline).toHaveBeenCalledTimes(1);
   expect(onMinimize).toHaveBeenCalledTimes(4);
 });
@@ -408,7 +532,7 @@ test('pending hangup prevents minimize and repeated minimize taps share the pend
     pending = button('voice-call-end').props.onPress();
   });
   expect(button('voice-call-minimize').props.disabled).toBe(true);
-  await act(async () => tree.root.findByType(Modal).props.onRequestClose());
+  await act(async () => requestClose());
   expect(onMinimize).not.toHaveBeenCalled();
   await act(async () => {
     pendingEnd.resolve();

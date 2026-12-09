@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {
   Captions,
@@ -23,7 +23,8 @@ import {
 
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { Popover } from '../../shared/overlay/OverlayHost';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { MessageInlineAction, type IconComponent } from '../../shared/ui';
 import { ChatMessage, Language } from '../session/useMiaoxunSession';
 import type { ChatAttachmentDTO } from '../../models/api';
@@ -73,7 +74,7 @@ export function ChatMessageMenu({
   translationVisible = false,
   transcriptionVisible = false,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   selectedMessage: ChatMessage;
   position: {
@@ -361,17 +362,7 @@ export function ChatMessageMenu({
     rose: isLightPalette(palette) ? '#ad2333' : '#ffa1ab',
   };
   return (
-    <View
-      accessibilityViewIsModal
-      onAccessibilityEscape={onClose}
-      style={[styles.messageInlineMenuLayer, styles.pointerEventsBoxNone]}
-    >
-      <Pressable
-        accessible={false}
-        importantForAccessibility="no"
-        style={styles.messageInlineMenuBackdrop}
-        onPress={onClose}
-      />
+    <Popover testID="chat-message-popover" onRequestClose={onClose}>
       <View
         testID="chat-message-action-menu"
         style={[
@@ -470,7 +461,7 @@ export function ChatMessageMenu({
           </View>
         ) : null}
       </View>
-    </View>
+    </Popover>
   );
 }
 

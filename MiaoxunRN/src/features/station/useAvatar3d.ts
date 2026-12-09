@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Avatar3DBootstrapDTO } from '../../models/api';
 import { apiClient, MiaoxunApiError } from '../../services/apiClient';
@@ -26,7 +28,7 @@ export function useAvatar3d(token: string, pollingEnabled = true) {
   const generation = useRef(0);
 
   const load = useCallback(
-    async (ownsPoll?: () => boolean) => {
+    async (ownsPoll?: () => boolean, signal?: AbortSignal) => {
       if (!isCurrentSession() || !token || ownsPoll?.() === false) return null;
       const request = ++generation.current;
       const ownsResult = () =>
@@ -39,7 +41,9 @@ export function useAvatar3d(token: string, pollingEnabled = true) {
           : { owner: token, bootstrap: null, status: 'loading' },
       );
       try {
-        const next = await apiClient.avatar3dBootstrap(token);
+        const next = await (signal
+          ? apiClient.avatar3dBootstrap(token, signal)
+          : apiClient.avatar3dBootstrap(token));
         if (!ownsResult()) return null;
         setResult({ owner: token, bootstrap: next, status: 'ready' });
         return next;
@@ -70,39 +74,24 @@ export function useAvatar3d(token: string, pollingEnabled = true) {
   const activeJobId = bootstrap?.activeJob?.id;
   const activeJobStatus = bootstrap?.activeJob?.status;
 
-  useEffect(() => {
-    if (
-      !pollingEnabled ||
-      !activeJobId ||
-      !activeJobStatus ||
-      !shouldPollAvatar3dJob(activeJobStatus)
-    ) {
-      return undefined;
-    }
-
-    let active = true;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      const next = await load(() => active && isCurrentPolling());
-      // If a manual refresh superseded this read, keep polling until its
-      // accepted result changes the job or the screen disables polling.
-      if (
-        active &&
-        isCurrentPolling() &&
-        (!next || next.activeJob?.status === activeJobStatus)
-      ) {
-        timeout = setTimeout(poll, avatar3dPollingDelayMs(activeJobStatus));
-      }
-    };
-
-    timeout = setTimeout(poll, avatar3dPollingDelayMs(activeJobStatus));
-    return () => {
-      active = false;
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    };
-  }, [activeJobId, activeJobStatus, isCurrentPolling, load, pollingEnabled]);
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  useMobilePolling({
+    queryKey: ['avatar-3d-bootstrap', queryScope, activeJobId, activeJobStatus],
+    enabled: Boolean(
+      pollingEnabled &&
+        activeJobId &&
+        activeJobStatus &&
+        shouldPollAvatar3dJob(activeJobStatus),
+    ),
+    initialDelayMs: activeJobStatus
+      ? avatar3dPollingDelayMs(activeJobStatus)
+      : 0,
+    intervalMs: () =>
+      activeJobStatus ? avatar3dPollingDelayMs(activeJobStatus) : false,
+    run: async signal => {
+      await load(() => !signal.aborted && isCurrentPolling(), signal);
+    },
+  });
 
   return { bootstrap, errorMessage, refresh, status };
 }

@@ -10,28 +10,23 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
-import { Palette } from './theme';
-import { isV6Palette, v6Colors } from './v6Palette';
-import { isXunPalette } from './xunPalette';
+import { ThemeColors } from './theme';
+import {
+  isV6Scheme,
+  isXunScheme,
+  workspaceTokens,
+  type ThemeScheme,
+} from './theme/tokens';
+import { v6Colors } from './v6Palette';
 
-// Shared by task workspaces and second-floor tools. Feature-specific layouts
-// stay in their screens; these tokens define the controls inside those layouts.
-export const workspaceTokens = {
-  space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 },
-  radius: { control: 8, panel: 12 },
-  minTouch: 44,
-  typography: {
-    caption: { fontSize: 12, lineHeight: 18 },
-    body: { fontSize: 13, lineHeight: 20 },
-    title: { fontSize: 14, lineHeight: 20, fontWeight: '600' as const },
-    heading: { fontSize: 17, lineHeight: 24, fontWeight: '600' as const },
-  },
-};
+export { workspaceTokens } from './theme/tokens';
 
 export type WorkspaceButtonProps = {
-  palette: Palette;
+  palette: ThemeColors;
+  scheme?: ThemeScheme;
   label: string;
   onPress?: () => void;
+  buttonRef?: React.Ref<View>;
   variant?: 'primary' | 'secondary' | 'ghost';
   disabled?: boolean;
   busy?: boolean;
@@ -47,8 +42,10 @@ export type WorkspaceButtonProps = {
 
 export function WorkspaceButton({
   palette,
+  scheme,
   label,
   onPress,
+  buttonRef,
   variant = 'primary',
   disabled = false,
   busy = false,
@@ -62,17 +59,18 @@ export function WorkspaceButton({
   style,
 }: WorkspaceButtonProps) {
   const unavailable = disabled || busy || !onPress;
-  const xun = isXunPalette(palette);
-  const primaryBackground =
-    isV6Palette(palette) || xun ? palette.mint : palette.text;
+  const xun = isXunScheme(scheme ?? palette.scheme);
+  const v6 = isV6Scheme(scheme ?? palette.scheme);
+  const primaryBackground = v6 || xun ? palette.mint : palette.text;
   const foreground =
     variant === 'primary'
-      ? isV6Palette(palette) || xun
+      ? v6 || xun
         ? v6Colors.onAccent
         : palette.surface
       : palette.text;
   return (
     <Pressable
+      ref={buttonRef}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
@@ -141,7 +139,7 @@ export function WorkspaceState({
   onRetry,
   retryLabel = '重试',
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   description?: string;
   tone?: 'neutral' | 'error';
@@ -193,21 +191,24 @@ export function WorkspaceState({
 
 export function WorkspacePanel({
   palette,
+  scheme,
   children,
   style,
   testID,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
+  scheme?: ThemeScheme;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }) {
+  const xun = isXunScheme(scheme ?? palette.scheme);
   return (
     <View
       testID={testID}
       style={[
         workspaceStyles.panel,
-        isXunPalette(palette) && workspaceStyles.panelXun,
+        xun && workspaceStyles.panelXun,
         { backgroundColor: palette.surface, borderColor: palette.border },
         style,
       ]}

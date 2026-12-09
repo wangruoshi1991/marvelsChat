@@ -16,7 +16,7 @@ import { stationContentApi } from '../../services/api/stationContentApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Header } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
 
@@ -29,17 +29,23 @@ export function StationMediaPreviewScreen({
   timestampMs,
   palette,
   language,
+  mountVideo = true,
+  titleRef,
   onBack,
   onUnavailable,
+  onFullscreenPlayerDidDismiss,
   onActionMessage,
 }: {
   asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
   token: string;
   timestampMs: number | null;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
+  mountVideo?: boolean;
+  titleRef?: React.Ref<Text>;
   onBack: () => void;
   onUnavailable: (assetId: string) => void;
+  onFullscreenPlayerDidDismiss?: () => void;
   onActionMessage?: (message: string) => void;
 }) {
   const callActive = useVoiceCallActivity();
@@ -130,6 +136,7 @@ export function StationMediaPreviewScreen({
       <Header
         palette={palette}
         title={textFor(language, '素材预览', 'Media preview')}
+        titleRef={titleRef}
         onBack={onBack}
       />
       {asset.kind === 'image' ? (
@@ -204,26 +211,29 @@ export function StationMediaPreviewScreen({
             </Pressable>
           </View>
         ) : asset.kind === 'video' ? (
-          <Video
-            key={`${asset.id}-${attempt}`}
-            ref={videoRef}
-            source={source}
-            style={local.media}
-            controls
-            resizeMode="contain"
-            paused={!active}
-            playInBackground={false}
-            playWhenInactive={false}
-            onLoad={({ duration }) => {
-              if (timestampMs !== null && timestampMs > 0) {
-                videoRef.current?.seek(
-                  Math.min(timestampMs / 1000, Math.max(0, duration - 0.1)),
-                );
-              }
-              setLoading(false);
-            }}
-            onError={handleError}
-          />
+          mountVideo && (
+            <Video
+              key={`${asset.id}-${attempt}`}
+              ref={videoRef}
+              source={source}
+              style={local.media}
+              controls
+              resizeMode="contain"
+              paused={!active}
+              playInBackground={false}
+              playWhenInactive={false}
+              onFullscreenPlayerDidDismiss={onFullscreenPlayerDidDismiss}
+              onLoad={({ duration }) => {
+                if (timestampMs !== null && timestampMs > 0) {
+                  videoRef.current?.seek(
+                    Math.min(timestampMs / 1000, Math.max(0, duration - 0.1)),
+                  );
+                }
+                setLoading(false);
+              }}
+              onError={handleError}
+            />
+          )
         ) : (
           <Image
             key={`${asset.id}-${attempt}`}

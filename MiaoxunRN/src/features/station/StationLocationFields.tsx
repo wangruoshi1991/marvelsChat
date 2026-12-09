@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { LocationCandidateDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 
 export function LocationCandidateSection({
   title,
@@ -17,7 +17,7 @@ export function LocationCandidateSection({
   empty: string;
   candidates: LocationCandidateDTO[];
   selectedName: string;
-  palette: Palette;
+  palette: ThemeColors;
   onSelect: (name: string) => void;
 }) {
   return (

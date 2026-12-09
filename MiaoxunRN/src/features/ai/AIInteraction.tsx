@@ -6,7 +6,7 @@ import {
   AITaskDTO,
   AITaskOperation,
 } from '../../models/aiTask';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {
   WorkspaceButton,
@@ -18,7 +18,11 @@ import { Language } from '../session/sessionTypes';
 import { taskPhaseLabel, taskStatusLabel } from './taskPresentation';
 import { PrivateReferenceImage } from '../messages/PrivateReferenceImage';
 
-type Appearance = { palette: Palette; language: Language };
+type Appearance = { palette: ThemeColors; language: Language };
+export type OpenContextReference = (
+  reference: AIContextReference,
+  restoreFocus?: () => void,
+) => void;
 
 export function ContextReference({
   references,
@@ -31,7 +35,7 @@ export function ContextReference({
   references: AIContextReference[];
   onRemove?: (index: number) => void;
   token?: string;
-  onPressReference?: (reference: AIContextReference) => void;
+  onPressReference?: OpenContextReference;
 }) {
   const names: Record<AIContextReference['kind'], [string, string]> = {
     'chat-message': ['消息', 'Message'],
@@ -80,7 +84,9 @@ export function ContextReference({
               language={language}
               style={s.referenceThumbnail}
               onPress={
-                onPressReference ? () => onPressReference(reference) : undefined
+                onPressReference
+                  ? restoreFocus => onPressReference(reference, restoreFocus)
+                  : undefined
               }
             />
           ) : token && reference.kind === 'chat-image' ? (

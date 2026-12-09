@@ -1,18 +1,26 @@
 import { Check, MapPin } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Animated,
   Pressable,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from 'react-native';
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { AvatarConfigDTO, PublicPresenceStatus } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { Language } from '../session/useMiaoxunSession';
 import { resolveStationColors } from './stationTheme';
@@ -26,6 +34,18 @@ import { StationTab } from './stationTypes';
  */
 export const STATION_COLLAPSE_SCROLL_DISTANCE = 72;
 export const STATION_EXPAND_SCROLL_DISTANCE = 16;
+
+const expandedCardPadding = 18;
+const collapsedCardPadding = 12;
+
+function cardHorizontalPadding(progress: number) {
+  'worklet';
+  return interpolate(
+    progress,
+    [0, 1],
+    [expandedCardPadding, collapsedCardPadding],
+  );
+}
 
 /**
  * Prototype `.me-profile`: the card holds exactly five items in the right
@@ -58,10 +78,10 @@ export function StationProfileHeader({
   /** `.me-profile.is-collapsed`: 64px card, 46px round avatar, name only. */
   collapsed?: boolean;
   /** 0 = expanded, 1 = collapsed; drives every geometry interpolation. */
-  collapseProgress: Animated.Value;
+  collapseProgress: SharedValue<number>;
   /** The 3D stage replaces the avatar cell inside the info card. */
   stage?: React.ReactNode;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   nickname: string;
   aiId: string;
@@ -88,24 +108,72 @@ export function StationProfileHeader({
   const expandedStageHeight = Math.min(windowHeight * 0.25, 220);
   const idLabel = aiIdLabel(aiId);
 
-  // `.me-avatar-wrap` is 42% of the card's inner width when expanded and 46px
-  // once collapsed, so the percentage is resolved against the measured row.
-  const [rowWidth, setRowWidth] = useState(windowWidth - 64);
-  const expandedStageWidth = Math.max(rowWidth * 0.42, 64);
+  // Measuring the outer width avoids re-rendering on each change to the
+  // row's horizontal padding. The row fills the card's inner width.
+  const cardWidth = useSharedValue(windowWidth - 64 + 2 * expandedCardPadding);
 
-  // Keep the detail rows mounted for reverse gestures, but stop exposing
-  // their controls as soon as the scroll-driven fade makes them invisible.
-  const detailsHiddenRef = useRef(collapsed);
   const [detailsHidden, setDetailsHidden] = useState(collapsed);
-  useEffect(() => {
-    const listener = collapseProgress.addListener(({ value }) => {
-      const nextHidden = value >= 0.5;
-      if (detailsHiddenRef.current === nextHidden) return;
-      detailsHiddenRef.current = nextHidden;
-      setDetailsHidden(nextHidden);
-    });
-    return () => collapseProgress.removeListener(listener);
-  }, [collapseProgress]);
+  useAnimatedReaction(
+    () => {
+      'worklet';
+      return collapseProgress.value >= 0.5;
+    },
+    (hidden, previous) => {
+      'worklet';
+      if (hidden !== (previous ?? collapsed))
+        scheduleOnRN(setDetailsHidden, hidden);
+    },
+  );
+
+  const cardStyle = useAnimatedStyle(() => {
+    const progress = collapseProgress.value;
+    return {
+      borderRadius: interpolate(progress, [0, 1], [12, 10]),
+      minHeight: interpolate(progress, [0, 1], [expandedCardMinHeight, 64]),
+      paddingHorizontal: cardHorizontalPadding(progress),
+      paddingVertical: interpolate(progress, [0, 1], [18, 8]),
+    };
+  });
+  const stageStyle = useAnimatedStyle(() => {
+    const progress = collapseProgress.value;
+    const rowWidth = cardWidth.value - 2 * cardHorizontalPadding(progress);
+    const expandedStageWidth = Math.max(rowWidth * 0.42, 64);
+    // The copy column reflows beside the stage and the same WebView follows
+    // its real viewport. A transform would leave both layout dimensions fixed.
+    return {
+      borderRadius: interpolate(progress, [0, 1], [9, 23]),
+      height: interpolate(progress, [0, 1], [expandedStageHeight, 46]),
+      width: interpolate(progress, [0, 1], [expandedStageWidth, 46]),
+    };
+  });
+  const stageFillerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      collapseProgress.value,
+      [0, 0.45],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+  const avatarFillerStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      collapseProgress.value,
+      [0.45, 1],
+      [0, 1],
+      Extrapolation.CLAMP,
+    ),
+  }));
+  const badgeStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(
+      collapseProgress.value,
+      [0, 0.4],
+      [1, 0],
+      Extrapolation.CLAMP,
+    ),
+  }));
+  const nameStyle = useAnimatedStyle(() => ({
+    fontSize: interpolate(collapseProgress.value, [0, 1], [21, 16]),
+    letterSpacing: interpolate(collapseProgress.value, [0, 1], [0, -0.3]),
+  }));
 
   return (
     <Animated.View
@@ -116,28 +184,17 @@ export function StationProfileHeader({
           // measured card and collapse geometry stay intact; only the large
           // legacy surface is removed so the page matches the prototype.
           backgroundColor: colors.isV6 ? colors.background : colors.surface,
-          borderRadius: collapseProgress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [12, 10],
-          }),
-          minHeight: collapseProgress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [expandedCardMinHeight, 64],
-          }),
-          paddingHorizontal: collapseProgress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [18, 12],
-          }),
-          paddingVertical: collapseProgress.interpolate({
-            inputRange: [0, 1],
-            outputRange: [18, 8],
-          }),
         },
+        cardStyle,
       ]}
+      onLayout={event => {
+        const measuredWidth = event.nativeEvent.layout.width;
+        if (measuredWidth > 0 && measuredWidth !== cardWidth.value)
+          cardWidth.value = measuredWidth;
+      }}
       testID="station-profile-card"
     >
       <View
-        onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
         style={styles.stationIdentityTopRowWithStage}
         testID="station-profile-main-row"
       >
@@ -145,21 +202,9 @@ export function StationProfileHeader({
           style={[
             styles.stationIdentityStage,
             colors.isV6 && { backgroundColor: colors.soft },
-            {
-              borderRadius: collapseProgress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [9, 23],
-              }),
-              height: collapseProgress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [expandedStageHeight, 46],
-              }),
-              width: collapseProgress.interpolate({
-                inputRange: [0, 1],
-                outputRange: [expandedStageWidth, 46],
-              }),
-            },
+            stageStyle,
           ]}
+          testID="station-profile-avatar-cell"
         >
           {stage ? (
             <>
@@ -169,31 +214,13 @@ export function StationProfileHeader({
                   detailsHidden ? 'no-hide-descendants' : 'auto'
                 }
                 pointerEvents={detailsHidden ? 'none' : 'auto'}
-                style={[
-                  styles.stationIdentityStageFiller,
-                  {
-                    opacity: collapseProgress.interpolate({
-                      inputRange: [0, 0.45],
-                      outputRange: [1, 0],
-                      extrapolate: 'clamp' as const,
-                    }),
-                  },
-                ]}
+                style={[styles.stationIdentityStageFiller, stageFillerStyle]}
               >
                 {stage}
               </Animated.View>
               <Animated.View
                 pointerEvents="none"
-                style={[
-                  styles.stationIdentityAvatarFiller,
-                  {
-                    opacity: collapseProgress.interpolate({
-                      inputRange: [0.45, 1],
-                      outputRange: [0, 1],
-                      extrapolate: 'clamp' as const,
-                    }),
-                  },
-                ]}
+                style={[styles.stationIdentityAvatarFiller, avatarFillerStyle]}
               >
                 {renderUserAvatar({
                   text: avatarText,
@@ -216,13 +243,7 @@ export function StationProfileHeader({
                   backgroundColor: colors.accent,
                   borderColor: colors.surface,
                 },
-                {
-                  opacity: collapseProgress.interpolate({
-                    inputRange: [0, 0.4],
-                    outputRange: [1, 0],
-                    extrapolate: 'clamp' as const,
-                  }),
-                },
+                badgeStyle,
               ]}
             >
               <Check
@@ -254,17 +275,8 @@ export function StationProfileHeader({
             testID="station-profile-name"
             style={[
               styles.stationIdentityName,
-              {
-                color: textColor,
-                fontSize: collapseProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [21, 16],
-                }),
-                letterSpacing: collapseProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, -0.3],
-                }),
-              },
+              { color: textColor },
+              nameStyle,
             ]}
           >
             {nickname}
@@ -383,35 +395,30 @@ function StationProfileDetailGroup({
   rootTestID,
 }: {
   children: React.ReactNode;
-  collapseProgress: Animated.Value;
+  collapseProgress: SharedValue<number>;
   hidden: boolean;
   rootTestID: string;
 }) {
-  const [contentHeight, setContentHeight] = useState<number | null>(null);
+  const contentHeight = useSharedValue<number | null>(null);
+  const [measured, setMeasured] = useState(false);
+  const clipStyle = useAnimatedStyle(() => {
+    const progress = collapseProgress.value;
+    const height = contentHeight.value;
+    return {
+      height:
+        height === null
+          ? undefined
+          : interpolate(progress, [0, 1], [height, 0], Extrapolation.CLAMP),
+      opacity: interpolate(progress, [0, 0.5], [1, 0], Extrapolation.CLAMP),
+    };
+  });
 
   return (
     <Animated.View
       accessibilityElementsHidden={hidden}
       importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
       pointerEvents={hidden ? 'none' : 'auto'}
-      style={[
-        profileDetailStyles.clip,
-        {
-          height:
-            contentHeight === null
-              ? undefined
-              : collapseProgress.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [contentHeight, 0],
-                  extrapolate: 'clamp',
-                }),
-          opacity: collapseProgress.interpolate({
-            inputRange: [0, 0.5],
-            outputRange: [1, 0],
-            extrapolate: 'clamp',
-          }),
-        },
-      ]}
+      style={[profileDetailStyles.clip, clipStyle]}
       testID={rootTestID}
     >
       <View
@@ -421,11 +428,14 @@ function StationProfileDetailGroup({
           // A clipped native layout can briefly report zero. Both groups have
           // permanent content, so zero is not their natural height and must not
           // lock the expanded group closed.
-          if (Number.isFinite(height) && height > 0) setContentHeight(height);
+          if (Number.isFinite(height) && height > 0) {
+            if (!measured) setMeasured(true);
+            if (height !== contentHeight.value) contentHeight.value = height;
+          }
         }}
         style={[
           profileDetailStyles.content,
-          contentHeight !== null && profileDetailStyles.measuredContent,
+          measured && profileDetailStyles.measuredContent,
         ]}
         testID={`${rootTestID}-content`}
       >
@@ -452,7 +462,7 @@ export function StationTabs({
   value,
   onChange,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   value: StationTab;
   onChange: (tab: StationTab) => void;

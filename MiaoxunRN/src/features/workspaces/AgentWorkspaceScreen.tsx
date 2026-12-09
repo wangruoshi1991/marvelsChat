@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   WorkspaceContinuationDraft,
   WorkspaceContextSelector,
@@ -7,8 +13,9 @@ import {
   workspaceContextSelector,
 } from '../../models/workspaceContext';
 import {
+  AccessibilityInfo,
   AppState,
-  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -27,11 +34,15 @@ import {
 } from '../../models/agentWorkspace';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { workspaceContinuationStore } from '../../services/workspaceContinuationStore';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { MiaoxunApiError } from '../../services/api/http';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { Header } from '../../shared/ui';
 import { textFor } from '../../shared/i18n';
+import { Sheet } from '../../shared/overlay/OverlayHost';
+import { useReduceMotion } from '../../shared/useReduceMotion';
 import { workspacePalette } from '../../shared/workspacePalette';
 import {
   WorkspaceButton,
@@ -44,7 +55,7 @@ import { ContextReference } from '../ai/AIInteraction';
 import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
-import { StationPhotoViewer } from '../station/StationPhotoViewer';
+import { useStationPhotoPreview } from '../station/StationPhotoPreview';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { agentScopeListLabel } from '../agents/agentPresentation';
 import { workspaceStatusLabel } from './workspacePresentation';
@@ -67,7 +78,7 @@ type Props = {
   userId: string;
   workspace: AgentWorkspace;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onManageAgents: () => void;
@@ -75,6 +86,11 @@ type Props = {
   onOpenSource?: (workspace: AgentWorkspace) => void;
   initialContinuationDraft?: WorkspaceContinuationDraft;
   onContinuationDraftConsumed?: () => void;
+};
+type MediaPreview = {
+  asset: StationMediaAssetDTO;
+  timestampMs: number | null;
+  restoreFocus: () => void;
 };
 export function AgentWorkspaceScreen(props: Props) {
   return (
@@ -99,6 +115,9 @@ function WorkspaceScreen({
   onContinuationDraftConsumed,
 }: Props) {
   const colors = workspacePalette(palette);
+  const reduceMotion = useReduceMotion();
+  const videoTransitionDuration =
+    Platform.OS === 'android' ? (reduceMotion ? 0 : 200) : 500;
   const [workspace, setWorkspace] = useState<AgentWorkspace | null>(null);
   const current = useRef<AgentWorkspace | null>(null);
   const [error, setError] = useState('');
@@ -128,11 +147,17 @@ function WorkspaceScreen({
   const [continuationRestoreVersion, setContinuationRestoreVersion] =
     useState(0);
   const [reviewed, setReviewed] = useState('');
-  const [preview, setPreview] = useState<string | null>(null);
-  const [media, setMedia] = useState<{
-    asset: StationMediaAssetDTO;
-    timestampMs: number | null;
+  const [sitePreview, setPreview] = useState<{
+    draftId: string;
+    source: string;
   } | null>(null);
+  const preview = sitePreview?.draftId ?? null;
+  const sitePreviewActions = useRef(new Map<string, View>());
+  const [media, setMedia] = useState<MediaPreview | null>(null);
+  const [didDismissFullscreen, setDidDismissFullscreen] = useState(false);
+  const [videoShown, setVideoShown] = useState(false);
+  const mediaRef = useRef<MediaPreview | null>(null);
+  const mediaTitle = useRef<Text>(null);
   const [textRefreshKey, setTextRefreshKey] = useState(0);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
@@ -143,36 +168,59 @@ function WorkspaceScreen({
   const pending = useRef(false);
   const sequence = useRef(0);
   const mediaSequence = useRef(0);
+  const { open: openPhoto, dismiss: dismissPhoto } = useStationPhotoPreview();
+  const closeMedia = useCallback(
+    (expected?: MediaPreview) => {
+      if (expected && mediaRef.current !== expected) return false;
+      dismissPhoto();
+      mediaSequence.current += 1;
+      mediaRef.current = null;
+      setMedia(null);
+      setDidDismissFullscreen(false);
+      setVideoShown(false);
+      return true;
+    },
+    [dismissPhoto],
+  );
   const accept = useCallback((next: AgentWorkspace) => {
     if (!current.current || next.revision >= current.current.revision) {
       current.current = next;
       setWorkspace(next);
     }
   }, []);
-  const refresh = useCallback(async () => {
-    if (!alive.current || !foregroundRef.current || pending.current) return;
-    const seq = ++sequence.current;
-    try {
-      const next = await agentWorkspaceApi.get(token, initial.id);
-      if (!alive.current || !foregroundRef.current || sequence.current !== seq)
-        return;
-      accept(next);
-      setError('');
-    } catch (issue) {
-      if (!alive.current || sequence.current !== seq) return;
-      if (
-        issue instanceof MiaoxunApiError &&
-        [401, 403, 404].includes(issue.status || 0)
-      ) {
-        current.current = null;
-        setWorkspace(null);
-        setPreview(null);
-        setMedia(null);
-        setReviewed('');
+  const load = useCallback(
+    async (signal: AbortSignal) => {
+      if (!alive.current || !foregroundRef.current || pending.current) return;
+      const seq = ++sequence.current;
+      try {
+        const next = await agentWorkspaceApi.get(token, initial.id, signal);
+        if (
+          signal.aborted ||
+          !alive.current ||
+          !foregroundRef.current ||
+          sequence.current !== seq
+        )
+          return;
+        accept(next);
+        setError('');
+      } catch (issue) {
+        if (signal.aborted || !alive.current || sequence.current !== seq)
+          return;
+        if (
+          issue instanceof MiaoxunApiError &&
+          [401, 403, 404].includes(issue.status || 0)
+        ) {
+          current.current = null;
+          setWorkspace(null);
+          setPreview(null);
+          closeMedia();
+          setReviewed('');
+        }
+        setError(issue instanceof Error ? issue.message : '无法读取协作进展。');
       }
-      setError(issue instanceof Error ? issue.message : '无法读取协作进展。');
-    }
-  }, [accept, initial.id, token]);
+    },
+    [accept, closeMedia, initial.id, token],
+  );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -255,28 +303,21 @@ function WorkspaceScreen({
       setForeground(state === 'active');
       if (state !== 'active') {
         sequence.current += 1;
-        mediaSequence.current += 1;
         setReviewed('');
-        setMedia(null);
+        closeMedia();
       }
     });
     return () => sub.remove();
-  }, []);
-  useEffect(() => {
-    if (!foreground) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await refresh();
-      if (active) timer = setTimeout(poll, 3000);
-    };
-    poll();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-      sequence.current += 1;
-    };
-  }, [foreground, refresh]);
+  }, [closeMedia]);
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  const polling = useMobilePolling({
+    queryKey: ['workspaces', 'detail', initial.id, queryScope],
+    enabled: Boolean(token && foreground),
+    intervalMs: 3000,
+    run: load,
+  });
+  const refresh = () => polling.refresh({ cancelInFlight: true });
+
   useEffect(() => {
     setReply('');
   }, [workspace?.question, workspace?.status]);
@@ -487,8 +528,9 @@ function WorkspaceScreen({
   const openMedia = async (
     artifact: Extract<WorkspaceArtifact, { kind: 'media_selection' }>,
     index: number,
+    restoreFocus: () => void,
   ) => {
-    if (!foregroundRef.current) return;
+    if (!alive.current || !foregroundRef.current || mediaRef.current) return;
     const selected = artifact.assets[index];
     const seq = ++mediaSequence.current;
     const revision = current.current?.revision ?? initial.revision;
@@ -515,8 +557,39 @@ function WorkspaceScreen({
                 item.id === selected.id && item.version === selected.version,
             ),
         )
-      )
-        setMedia({ asset, timestampMs: selected.matchedFrameTimestampMs });
+      ) {
+        const next = {
+          asset,
+          timestampMs: selected.matchedFrameTimestampMs,
+          restoreFocus,
+        };
+        if (
+          asset.kind === 'image' &&
+          !openPhoto({
+            origin: { workspaceId: initial.id },
+            initialId: asset.id,
+            photos: [
+              {
+                id: asset.id,
+                filename:
+                  asset.caption ||
+                  asset.originalFilename ||
+                  textFor(language, '检索到的图片', 'Retrieved image'),
+              },
+            ],
+            token,
+            language,
+            restoreFocus: () => {
+              if (alive.current && foregroundRef.current) restoreFocus();
+            },
+            onRemoved: () => closeMedia(next),
+            onUnavailable: () => closeUnavailableMedia(next),
+          })
+        )
+          return;
+        mediaRef.current = next;
+        setMedia(next);
+      }
     } catch (issue) {
       if (alive.current && seq === mediaSequence.current)
         setDecisionError(
@@ -524,8 +597,8 @@ function WorkspaceScreen({
         );
     }
   };
-  const closeUnavailableMedia = () => {
-    setMedia(null);
+  const closeUnavailableMedia = (expected: MediaPreview) => {
+    if (!closeMedia(expected)) return;
     setDecisionError(
       textFor(
         language,
@@ -544,10 +617,14 @@ function WorkspaceScreen({
           palette={colors}
           variant="secondary"
           label={textFor(language, '打开完整页面预览', 'Preview the full page')}
+          buttonRef={button => {
+            if (button) sitePreviewActions.current.set(key, button);
+            else sitePreviewActions.current.delete(key);
+          }}
           disabled={!foreground || busy}
           onPress={() => {
             setReviewed('');
-            setPreview(artifact.id);
+            setPreview({ draftId: artifact.id, source: key });
           }}
         />
       ) : artifact.kind === 'text_result' ? (
@@ -1514,10 +1591,10 @@ function WorkspaceScreen({
           </>
         ) : null}
       </ScrollView>
-      {preview ? (
+      {sitePreview ? (
         <SiteDocumentPreview
           key={`${token}:${preview}:${reviewKey}`}
-          draftId={preview}
+          draftId={sitePreview.draftId}
           token={token}
           active={foreground}
           palette={colors}
@@ -1541,34 +1618,39 @@ function WorkspaceScreen({
           }}
           onInvalidated={() => setReviewed('')}
           onClose={() => setPreview(null)}
+          onDismiss={() => {
+            if (!alive.current || !foregroundRef.current) return;
+            const button = sitePreviewActions.current.get(sitePreview.source);
+            if (button)
+              AccessibilityInfo.sendAccessibilityEvent(button, 'focus');
+          }}
         />
       ) : null}
-      {media?.asset.kind === 'image' && foreground ? (
-        <StationPhotoViewer
-          key={media.asset.id}
-          photos={[
-            {
-              id: media.asset.id,
-              filename:
-                media.asset.caption ||
-                media.asset.originalFilename ||
-                textFor(language, '检索到的图片', 'Retrieved image'),
-            },
-          ]}
-          initialId={media.asset.id}
-          token={token}
-          language={language}
-          onClose={() => setMedia(null)}
-          onUnavailable={closeUnavailableMedia}
-        />
-      ) : null}
-      {media?.asset.kind === 'video' ? (
-        <Modal
-          visible={foreground}
-          animationType="slide"
-          onRequestClose={() => setMedia(null)}
+      {media?.asset.kind === 'video' && foreground ? (
+        <Sheet
+          id="workspace-video"
+          transition="slide"
+          enterDuration={videoTransitionDuration}
+          exitDuration={videoTransitionDuration}
+          onRequestClose={() => closeMedia(media)}
+          onShow={() => {
+            if (mediaRef.current !== media) return;
+            // Mounting AVKit during the slide can stall the native UI thread.
+            if (Platform.OS === 'ios') setVideoShown(true);
+            if (mediaTitle.current)
+              AccessibilityInfo.sendAccessibilityEvent(
+                mediaTitle.current,
+                'focus',
+              );
+          }}
+          onDismiss={() => {
+            if (alive.current && foregroundRef.current) media.restoreFocus();
+          }}
         >
           <SafeAreaView
+            edges={
+              Platform.OS === 'ios' && !didDismissFullscreen ? [] : undefined
+            }
             style={[s.screen, { backgroundColor: colors.background }]}
           >
             <StationMediaPreviewScreen
@@ -1577,11 +1659,22 @@ function WorkspaceScreen({
               timestampMs={media.timestampMs}
               palette={colors}
               language={language}
-              onBack={() => setMedia(null)}
-              onUnavailable={closeUnavailableMedia}
+              mountVideo={Platform.OS !== 'ios' || videoShown}
+              titleRef={mediaTitle}
+              onBack={() => closeMedia(media)}
+              onUnavailable={() => closeUnavailableMedia(media)}
+              onFullscreenPlayerDidDismiss={
+                Platform.OS === 'ios'
+                  ? () => {
+                      // The old native preview picked up the task insets after AVKit returned.
+                      if (mediaRef.current === media)
+                        setDidDismissFullscreen(true);
+                    }
+                  : undefined
+              }
             />
           </SafeAreaView>
-        </Modal>
+        </Sheet>
       ) : null}
     </View>
   );

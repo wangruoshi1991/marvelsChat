@@ -19,7 +19,7 @@ import { ChevronRight } from 'lucide-react-native';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { StationContentDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Header } from '../../shared/ui';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
 import { ChatMessageText } from '../messages/ChatMessageText';
@@ -46,7 +46,7 @@ export function StationOutcomesPanel({
   active: boolean;
   token: string;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
   stationContent: StationContentDTO;
   onRefreshStationContent: (signal: AbortSignal) => Promise<unknown>;
   onOpenWorkspace: (workspace: AgentWorkspace) => void;

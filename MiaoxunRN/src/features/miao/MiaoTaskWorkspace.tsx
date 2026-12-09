@@ -1,12 +1,28 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { isXunScheme } from '../../shared/theme/schemes';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  AccessibilityInfo,
+  AppState,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
 import { aiTaskApi, AITaskEvent } from '../../services/api/aiTaskApi';
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import {
   WorkspaceButton,
   WorkspacePanel,
@@ -18,14 +34,13 @@ import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isXunPalette } from '../../shared/xunPalette';
 import { taskAgentDisplayName } from './MiaoTaskAgent';
 
 type Props = {
   token: string;
   task: AITaskDTO;
   agents: AgentDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: () => void;
   onOpenSource: (task: AITaskDTO) => void;
@@ -78,6 +93,7 @@ function TaskWorkspaceContent({
   const [error, setError] = useState('');
   const [decisionError, setDecisionError] = useState('');
   const [previewDraftId, setPreviewDraftId] = useState<string | null>(null);
+  const previewButton = useRef<View>(null);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
       AppState.currentState !== 'inactive',
@@ -103,61 +119,74 @@ function TaskWorkspaceContent({
     [initialTask.id],
   );
 
-  const refresh = useCallback(async () => {
-    if (
-      !token ||
-      !alive.current ||
-      !isForeground.current ||
-      pendingDecision.current
-    )
-      return;
-    const requestSequence = ++sequence.current;
-    const active = () => alive.current && requestSequence === sequence.current;
-    setLoading(true);
-    try {
-      const latest = await aiTaskApi.get(token, initialTask.id);
-      if (!active()) return;
-      acceptTask(latest);
-      const after = cursor.current;
-      const page = await aiTaskApi.events(token, initialTask.id, after);
-      if (!active()) return;
-      acceptTask(page.task);
-      setEvents(previous => {
-        const bySequence = new Map(
-          previous.map(event => [event.sequence, event]),
-        );
-        page.events.forEach(event => bySequence.set(event.sequence, event));
-        return [...bySequence.values()].sort((a, b) => a.sequence - b.sequence);
-      });
-      cursor.current = page.nextSequence;
-      setHasMore(page.hasMore);
-      setError('');
-    } catch (issue) {
-      if (!active()) return;
+  const load = useCallback(
+    async (signal: AbortSignal) => {
       if (
-        issue instanceof MiaoxunApiError &&
-        [401, 403, 404].includes(issue.status || 0)
-      ) {
-        current.current = null;
-        cursor.current = 0;
-        setPreviewDraftId(null);
-        setTask(null);
-        setEvents([]);
-        setHasMore(false);
+        !token ||
+        !alive.current ||
+        !isForeground.current ||
+        pendingDecision.current
+      )
+        return;
+      const requestSequence = ++sequence.current;
+      const active = () =>
+        !signal.aborted &&
+        alive.current &&
+        requestSequence === sequence.current;
+      setLoading(true);
+      try {
+        const latest = await aiTaskApi.get(token, initialTask.id, signal);
+        if (!active()) return;
+        acceptTask(latest);
+        const after = cursor.current;
+        const page = await aiTaskApi.events(
+          token,
+          initialTask.id,
+          after,
+          signal,
+        );
+        if (!active()) return;
+        acceptTask(page.task);
+        setEvents(previous => {
+          const bySequence = new Map(
+            previous.map(event => [event.sequence, event]),
+          );
+          page.events.forEach(event => bySequence.set(event.sequence, event));
+          return [...bySequence.values()].sort(
+            (a, b) => a.sequence - b.sequence,
+          );
+        });
+        cursor.current = page.nextSequence;
+        setHasMore(page.hasMore);
+        setError('');
+      } catch (issue) {
+        if (!active()) return;
+        if (
+          issue instanceof MiaoxunApiError &&
+          [401, 403, 404].includes(issue.status || 0)
+        ) {
+          current.current = null;
+          cursor.current = 0;
+          setPreviewDraftId(null);
+          setTask(null);
+          setEvents([]);
+          setHasMore(false);
+        }
+        setError(
+          issue instanceof Error
+            ? issue.message
+            : textFor(
+                language,
+                '暂时无法读取任务，请重试。',
+                'Unable to load the task. Try again.',
+              ),
+        );
+      } finally {
+        if (active()) setLoading(false);
       }
-      setError(
-        issue instanceof Error
-          ? issue.message
-          : textFor(
-              language,
-              '暂时无法读取任务，请重试。',
-              'Unable to load the task. Try again.',
-            ),
-      );
-    } finally {
-      if (active()) setLoading(false);
-    }
-  }, [acceptTask, initialTask.id, language, token]);
+    },
+    [acceptTask, initialTask.id, language, token],
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -179,21 +208,20 @@ function TaskWorkspaceContent({
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => {
-    if (!token || !foreground) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const poll = async () => {
-      await refresh();
-      if (active) timer = setTimeout(poll, 3000);
-    };
-    poll();
-    return () => {
-      active = false;
-      if (timer) clearTimeout(timer);
-      sequence.current += 1;
-    };
-  }, [foreground, initialTask.revision, refresh, token]);
+  const queryScope = useMemo(createMobileQueryScope, [token]);
+  const polling = useMobilePolling({
+    queryKey: [
+      'tasks',
+      'detail',
+      initialTask.id,
+      queryScope,
+      initialTask.revision,
+    ],
+    enabled: Boolean(token && foreground),
+    intervalMs: 3000,
+    run: load,
+  });
+  const refresh = () => polling.refresh({ cancelInFlight: true });
 
   const cancel = async () => {
     if (
@@ -295,7 +323,7 @@ function TaskWorkspaceContent({
       <View
         style={[
           s.header,
-          isXunPalette(palette) && s.headerXun,
+          isXunScheme(palette.scheme) && s.headerXun,
           { borderBottomColor: colors.border },
         ]}
       >
@@ -305,7 +333,7 @@ function TaskWorkspaceContent({
           label={textFor(language, '返回妙页', 'Back to Miao')}
           icon={
             <ArrowLeft
-              size={isXunPalette(palette) ? 20 : 22}
+              size={isXunScheme(palette.scheme) ? 20 : 22}
               color={colors.text}
             />
           }
@@ -327,7 +355,7 @@ function TaskWorkspaceContent({
           onPress={refresh}
           icon={
             <RefreshCw
-              size={isXunPalette(palette) ? 18 : 19}
+              size={isXunScheme(palette.scheme) ? 18 : 19}
               color={colors.secondaryText}
             />
           }
@@ -368,7 +396,7 @@ function TaskWorkspaceContent({
                     }
                   }
                   palette={colors}
-                  variant={isXunPalette(palette) ? 'xun' : undefined}
+                  variant={isXunScheme(palette.scheme) ? 'xun' : undefined}
                 />
                 <Text style={[s.agentName, { color: colors.secondaryText }]}>
                   {taskAgentDisplayName(agent, language)}
@@ -421,6 +449,7 @@ function TaskWorkspaceContent({
               ) : null}
               <WorkspaceButton
                 testID="miao-task-open-source"
+                buttonRef={previewButton}
                 palette={colors}
                 variant="secondary"
                 label={sourceLabel}
@@ -444,6 +473,17 @@ function TaskWorkspaceContent({
                   palette={colors}
                   language={language}
                   onClose={() => setPreviewDraftId(null)}
+                  onDismiss={() => {
+                    if (
+                      alive.current &&
+                      isForeground.current &&
+                      previewButton.current
+                    )
+                      AccessibilityInfo.sendAccessibilityEvent(
+                        previewButton.current,
+                        'focus',
+                      );
+                  }}
                 />
               ) : null}
             </WorkspacePanel>

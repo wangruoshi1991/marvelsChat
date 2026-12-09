@@ -1,3 +1,4 @@
+import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 // These interaction-contract tests use the system's immediate motion mode.
 jest.mock('../src/shared/useReduceMotion', () => ({
   ...jest.requireActual('../src/shared/useReduceMotion'),
@@ -13,7 +14,6 @@ import {
   Dimensions,
   Image,
   Keyboard,
-  PanResponder,
   Platform,
   ScrollView,
   StyleSheet,
@@ -22,7 +22,12 @@ import {
   View,
 } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import {
+  floorGestureIds,
+  floorLandingScroller,
+  secondFloorGestureHarness,
+} from '../__fixtures__/secondFloorDrag';
+import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { SecondFloorAlbums } from '../src/features/second-floor/SecondFloorAlbums';
 import { SecondFloorAlbumList } from '../src/features/second-floor/SecondFloorAlbumList';
 import { SecondFloorFiles } from '../src/features/second-floor/SecondFloorFiles';
@@ -40,8 +45,6 @@ import {
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
 import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
-import { palettes } from '../src/shared/theme';
-import { xunPalette } from '../src/shared/xunPalette';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
@@ -121,7 +124,7 @@ const sessionForFloor = (overrides = {}) =>
     ...overrides,
   } as unknown as ReturnType<typeof useMiaoxunSession>);
 const floorProps = (session = sessionForFloor()) => ({
-  palette: palettes.light,
+  scheme: 'auth' as const,
   language: 'zh' as const,
   session,
   onClose: jest.fn(),
@@ -187,7 +190,7 @@ test.each([320, 402, 768])(
   'tool strip fits five complete cards in a %ipx viewport and snaps to the sixth',
   async width => {
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...floorProps()} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...floorProps()} />);
     });
     act(() =>
       renderer.root
@@ -217,7 +220,7 @@ test.each([320, 402, 768])(
 test('floor opens on albums; tools toggle independently and keep file drafts on panel switch', async () => {
   const dismiss = jest.spyOn(Keyboard, 'dismiss');
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...floorProps()} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...floorProps()} />);
   });
   // The floor opens on 相册, so its panel is already mounted and bordered.
   expect(tool('albums').props.accessibilityState.selected).toBe(true);
@@ -285,10 +288,10 @@ test('V15 Xun floor opens on the personal-space landing with six visible tools',
     .mockImplementation(() => undefined);
   const props = {
     ...floorProps(),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   expect(text()).toContain('二楼 · 个人空间');
@@ -345,10 +348,7 @@ test('V15 floor tools expand for large text and keep offscreen tools reachable',
     .mockImplementation(() => undefined);
   await act(async () => {
     renderer = TestRenderer.create(
-      <SecondFloorScreen
-        {...floorProps()}
-        palette={xunPalette(palettes.light)}
-      />,
+      <ThemedSecondFloor {...floorProps()} scheme="floor" />,
     );
   });
   act(() =>
@@ -379,9 +379,9 @@ test('V15 floor tools expand for large text and keep offscreen tools reachable',
 });
 
 test('V15 floor pages scroll their header while the tool tray stays outside', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   const pages = [
@@ -427,41 +427,48 @@ test('V15 floor pages scroll their header while the tool tray stays outside', as
   expect(publishScroller.props.alwaysBounceVertical).toBe(true);
 });
 
-test('V15 bottom-edge return uses the native scroller touch release without taking its responder', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+test('V15 bottom-edge return coordinates with native scrolling without taking its responder', async () => {
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
-  const scroller = renderer.root
+  const scroll = renderer.root
     .findByType(SecondFloorRelationships)
-    .findByType(ScrollView);
-  const scroll = scroller.props;
-  expect(
-    renderer.root.findByProps({ testID: 'floor-content' }).props
-      .onMoveShouldSetResponderCapture,
-  ).toBeUndefined();
+    .findByType(ScrollView).props;
+  const harness = secondFloorGestureHarness();
+  const reading = harness.prepare(floorGestureIds.content);
   // Scrolling from mid-page to its end is ordinary reading, not a floor exit.
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(300)));
-  act(() => scroll.onScroll(floorScrollEvent(530)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  await act(async () => {
+    reading.begin();
+    scroll.onScrollBeginDrag(floorScrollEvent(300));
+    scroll.onScroll(floorScrollEvent(530));
+    reading.release(120, 330);
+  });
   expect(props.onClose).not.toHaveBeenCalled();
   // Metrics at dragBegin cannot reclassify a contact that started up-page.
-  act(() => scroll.onScroll(floorScrollEvent(450)));
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const beganUpPage = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    scroll.onScroll(floorScrollEvent(450));
+    beganUpPage.begin();
+    scroll.onScrollBeginDrag(floorScrollEvent(499));
+    beganUpPage.release(120, 330);
+  });
   expect(props.onClose).not.toHaveBeenCalled();
   // Native dragEnd can run before touchEnd; the latter still owns its origin.
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => scroll.onScroll(floorScrollEvent(540)));
-  act(() => scroll.onScrollEndDrag(floorScrollEvent(540)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(339, 120, 0)));
+  const bottom = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    bottom.begin();
+    scroll.onScrollBeginDrag(floorScrollEvent(499));
+    scroll.onScroll(floorScrollEvent(540));
+    scroll.onScrollEndDrag?.(floorScrollEvent(540));
+    bottom.release(120, 339);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
-  act(() => scroll.onMomentumScrollEnd(floorScrollEvent(500)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(339, 120, 0)));
+  await act(async () => {
+    scroll.onMomentumScrollEnd?.(floorScrollEvent(500));
+    bottom.release(120, 339);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -475,19 +482,21 @@ test.each([
   ['publish', SecondFloorPublish],
   ['settings', SecondFloorSettings],
 ] as const)(
-  'V15 %s short page and landing can swipe up to return without a responder handoff',
+  'V15 %s short page and landing can swipe up alongside native scrolling',
   async (key, component) => {
-    const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+    const props = { ...floorProps(), scheme: 'floor' as const };
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
-    const landing = renderer.root.findByProps({
-      testID: 'floor-landing-scroll',
-    }).props;
+    const landing = floorLandingScroller(renderer.root).props;
     expect(landing.alwaysBounceVertical).toBe(true);
-    act(() => landing.onTouchStart(floorTouchEvent(500)));
-    act(() => landing.onScrollBeginDrag(floorScrollEvent(0, 300, 500)));
-    act(() => landing.onTouchEnd(floorTouchEvent(339, 120, 0)));
+    const harness = secondFloorGestureHarness();
+    const landingSwipe = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      landingSwipe.begin();
+      landing.onScrollBeginDrag(floorScrollEvent(0, 300, 500));
+      landingSwipe.release(120, 339);
+    });
     expect(props.onClose).toHaveBeenCalledTimes(1);
     await act(async () => tool(key).props.onPress());
     const scroll = renderer.root
@@ -495,104 +504,134 @@ test.each([
       .findByType(ScrollView).props;
     expect(scroll.alwaysBounceVertical).toBe(true);
     // Native rubber-band displacement need not reach the finger's 160pt.
-    act(() => scroll.onTouchStart(floorTouchEvent(500)));
-    act(() => scroll.onScrollBeginDrag(floorScrollEvent(0, 300, 500)));
-    act(() => scroll.onScroll(floorScrollEvent(35, 300, 500)));
-    act(() => scroll.onTouchEnd(floorTouchEvent(339, 120, 0)));
+    const toolSwipe = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      toolSwipe.begin();
+      scroll.onScrollBeginDrag(floorScrollEvent(0, 300, 500));
+      scroll.onScroll(floorScrollEvent(35, 300, 500));
+      toolSwipe.release(120, 339);
+    });
     expect(props.onClose).toHaveBeenCalledTimes(2);
   },
 );
 
 test('short landing and panel pages arm return from measured dimensions before any scroll event', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
-  const landing = renderer.root.findByProps({
-    testID: 'floor-landing-scroll',
-  }).props;
-  act(() => landing.onContentSizeChange(390, 300));
-  act(() => landing.onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => landing.onTouchStart(floorTouchEvent(500)));
-  act(() => landing.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const harness = secondFloorGestureHarness();
+  const fromMeasuredShortPage = async (
+    scroll: React.ComponentProps<typeof ScrollView>,
+  ) => {
+    await act(async () => {
+      scroll.onContentSizeChange?.(390, 300);
+      scroll.onLayout?.({
+        nativeEvent: { layout: { width: 390, height: 500, x: 0, y: 0 } },
+      } as never);
+      const swipe = harness.prepare(floorGestureIds.content);
+      swipe.begin();
+      swipe.release(120, 330);
+    });
+  };
+  await fromMeasuredShortPage(floorLandingScroller(renderer.root).props);
   expect(props.onClose).toHaveBeenCalledTimes(1);
-
   await act(async () => tool('relationships').props.onPress());
-  const page = renderer.root
-    .findByType(SecondFloorRelationships)
-    .findByType(ScrollView).props;
-  act(() => page.onContentSizeChange(390, 300));
-  act(() => page.onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => page.onTouchStart(floorTouchEvent(500)));
-  act(() => page.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  await fromMeasuredShortPage(
+    renderer.root.findByType(SecondFloorRelationships).findByType(ScrollView)
+      .props,
+  );
   expect(props.onClose).toHaveBeenCalledTimes(2);
 });
 
 test('V15 settings keeps a real scrolling viewport before bottom-edge return is armed', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('settings').props.onPress());
-  const scroller = renderer.root
+  const scroll = renderer.root
     .findByType(SecondFloorSettings)
-    .findByType(ScrollView);
-  const scroll = scroller.props;
+    .findByType(ScrollView).props;
   expect(StyleSheet.flatten(scroll.style)).toEqual(
     expect.objectContaining({ flex: 1 }),
   );
   expect(StyleSheet.flatten(scroll.contentContainerStyle)).toEqual(
     expect.objectContaining({ flexGrow: 1 }),
   );
+  const harness = secondFloorGestureHarness();
 
   // A normal upward read from the top must stay inside the settings viewport.
-  act(() => scroll.onTouchStart(floorTouchEvent(520)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(0, 1400, 500)));
-  act(() => scroll.onScroll(floorScrollEvent(240, 1400, 500)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const reading = harness.prepare(floorGestureIds.content, 120, 520);
+  await act(async () => {
+    reading.begin();
+    scroll.onScrollBeginDrag(floorScrollEvent(0, 1400, 500));
+    scroll.onScroll(floorScrollEvent(240, 1400, 500));
+    reading.release(120, 330);
+  });
   expect(props.onClose).not.toHaveBeenCalled();
 
   // Only a release that starts at the content end returns to the conversation.
-  act(() => scroll.onScroll(floorScrollEvent(900, 1400, 500)));
-  act(() => scroll.onTouchStart(floorTouchEvent(520)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(900, 1400, 500)));
-  act(() => scroll.onScroll(floorScrollEvent(900, 1400, 500)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const bottom = harness.prepare(floorGestureIds.content, 120, 520);
+  await act(async () => {
+    scroll.onScroll(floorScrollEvent(900, 1400, 500));
+    bottom.begin();
+    scroll.onScrollBeginDrag(floorScrollEvent(900, 1400, 500));
+    scroll.onScroll(floorScrollEvent(900, 1400, 500));
+    bottom.release(120, 330);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 test('Android content uses native touch endpoints and preserves the bottom gate', async () => {
   const platform = jest.replaceProperty(Platform, 'OS', 'android');
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   try {
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
     await act(async () => tool('settings').props.onPress());
-    const settings = renderer.root.findByType(SecondFloorSettings);
-    const touch = settings.props.scrollProps.onFloorTouch;
-    expect(settings.props.scrollProps.onTouchEnd).toBeUndefined();
+    const scroll = renderer.root
+      .findByType(SecondFloorSettings)
+      .findByType(ScrollView).props;
+    const harness = secondFloorGestureHarness();
+    const atBottom = () => scroll.onScroll(floorScrollEvent(500));
+    const midPage = () => scroll.onScroll(floorScrollEvent(400));
 
-    const sample = (
-      phase: 'start' | 'move' | 'end' | 'cancel',
-      y: number,
-      atBottom = true,
-    ) => act(() => touch({ phase, x: 100, y, atBottom }));
-
-    sample('start', 500, false);
-    sample('end', 250);
-    sample('start', 500);
-    sample('move', 320);
-    sample('end', 341);
-    sample('start', 500);
-    sample('cancel', 400);
-    sample('end', 330);
-    sample('start', 500);
-    sample('end', 300, false);
+    const beganMidPage = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      midPage();
+      beganMidPage.begin();
+      atBottom();
+      beganMidPage.release(120, 250);
+    });
+    const endedShort = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      endedShort.begin();
+      endedShort.move(120, 320);
+      endedShort.release(120, 341);
+    });
+    const cancelled = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      cancelled.begin();
+      cancelled.move(120, 400);
+      cancelled.cancel();
+      cancelled.release(120, 330);
+    });
+    const endedMidPage = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      endedMidPage.begin();
+      midPage();
+      endedMidPage.release(120, 300);
+    });
     expect(props.onClose).not.toHaveBeenCalled();
 
-    sample('start', 500);
-    sample('end', 340);
+    const completed = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      atBottom();
+      completed.begin();
+      completed.release(120, 340);
+    });
     expect(props.onClose).toHaveBeenCalledTimes(1);
   } finally {
     platform.restore();
@@ -607,51 +646,51 @@ test('bottom-edge return protects existing low distance preferences', async () =
   };
   const props = {
     ...floorProps(sessionForFloor({ uiPreferences: preferences })),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
   const scroll = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
-
-  // The measured page bottom can return only after the deliberate distance.
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499, 1000, 500)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(411, 120, 0)));
-  expect(props.onClose).not.toHaveBeenCalled();
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onTouchMove(floorTouchEvent(300)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(341, 120, 0)));
-  expect(props.onClose).not.toHaveBeenCalled();
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(340, 120, 0)));
+  const harness = secondFloorGestureHarness();
+  await act(async () => scroll.onScroll(floorScrollEvent(499)));
+  for (const [moveY, releaseY] of [
+    [411, 411],
+    [300, 341],
+  ]) {
+    const swipe = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      swipe.begin();
+      swipe.move(120, moveY);
+      swipe.release(120, releaseY);
+    });
+    expect(props.onClose).not.toHaveBeenCalled();
+  }
+  const swipe = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    swipe.begin();
+    swipe.release(120, 340);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 test('return release reads changedTouches coordinates and rejects missing release points', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
-  const landing = renderer.root.findByProps({
-    testID: 'floor-landing-scroll',
-  }).props;
+  const landing = floorLandingScroller(renderer.root).props;
   act(() => landing.onContentSizeChange(390, 300));
   act(() => landing.onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => landing.onTouchStart(floorTouchEvent(500)));
-  // Native iOS touchEnd carries the release point in changedTouches; root
-  // pageX/pageY are intentionally absent here.
-  act(() =>
-    landing.onTouchEnd({
-      nativeEvent: {
-        touches: [],
-        changedTouches: [{ pageX: 120, pageY: 330 }],
-      },
-    }),
-  );
+  const harness = secondFloorGestureHarness();
+  const withRelease = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    withRelease.begin();
+    withRelease.release(120, 330);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 
   await act(async () => tool('relationships').props.onPress());
@@ -660,111 +699,137 @@ test('return release reads changedTouches coordinates and rejects missing releas
     .findByType(ScrollView).props;
   act(() => page.onContentSizeChange(390, 300));
   act(() => page.onLayout({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => page.onTouchStart(floorTouchEvent(500)));
-  act(() =>
-    page.onTouchEnd({
-      nativeEvent: {
-        touches: [],
-        changedTouches: [{ pageX: undefined, pageY: undefined }],
-      },
-    }),
-  );
+  const missingRelease = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    missingRelease.begin();
+    missingRelease.move(120, 300);
+    missingRelease.releaseWithoutPoint();
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 test('bottom-edge release ignores short, sideways, downward, multitouch and cancelled gestures', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   await act(async () => tool('relationships').props.onPress());
   const scroll = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
+  await act(async () => scroll.onScroll(floorScrollEvent(499)));
+  const harness = secondFloorGestureHarness();
   for (const [endY, endX] of [
     [446, 120],
     [399, 320],
     [650, 120],
   ]) {
-    act(() => scroll.onTouchStart(floorTouchEvent(500)));
-    act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-    act(() => scroll.onTouchEnd(floorTouchEvent(endY, endX, 0)));
+    const swipe = harness.prepare(floorGestureIds.content);
+    await act(async () => {
+      swipe.begin();
+      swipe.move(endX, endY);
+      swipe.release(endX, endY);
+    });
   }
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => scroll.onTouchMove(floorTouchEvent(450, 120, 2)));
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
-  act(() => scroll.onTouchStart(floorTouchEvent(500)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => scroll.onTouchCancel());
-  act(() => scroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
-  act(() => scroll.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => scroll.onScrollEndDrag(floorScrollEvent(550)));
+  const multitouch = harness.prepare(floorGestureIds.content);
+  const cancelled = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    multitouch.begin();
+    multitouch.move(120, 450);
+    multitouch.addSecondFinger(140, 450);
+    multitouch.release(120, 330);
+    cancelled.begin();
+    cancelled.move(120, 410);
+    cancelled.cancel();
+    cancelled.release(120, 330);
+    scroll.onScrollBeginDrag(floorScrollEvent(499));
+    scroll.onScrollEndDrag?.(floorScrollEvent(550));
+  });
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
 test('hidden file and previous-activation touch events cannot arm or clear the current floor swipe', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
+  const harness = secondFloorGestureHarness();
   await act(async () => tool('files').props.onPress());
   const oldFiles = renderer.root
     .findByType(SecondFloorFiles)
     .findByType(ScrollView).props;
+  const oldFilesTouch = harness.prepare(floorGestureIds.content);
   await act(async () => tool('relationships').props.onPress());
   const oldRelationships = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
-  act(() => oldRelationships.onTouchStart(floorTouchEvent(500)));
-  act(() => oldRelationships.onScrollBeginDrag(floorScrollEvent(499)));
-  act(() => renderer.update(<SecondFloorScreen {...props} active={false} />));
+  const previousActivation = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    oldRelationships.onScroll(floorScrollEvent(499));
+    previousActivation.begin();
+    previousActivation.move(120, 480);
+  });
+  expect(previousActivation.wasActivated()).toBe(true);
+  await act(async () =>
+    renderer.update(<ThemedSecondFloor {...props} active={false} />),
+  );
   const inactive = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
-  act(() => renderer.update(<SecondFloorScreen {...props} active />));
+  await act(async () =>
+    renderer.update(<ThemedSecondFloor {...props} active />),
+  );
   const current = renderer.root
     .findByType(SecondFloorRelationships)
     .findByType(ScrollView).props;
-  for (const old of [oldFiles, oldRelationships, inactive]) {
-    act(() => old.onTouchStart(floorTouchEvent(500)));
-    act(() => old.onScrollBeginDrag(floorScrollEvent(499)));
-    act(() => old.onTouchEnd(floorTouchEvent(330, 120, 0)));
-  }
-  act(() => current.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const currentTouch = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    oldFilesTouch.begin();
+    oldFilesTouch.release(120, 330);
+    previousActivation.release(120, 330);
+    for (const old of [oldFiles, oldRelationships, inactive])
+      old.onScrollBeginDrag(floorScrollEvent(499));
+    currentTouch.release(120, 330);
+  });
   expect(props.onClose).not.toHaveBeenCalled();
-  act(() => current.onTouchStart(floorTouchEvent(500)));
-  act(() => current.onScrollBeginDrag(floorScrollEvent(499)));
-  for (const old of [oldFiles, oldRelationships, inactive]) {
-    act(() => old.onScrollEndDrag(floorScrollEvent(300)));
-    act(() => old.onMomentumScrollEnd(floorScrollEvent(300)));
-    act(() => old.onTouchCancel());
-    act(() => old.onTouchEnd(floorTouchEvent(330, 120, 0)));
-  }
-  act(() => current.onMomentumScrollEnd(floorScrollEvent(499)));
-  act(() => current.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const validTouch = harness.prepare(floorGestureIds.content);
+  await act(async () => {
+    current.onScroll(floorScrollEvent(499));
+    validTouch.begin();
+    validTouch.move(120, 480);
+  });
+  expect(validTouch.wasActivated()).toBe(true);
+  await act(async () => {
+    for (const old of [oldFiles, oldRelationships, inactive]) {
+      old.onScroll?.(floorScrollEvent(300));
+    }
+    oldFilesTouch.cancel();
+    previousActivation.release(120, 330);
+    validTouch.release(120, 330);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
 test('a switched-away landing gesture cannot exit a selected page', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
-  const landing = renderer.root.findByProps({
-    testID: 'floor-landing-scroll',
-  }).props;
-  act(() => landing.onTouchStart(floorTouchEvent(500)));
-  act(() => landing.onScrollBeginDrag(floorScrollEvent(0, 300, 500)));
+  const landing = floorLandingScroller(renderer.root).props;
+  const swipe = secondFloorGestureHarness().prepare(floorGestureIds.content);
+  await act(async () => {
+    landing.onScrollBeginDrag(floorScrollEvent(0, 300, 500));
+    swipe.begin();
+  });
   await act(async () => tool('relationships').props.onPress());
-  act(() => landing.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  await act(async () => swipe.release(120, 330));
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
 test('publish opens its panel and settings acts instead of selecting a panel', async () => {
   const props = floorProps();
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
 
   // The design's floor has six tools; 发布 and 设置 are the user's additions.
@@ -798,13 +863,12 @@ test('file save gates every floor exit and tool switch until failure, preserving
       hardwareBack = callback;
       return { remove: jest.fn() };
     });
-  const pan = jest.spyOn(PanResponder, 'create');
   const props = {
     ...floorProps(sessionForFloor({ createStationFileAsset: save })),
-    palette: xunPalette(palettes.light),
+    scheme: 'floor' as const,
   };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   act(() => tool('files').props.onPress());
   act(() => button('添加文字素材').props.onPress());
@@ -835,21 +899,23 @@ test('file save gates every floor exit and tool switch until failure, preserving
     handle.props.onAccessibilityTap();
     hardwareBack({} as Parameters<typeof hardwareBack>[0]);
   });
-  const config = pan.mock.calls[0][0];
-  const event = {} as Parameters<
-    NonNullable<typeof config.onPanResponderRelease>
-  >[0];
-  const gesture = { dx: 0, dy: -90 } as Parameters<
-    NonNullable<typeof config.onPanResponderRelease>
-  >[1];
-  expect(config.onMoveShouldSetPanResponder?.(event, gesture)).toBe(false);
-  act(() => config.onPanResponderRelease?.(event, gesture));
+  const gestures = secondFloorGestureHarness();
+  const fixed = gestures.prepare(floorGestureIds.handle);
+  await act(async () => {
+    fixed.begin();
+    fixed.move(120, 330);
+    fixed.release(120, 330);
+  });
+  expect(fixed.wasActivated()).toBe(false);
   const fileScroll = renderer.root
     .findByType(SecondFloorFiles)
     .findByType(ScrollView).props;
-  act(() => fileScroll.onTouchStart(floorTouchEvent(500)));
-  act(() => fileScroll.onScrollBeginDrag(floorScrollEvent(0, 300, 500)));
-  act(() => fileScroll.onTouchEnd(floorTouchEvent(330, 120, 0)));
+  const content = gestures.prepare(floorGestureIds.content);
+  await act(async () => {
+    content.begin();
+    fileScroll.onScrollBeginDrag(floorScrollEvent(0, 300, 500));
+    content.release(120, 330);
+  });
   expect(props.onClose).not.toHaveBeenCalled();
   await act(async () => {
     work.reject(new Error('连接已断开'));
@@ -874,9 +940,9 @@ test.each([
 ] as const)(
   'a short %s move in the return button cannot fall through to a tap',
   async (_direction, pageY, pageX) => {
-    const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+    const props = { ...floorProps(), scheme: 'floor' as const };
     await act(async () => {
-      renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+      renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
     });
     const handle = renderer.root.findByProps({
       testID: 'floor-return-gesture',
@@ -894,9 +960,9 @@ test.each([
 );
 
 test('return button keeps a movement cancellation even when the finger returns to its origin', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -909,9 +975,9 @@ test('return button keeps a movement cancellation even when the finger returns t
 });
 
 test('return button checks the release point when no intermediate move was delivered', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -920,9 +986,9 @@ test('return button checks the release point when no intermediate move was deliv
 });
 
 test('cancelled or multiple touches in the return button cannot become a tap', async () => {
-  const props = { ...floorProps(), palette: xunPalette(palettes.light) };
+  const props = { ...floorProps(), scheme: 'floor' as const };
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const handle = renderer.root.findByProps({ testID: 'floor-return-gesture' });
   act(() => handle.props.onTouchStart?.(floorTouchEvent(500)));
@@ -934,50 +1000,48 @@ test('cancelled or multiple touches in the return button cannot become a tap', a
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
-test('return responder only handles upward vertical motion and ignores inactive floors', async () => {
-  const pan = jest.spyOn(PanResponder, 'create');
+test('return gesture only handles upward vertical motion and ignores inactive floors', async () => {
   const props = floorProps();
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
   const swipeArea = renderer.root
     .findAllByType(View)
     .find(node => node.props.testID === 'floor-return-swipe-area')!;
-  const pressHost = renderer.root
-    .findAllByType(View)
-    .find(node => node.props.testID === 'floor-return-gesture')!;
-  expect(swipeArea.props.onResponderRelease).toEqual(expect.any(Function));
-  expect(swipeArea.props.onResponderRelease).not.toBe(
-    pressHost.props.onResponderRelease,
-  );
-  const config = pan.mock.calls[0][0];
-  const gesture = { dx: 0, dy: 0 } as never;
-  const event = (x: number, y: number, release = false) =>
-    floorTouchEvent(y, x, release ? 0 : 1) as never;
-  const start = () =>
-    config.onStartShouldSetPanResponderCapture?.(event(120, 500), gesture);
-  start();
-  expect(config.onMoveShouldSetPanResponder?.(event(40, 480), gesture)).toBe(
-    false,
-  );
-  start();
-  expect(config.onMoveShouldSetPanResponder?.(event(120, 590), gesture)).toBe(
-    false,
-  );
-  start();
-  expect(config.onMoveShouldSetPanResponder?.(event(120, 480), gesture)).toBe(
-    true,
-  );
-  act(() => config.onPanResponderGrant?.(event(120, 480), gesture));
-  act(() => config.onPanResponderMove?.(event(120, 350), gesture));
-  act(() => config.onPanResponderRelease?.(event(120, 373, true), gesture));
+  expect(swipeArea.props.onResponderRelease).toBeUndefined();
+  const gestures = secondFloorGestureHarness();
+  for (const [x, y] of [
+    [40, 480],
+    [120, 590],
+  ]) {
+    const swipe = gestures.prepare(floorGestureIds.handle);
+    await act(async () => {
+      swipe.begin();
+      swipe.move(x, y);
+      swipe.release(x, y);
+    });
+    expect(swipe.wasActivated()).toBe(false);
+  }
+  const short = gestures.prepare(floorGestureIds.handle);
+  await act(async () => {
+    short.begin();
+    short.move(120, 480);
+    short.move(120, 350);
+    short.release(120, 373);
+  });
+  expect(short.wasActivated()).toBe(true);
   expect(props.onClose).not.toHaveBeenCalled();
-  start();
-  act(() => config.onPanResponderGrant?.(event(120, 480), gesture));
-  act(() => config.onPanResponderRelease?.(event(120, 372, true), gesture));
+  const completed = gestures.prepare(floorGestureIds.handle);
+  await act(async () => {
+    completed.begin();
+    completed.move(120, 480);
+    completed.release(120, 372);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
-  act(() => renderer.update(<SecondFloorScreen {...props} active={false} />));
-  act(() =>
+  await act(async () =>
+    renderer.update(<ThemedSecondFloor {...props} active={false} />),
+  );
+  await act(async () =>
     renderer.root
       .findByProps({ testID: 'floor-return-gesture' })
       .props.onAccessibilityTap(),
@@ -985,8 +1049,7 @@ test('return responder only handles upward vertical motion and ignores inactive 
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
-test('return responder consumes configured direction and distance', async () => {
-  const pan = jest.spyOn(PanResponder, 'create');
+test('return gesture consumes configured direction and distance', async () => {
   const preferences = defaultUIPreferences();
   preferences.gestures['secondFloor.swipeToExit'] = {
     ...preferences.gestures['secondFloor.swipeToExit']!,
@@ -995,25 +1058,30 @@ test('return responder consumes configured direction and distance', async () => 
   };
   const props = floorProps(sessionForFloor({ uiPreferences: preferences }));
   await act(async () => {
-    renderer = TestRenderer.create(<SecondFloorScreen {...props} />);
+    renderer = TestRenderer.create(<ThemedSecondFloor {...props} />);
   });
-  const config = pan.mock.calls[0]?.[0];
-  expect(config).toBeDefined();
-  const gesture = { dx: 0, dy: 0, vx: 0, vy: 0 } as never;
-  const event = (x: number, release = false) =>
-    floorTouchEvent(500, x, release ? 0 : 1) as never;
-  const start = () =>
-    config.onStartShouldSetPanResponderCapture?.(event(150), gesture);
-  start();
-  expect(config.onMoveShouldSetPanResponder?.(event(170), gesture)).toBe(false);
-  start();
-  expect(config.onMoveShouldSetPanResponder?.(event(130), gesture)).toBe(true);
-  act(() => config.onPanResponderGrant?.(event(130), gesture));
-  act(() => config.onPanResponderRelease?.(event(11, true), gesture));
+  const gestures = secondFloorGestureHarness();
+  const right = gestures.prepare(floorGestureIds.handle, 150);
+  await act(async () => {
+    right.begin();
+    right.move(170, 500);
+    right.release(170, 500);
+  });
+  expect(right.wasActivated()).toBe(false);
+  const short = gestures.prepare(floorGestureIds.handle, 150);
+  await act(async () => {
+    short.begin();
+    short.move(130, 500);
+    short.release(11, 500);
+  });
+  expect(short.wasActivated()).toBe(true);
   expect(props.onClose).not.toHaveBeenCalled();
-  start();
-  act(() => config.onPanResponderGrant?.(event(130), gesture));
-  act(() => config.onPanResponderRelease?.(event(10, true), gesture));
+  const valid = gestures.prepare(floorGestureIds.handle, 150);
+  await act(async () => {
+    valid.begin();
+    valid.move(130, 500);
+    valid.release(10, 500);
+  });
   expect(props.onClose).toHaveBeenCalledTimes(1);
 });
 
@@ -1028,7 +1096,7 @@ test('album creation blocks internal back until finished; details and editing re
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
         onBusyChange={busy}
@@ -1075,7 +1143,7 @@ test('album landing keeps one upload entry and opens the real creation flow', ()
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor()}
       />,
@@ -1098,7 +1166,7 @@ test('late album creation response after unmount cannot upload selected photos',
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbums
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={sessionForFloor({
           createStationAlbum: () => work.promise,
@@ -1140,7 +1208,7 @@ test('album covers use authenticated uploaded image references and open their re
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1165,7 +1233,7 @@ test('album cover and title share their real object and floor location without n
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1213,7 +1281,7 @@ test('failed album covers show a retry action and ignore old image callbacks aft
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorAlbumList
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
         albums={[album]}
@@ -1260,7 +1328,7 @@ test('failed album covers show a retry action and ignore old image callbacks aft
 
 test('file detail shows actual preview and explicit unsupported/unknown states, then returns to list', async () => {
   const props = {
-    palette: xunPalette(palettes.light),
+    theme: secondFloorTheme('floor', 'light'),
     language: 'zh' as const,
     session: sessionForFloor({
       stationFileAsset: jest.fn(async () => ({
@@ -1335,7 +1403,7 @@ test('relationship sync prevents duplicates and reports failed empty groups; rea
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorRelationships
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         session={session}
         onOpenProfile={profile}
@@ -1383,7 +1451,7 @@ test('assets preserve real transactions on refresh failure without fabricating t
   await act(async () => {
     renderer = TestRenderer.create(
       <SecondFloorAssets
-        palette={palettes.dark}
+        theme={secondFloorTheme('auth', 'dark')}
         language="zh"
         miaoPoints={7}
         onLoadEntries={load}
@@ -1410,7 +1478,7 @@ test('information expands actual notice content without inventing AI decisions o
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorInformation
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         unreadCount={1}
         notices={[
@@ -1476,7 +1544,7 @@ test('diary save failure is announced in the editor, keeps its draft and allows 
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPublish
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor({ createStationDiary: createDiary })}
         onOpenPostComposer={jest.fn()}
@@ -1515,7 +1583,7 @@ test('publish actions remain scrollable with bottom breathing room', () => {
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPublish
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         session={sessionForFloor()}
         onOpenPostComposer={jest.fn()}
@@ -1537,7 +1605,7 @@ test('second-floor privacy does not duplicate Agent authorization management', (
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPermissions
-        palette={palettes.light}
+        theme={secondFloorTheme('auth', 'light')}
         language="zh"
         onOpenSettings={onOpenSettings}
       />,
@@ -1564,7 +1632,7 @@ test('second-floor permissions keep disconnected services and payment settings u
   act(() => {
     renderer = TestRenderer.create(
       <SecondFloorPermissions
-        palette={xunPalette(palettes.light)}
+        theme={secondFloorTheme('floor', 'light')}
         language="zh"
         onOpenSettings={jest.fn()}
       />,

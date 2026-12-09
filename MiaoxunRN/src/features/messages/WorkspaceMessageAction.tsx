@@ -4,7 +4,7 @@ import { AgentWorkspace } from '../../models/agentWorkspace';
 import { isAgentDispatch, usesAgentDispatch } from '../../models/agentDispatch';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
 import { ChatMessage, Language } from '../session/sessionTypes';
 
@@ -50,7 +50,7 @@ export function WorkspaceMessageAction({
 }: {
   token: string;
   workspaceId: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onOpen: (workspace: AgentWorkspace) => void;
   origin?: { threadId: string; agentId: string };

@@ -14,7 +14,7 @@ import {
   Volume2,
 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import type { CallAudioDevice } from '../../services/voiceCall/voiceCallAudioRoute';
 import { useCallAudioRoute } from './useCallAudioRoute';
@@ -37,7 +37,7 @@ export function VoiceCallAudioOutput({
   connectedAt: number;
   disabled: boolean;
   language: Language;
-  palette: Palette;
+  palette: ThemeColors;
 }>) {
   const { snapshot, loading, pendingId, error, select, reload } =
     useCallAudioRoute(connectedAt);

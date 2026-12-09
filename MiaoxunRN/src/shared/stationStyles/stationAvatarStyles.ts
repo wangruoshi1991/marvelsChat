@@ -1,4 +1,5 @@
 import { spacing } from '../theme';
+import { fontSizes } from '../theme/tokens';
 
 export const stationAvatarStyles = {
   avatarSpace: {
@@ -12,9 +13,9 @@ export const stationAvatarStyles = {
   avatarSpaceCopy: { gap: 6, padding: 14 },
   avatarSpaceTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 10 },
   avatarSpaceTitleCopy: { flex: 1, gap: 4 },
-  avatarSpaceEyebrow: { fontSize: 12, fontWeight: '900' },
-  avatarSpaceTitle: { fontSize: 20, fontWeight: '900' },
-  avatarSpaceBody: { fontSize: 12, lineHeight: 18 },
+  avatarSpaceEyebrow: { fontSize: fontSizes.size12, fontWeight: '900' },
+  avatarSpaceTitle: { fontSize: fontSizes.size20, fontWeight: '900' },
+  avatarSpaceBody: { fontSize: fontSizes.size12, lineHeight: 18 },
   avatar3dStageWebView: {
     bottom: 0,
     left: 0,
@@ -31,12 +32,12 @@ export const stationAvatarStyles = {
     paddingHorizontal: 48,
   },
   avatar3dEmptyTitle: {
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     fontWeight: '800',
     textAlign: 'center',
   },
   avatar3dEmptyBody: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     lineHeight: 18,
     textAlign: 'center',
   },
@@ -49,7 +50,7 @@ export const stationAvatarStyles = {
   },
   avatar3dRetryButtonText: {
     color: '#0B8271',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '700',
   },
   avatar3dActionRow: {
@@ -66,7 +67,7 @@ export const stationAvatarStyles = {
     paddingHorizontal: 12,
   },
   avatar3dGenerateButtonDisabled: { opacity: 0.45 },
-  avatar3dGenerateButtonText: { fontSize: 12, fontWeight: '900' },
+  avatar3dGenerateButtonText: { fontSize: fontSizes.size12, fontWeight: '900' },
   avatarFloatingTags: {
     bottom: 0,
     left: 0,
@@ -91,5 +92,5 @@ export const stationAvatarStyles = {
   avatarFloatingTag_2: { left: 24, top: 174 },
   avatarFloatingTag_3: { right: 28, top: 190 },
   avatarFloatingTagCallable: { minHeight: 32, paddingHorizontal: 12 },
-  avatarFloatingTagText: { fontSize: 12, fontWeight: '900' },
+  avatarFloatingTagText: { fontSize: fontSizes.size12, fontWeight: '900' },
 } as const;

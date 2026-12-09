@@ -1,4 +1,5 @@
 import { spacing } from '../theme';
+import { fontSizes } from '../theme/tokens';
 
 export const stationAgentStyles = {
   stationComicGrid: {
@@ -34,8 +35,16 @@ export const stationAgentStyles = {
     gap: 3,
     padding: 3,
   },
-  stationComicTitle: { fontSize: 13, fontWeight: '900', lineHeight: 18 },
-  stationComicBody: { fontSize: 11, fontWeight: '700', lineHeight: 16 },
+  stationComicTitle: {
+    fontSize: fontSizes.size13,
+    fontWeight: '900',
+    lineHeight: 18,
+  },
+  stationComicBody: {
+    fontSize: fontSizes.size11,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
   stationComicPromptInput: { minHeight: 96, textAlignVertical: 'top' },
   stationComicDraftStack: { gap: 12 },
   stationComicDraftCard: {
@@ -51,9 +60,9 @@ export const stationAgentStyles = {
     justifyContent: 'space-between',
   },
   stationComicDraftTitleWrap: { flex: 1, gap: 3, minWidth: 0 },
-  stationComicDraftTitle: { fontSize: 15, fontWeight: '900' },
-  stationComicDraftMeta: { fontSize: 11, fontWeight: '700' },
-  stationComicDraftSummary: { fontSize: 12, lineHeight: 18 },
+  stationComicDraftTitle: { fontSize: fontSizes.size15, fontWeight: '900' },
+  stationComicDraftMeta: { fontSize: fontSizes.size11, fontWeight: '700' },
+  stationComicDraftSummary: { fontSize: fontSizes.size12, lineHeight: 18 },
   stationComicFrameGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -67,9 +76,13 @@ export const stationAgentStyles = {
     padding: 10,
     width: '48%',
   },
-  stationComicFrameIndex: { fontSize: 13, fontWeight: '900' },
-  stationComicFrameTitle: { fontSize: 12, fontWeight: '900', lineHeight: 16 },
-  stationComicFrameBody: { fontSize: 11, lineHeight: 15 },
+  stationComicFrameIndex: { fontSize: fontSizes.size13, fontWeight: '900' },
+  stationComicFrameTitle: {
+    fontSize: fontSizes.size12,
+    fontWeight: '900',
+    lineHeight: 16,
+  },
+  stationComicFrameBody: { fontSize: fontSizes.size11, lineHeight: 15 },
   stationAgentLoopStack: { gap: 10 },
   stationAgentLoopStatus: {
     alignItems: 'center',
@@ -80,13 +93,21 @@ export const stationAgentStyles = {
     padding: 12,
   },
   stationAgentLoopStatusCopy: { flex: 1, gap: 3, minWidth: 0 },
-  stationAgentLoopEyebrow: { fontSize: 11, fontWeight: '800' },
-  stationAgentLoopTitle: { fontSize: 14, fontWeight: '900', lineHeight: 19 },
-  stationAgentLoopBody: { fontSize: 12, fontWeight: '700', lineHeight: 18 },
-  stationAgentLoopMeta: { fontSize: 11, fontWeight: '700' },
+  stationAgentLoopEyebrow: { fontSize: fontSizes.size11, fontWeight: '800' },
+  stationAgentLoopTitle: {
+    fontSize: fontSizes.size14,
+    fontWeight: '900',
+    lineHeight: 19,
+  },
+  stationAgentLoopBody: {
+    fontSize: fontSizes.size12,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
+  stationAgentLoopMeta: { fontSize: fontSizes.size11, fontWeight: '700' },
   stationAgentLoopBadge: {
     borderRadius: 999,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '900',
     overflow: 'hidden',
     paddingHorizontal: 8,
@@ -120,7 +141,7 @@ export const stationAgentStyles = {
     justifyContent: 'center',
     paddingHorizontal: 11,
   },
-  stationAgentLoopButtonText: { fontSize: 12, fontWeight: '900' },
+  stationAgentLoopButtonText: { fontSize: fontSizes.size12, fontWeight: '900' },
   stationAgentLoopChipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -128,7 +149,7 @@ export const stationAgentStyles = {
   },
   stationAgentLoopChip: {
     borderRadius: 999,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '800',
     maxWidth: '100%',
     overflow: 'hidden',
@@ -162,19 +183,27 @@ export const stationAgentStyles = {
     gap: 8,
     justifyContent: 'space-between',
   },
-  stationCapabilityTitle: { flex: 1, fontSize: 13, fontWeight: '900' },
+  stationCapabilityTitle: {
+    flex: 1,
+    fontSize: fontSizes.size13,
+    fontWeight: '900',
+  },
   stationCapabilityBadge: {
     borderRadius: 999,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '900',
     overflow: 'hidden',
     paddingHorizontal: 7,
     paddingVertical: 4,
   },
-  stationCapabilityMeta: { fontSize: 11, fontWeight: '700', lineHeight: 16 },
+  stationCapabilityMeta: {
+    fontSize: fontSizes.size11,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
   stationCapabilityResult: {
     borderTopWidth: 1,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '800',
     lineHeight: 15,
     paddingTop: 7,
@@ -209,15 +238,15 @@ export const stationAgentStyles = {
     overflow: 'hidden',
     width: 45,
   },
-  stationAgentAddedDate: { fontSize: 11, lineHeight: 19 },
+  stationAgentAddedDate: { fontSize: fontSizes.size11, lineHeight: 19 },
   stationAgentListDescription: {
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     lineHeight: 22,
     marginVertical: 17,
   },
   stationAgentAccessNotice: {
     borderRadius: 12,
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 19,
     marginBottom: 17,
     overflow: 'hidden',
@@ -238,9 +267,9 @@ export const stationAgentStyles = {
     minHeight: 44,
     paddingHorizontal: 12,
   },
-  stationAgentReconsentLabel: { fontSize: 12, fontWeight: '700' },
+  stationAgentReconsentLabel: { fontSize: fontSizes.size12, fontWeight: '700' },
   stationAgentActionError: {
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 18,
     marginBottom: 12,
   },
@@ -257,7 +286,7 @@ export const stationAgentStyles = {
   },
   stationAgentListDestinationText: {
     flexShrink: 1,
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     lineHeight: 20,
     textAlign: 'center',
   },
@@ -300,14 +329,18 @@ export const stationAgentStyles = {
   },
   stationAgentCardDisabled: { opacity: 0.62 },
   stationOwnedAgentCopy: { flex: 1, gap: 4, minWidth: 0 },
-  stationOwnedAgentName: { fontSize: 13, fontWeight: '700', lineHeight: 22 },
+  stationOwnedAgentName: {
+    fontSize: fontSizes.size13,
+    fontWeight: '700',
+    lineHeight: 22,
+  },
   stationOwnedAgentDesc: {
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     lineHeight: 19,
   },
   stationOwnedAgentStatus: {
     borderRadius: 999,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '900',
     overflow: 'hidden',
     paddingHorizontal: 8,

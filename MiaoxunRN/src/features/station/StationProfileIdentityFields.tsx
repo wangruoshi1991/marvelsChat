@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProfileLanguageCode } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { StationProfileField } from './StationProfileField';
 import { profileLanguageOptions } from './stationProfileIdentity';
@@ -19,7 +19,7 @@ export function StationProfileIdentityFields({
   onExperienceChange,
   onLanguagesChange,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   disabled: boolean;
   headline: string;

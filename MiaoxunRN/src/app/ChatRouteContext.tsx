@@ -7,20 +7,118 @@
  * without prop-drilling. All state stays in App.
  */
 import React, { createContext, useContext } from 'react';
-import type { Palette } from '../shared/theme';
+import type { Language } from '../features/session/sessionTypes';
+import type { StationContentScreenProps } from '../features/station/StationContentScreen';
+import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
+import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
+import type { GroupAnnouncementScreenProps } from '../features/messages/ChatGroupAnnouncementSheet';
+import type { createThreadSettingsSource } from './threadSettingsSource';
+import type { ChatAttachmentPreviewRequest } from '../features/messages/chatAttachmentPreviewContext';
+import type { ChatAttachmentReviewSource } from '../features/messages/ChatAttachmentReviewRegistration';
+import type { ChatPhotoAlbumSource } from '../features/messages/ChatPhotoAlbumRegistration';
+import type { ChatForwardSource } from '../features/messages/ChatForwardRegistration';
+import type { StationPhotoPreviewRequest } from '../features/station/StationPhotoPreview';
+
+export type GroupAnnouncementEntry = {
+  ownerId: string;
+  threadId: string;
+  groupId: string;
+};
 
 type RouteElementsContextValue = {
   /** The fully-wired tab shell (previous RootScreen JSX). */
   shell: React.ReactNode;
   /** The fully-wired ChatScreen element, or null when no thread is open. */
   chat: React.ReactNode;
+  mergedForward: {
+    ownerId?: string;
+    token: string;
+    threadId?: string;
+    language: Language;
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  groupAnnouncement: {
+    token: string;
+    screenFor: (
+      entry: GroupAnnouncementEntry,
+      source: string | undefined,
+      scope: string,
+    ) => Omit<GroupAnnouncementScreenProps, 'token'> | null;
+  };
+  threadSettings: {
+    source: ReturnType<typeof createThreadSettingsSource>;
+    ownerId?: string;
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatAttachmentPreview: {
+    request: (ChatAttachmentPreviewRequest & { sourceKey: string }) | undefined;
+    open: (
+      request: ChatAttachmentPreviewRequest,
+      sourceKey: string,
+    ) => void | (() => void);
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  stationPhotoPreview: {
+    request: (StationPhotoPreviewRequest & { sourceKey: string }) | undefined;
+    open: (
+      request: StationPhotoPreviewRequest,
+      sourceKey: string,
+    ) => (() => void) | undefined;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatForward: {
+    request:
+      | (ChatForwardSource & { sourceKey: string; threadId: string })
+      | undefined;
+    open: (source: ChatForwardSource, sourceKey: string) => void | (() => void);
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatAttachmentReview: {
+    request:
+      | (ChatAttachmentReviewSource & { sourceKey: string; threadId: string })
+      | undefined;
+    open: (
+      source: ChatAttachmentReviewSource,
+      sourceKey: string,
+    ) => void | (() => void);
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
+  chatPhotoAlbum: {
+    request:
+      | (ChatPhotoAlbumSource & { sourceKey: string; threadId: string })
+      | undefined;
+    open: (
+      source: ChatPhotoAlbumSource,
+      sourceKey: string,
+    ) => void | (() => void);
+    reduceMotion: boolean;
+    callOwnsBack: boolean;
+    allowRemoval: () => boolean;
+  };
   settings: React.ReactNode;
   deleteAccount: React.ReactNode;
   stationLocation: React.ReactNode;
   stationProfileEdit: React.ReactNode;
-  qrCode: React.ReactNode;
+  stationAvatar3d: React.ReactNode;
+  stationContent: Omit<StationContentScreenProps, 'entry'>;
+  stationOutfit: StationOutfitScreenProps & { ownerId?: string };
+  stationPostComposer: Omit<StationPostComposerScreenProps, 'initialDraft'>;
   createGroup: React.ReactNode;
-  palette: Palette;
+  search: React.ReactNode;
+  groupJoin: React.ReactNode;
+  publicProfile: React.ReactNode;
+  task: React.ReactNode;
+  callOverlay: React.ReactNode;
 };
 
 const RouteElementsContext = createContext<RouteElementsContextValue | null>(
@@ -28,31 +126,11 @@ const RouteElementsContext = createContext<RouteElementsContextValue | null>(
 );
 
 export function RouteElementsProvider({
-  shell,
-  chat,
-  settings,
-  deleteAccount,
-  stationLocation,
-  stationProfileEdit,
-  qrCode,
-  createGroup,
-  palette,
   children,
+  ...elements
 }: RouteElementsContextValue & { children: React.ReactNode }) {
   return (
-    <RouteElementsContext.Provider
-      value={{
-        shell,
-        chat,
-        settings,
-        deleteAccount,
-        stationLocation,
-        stationProfileEdit,
-        qrCode,
-        createGroup,
-        palette,
-      }}
-    >
+    <RouteElementsContext.Provider value={elements}>
       {children}
     </RouteElementsContext.Provider>
   );

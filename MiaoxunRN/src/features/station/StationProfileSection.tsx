@@ -1,7 +1,7 @@
 import React, { ReactNode, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { resolveStationColors } from './stationTheme';
 
 export function StationProfileSection({
@@ -14,7 +14,7 @@ export function StationProfileSection({
 }: {
   title: string;
   summary: string;
-  palette: Palette;
+  palette: ThemeColors;
   disabled?: boolean;
   initiallyExpanded?: boolean;
   children: ReactNode;

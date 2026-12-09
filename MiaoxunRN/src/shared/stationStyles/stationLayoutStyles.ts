@@ -1,4 +1,5 @@
 import { spacing } from '../theme';
+import { fontSizes } from '../theme/tokens';
 
 export const stationLayoutStyles = {
   stationPanelScroll: { flex: 1, overflow: 'hidden' },
@@ -43,17 +44,17 @@ export const stationLayoutStyles = {
     gap: 8,
     paddingTop: 13,
   },
-  stationPageTitle: { fontSize: 23, fontWeight: '800' },
+  stationPageTitle: { fontSize: fontSizes.size23, fontWeight: '800' },
   stationPageDetail: {
     borderRadius: 3,
-    fontSize: 9,
+    fontSize: fontSizes.size9,
     fontWeight: '800',
     overflow: 'hidden',
     paddingHorizontal: 6,
     paddingVertical: 3,
   },
   stationPageWatermark: {
-    fontSize: 32,
+    fontSize: fontSizes.size32,
     fontWeight: '900',
     left: 0,
     opacity: 0.62,
@@ -74,7 +75,11 @@ export const stationLayoutStyles = {
     gap: 12,
     justifyContent: 'space-between',
   },
-  stationModuleTitle: { flex: 1, fontSize: 16, fontWeight: '900' },
+  stationModuleTitle: {
+    flex: 1,
+    fontSize: fontSizes.size16,
+    fontWeight: '900',
+  },
   stationModuleActions: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -90,7 +95,11 @@ export const stationLayoutStyles = {
     paddingHorizontal: 9,
   },
   stationModuleAgentButtonPending: { opacity: 0.56 },
-  stationModuleAgentText: { flexShrink: 1, fontSize: 11, fontWeight: '800' },
+  stationModuleAgentText: {
+    flexShrink: 1,
+    fontSize: fontSizes.size11,
+    fontWeight: '800',
+  },
   stationModuleAddButton: {
     alignItems: 'center',
     borderRadius: 999,
@@ -98,7 +107,7 @@ export const stationLayoutStyles = {
     justifyContent: 'center',
     width: 28,
   },
-  stationModuleAddText: { fontSize: 12, fontWeight: '900' },
+  stationModuleAddText: { fontSize: fontSizes.size12, fontWeight: '900' },
   stationModuleTextButton: { paddingHorizontal: 10, width: 'auto' },
   stationModuleMoreButton: {
     alignItems: 'center',
@@ -136,9 +145,9 @@ export const stationLayoutStyles = {
     height: '100%',
     width: '100%',
   },
-  stationAlbumCoverText: { fontSize: 11, fontWeight: '900' },
-  stationAlbumTitle: { fontSize: 13, fontWeight: '900' },
-  stationAlbumCount: { fontSize: 11, fontWeight: '700' },
+  stationAlbumCoverText: { fontSize: fontSizes.size11, fontWeight: '900' },
+  stationAlbumTitle: { fontSize: fontSizes.size13, fontWeight: '900' },
+  stationAlbumCount: { fontSize: fontSizes.size11, fontWeight: '700' },
   stationManageTextArea: {
     minHeight: 132,
     textAlignVertical: 'top',
@@ -156,7 +165,10 @@ export const stationLayoutStyles = {
     justifyContent: 'center',
     paddingHorizontal: 12,
   },
-  stationManageSmallButtonText: { fontSize: 12, fontWeight: '900' },
+  stationManageSmallButtonText: {
+    fontSize: fontSizes.size12,
+    fontWeight: '900',
+  },
   stationManageMediaGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -182,7 +194,10 @@ export const stationLayoutStyles = {
     position: 'absolute',
     right: 6,
   },
-  stationManageMediaDeleteText: { fontSize: 11, fontWeight: '900' },
+  stationManageMediaDeleteText: {
+    fontSize: fontSizes.size11,
+    fontWeight: '900',
+  },
   stationContentListScreen: { flex: 1 },
   stationEditorScreen: { flex: 1 },
   stationEditorKeyboard: { flex: 1 },
@@ -200,7 +215,7 @@ export const stationLayoutStyles = {
   stationEditorBackIcon: { height: 22, width: 22 },
   stationEditorHeaderTitle: {
     flex: 1,
-    fontSize: 17,
+    fontSize: fontSizes.size17,
     fontWeight: '800',
     textAlign: 'center',
   },
@@ -213,7 +228,11 @@ export const stationLayoutStyles = {
     paddingHorizontal: 10,
   },
   stationEditorPrimaryBackground: { backgroundColor: '#0B8271' },
-  stationEditorSaveText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+  stationEditorSaveText: {
+    color: '#FFFFFF',
+    fontSize: fontSizes.size13,
+    fontWeight: '800',
+  },
   stationEditorBody: { paddingBottom: 40 },
   stationCreateComposer: {
     minHeight: 280,
@@ -222,19 +241,19 @@ export const stationLayoutStyles = {
     paddingTop: 16,
   },
   stationCreateDiaryInput: {
-    fontSize: 16,
+    fontSize: fontSizes.size16,
     lineHeight: 25,
     minHeight: 250,
     padding: 0,
   },
   stationCreateAlbumTitleInput: {
-    fontSize: 20,
+    fontSize: fontSizes.size20,
     fontWeight: '700',
     minHeight: 48,
     padding: 0,
   },
   stationCreateAlbumDescriptionInput: {
-    fontSize: 14,
+    fontSize: fontSizes.size14,
     lineHeight: 21,
     minHeight: 96,
     padding: 0,
@@ -275,7 +294,7 @@ export const stationLayoutStyles = {
     justifyContent: 'center',
     width: 96,
   },
-  stationCreateMediaAddText: { fontSize: 11, fontWeight: '600' },
+  stationCreateMediaAddText: { fontSize: fontSizes.size11, fontWeight: '600' },
   stationCreateVisibilityRow: {
     alignItems: 'center',
     flexDirection: 'row',
@@ -284,21 +303,25 @@ export const stationLayoutStyles = {
     marginTop: 8,
     paddingHorizontal: 18,
   },
-  stationCreateVisibilityTitle: { flex: 1, fontSize: 14, fontWeight: '600' },
-  stationCreateVisibilityValue: { fontSize: 12 },
+  stationCreateVisibilityTitle: {
+    flex: 1,
+    fontSize: fontSizes.size14,
+    fontWeight: '600',
+  },
+  stationCreateVisibilityValue: { fontSize: fontSizes.size12 },
   stationEditorSection: {
     borderBottomWidth: 2,
     gap: 16,
     paddingHorizontal: 18,
     paddingVertical: 18,
   },
-  stationEditorSectionTitle: { fontSize: 17, fontWeight: '900' },
+  stationEditorSectionTitle: { fontSize: fontSizes.size17, fontWeight: '900' },
   stationEditorField: { gap: 8 },
-  stationEditorFieldLabel: { fontSize: 13, fontWeight: '700' },
+  stationEditorFieldLabel: { fontSize: fontSizes.size13, fontWeight: '700' },
   stationEditorInput: {
     borderRadius: 6,
     borderWidth: 1,
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     minHeight: 46,
     paddingHorizontal: 12,
     paddingVertical: 11,
@@ -311,7 +334,7 @@ export const stationLayoutStyles = {
     justifyContent: 'center',
     minHeight: 44,
   },
-  stationEditorDeleteText: { fontSize: 14, fontWeight: '800' },
+  stationEditorDeleteText: { fontSize: fontSizes.size14, fontWeight: '800' },
   stationEditorVisibilityRow: {
     alignItems: 'center',
     borderRadius: 4,
@@ -347,18 +370,25 @@ export const stationLayoutStyles = {
     minHeight: 34,
   },
   stationContentFilterSelected: { backgroundColor: '#E9F6F2' },
-  stationContentFilterText: { fontSize: 12, fontWeight: '700' },
+  stationContentFilterText: { fontSize: fontSizes.size12, fontWeight: '700' },
   stationContentFilterTextSelected: { color: '#0B8271' },
   stationContentMonthGroup: { gap: 8 },
-  stationContentMonthTitle: { fontSize: 12, fontWeight: '700', paddingLeft: 2 },
+  stationContentMonthTitle: {
+    fontSize: fontSizes.size12,
+    fontWeight: '700',
+    paddingLeft: 2,
+  },
   stationContentMonthItems: { gap: 8 },
   stationContentListEmpty: {
     borderRadius: spacing.cardRadius,
     gap: 6,
     padding: 16,
   },
-  stationContentListEmptyTitle: { fontSize: 16, fontWeight: '900' },
-  stationContentListEmptyBody: { fontSize: 13, lineHeight: 19 },
+  stationContentListEmptyTitle: {
+    fontSize: fontSizes.size16,
+    fontWeight: '900',
+  },
+  stationContentListEmptyBody: { fontSize: fontSizes.size13, lineHeight: 19 },
   stationContentSwipeTrack: {
     borderRadius: spacing.cardRadius,
     overflow: 'hidden',
@@ -376,7 +406,7 @@ export const stationLayoutStyles = {
   },
   stationContentSwipeActionText: {
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '900',
   },
   stationContentListRow: {
@@ -395,11 +425,14 @@ export const stationLayoutStyles = {
     width: 80,
   },
   stationContentListCoverImage: { height: '100%', width: '100%' },
-  stationContentListCoverText: { fontSize: 22, fontWeight: '900' },
+  stationContentListCoverText: {
+    fontSize: fontSizes.size22,
+    fontWeight: '900',
+  },
   stationContentListCopy: { flex: 1, gap: 5, minWidth: 0 },
-  stationContentListTitle: { fontSize: 16, fontWeight: '900' },
-  stationContentListSummary: { fontSize: 12, lineHeight: 18 },
-  stationContentListMeta: { fontSize: 11, fontWeight: '700' },
+  stationContentListTitle: { fontSize: fontSizes.size16, fontWeight: '900' },
+  stationContentListSummary: { fontSize: fontSizes.size12, lineHeight: 18 },
+  stationContentListMeta: { fontSize: fontSizes.size11, fontWeight: '700' },
   stationContentDetailHero: {
     borderBottomWidth: 2,
     gap: 10,
@@ -407,12 +440,16 @@ export const stationLayoutStyles = {
     paddingVertical: 22,
   },
   stationContentDetailTitle: {
-    fontSize: 24,
+    fontSize: fontSizes.size24,
     fontWeight: '800',
     lineHeight: 32,
   },
-  stationContentDetailMeta: { fontSize: 12, lineHeight: 18 },
-  stationContentDetailBody: { fontSize: 16, lineHeight: 27, paddingTop: 8 },
+  stationContentDetailMeta: { fontSize: fontSizes.size12, lineHeight: 18 },
+  stationContentDetailBody: {
+    fontSize: fontSizes.size16,
+    lineHeight: 27,
+    paddingTop: 8,
+  },
   stationAIPartnerGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -436,12 +473,12 @@ export const stationLayoutStyles = {
     width: '100%',
   },
   stationAIPartnerName: {
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     fontWeight: '900',
     textAlign: 'center',
   },
   stationAIPartnerDesc: {
-    fontSize: 11,
+    fontSize: fontSizes.size11,
     fontWeight: '700',
     lineHeight: 15,
     textAlign: 'center',
@@ -452,9 +489,13 @@ export const stationLayoutStyles = {
     minHeight: 88,
     padding: 12,
   },
-  stationModuleEmptyMeta: { fontSize: 11, fontWeight: '900' },
-  stationModuleEmptyTitle: { fontSize: 13, fontWeight: '900' },
-  stationModuleEmptyBody: { fontSize: 12, fontWeight: '700', lineHeight: 18 },
+  stationModuleEmptyMeta: { fontSize: fontSizes.size11, fontWeight: '900' },
+  stationModuleEmptyTitle: { fontSize: fontSizes.size13, fontWeight: '900' },
+  stationModuleEmptyBody: {
+    fontSize: fontSizes.size12,
+    fontWeight: '700',
+    lineHeight: 18,
+  },
   stationEcosystemHero: {
     backgroundColor: '#E6EBFF',
     borderRadius: 4,
@@ -463,17 +504,24 @@ export const stationLayoutStyles = {
     padding: 18,
   },
   stationEcosystemScoreBlock: { gap: 5 },
-  stationEcosystemEyebrow: { color: 'rgba(0,0,0,0.56)', fontSize: 12 },
-  stationEcosystemScore: { color: '#000000', fontSize: 46, fontWeight: '500' },
+  stationEcosystemEyebrow: {
+    color: 'rgba(0,0,0,0.56)',
+    fontSize: fontSizes.size12,
+  },
+  stationEcosystemScore: {
+    color: '#000000',
+    fontSize: fontSizes.size46,
+    fontWeight: '500',
+  },
   stationEcosystemScoreLabel: {
     color: '#0B8271',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '700',
   },
   stationEcosystemProgressBlock: { gap: 8 },
   stationEcosystemProgressTitle: {
     color: '#000000',
-    fontSize: 14,
+    fontSize: fontSizes.size14,
     fontWeight: '700',
   },
   stationEcosystemProgressTrack: {
@@ -487,7 +535,10 @@ export const stationLayoutStyles = {
     borderRadius: 999,
     height: '100%',
   },
-  stationEcosystemProgressMeta: { color: 'rgba(0,0,0,0.55)', fontSize: 11 },
+  stationEcosystemProgressMeta: {
+    color: 'rgba(0,0,0,0.55)',
+    fontSize: fontSizes.size11,
+  },
   stationPartnerMetrics: { flexDirection: 'row', gap: 8 },
   stationMetricBox: {
     alignItems: 'center',
@@ -498,19 +549,23 @@ export const stationLayoutStyles = {
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  stationMetricValue: { fontSize: 18, fontWeight: '900' },
-  stationMetricLabel: { fontSize: 11, fontWeight: '800' },
+  stationMetricValue: { fontSize: fontSizes.size18, fontWeight: '900' },
+  stationMetricLabel: { fontSize: fontSizes.size11, fontWeight: '800' },
   stationSectionTitleRow: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 12,
     justifyContent: 'space-between',
   },
-  stationSectionTitle: { flex: 1, fontSize: 16, fontWeight: '900' },
-  stationSectionDetail: { fontSize: 12, fontWeight: '700' },
+  stationSectionTitle: {
+    flex: 1,
+    fontSize: fontSizes.size16,
+    fontWeight: '900',
+  },
+  stationSectionDetail: { fontSize: fontSizes.size12, fontWeight: '700' },
   stationSectionPill: {
     borderRadius: 999,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '800',
     overflow: 'hidden',
     paddingHorizontal: 8,
@@ -534,8 +589,8 @@ export const stationLayoutStyles = {
     shadowRadius: 16,
   },
   stationCardHeader: { alignItems: 'center', flexDirection: 'row', gap: 12 },
-  stationCardTitle: { flex: 1, fontSize: 15, fontWeight: '900' },
-  stationCardDetail: { fontSize: 12, fontWeight: '700' },
+  stationCardTitle: { flex: 1, fontSize: fontSizes.size15, fontWeight: '900' },
+  stationCardDetail: { fontSize: fontSizes.size12, fontWeight: '700' },
   stationPlaceholder: {
     alignItems: 'center',
     borderRadius: spacing.cardRadius,

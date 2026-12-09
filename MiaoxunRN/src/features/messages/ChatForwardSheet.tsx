@@ -1,6 +1,10 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  FlatList,
+  useIsFocused,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
+import {
   Keyboard,
   Platform,
   Pressable,
@@ -10,16 +14,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ArrowLeft, Check, Search, X } from 'lucide-react-native';
 
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
-import { ChatPageModal } from './ChatPageModal';
+import type { ThemeColors } from '../../shared/theme';
+import { ChatPageSurface } from './ChatPageSurface';
 import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
 import { groupMuteStateFromError } from '../../services/api/groupChatApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { UserAvatar } from '../avatar/AvatarBadges';
 import type {
   ChatMessage,
@@ -42,13 +49,13 @@ type Result = {
   error?: string;
 };
 
-type Props = {
+export type ChatForwardSheetProps = {
   scope: string;
   messages: ChatMessage[];
   sourcesAvailable?: boolean;
   threads: ChatThread[];
   requestKeys: Map<string, string>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onClose: (didForward: boolean, remainingMessageIds?: string[]) => void;
   onSuccess?: () => void;
@@ -67,6 +74,63 @@ type Props = {
 
 const normalized = (value: string) =>
   value.normalize('NFKC').trim().toLocaleLowerCase();
+const destinationKey = (thread: ChatThread) => thread.id;
+const destinationContentPosition = { disabled: true };
+const destinationGap = 8;
+
+function DestinationSeparator() {
+  return <View style={s.destinationSeparator} />;
+}
+
+const DestinationRow = React.memo(function ForwardDestinationRow({
+  thread,
+  checked,
+  palette,
+  language,
+  onChoose,
+}: {
+  thread: ChatThread;
+  checked: boolean;
+  palette: ThemeColors;
+  language: Language;
+  onChoose: (id: string) => void;
+}) {
+  const name = displayText(language, thread.title);
+  const kind =
+    thread.kind === 'group'
+      ? textFor(language, '群聊', 'Group chat')
+      : textFor(language, '单聊', 'Direct chat');
+  return (
+    <Pressable
+      // Cancel a pending press if this cell is recycled to another destination.
+      key={thread.id}
+      accessibilityRole="radio"
+      accessibilityLabel={`${name}, ${kind}`}
+      accessibilityState={{ checked }}
+      onPress={() => onChoose(thread.id)}
+      style={[
+        s.choice,
+        {
+          backgroundColor: palette.surface,
+          borderColor: checked ? palette.mint : palette.border,
+        },
+      ]}
+      testID={`chat-forward-choice-${thread.id}`}
+    >
+      <UserAvatar text={thread.avatarText} palette={palette} size={40} />
+      <View style={s.choiceCopy}>
+        <Text
+          numberOfLines={2}
+          style={[s.choiceTitle, { color: palette.text }]}
+        >
+          {name}
+        </Text>
+        <Text style={{ color: palette.secondaryText }}>{kind}</Text>
+      </View>
+      {checked ? <Check size={20} color={palette.text} /> : null}
+    </Pressable>
+  );
+});
 
 export function ChatForwardSheet({
   scope,
@@ -81,7 +145,18 @@ export function ChatForwardSheet({
   onGroupMuteRejection,
   onForward,
   onForwardMerged,
-}: Props) {
+  reduceMotion,
+  callOwnsBack,
+  allowRemoval,
+  voiceCallOverlay,
+}: ChatForwardSheetProps & {
+  reduceMotion: boolean;
+  callOwnsBack: boolean;
+  allowRemoval: () => boolean;
+  voiceCallOverlay?: React.ReactNode;
+}) {
+  const navigation = useNavigation();
+  const focused = useIsFocused();
   const isCurrent = useCurrentScope(scope);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const [mode, setMode] = useState<Mode>('individual');
@@ -110,23 +185,63 @@ export function ChatForwardSheet({
         canSelectForwardMessage(message),
     );
   const search = normalized(query);
-  const choices = search
-    ? threads.filter(thread =>
-        normalized(displayText(language, thread.title)).includes(search),
-      )
-    : threads;
-  const close = () => {
-    if (locked.current || dismissed.current || !isCurrent()) return;
+  const choices = useMemo(
+    () =>
+      search
+        ? threads.filter(thread =>
+            normalized(displayText(language, thread.title)).includes(search),
+          )
+        : threads,
+    [language, search, threads],
+  );
+  const chooseDestination = useCallback((id: string) => {
+    Keyboard.dismiss();
+    setDestinationId(id);
+  }, []);
+  const renderDestination = useCallback<ListRenderItem<ChatThread>>(
+    ({ item }) => (
+      <DestinationRow
+        thread={item}
+        checked={item.id === destinationId}
+        palette={palette}
+        language={language}
+        onChoose={chooseDestination}
+      />
+    ),
+    [chooseDestination, destinationId, language, palette],
+  );
+  const close = (afterSend = false) => {
+    if (
+      locked.current ||
+      dismissed.current ||
+      !isCurrent() ||
+      !navigation.isFocused() ||
+      (!afterSend && callOwnsBack)
+    )
+      return;
     dismissed.current = true;
+    Keyboard.dismiss();
     const rows = submission.current?.rows ?? [];
     const didForward = rows.some(row => row.status === 'sent');
     const remainingMessageIds = rows
       .filter(row => row.status !== 'sent')
       .flatMap(row => row.messages.map(message => message.id));
-    if (didForward && remainingMessageIds.length)
+    if (didForward && remainingMessageIds.length) {
       onClose(true, remainingMessageIds);
-    else onClose(didForward);
+    } else onClose(didForward);
+    navigation.goBack();
   };
+  const dismiss = () => close();
+  usePreventRemove(true, ({ data }) => {
+    if (dismissed.current || allowRemoval() || data.action.type === 'RESET') {
+      dismissed.current = true;
+      navigation.dispatch(data.action);
+    } else dismiss();
+  });
+  useAndroidEscape(focused && !callOwnsBack, () => {
+    if (Keyboard.isVisible()) Keyboard.dismiss();
+    else dismiss();
+  });
   const setRow = (
     current: NonNullable<typeof submission.current>,
     row: Result,
@@ -194,7 +309,7 @@ export function ChatForwardSheet({
     }
     if (current.rows.every(row => row.status === 'sent')) {
       onSuccess?.();
-      close();
+      close(true);
     }
   };
   const confirm = () => {
@@ -254,11 +369,12 @@ export function ChatForwardSheet({
   const foreground = { color: palette.text };
   const secondary = { color: palette.secondaryText };
 
-  return (
-    <ChatPageModal
+  const content = (
+    <ChatPageSurface
       backgroundColor={palette.background}
-      onBack={close}
-      backGestureEnabled={!busy}
+      onBack={dismiss}
+      backGestureEnabled={focused && !busy && !callOwnsBack}
+      reduceMotion={reduceMotion}
       testID="chat-forward-sheet"
     >
       <KeyboardAvoidingView
@@ -275,7 +391,7 @@ export function ChatForwardSheet({
             }
             accessibilityState={{ disabled: busy }}
             disabled={busy}
-            onPress={close}
+            onPress={dismiss}
             style={s.close}
             testID="chat-forward-cancel"
           >
@@ -386,12 +502,15 @@ export function ChatForwardSheet({
                 ) : null}
               </View>
             </View>
-            <FlatList
+            <FlashList
               data={choices}
-              keyExtractor={thread => thread.id}
+              keyExtractor={destinationKey}
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={s.list}
+              maintainVisibleContentPosition={destinationContentPosition}
+              contentContainerStyle={s.destinationContent}
               style={s.destinationList}
+              ItemSeparatorComponent={DestinationSeparator}
+              ListHeaderComponentStyle={s.destinationHeader}
               ListHeaderComponent={
                 <View style={s.options}>
                   {messages.length ? (
@@ -475,49 +594,7 @@ export function ChatForwardSheet({
                     : t('暂无可转发的会话', 'No conversations available')}
                 </Text>
               }
-              renderItem={({ item }) => {
-                const checked = item.id === destinationId;
-                const name = displayText(language, item.title);
-                const kind =
-                  item.kind === 'group'
-                    ? t('群聊', 'Group chat')
-                    : t('单聊', 'Direct chat');
-                return (
-                  <Pressable
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${name}, ${kind}`}
-                    accessibilityState={{ checked }}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setDestinationId(item.id);
-                    }}
-                    style={[
-                      s.choice,
-                      {
-                        backgroundColor: palette.surface,
-                        borderColor: checked ? palette.mint : palette.border,
-                      },
-                    ]}
-                    testID={`chat-forward-choice-${item.id}`}
-                  >
-                    <UserAvatar
-                      text={item.avatarText}
-                      palette={palette}
-                      size={40}
-                    />
-                    <View style={s.choiceCopy}>
-                      <Text
-                        numberOfLines={2}
-                        style={[s.choiceTitle, foreground]}
-                      >
-                        {name}
-                      </Text>
-                      <Text style={secondary}>{kind}</Text>
-                    </View>
-                    {checked ? <Check size={20} color={palette.text} /> : null}
-                  </Pressable>
-                );
-              }}
+              renderItem={renderDestination}
             />
           </>
         )}
@@ -546,7 +623,7 @@ export function ChatForwardSheet({
               pendingResults
                 ? failed.length
                   ? () => run(failed.map(row => row.requestKey))
-                  : close
+                  : dismiss
                 : confirm
             }
             style={[
@@ -562,7 +639,13 @@ export function ChatForwardSheet({
           </Pressable>
         </View>
       </KeyboardAvoidingView>
-    </ChatPageModal>
+    </ChatPageSurface>
+  );
+  return (
+    <SafeAreaProvider>
+      {content}
+      {focused ? voiceCallOverlay : null}
+    </SafeAreaProvider>
   );
 }
 
@@ -584,6 +667,9 @@ const s = StyleSheet.create({
   title: { flex: 1, fontSize: 17, fontWeight: '700', textAlign: 'center' },
   controls: { paddingHorizontal: 16, paddingTop: 12 },
   destinationList: { flex: 1, minHeight: 0 },
+  destinationContent: { padding: 16 },
+  destinationHeader: { marginBottom: destinationGap },
+  destinationSeparator: { height: destinationGap },
   options: { gap: 10 },
   list: { gap: 8, padding: 16 },
   source: { borderRadius: 12, padding: 12, gap: 4 },

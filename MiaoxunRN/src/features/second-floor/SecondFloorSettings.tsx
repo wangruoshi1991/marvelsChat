@@ -2,8 +2,7 @@ import React, { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
-import { secondFloorPalette } from './secondFloorTheme';
+import type { SecondFloorTheme } from './secondFloorTheme';
 import { SettingsScreen } from '../settings/SettingsScreen';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
@@ -20,28 +19,28 @@ import { SecondFloorPageScrollProps } from './secondFloorScroll';
  */
 export function SecondFloorSettings({
   header,
-  palette,
+  theme,
   language,
   session,
   onOpenDeleteAccount,
   scrollProps,
 }: {
   header?: React.ReactNode;
-  palette: Palette;
+  theme: SecondFloorTheme;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   /** Account deletion keeps its own confirmation screen in the app shell. */
   onOpenDeleteAccount: () => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
-  const colors = secondFloorPalette(palette);
+  const { colors, xun } = theme;
   const [message, setMessage] = useState('');
   const footer = (
     <>
       {message ? (
         <Text
           accessibilityRole="alert"
-          style={[s.hint, { color: palette.rose }]}
+          style={[s.hint, { color: colors.rose }]}
         >
           {appErrorText(
             language,
@@ -74,7 +73,7 @@ export function SecondFloorSettings({
           header={header}
           footer={footer}
           appearance={session.appearance}
-          embedded
+          embedded={xun ? 'xun' : 'standard'}
           language={language}
           onActionError={error => setMessage(String(error))}
           onBack={() => undefined}

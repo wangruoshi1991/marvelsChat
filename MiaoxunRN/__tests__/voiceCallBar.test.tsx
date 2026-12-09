@@ -1,10 +1,19 @@
 import React from 'react';
-import { PanResponder, StyleSheet, useWindowDimensions } from 'react-native';
+import { StyleSheet, useWindowDimensions } from 'react-native';
+import { GestureHandlerRootView, State } from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  fireGestureHandler,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Renderer, { act } from 'react-test-renderer';
 import {
   VoiceCallBar,
   VoiceCallPosition,
+  voiceCallDragCrossedThreshold,
 } from '../src/features/voiceCalls/VoiceCallBar';
 import type { VoiceCallDisplay } from '../src/features/voiceCalls/voiceCallPresentation';
 import { palettes } from '../src/shared/theme';
@@ -29,45 +38,60 @@ const connected: VoiceCallDisplay = {
 };
 let tree: Renderer.ReactTestRenderer;
 let props: React.ComponentProps<typeof VoiceCallBar>;
-let gestures: Parameters<typeof PanResponder.create>[0];
+const app = () => (
+  <GestureHandlerRootView>
+    <VoiceCallBar {...props} />
+  </GestureHandlerRootView>
+);
 const render = async (next: Partial<typeof props> = {}) => {
   props = { ...props, ...next };
-  await act(async () => tree.update(<VoiceCallBar {...props} />));
+  await act(async () => tree.update(app()));
 };
 const button = () =>
   tree.root
     .findAllByProps({ testID: 'voice-call-bar' })
     .find(node => typeof node.props.onPress === 'function')!;
-const position = () =>
-  StyleSheet.flatten(
-    tree.root.findAllByProps({ testID: 'voice-call-handle-position' })[0].props
-      .style,
-  );
-const gesture = (dx: number, dy: number, numberActiveTouches = 1) =>
-  ({ dx, dy, numberActiveTouches } as Parameters<
-    NonNullable<typeof gestures.onPanResponderMove>
-  >[1]);
-const event = {} as Parameters<
-  NonNullable<typeof gestures.onPanResponderMove>
->[0];
+const animatedPosition = () =>
+  tree.root
+    .findAllByProps({ testID: 'voice-call-handle-position' })
+    .find(node => node.props.jestAnimatedStyle)!;
+// Jest loads Reanimated's native helper while tsc sees the web stub.
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+const position = () => {
+  const style = readAnimatedStyle(animatedPosition());
+  const [x, y] = style.transform as [
+    { translateX: number },
+    { translateY: number },
+  ];
+  return { ...style, left: x.translateX, top: y.translateY };
+};
+const panEvent = (
+  state: State,
+  translationX = 0,
+  translationY = 0,
+  numberOfPointers = 1,
+) => ({ state, translationX, translationY, numberOfPointers });
+const drag = (...events: ReturnType<typeof panEvent>[]) =>
+  fireGestureHandler(getByGestureTestId('voice-call-drag'), events);
+// Reanimated's Jest mapper updates the translated style on the next frame.
+const frame = () => act(async () => jest.advanceTimersByTime(17));
 const layout = async (width: number, height: number) => {
   await act(async () =>
     tree.root
       .findAllByProps({ testID: 'voice-call-floating-overlay' })[0]
       .props.onLayout({ nativeEvent: { layout: { width, height } } }),
   );
+  await frame();
 };
 beforeEach(async () => {
+  jest.useFakeTimers();
   jest
     .mocked(useWindowDimensions)
     .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
   jest
     .mocked(useSafeAreaInsets)
     .mockReturnValue({ top: 44, bottom: 34, left: 0, right: 0 });
-  jest.spyOn(PanResponder, 'create').mockImplementation(config => {
-    gestures = config;
-    return { panHandlers: {} } as ReturnType<typeof PanResponder.create>;
-  });
   props = {
     display: connected,
     palette: palettes.light,
@@ -76,17 +100,21 @@ beforeEach(async () => {
     onPositionChange: jest.fn(),
   };
   await act(async () => {
-    tree = Renderer.create(<VoiceCallBar {...props} />);
+    tree = Renderer.create(app());
   });
+  await frame();
 });
 afterEach(() => {
   act(() => tree.unmount());
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
 test('floating handle only represents real connected or reconnecting calls', async () => {
   await render({ display: null });
-  expect(tree.toJSON()).toBeNull();
+  const renderedHandle = () =>
+    tree.root.findAllByProps({ testID: 'voice-call-bar' });
+  expect(renderedHandle()).toHaveLength(0);
   for (const phase of [
     'dialing',
     'outgoing',
@@ -95,10 +123,10 @@ test('floating handle only represents real connected or reconnecting calls', asy
     'failed',
   ] as const) {
     await render({ display: { ...connected, phase } });
-    expect(tree.toJSON()).toBeNull();
+    expect(renderedHandle()).toHaveLength(0);
   }
   await render({ display: { ...connected, connectedAt: undefined } });
-  expect(tree.toJSON()).toBeNull();
+  expect(renderedHandle()).toHaveLength(0);
   await render({ display: connected });
   expect(button().props.accessibilityLabel).toContain('通话中');
   await render({ display: { ...connected, phase: 'connecting' } });
@@ -127,40 +155,48 @@ test('defaults to a small handle at the right and upper third without intercepti
 });
 
 test('small tap movement restores and only movement past threshold acquires drag', async () => {
-  expect(gestures.onStartShouldSetPanResponder?.(event, gesture(0, 0))).toBe(
-    false,
-  );
-  expect(
-    gestures.onMoveShouldSetPanResponderCapture?.(event, gesture(3, 3)),
-  ).toBe(false);
-  expect(
-    gestures.onMoveShouldSetPanResponderCapture?.(event, gesture(7, 0)),
-  ).toBe(true);
-  expect(
-    gestures.onMoveShouldSetPanResponderCapture?.(event, gesture(10, 0, 2)),
-  ).toBe(false);
+  expect(voiceCallDragCrossedThreshold(0, 0, 1)).toBe(false);
+  expect(voiceCallDragCrossedThreshold(3, 3, 1)).toBe(false);
+  expect(voiceCallDragCrossedThreshold(6, 0, 1)).toBe(false);
+  expect(voiceCallDragCrossedThreshold(7, 0, 1)).toBe(true);
+  expect(voiceCallDragCrossedThreshold(5, 4, 1)).toBe(true);
+  expect(voiceCallDragCrossedThreshold(10, 0, 2)).toBe(false);
   await act(async () => {
-    button().props.onPressIn();
+    const gesture = createGestureController('voice-call-drag');
+    gesture.begin();
+    gesture.fail({ translationX: 6 });
     button().props.onPress();
   });
   expect(props.onRestore).toHaveBeenCalledTimes(1);
+  expect(props.onPositionChange).not.toHaveBeenCalled();
 });
 
 test('dragging clamps to safe boundaries and persists normalized position without restoring', async () => {
-  act(() => {
-    button().props.onPressIn();
-    gestures.onPanResponderGrant?.(event, gesture(0, 0));
-    gestures.onPanResponderMove?.(event, gesture(-999, 999));
-  });
-  expect(position()).toMatchObject({ left: 12, top: 742 });
+  const gesture = createGestureController('voice-call-drag');
   await act(async () => {
-    gestures.onPanResponderRelease?.(event, gesture(-999, 999));
+    gesture.begin();
+    gesture.activate({ translationX: -7, translationY: 0 });
+    gesture.update({
+      translationX: -999,
+      translationY: 999,
+      numberOfPointers: 1,
+    });
+  });
+  await frame();
+  expect(position()).toMatchObject({ left: 12, top: 742 });
+  expect(props.onPositionChange).not.toHaveBeenCalled();
+  await act(async () => {
+    gesture.end({ translationX: -999, translationY: 999 });
     button().props.onPress();
   });
-  expect(props.onPositionChange).toHaveBeenLastCalledWith({ x: 0, y: 1 });
+  await frame();
+  expect(position()).toMatchObject({ left: 12, top: 742 });
+  expect(props.onPositionChange).toHaveBeenCalledTimes(1);
+  expect(props.onPositionChange).toHaveBeenCalledWith({ x: 0, y: 1 });
   expect(props.onRestore).not.toHaveBeenCalled();
   await act(async () => {
-    button().props.onPressIn();
+    gesture.begin();
+    gesture.fail();
     button().props.onPress();
   });
   expect(props.onRestore).toHaveBeenCalledTimes(1);
@@ -201,14 +237,25 @@ test('modal topInset false and side safe insets constrain the handle in its actu
 });
 
 test('terminated drag persists clamped location and does not restore', async () => {
-  act(() => {
-    gestures.onPanResponderGrant?.(event, gesture(0, 0));
-    gestures.onPanResponderMove?.(event, gesture(-100, -100));
+  const gesture = createGestureController('voice-call-drag');
+  await act(async () => {
+    gesture.begin();
+    gesture.activate({ translationX: 0, translationY: 0 });
+    gesture.update({
+      translationX: -100,
+      translationY: -100,
+      numberOfPointers: 1,
+    });
+    gesture.update({
+      translationX: -300,
+      translationY: 100,
+      numberOfPointers: 2,
+    });
+    gesture.cancel({ translationX: -500, translationY: -500 });
   });
-  const dragged = position();
-  act(() => gestures.onPanResponderTerminate?.(event, gesture(-100, -100)));
-  expect(position().left).toBeCloseTo(dragged.left as number);
-  expect(position().top).toBeCloseTo(dragged.top as number);
+  await frame();
+  expect(position().left).toBeCloseTo(222);
+  expect(position().top).toBeCloseTo(56 + 686 / 3 - 100);
   expect(props.onPositionChange).toHaveBeenCalledTimes(1);
   expect(props.onRestore).not.toHaveBeenCalled();
 });
@@ -221,9 +268,8 @@ test('VoiceOver activation restores even after dragging and reads full peer and 
   });
   expect(button().props.accessibilityLabel).toContain(peerName);
   expect(button().props.accessibilityLabel).toContain('Microphone muted');
-  act(() => {
-    gestures.onPanResponderGrant?.(event, gesture(0, 0));
-    gestures.onPanResponderRelease?.(event, gesture(0, 0));
+  await act(async () => {
+    drag(panEvent(State.BEGAN), panEvent(State.ACTIVE), panEvent(State.END));
   });
   await act(async () =>
     button().props.onAccessibilityAction({
@@ -237,4 +283,34 @@ test('VoiceOver activation restores even after dragging and reads full peer and 
   expect(tree.root.findAllByProps({ testID: 'voice-call-mute' })).toHaveLength(
     0,
   );
+});
+
+test('screen reader movement repositions the handle by one handle width and persists at the boundary', async () => {
+  const actions = button().props.accessibilityActions.map(
+    ({ name }: { name: string }) => name,
+  );
+  expect(actions).toEqual(
+    expect.arrayContaining(['move-left', 'move-right', 'move-up', 'move-down']),
+  );
+  const move = (actionName: string) =>
+    act(async () =>
+      button().props.onAccessibilityAction({ nativeEvent: { actionName } }),
+    );
+  const originalY = 56 + 686 / 3;
+  await move('move-left');
+  await frame();
+  expect(position()).toMatchObject({ left: 322 - 56, top: originalY });
+  expect(props.onPositionChange).toHaveBeenLastCalledWith({
+    x: expect.closeTo((310 - 56) / 310),
+    y: expect.closeTo(1 / 3),
+  });
+  await move('move-right');
+  await move('move-right');
+  await frame();
+  expect(position()).toMatchObject({ left: 322, top: originalY });
+  expect(props.onPositionChange).toHaveBeenLastCalledWith({
+    x: 1,
+    y: expect.closeTo(1 / 3),
+  });
+  expect(props.onRestore).not.toHaveBeenCalled();
 });

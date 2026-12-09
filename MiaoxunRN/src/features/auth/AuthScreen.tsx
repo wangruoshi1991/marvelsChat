@@ -14,7 +14,7 @@ import { ArrowRightCircle } from 'lucide-react-native';
 import { Language } from '../session/useMiaoxunSession';
 import { authErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 
 type AuthMode = 'login' | 'register';
 type RegisterContactType = 'phone' | 'email';
@@ -28,7 +28,7 @@ export function AuthScreen({
   onSignIn,
   onSignUp,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   isBusy: boolean;
   errorMessage: string | null;

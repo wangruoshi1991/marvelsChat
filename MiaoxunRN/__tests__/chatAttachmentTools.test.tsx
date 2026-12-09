@@ -8,27 +8,50 @@ import {
   type KeyboardEvent,
   type KeyboardEventName,
 } from 'react-native';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+} from '@react-navigation/native';
 import { act, create, ReactTestRenderer } from 'react-test-renderer';
 import type { ChatAttachmentDTO } from '../src/models/api';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
-import { ChatAttachmentReview } from '../src/features/messages/ChatAttachmentReview';
+import {
+  ChatAttachmentReview,
+  ChatAttachmentReviewScreen,
+} from '../src/features/messages/ChatAttachmentReview';
 import { ChatPhotoAlbum } from '../src/features/messages/ChatPhotoAlbum';
 import { releaseChatAlbumPhoto } from '../src/services/chatPhotoLibrary';
 import { palettes } from '../src/shared/theme';
 import { useChatAttachments } from '../src/features/messages/useChatAttachments';
-import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import type { ChatScreen } from '../src/features/messages/MessagesScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
+import { ChatScreenWithSettings } from '../__fixtures__/chatScreenWithSettings';
+import {
+  ChatAttachmentReviewTestStack,
+  ChatScreenWithAttachmentReview,
+  chatAttachmentReviewTestOptions,
+  type ChatAttachmentReviewTestRoutes,
+} from '../__fixtures__/chatAttachmentReviewHarness';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { getCurrentLocation } from '../src/services/location';
 import { chatLocationApi } from '../src/services/api/chatLocationApi';
 import { profileApi } from '../src/services/api/profileApi';
-import { useReduceMotion } from '../src/shared/useReduceMotion';
 import type { ChatAttachmentDraft } from '../src/features/messages/useChatAttachments';
+import {
+  releaseVoiceCallResources,
+  reserveVoiceCallResources,
+} from '../src/services/voiceCall/voiceCallResources';
 
-jest.mock('../src/features/messages/ChatPhotoAlbum', () => ({
-  ChatPhotoAlbum: jest.fn(() => null),
-}));
+jest.mock('../src/features/messages/ChatPhotoAlbum', () => {
+  const { createElement } = jest.requireActual('react');
+  const ChatPhotoAlbumMock = jest.fn(() => null);
+  return {
+    ChatPhotoAlbum: ChatPhotoAlbumMock,
+    ChatPhotoAlbumScreen: (props: object) =>
+      createElement(ChatPhotoAlbumMock, props),
+  };
+});
 jest.mock('../src/services/chatPhotoLibrary', () => ({
   releaseChatAlbumPhoto: jest.fn(async () => undefined),
 }));
@@ -113,6 +136,41 @@ async function mount(props = {}) {
     renderer = create(<Harness {...props} />);
   });
   return renderer;
+}
+
+function attachmentReviewRoute() {
+  const navigation =
+    createNavigationContainerRef<ChatAttachmentReviewTestRoutes>();
+  function view(props: React.ComponentProps<typeof ChatAttachmentReview>) {
+    return (
+      <NavigationContainer
+        ref={navigation}
+        initialState={{
+          index: 1,
+          routes: [{ name: 'Chat' }, { name: 'ChatAttachmentReview' }],
+        }}
+      >
+        <ChatAttachmentReviewTestStack.Navigator>
+          <ChatAttachmentReviewTestStack.Screen name="Chat">
+            {() => null}
+          </ChatAttachmentReviewTestStack.Screen>
+          <ChatAttachmentReviewTestStack.Screen
+            name="ChatAttachmentReview"
+            options={chatAttachmentReviewTestOptions(props.reduceMotion)}
+          >
+            {() => (
+              <ChatAttachmentReviewScreen
+                {...props}
+                callOwnsBack={false}
+                allowRemoval={() => false}
+              />
+            )}
+          </ChatAttachmentReviewTestStack.Screen>
+        </ChatAttachmentReviewTestStack.Navigator>
+      </NavigationContainer>
+    );
+  }
+  return { navigation, view };
 }
 
 test('a staged video uploads only after confirmation and keeps its local preview until removed', async () => {
@@ -237,7 +295,7 @@ describe('ordinary chat picker ownership', () => {
       let renderer!: ReactTestRenderer;
       try {
         await act(async () => {
-          renderer = create(<ChatScreen {...props} />);
+          renderer = create(<ChatScreenWithAttachmentReview {...props} />);
         });
         act(() =>
           renderer.root.findByType(ChatComposer).props.onComposerTool(tool),
@@ -248,7 +306,7 @@ describe('ordinary chat picker ownership', () => {
         }
         await act(async () => {
           renderer.update(
-            <ChatScreen
+            <ChatScreenWithAttachmentReview
               {...props}
               token={change === 'account' ? 'account-b-token' : props.token}
               currentUserId={
@@ -320,7 +378,7 @@ describe('ordinary chat picker ownership', () => {
     let renderer!: ReactTestRenderer;
     try {
       await act(async () => {
-        renderer = create(<ChatScreen {...props} />);
+        renderer = create(<ChatScreenWithSettings {...props} />);
       });
       act(() =>
         renderer.root.findByType(ChatComposer).props.onComposerTool('文件'),
@@ -384,7 +442,7 @@ describe('ordinary chat camera send', () => {
       attribution: '',
     });
     await act(async () => {
-      renderer = create(<ChatScreen {...props} />);
+      renderer = create(<ChatScreenWithAttachmentReview {...props} />);
     });
   });
   afterEach(async () => {
@@ -401,12 +459,14 @@ describe('ordinary chat camera send', () => {
       groupRole: 'member' as const,
     };
     await act(async () =>
-      renderer.update(<ChatScreen {...props} thread={groupThread} />),
+      renderer.update(
+        <ChatScreenWithAttachmentReview {...props} thread={groupThread} />,
+      ),
     );
     await act(async () => composer().props.onChangeDraft('保留禁言前草稿'));
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...props}
           thread={{
             ...groupThread,
@@ -422,7 +482,7 @@ describe('ordinary chat camera send', () => {
     expect(props.onSend).not.toHaveBeenCalled();
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...props}
           thread={{ ...groupThread, groupMutedUntil: null }}
         />,
@@ -475,7 +535,9 @@ describe('ordinary chat camera send', () => {
       });
     props.onSend.mockResolvedValue(true);
     await act(async () =>
-      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+      renderer.update(
+        <ChatScreenWithAttachmentReview {...props} chatLocationEnabled />,
+      ),
     );
     await act(async () => composer().props.onChangeDraft('保留这段草稿'));
     await act(async () => composer().props.onComposerTool('位置'));
@@ -525,7 +587,9 @@ describe('ordinary chat camera send', () => {
       .spyOn(profileApi, 'resolveLocation')
       .mockRejectedValueOnce(new Error('Geocoding unavailable'));
     await act(async () =>
-      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+      renderer.update(
+        <ChatScreenWithAttachmentReview {...props} chatLocationEnabled />,
+      ),
     );
     await act(async () => composer().props.onComposerTool('位置'));
     expect(
@@ -594,7 +658,9 @@ describe('ordinary chat camera send', () => {
     });
     props.onSend.mockResolvedValueOnce(true);
     await act(async () =>
-      renderer.update(<ChatScreen {...props} chatLocationEnabled />),
+      renderer.update(
+        <ChatScreenWithAttachmentReview {...props} chatLocationEnabled />,
+      ),
     );
     await act(async () => composer().props.onComposerTool('位置'));
     const control = (testID: string, handler: string) =>
@@ -791,7 +857,7 @@ describe('ordinary chat camera send', () => {
 
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...props}
           token="other-token"
           currentUserId="other-user"
@@ -816,7 +882,7 @@ describe('ordinary chat camera send', () => {
 
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...props}
           thread={{
             ...props.thread,
@@ -894,7 +960,7 @@ describe('Agent composer attachment preparation', () => {
       onPrepareComposerTool,
     };
     await act(async () => {
-      renderer = create(<ChatScreen {...props} />);
+      renderer = create(<ChatScreenWithAttachmentReview {...props} />);
     });
     await act(async () => composer().props.onChangeDraft(draft));
     return props;
@@ -1037,7 +1103,7 @@ describe('ordinary chat photo selection', () => {
       .mocked(uploadChatImage)
       .mockImplementation(async args => dto(args.idempotencyKey));
     await act(async () => {
-      renderer = create(<ChatScreen {...chatProps} />);
+      renderer = create(<ChatScreenWithAttachmentReview {...chatProps} />);
     });
   });
 
@@ -1078,9 +1144,15 @@ describe('ordinary chat photo selection', () => {
       composer().props.onComposerTool('相册');
     });
     expect(renderer.root.findAllByType(ChatPhotoAlbum)).toHaveLength(1);
+    expect(
+      renderer.root.findByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toBeDefined();
     expect(album().props.limit).toBe(6);
     expect(uploadChatImage).not.toHaveBeenCalled();
     await sendPhotos();
+    expect(
+      renderer.root.findAllByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toHaveLength(0);
     expect(uploadChatImage).toHaveBeenCalledTimes(2);
     expect(onSend).not.toHaveBeenCalled();
     expect(renderer.root.findAllByType(ChatAttachmentReview)).toHaveLength(0);
@@ -1123,7 +1195,12 @@ describe('ordinary chat photo selection', () => {
 
   it('preserves original mode, bytes and the upload key when a photo is retried', async () => {
     await act(async () => {
-      renderer.update(<ChatScreen {...chatProps} chatOriginalImageEnabled />);
+      renderer.update(
+        <ChatScreenWithAttachmentReview
+          {...chatProps}
+          chatOriginalImageEnabled
+        />,
+      );
     });
     const upload = jest.mocked(uploadChatImage);
     upload.mockRejectedValueOnce(new Error('offline'));
@@ -1147,6 +1224,10 @@ describe('ordinary chat photo selection', () => {
     expect(review().props.items).toHaveLength(1);
     await act(async () => review().props.onChooseMore());
     expect(album().props.limit).toBe(5);
+    expect(album().props.embeddedBack).toBeDefined();
+    expect(
+      renderer.root.findAllByProps({ testID: 'stack-screen-ChatPhotoAlbum' }),
+    ).toHaveLength(0);
     await sendPhotos([photos[1]]);
     expect(
       review().props.items.map((item: { localUri: string }) => item.localUri),
@@ -1167,14 +1248,16 @@ describe('ordinary chat photo selection', () => {
       .mocked(uploadChatImage)
       .mockReturnValueOnce(new Promise(resolve => (finishUpload = resolve)));
     await act(async () =>
-      renderer.update(<ChatScreen {...chatProps} thread={groupThread} />),
+      renderer.update(
+        <ChatScreenWithAttachmentReview {...chatProps} thread={groupThread} />,
+      ),
     );
     await act(async () => composer().props.onComposerTool('相册'));
     await sendPhotos();
     expect(uploadChatImage).toHaveBeenCalledTimes(2);
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...chatProps}
           thread={{ ...groupThread, groupMembershipStatus: 'left' }}
         />,
@@ -1195,7 +1278,7 @@ describe('ordinary chat photo selection', () => {
     const ids = onSend.mock.calls[0][9] as string[];
     await act(async () =>
       renderer.update(
-        <ChatScreen
+        <ChatScreenWithAttachmentReview
           {...chatProps}
           thread={{
             ...chatProps.thread,
@@ -1278,7 +1361,7 @@ describe('ordinary chat video and file preview', () => {
     jest.mocked(pickStationFile).mockResolvedValueOnce(file);
     jest.mocked(pickChatVideo).mockResolvedValueOnce(video);
     await act(async () => {
-      renderer = create(<ChatScreen {...props} />);
+      renderer = create(<ChatScreenWithAttachmentReview {...props} />);
     });
     await act(async () => composer().props.onChangeDraft('file caption'));
   });
@@ -1457,30 +1540,33 @@ describe('chat attachment drafts', () => {
   });
 
   it('opens the attachment preview as a full page and follows Reduce Motion', () => {
-    const review = () => (
-      <ChatAttachmentReview
-        items={[]}
-        draft=""
-        palette={palettes.light}
-        language="zh"
-        busy={false}
-        sendBlockReason=""
-        onClose={jest.fn()}
-        onRemove={jest.fn()}
-        onSend={jest.fn()}
-      />
-    );
+    const { view } = attachmentReviewRoute();
+    const review = (reduceMotion: boolean) =>
+      view({
+        items: [],
+        draft: '',
+        palette: palettes.light,
+        language: 'zh',
+        busy: false,
+        sendBlockReason: '',
+        reduceMotion,
+        onClose: jest.fn(),
+        onRemove: jest.fn(),
+        onSend: jest.fn(),
+      });
     let renderer!: ReactTestRenderer;
     act(() => {
-      renderer = create(review());
+      renderer = create(review(true));
     });
-    expect(renderer.root.findByType(Modal).props.animationType).toBe('none');
-    jest.mocked(useReduceMotion).mockReturnValueOnce(false);
-    act(() => renderer.update(review()));
-    expect(renderer.root.findByType(Modal).props.presentationStyle).toBe(
-      'fullScreen',
-    );
-    expect(renderer.root.findByType(Modal).props.animationType).toBe('fade');
+    const screen = () =>
+      renderer.root.findByProps({
+        testID: 'stack-screen-ChatAttachmentReview',
+      });
+    expect(screen().props.screenOptions.animation).toBe('none');
+    expect(screen().findAllByType(Modal)).toHaveLength(0);
+    act(() => renderer.update(review(false)));
+    expect(screen().props.screenOptions.presentation).toBe('fullScreenModal');
+    expect(screen().props.screenOptions.animation).toBe('fade');
     act(() => renderer.unmount());
   });
 
@@ -1506,22 +1592,24 @@ describe('chat attachment drafts', () => {
       .spyOn(Keyboard, 'dismiss')
       .mockImplementation(() => {});
     const onClose = jest.fn();
+    const { navigation, view } = attachmentReviewRoute();
     let renderer: ReactTestRenderer | undefined;
     try {
       act(() => {
         renderer = create(
-          <ChatAttachmentReview
-            items={[]}
-            draft=""
-            palette={palettes.light}
-            language="zh"
-            busy={false}
-            sendBlockReason=""
-            photoSelection
-            onClose={onClose}
-            onRemove={jest.fn()}
-            onSend={jest.fn()}
-          />,
+          view({
+            items: [],
+            draft: '',
+            palette: palettes.light,
+            language: 'zh',
+            busy: false,
+            sendBlockReason: '',
+            photoSelection: true,
+            reduceMotion: true,
+            onClose,
+            onRemove: jest.fn(),
+            onSend: jest.fn(),
+          }),
         );
       });
       const frame = () =>
@@ -1543,8 +1631,7 @@ describe('chat attachment drafts', () => {
         easing: 'keyboard',
         endCoordinates: { screenY: 560, screenX: 0, width: 360, height: 280 },
       };
-      const back = () =>
-        renderer!.root.findByType(Modal).props.onRequestClose();
+      const back = () => navigation.goBack();
       const padding = () =>
         StyleSheet.flatten(frame().props.style).paddingBottom;
       act(() => keyboardCallbacks.get('keyboardDidShow')?.(keyboardEvent));
@@ -1552,10 +1639,12 @@ describe('chat attachment drafts', () => {
       act(back);
       expect(dismiss).toHaveBeenCalledTimes(1);
       expect(onClose).not.toHaveBeenCalled();
+      expect(navigation.getCurrentRoute()?.name).toBe('ChatAttachmentReview');
       act(() => keyboardCallbacks.get('keyboardDidHide')?.(keyboardEvent));
       expect(padding()).toBeUndefined();
       act(back);
       expect(onClose).toHaveBeenCalledTimes(1);
+      expect(navigation.getCurrentRoute()?.name).toBe('Chat');
     } finally {
       act(() => renderer?.unmount());
       listen.mockRestore();
@@ -1570,6 +1659,10 @@ describe('chat attachment drafts', () => {
   it('keeps photo captions and reply opt-in in the review layer', () => {
     const onChangePhotoCaption = jest.fn();
     const onTogglePhotoReply = jest.fn();
+    const onChooseMore = jest.fn();
+    const dismiss = jest
+      .spyOn(Keyboard, 'dismiss')
+      .mockImplementation(() => {});
     let renderer!: ReactTestRenderer;
     act(() => {
       renderer = create(
@@ -1581,10 +1674,13 @@ describe('chat attachment drafts', () => {
           language="zh"
           busy={false}
           sendBlockReason=""
+          reduceMotion
           photoSelection
           photoCaption="照片说明"
           onChangePhotoCaption={onChangePhotoCaption}
           onTogglePhotoReply={onTogglePhotoReply}
+          chooseMoreLabel="继续选择"
+          onChooseMore={onChooseMore}
           onClose={jest.fn()}
           onRemove={jest.fn()}
           onSend={jest.fn()}
@@ -1611,7 +1707,80 @@ describe('chat attachment drafts', () => {
     });
     expect(onChangePhotoCaption).toHaveBeenCalledWith('更新说明');
     expect(onTogglePhotoReply).toHaveBeenCalledTimes(1);
+    act(() => {
+      renderer.root
+        .findAllByProps({ testID: 'chat-attachment-review-choose' })
+        .find(node => typeof node.props.onPress === 'function')!
+        .props.onPress();
+    });
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(onChooseMore).toHaveBeenCalledTimes(1);
+    expect(dismiss.mock.invocationCallOrder[0]).toBeLessThan(
+      onChooseMore.mock.invocationCallOrder[0],
+    );
+    dismiss.mockRestore();
     act(() => renderer.unmount());
+  });
+
+  it('waits for the Android local video dialog to dismiss before removing the player for a call', () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+    const call = {};
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      act(() => {
+        renderer = create(
+          <ChatAttachmentReview
+            items={[
+              {
+                clientKey: 'video',
+                idempotencyKey: 'video',
+                kind: 'video',
+                filename: 'review.mp4',
+                mimeType: 'video/mp4',
+                localUri: 'file:///review.mp4',
+                status: 'local',
+                byteSize: 100,
+              },
+            ]}
+            draft=""
+            palette={palettes.light}
+            language="en"
+            busy={false}
+            sendBlockReason=""
+            reduceMotion
+            onClose={jest.fn()}
+            onRemove={jest.fn()}
+            onSend={jest.fn()}
+          />,
+        );
+      });
+      const tile = renderer!.root
+        .findAllByProps({ accessibilityRole: 'button' })
+        .find(
+          node =>
+            node.findAllByProps({ children: 'Preview video' }).length &&
+            typeof node.props.onPress === 'function',
+        )!;
+      act(() => tile.props.onPress());
+      const player = renderer!.root
+        .findAllByProps({ testID: 'native-video' })
+        .find(node => typeof node.props.pause === 'function')!;
+      act(() => player.props.onFullscreenPlayerWillPresent());
+      act(() => reserveVoiceCallResources(call));
+      expect(player.props.pause).toHaveBeenCalledTimes(1);
+      expect(player.props.dismissFullscreenPlayer).toHaveBeenCalledTimes(1);
+      expect(
+        renderer!.root.findAllByProps({ testID: 'native-video' }).length,
+      ).toBeGreaterThan(0);
+      act(() => player.props.onFullscreenPlayerDidDismiss());
+      expect(
+        renderer!.root.findAllByProps({ testID: 'native-video' }),
+      ).toHaveLength(0);
+    } finally {
+      act(() => renderer?.unmount());
+      act(() => releaseVoiceCallResources(call));
+      platform.restore();
+    }
   });
 
   it('keeps a large photo preview in the same sequence when tapping, swiping or removing a photo', () => {
@@ -1636,6 +1805,7 @@ describe('chat attachment drafts', () => {
         language="zh"
         busy={false}
         sendBlockReason=""
+        reduceMotion
         photoSelection
         onClose={jest.fn()}
         onRemove={onRemove}

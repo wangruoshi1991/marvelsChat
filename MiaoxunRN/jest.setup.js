@@ -13,106 +13,75 @@ ReactNative.NativeModules.QRCodeScannerModule = {
 ReactNative.NativeModules.MiaoxunHapticsModule = {
   trigger: jest.fn(),
 };
+ReactNative.NativeModules.MiaoxunOverlayKeys = {
+  setEscapeOwner: jest.fn(),
+};
 
-jest.mock('react-native-gesture-handler', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  return {
-    GestureHandlerRootView: props =>
-      React.createElement(View, { ...props, testID: 'gesture-handler-root' }),
-  };
-});
+require('react-native-gesture-handler/jestSetup');
+require('@shopify/flash-list/jestSetup');
+
+jest.mock(
+  'react-native-reanimated/lib/module/hook/useScrollOffset.native.js',
+  () => {
+    const { useScrollOffset } = jest.requireActual(
+      'react-native-reanimated/lib/module/hook/useScrollOffset.native.js',
+    );
+    // The test renderer has no native scroll tag to subscribe to.
+    return { useScrollOffset: (_ref, offset) => useScrollOffset(null, offset) };
+  },
+);
 
 jest.mock('react-native-screens', () => {
   const React = require('react');
   const { View } = require('react-native');
   return {
     enableScreens: jest.fn(),
+    FullWindowOverlay: props => React.createElement(View, props),
     Screen: props => React.createElement(View, props),
     ScreenContainer: props => React.createElement(View, props),
     ScreenStack: props => React.createElement(View, props),
   };
 });
 
-jest.mock('@react-navigation/native', () => {
+jest.mock('@react-navigation/native-stack', () => {
   const React = require('react');
-  // Shared mutable nav state. A real native-stack keeps covered screens
-  // mounted, so the mock renders the initial screen always and overlays the
-  // pushed screen's component on top.
-  let _currentScreen = 'Root';
-  const _listeners = new Set();
-  const notify = () => _listeners.forEach(fn => fn());
+  const { View } = require('react-native');
+  const {
+    createNavigatorFactory,
+    StackRouter,
+    useNavigationBuilder,
+  } = require('@react-navigation/native');
 
-  const navRef = {
-    navigate: jest.fn(name => {
-      _currentScreen = name;
-      notify();
-    }),
-    goBack: jest.fn(() => {
-      _currentScreen = 'Root';
-      notify();
-    }),
-    reset: jest.fn(),
-    dispatch: jest.fn(action => {
-      if (action.type === 'POP_TO_TOP') {
-        _currentScreen = 'Root';
-        notify();
-      }
-    }),
-    getCurrentRoute: () => ({ name: _currentScreen }),
-    setOptions: jest.fn(),
-    isReady: jest.fn(() => true),
-    canGoBack: jest.fn(() => _currentScreen !== 'Root'),
-    addListener: (_, fn) => {
-      _listeners.add(fn);
-      return () => _listeners.delete(fn);
-    },
-  };
-
-  function NavigationContainer({ children }) {
-    const [, forceUpdate] = React.useReducer(x => x + 1, 0);
-    React.useEffect(() => {
-      _listeners.add(forceUpdate);
-      return () => _listeners.delete(forceUpdate);
-    }, []);
-
-    // Collect Screen registrations one level down (Navigator > Screen).
-    const screens = {};
-    React.Children.forEach(children, navigatorChild => {
-      React.Children.forEach(navigatorChild?.props?.children, screenChild => {
-        if (screenChild?.props?.name && screenChild?.props?.component) {
-          screens[screenChild.props.name] = screenChild.props.component;
-        }
-      });
-    });
-
-    const root = screens.Root;
-    const pushed =
-      _currentScreen !== 'Root' ? screens[_currentScreen] : undefined;
+  // The container and router are real. Replace only the native view so the
+  // mounted stack still exercises focus, route keys, and prevent-remove.
+  function TestStackNavigator(props) {
+    const { state, descriptors, navigation, NavigationContent } =
+      useNavigationBuilder(StackRouter, props);
     return (
-      <>
-        {root ? React.createElement(root) : null}
-        {pushed ? React.createElement(pushed) : null}
-      </>
+      <NavigationContent>
+        {state.routes.map(route => (
+          <View
+            key={route.key}
+            testID={`stack-screen-${route.name}`}
+            screenOptions={descriptors[route.key].options}
+            onTransitionEnd={closing =>
+              navigation.emit({
+                type: 'transitionEnd',
+                target: route.key,
+                data: { closing },
+              })
+            }
+          >
+            {descriptors[route.key].render()}
+          </View>
+        ))}
+      </NavigationContent>
     );
   }
 
   return {
-    NavigationContainer,
-    StackActions: { popToTop: () => ({ type: 'POP_TO_TOP' }) },
-    createNavigationContainerRef: () => navRef,
-    useNavigation: () => navRef,
+    createNativeStackNavigator: createNavigatorFactory(TestStackNavigator),
   };
-});
-
-jest.mock('@react-navigation/native-stack', () => {
-  const React = require('react');
-  const createNativeStackNavigator = () => ({
-    Navigator: ({ children }) =>
-      React.createElement(React.Fragment, null, children),
-    Screen: () => null,
-  });
-  return { createNativeStackNavigator };
 });
 
 jest.mock('react-native-keychain', () => ({
@@ -156,11 +125,15 @@ jest.mock('react-native-video', () => {
   return {
     __esModule: true,
     default: React.forwardRef((props, ref) => {
-      const seek = React.useRef(jest.fn()).current;
-      React.useImperativeHandle(ref, () => ({ seek }));
+      const video = React.useRef({
+        seek: jest.fn(),
+        pause: jest.fn(),
+        dismissFullscreenPlayer: jest.fn(),
+      }).current;
+      React.useImperativeHandle(ref, () => video);
       return React.createElement(View, {
         ...props,
-        seek,
+        ...video,
         testID: 'native-video',
       });
     }),

@@ -9,7 +9,7 @@ import { albumChangeReceiptMatches } from '../../models/albumChangePreview';
 import { albumChangeApi } from '../../services/api/albumChangeApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import { Action } from './ContentPreviewMessageCard';
 import { PrivateReferenceImage } from './PrivateReferenceImage';
@@ -39,7 +39,7 @@ export function AlbumChangeMessageCard({
   previewId: string;
   active: boolean;
   blocked: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onApplied?: () => void;
 }) {

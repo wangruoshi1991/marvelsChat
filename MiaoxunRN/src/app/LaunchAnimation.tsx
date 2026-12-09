@@ -1,17 +1,83 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import React, { useLayoutEffect, useRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import type { Language } from '../features/session/sessionTypes';
 import { textFor } from '../shared/i18n';
-import type { Palette } from '../shared/theme';
+import type { ThemeColors } from '../shared/theme';
 import { useSystemReduceMotion } from '../shared/useReduceMotion';
 
 type LaunchAnimationProps = {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   showIntro: boolean;
   isRestoring: boolean;
   onDismiss: () => void;
 };
+
+const launchEasing = Easing.out(Easing.cubic);
+
+function LaunchLine({
+  text,
+  index,
+  emphasis,
+  color,
+  animate,
+  waiting,
+}: {
+  text: string;
+  index: number;
+  emphasis: boolean;
+  color: string;
+  animate: boolean;
+  waiting: boolean;
+}) {
+  const progress = useSharedValue(0);
+  const style = useAnimatedStyle(() => ({
+    opacity: animate ? progress.value : Number(!waiting),
+    transform: [{ translateY: animate ? 6 * (1 - progress.value) : 0 }],
+  }));
+
+  useLayoutEffect(() => {
+    if (!animate) return;
+    progress.value = 0;
+    progress.value = withDelay(
+      100 + index * 310,
+      withTiming(1, {
+        duration: 440,
+        easing: launchEasing,
+        reduceMotion: ReduceMotion.Never,
+      }),
+      ReduceMotion.Never,
+    );
+    return () => cancelAnimation(progress);
+  }, [animate, index, progress]);
+
+  return (
+    <Animated.Text
+      testID={`launch-line-${index}`}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+      style={[
+        s.line,
+        index === 0 && s.name,
+        emphasis && s.emphasis,
+        { color },
+        style,
+      ]}
+    >
+      {text}
+    </Animated.Text>
+  );
+}
 
 export function LaunchAnimation({
   palette,
@@ -22,57 +88,47 @@ export function LaunchAnimation({
 }: LaunchAnimationProps) {
   const reduceMotion = useSystemReduceMotion();
   const animate = showIntro && reduceMotion === false;
-  const [overlayOpacity] = useState(() => new Animated.Value(1));
-  const [lineProgress] = useState(() =>
-    [0, 0, 0].map(value => new Animated.Value(value)),
-  );
+  const waiting = showIntro && reduceMotion === null;
+  const overlayOpacity = useSharedValue(1);
+  const overlayStyle = useAnimatedStyle(() => ({
+    opacity: overlayOpacity.value,
+  }));
+  const dismissed = useRef(false);
   const lines =
     language === 'en'
       ? ['Miaoxun,', 'your digital identity', 'growing with you']
       : ['妙讯，', '与你一起成长的', '数字身份'];
 
-  useEffect(() => {
-    if (!animate) return;
-    const running = lineProgress.map((progress, index) => {
-      progress.setValue(0);
-      const transition = Animated.timing(progress, {
-        delay: 100 + index * 310,
-        duration: 440,
-        easing: Easing.out(Easing.cubic),
-        toValue: 1,
-        useNativeDriver: true,
-      });
-      transition.start();
-      return transition;
-    });
-    return () => running.forEach(transition => transition.stop());
-  }, [animate, lineProgress]);
-
-  useEffect(() => {
-    if (showIntro || isRestoring) return;
-    if (reduceMotion !== false) {
+  useLayoutEffect(() => {
+    if (showIntro || isRestoring || dismissed.current) return;
+    let current = true;
+    const dismiss = () => {
+      if (!current || dismissed.current) return;
+      dismissed.current = true;
       onDismiss();
+    };
+    if (reduceMotion !== false) {
+      dismiss();
       return;
     }
-    const fade = Animated.timing(overlayOpacity, {
-      duration: 240,
-      easing: Easing.out(Easing.cubic),
-      toValue: 0,
-      useNativeDriver: true,
-    });
-    fade.start(({ finished }) => {
-      if (finished) onDismiss();
-    });
-    return () => fade.stop();
+    overlayOpacity.value = withTiming(
+      0,
+      { duration: 240, easing: launchEasing, reduceMotion: ReduceMotion.Never },
+      finished => {
+        if (finished) scheduleOnRN(dismiss);
+      },
+    );
+    return () => {
+      current = false;
+      cancelAnimation(overlayOpacity);
+    };
   }, [isRestoring, onDismiss, overlayOpacity, reduceMotion, showIntro]);
 
   return (
     <Animated.View
+      testID="launch-overlay"
       accessibilityViewIsModal
-      style={[
-        s.overlay,
-        { backgroundColor: palette.surface, opacity: overlayOpacity },
-      ]}
+      style={[s.overlay, { backgroundColor: palette.surface }, overlayStyle]}
     >
       <View style={s.content}>
         <View
@@ -86,31 +142,15 @@ export function LaunchAnimation({
           style={s.copy}
         >
           {lines.map((line, index) => (
-            <Animated.Text
+            <LaunchLine
               key={index}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              style={[
-                s.line,
-                index === 0 && s.name,
-                index === lines.length - 1 && s.emphasis,
-                { color: palette.text },
-                animate && {
-                  opacity: lineProgress[index],
-                  transform: [
-                    {
-                      translateY: lineProgress[index].interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [6, 0],
-                      }),
-                    },
-                  ],
-                },
-                showIntro && reduceMotion === null && s.waitingForPreference,
-              ]}
-            >
-              {line}
-            </Animated.Text>
+              text={line}
+              index={index}
+              emphasis={index === lines.length - 1}
+              color={palette.text}
+              animate={animate}
+              waiting={waiting}
+            />
           ))}
         </View>
         {isRestoring && (
@@ -162,7 +202,6 @@ const s = StyleSheet.create({
   },
   name: { fontSize: 28, fontWeight: '700' },
   emphasis: { fontSize: 30, fontWeight: '700', letterSpacing: 0.8 },
-  waitingForPreference: { opacity: 0 },
   sync: {
     position: 'absolute',
     top: '100%',

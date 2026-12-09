@@ -1,9 +1,9 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
   ActivityIndicator,
-  Alert,
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import {
   ChevronDown,
   ChevronLeft,
@@ -34,8 +35,7 @@ import {
 } from '../../models/api';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { VoiceShortcutDock } from '../agents/VoiceShortcutDock';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 import { UserAvatarRenderer } from '../messages/messageTypes';
@@ -59,9 +59,9 @@ function SearchHistoryChip({
   onDelete: () => void;
   onLayout: (event: LayoutChangeEvent) => void;
   onPress: () => void;
-  palette: Palette;
+  palette: ThemeColors;
 }) {
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   return (
     <View
       onLayout={onLayout}
@@ -114,14 +114,14 @@ function SectionHeader({
   onAction,
   resultHeader = false,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   title: string;
   action?: string;
   onAction?: () => void;
   resultHeader?: boolean;
 }) {
   const lightPalette = isLightPalette(palette);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const titleColor = palette.text;
   const actionColor = onAction
     ? lightPalette
@@ -193,7 +193,7 @@ export function SearchScreen({
   onAssistantExpandedChange,
   active = true,
 }: {
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   query: string;
   threads: ChatThread[];
@@ -238,7 +238,7 @@ export function SearchScreen({
     onItemLayout: handleSearchHistoryLayout,
   } = useSearchHistoryLayout(searchHistory);
   const lightPalette = isLightPalette(palette);
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const contactTitleColor = palette.text;
   const contactBodyColor = lightPalette
     ? xunTheme
@@ -345,22 +345,22 @@ export function SearchScreen({
     if (pendingAction || pendingDeleteId) {
       return;
     }
-    Alert.alert(
-      textFor(language, '清空搜索记录', 'Clear Search History'),
-      textFor(
+    confirm({
+      title: textFor(language, '清空搜索记录', 'Clear Search History'),
+      message: textFor(
         language,
         '确定要清空全部查询记录吗？此操作无法撤销。',
         'Clear all search history? This action cannot be undone.',
       ),
-      [
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-        {
-          text: textFor(language, '清空', 'Clear'),
-          style: 'destructive',
-          onPress: clearHistory,
-        },
-      ],
-    );
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+      },
+      accept: {
+        text: textFor(language, '清空', 'Clear'),
+        onPress: clearHistory,
+      },
+    });
   };
 
   const renderDirectoryItem = (

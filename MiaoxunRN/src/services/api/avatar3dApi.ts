@@ -13,8 +13,11 @@ import { buildApiUrl, request } from './http';
 const appPath = '/api/avatar-3d/app';
 
 export const avatar3dApi = {
-  avatar3dBootstrap(token: string) {
-    return request<Avatar3DBootstrapDTO>(`${appPath}/bootstrap`, { token });
+  avatar3dBootstrap(token: string, signal?: AbortSignal) {
+    return request<Avatar3DBootstrapDTO>(`${appPath}/bootstrap`, {
+      token,
+      signal,
+    });
   },
 
   prepareAvatar3dPhoto(
@@ -72,10 +75,10 @@ export const avatar3dApi = {
     );
   },
 
-  getAvatar3dJob(token: string, jobId: string) {
+  getAvatar3dJob(token: string, jobId: string, signal?: AbortSignal) {
     return request<Avatar3DJobDTO>(
       `${appPath}/jobs/${encodeURIComponent(jobId)}`,
-      { token },
+      { token, signal },
     );
   },
 

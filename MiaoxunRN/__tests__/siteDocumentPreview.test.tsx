@@ -16,8 +16,18 @@ jest.mock('../src/services/api/http', () => ({
 }));
 
 import React from 'react';
-import { AppState, AppStateStatus, Image, Modal, Text } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AccessibilityInfo,
+  AppState,
+  AppStateStatus,
+  BackHandler,
+  DeviceEventEmitter,
+  Image,
+  NativeModules,
+  Platform,
+  Text,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SiteDocumentPreview } from '../src/features/site-document/SiteDocumentPreview';
 import { SiteDocumentRenderer } from '../src/features/site-document/SiteDocumentRenderer';
@@ -29,6 +39,12 @@ import {
   setAIContractSession,
 } from '../src/services/aiContract';
 import { MiaoxunApiError, request } from '../src/services/api/http';
+import {
+  OverlayContent,
+  OverlayHost,
+  OverlayProvider,
+  Sheet,
+} from '../src/shared/overlay/OverlayHost';
 import { palettes } from '../src/shared/theme';
 import { Header } from '../src/shared/ui';
 
@@ -107,20 +123,32 @@ const labels = () =>
     .map(node => node.props.children)
     .flat()
     .join(' ');
+const render = (showPreview = true) => (
+  <OverlayProvider>
+    <OverlayContent>
+      {showPreview ? <SiteDocumentPreview {...props} /> : null}
+    </OverlayContent>
+    <OverlayHost />
+  </OverlayProvider>
+);
+const topSheet = () =>
+  renderer!.root.findByProps({ testID: 'overlay-top-sheet' });
+const dismissTop = () => topSheet().props.onAccessibilityEscape();
 const mount = async (changes: Partial<Props> = {}) => {
   props = { ...props, ...changes };
   await act(async () => {
-    renderer = TestRenderer.create(<SiteDocumentPreview {...props} />);
+    renderer = TestRenderer.create(render());
   });
 };
 const update = async (changes: Partial<Props>) => {
   props = { ...props, ...changes };
   await act(async () => {
-    renderer!.update(<SiteDocumentPreview {...props} />);
+    renderer!.update(render());
   });
 };
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockedRequest.mockReset();
   setAIContractSession('owner', { aiTasks: 1, siteDocuments: 2 });
   props = {
@@ -140,6 +168,7 @@ afterEach(() => {
   renderer = undefined;
   clearAIContractSession();
   jest.restoreAllMocks();
+  jest.useRealTimers();
 });
 
 test.each([true, false])(
@@ -147,11 +176,11 @@ test.each([true, false])(
   async currentApproval => {
     mockedRequest.mockResolvedValue(view());
     await mount({ expected: currentApproval ? expected : undefined });
-    const modal = renderer!.root.findByType(Modal);
-    expect(modal.props.presentationStyle).toBe('fullScreen');
-    const safeArea = modal
-      .findByType(SafeAreaProvider)
-      .findByType(SafeAreaView);
+    expect(renderer!.root.findByType(Sheet).props.transition).toBe('slide');
+    const safeArea = topSheet().findByType(SafeAreaView);
+    expect(
+      safeArea.findByProps({ testID: `site-draft-preview-${id(1)}` }),
+    ).toBeDefined();
     const header = safeArea.findByType(Header);
     expect(header.props.title).toBe('页面预览 · 仅自己可见');
     const closeButton = header.findAll(
@@ -170,6 +199,24 @@ test.each([true, false])(
   },
 );
 
+test.each([false, true])(
+  'Android waits for the system motion preference before showing the sheet: %s',
+  async reduceMotion => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const preference = deferred<boolean>();
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockReturnValue(preference.promise);
+    mockedRequest.mockResolvedValue(view());
+    await mount();
+    expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
+    await act(async () => preference.resolve(reduceMotion));
+    const sheet = renderer!.root.findByType(Sheet);
+    expect(sheet.props.enterDuration).toBe(reduceMotion ? 0 : 200);
+    expect(sheet.props.exitDuration).toBe(reduceMotion ? 0 : 200);
+  },
+);
+
 test('actual app background clears preview content and late reads, then foreground checks access again', async () => {
   let appState!: (state: AppStateStatus) => void;
   const remove = jest.fn();
@@ -183,7 +230,7 @@ test('actual app background clears preview content and late reads, then foregrou
   await mount({ expected: undefined });
   expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(1);
   await act(async () => appState('background'));
-  expect(renderer!.root.findByType(Modal).props.visible).toBe(false);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
   expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(0);
   expect(labels()).not.toContain(view().document.title);
   const late = deferred<unknown>();
@@ -192,7 +239,7 @@ test('actual app background clears preview content and late reads, then foregrou
   expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(0);
   await act(async () => appState('inactive'));
   await act(async () => late.resolve(view()));
-  expect(renderer!.root.findByType(Modal).props.visible).toBe(false);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
   expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(0);
   mockedRequest.mockRejectedValueOnce(
     new MiaoxunApiError('协作 Agent 授权已撤回。', { status: 403 }),
@@ -206,6 +253,34 @@ test('actual app background clears preview content and late reads, then foregrou
   expect(remove).toHaveBeenCalledTimes(1);
 });
 
+test('backgrounding during an explicit close immediately discards the exiting private document', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return {
+        remove: () => {
+          listeners.delete(listener);
+        },
+      };
+    });
+  const onDismiss = jest.fn();
+  mockedRequest.mockResolvedValue(view());
+  await mount({ onClose: () => renderer!.update(render(false)), onDismiss });
+  await act(async () => jest.advanceTimersByTime(600));
+  await act(async () => dismissTop());
+  expect(labels()).toContain(view().document.title);
+
+  await act(async () =>
+    [...listeners].forEach(listener => listener('inactive')),
+  );
+  expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(0);
+  expect(labels()).not.toContain(view().document.title);
+  expect(onDismiss).not.toHaveBeenCalled();
+});
+
 test('only the loaded, strictly valid document and matching resource digest mark a full-screen preview reviewed', async () => {
   const pending = deferred<unknown>();
   mockedRequest.mockReturnValue(pending.promise);
@@ -213,7 +288,7 @@ test('only the loaded, strictly valid document and matching resource digest mark
   expect(props.onReviewed).not.toHaveBeenCalled();
   expect(renderer!.root.findAllByType(SiteDocumentRenderer)).toHaveLength(0);
   expect(labels()).toContain('正在读取页面及引用内容');
-  expect(renderer!.root.findByType(Modal).props.visible).toBe(true);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(1);
   const value = view();
   await act(async () => {
     pending.resolve(value);
@@ -224,7 +299,7 @@ test('only the loaded, strictly valid document and matching resource digest mark
   );
   expect(labels()).toContain(value.document.title);
   expect(labels()).toContain(value.document.sections[0].body);
-  act(() => renderer!.root.findByType(Modal).props.onRequestClose());
+  act(() => dismissTop());
   expect(props.onClose).toHaveBeenCalledTimes(1);
   expect(mockedRequest).toHaveBeenCalledTimes(1);
 });
@@ -354,7 +429,7 @@ test('inactive previews do not load and hide or discard responses until explicit
     .mockReturnValueOnce(reopenedRequest.promise);
   await mount({ active: false });
   expect(mockedRequest).not.toHaveBeenCalled();
-  expect(renderer!.root.findByType(Modal).props.visible).toBe(false);
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(0);
   await update({ active: true });
   expect(mockedRequest).toHaveBeenCalledTimes(1);
   await update({ active: false });
@@ -550,7 +625,7 @@ test.each([false, true])(
     });
     const images = renderer!.root.findAllByType(Image).map(node => node.props);
     if (complete) act(() => images.forEach(image => image.onLoad()));
-    act(() => renderer!.root.findByType(Modal).props.onRequestClose());
+    act(() => dismissTop());
     act(() =>
       images.forEach(image => {
         image.onLoad();
@@ -596,7 +671,7 @@ test('an image failure revokes review even when the preview closes before React 
   expect(reviewed).toBe(true);
   act(() => {
     images[0].onError();
-    renderer!.root.findByType(Modal).props.onRequestClose();
+    dismissTop();
   });
   expect(reviewed).toBe(false);
 });
@@ -640,3 +715,78 @@ test('videos keep explicit playback, but an unavailable resource revokes a compl
   act(() => image.onLoad());
   expect(reviewed).toBe(false);
 });
+
+test('Android Escape leaves the private page open while the asset exits, then Back closes the page', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  const backHandler = jest.spyOn(BackHandler, 'addEventListener');
+  const setEscapeOwner = jest.mocked(
+    NativeModules.MiaoxunOverlayKeys.setEscapeOwner as (
+      owner: string | null,
+    ) => void,
+  );
+  const value = mediaView();
+  value.mediaAssets = [
+    { ...value.mediaAssets[0], kind: 'video', mimeType: 'video/mp4' },
+  ];
+  value.document.sections[0].assetIds = [id(101)];
+  value.document.sections[0].actions = [
+    { kind: 'view-media', targetId: id(101), label: '查看视频' },
+  ];
+  mockedRequest.mockResolvedValue(value);
+  await mount();
+  expect(props.onReviewed).toHaveBeenCalledTimes(1);
+  const action = renderer!.root
+    .findAllByType(WorkspaceButton)
+    .find(node => node.props.label === '查看视频')!;
+  await act(async () => action.props.onPress());
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(2);
+  expect(renderer!.root.findAllByType(Sheet).at(-1)?.props.exitDuration).toBe(
+    200,
+  );
+  expect(topSheet().findByType(StationMediaPreviewScreen).props.asset.id).toBe(
+    id(101),
+  );
+  const owner = setEscapeOwner.mock.lastCall?.[0];
+  expect(owner).toEqual(expect.any(String));
+  await act(async () => DeviceEventEmitter.emit('miaoxunOverlayEscape', owner));
+  expect(renderer!.root.findAllByType(Sheet)).toHaveLength(1);
+  const back = backHandler.mock.lastCall![1];
+  const event = { type: 'hardwareBackPress', timeStamp: 0 } as const;
+  await act(async () => expect(back(event)).toBe(true));
+  expect(props.onClose).not.toHaveBeenCalled();
+  await act(async () => jest.advanceTimersByTime(600));
+  expect(topSheet().findByType(SiteDocumentRenderer).props.view).toEqual(value);
+  expect(renderer!.root.findAllByType(StationMediaPreviewScreen)).toHaveLength(
+    0,
+  );
+  expect(props.onReviewed).toHaveBeenCalledTimes(1);
+  await act(async () => expect(back(event)).toBe(true));
+  expect(props.onClose).toHaveBeenCalledTimes(1);
+});
+
+test.each(['different draft', 'same draft after hiding'] as const)(
+  'closing through an old sheet callback cannot dismiss the %s',
+  async change => {
+    const draftId = change === 'different draft' ? id(3) : id(1);
+    mockedRequest
+      .mockResolvedValueOnce(view())
+      .mockResolvedValueOnce(view(draftId));
+    await mount();
+    const oldClose = renderer!.root.findByType(Sheet).props.onRequestClose;
+    const originalOnClose = props.onClose;
+    const nextOnClose = jest.fn();
+    if (change === 'same draft after hiding') await update({ active: false });
+    await update({ draftId, active: true, onClose: nextOnClose });
+    await act(async () => oldClose());
+    expect(originalOnClose).not.toHaveBeenCalled();
+    expect(nextOnClose).not.toHaveBeenCalled();
+    expect(
+      topSheet().findByProps({ testID: `site-draft-preview-${draftId}` }),
+    ).toBeDefined();
+    await act(async () => dismissTop());
+    expect(nextOnClose).toHaveBeenCalledTimes(1);
+  },
+);

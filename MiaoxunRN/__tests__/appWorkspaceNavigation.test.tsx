@@ -1,5 +1,4 @@
 import React from 'react';
-import { createNavigationContainerRef } from '@react-navigation/native';
 import {
   AccessibilityInfo,
   Alert,
@@ -7,20 +6,26 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  DeviceEventEmitter,
   FlatList,
   Modal,
   NativeModules,
-  PanResponder,
   Platform,
-  StatusBar,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useScrollOffset } from 'react-native-reanimated';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
-import { AppModals } from '../src/app/AppModals';
+import { appNavigation } from '../__fixtures__/appNavigation';
+import {
+  floorAnimatedStyle,
+  floorGestureIds,
+  secondFloorGestureHarness,
+} from '../__fixtures__/secondFloorDrag';
 import { LaunchAnimation } from '../src/app/LaunchAnimation';
 import { RestoreErrorScreen } from '../src/app/RestoreErrorScreen';
 import { BottomBar } from '../src/shared/ui';
@@ -29,6 +34,9 @@ import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
+import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
+import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
+import { PublicProfileScreen } from '../src/features/profile/PublicProfileScreen';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import {
   emptyProfile,
@@ -41,15 +49,24 @@ import { WorkspaceSubmissionRecovery } from '../src/features/workspaces/Workspac
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { groupUnreadMentionApi } from '../src/services/api/groupUnreadMentionApi';
+import { groupChatJoinApi } from '../src/services/api/groupChatJoinApi';
+import { groupJoinQRCodePayload } from '../src/services/groupJoinQRCode';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
-import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import * as chatVoiceAudio from '../src/services/chatVoiceAudio';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import { MyComicsScreen } from '../src/features/messages/MyComicsScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    useScrollOffset: jest.fn(reanimated.useScrollOffset),
+  };
+});
 jest.mock('react-native-safe-area-context', () => {
   const NativeView = require('react-native').View;
   return {
@@ -78,7 +95,6 @@ jest.mock('../src/features/ai/useAITasks', () => ({
 jest.mock('../src/services/api/chatContentApi', () => ({
   chatContentApi: { comics: jest.fn(async () => []) },
 }));
-jest.mock('../src/app/AppModals', () => ({ AppModals: () => null }));
 jest.mock('../src/features/station/StationScreen', () => {
   const ReactModule = require('react');
   const NativeView = require('react-native').View;
@@ -119,6 +135,29 @@ let mockSession = {
 };
 let renderer: TestRenderer.ReactTestRenderer;
 let mockBottomInset = 0;
+
+async function renderAppForMessageMenu() {
+  jest.useFakeTimers();
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
+  await act(async () => {
+    renderer = TestRenderer.create(<App />);
+  });
+  act(() => jest.advanceTimersByTime(1800));
+  act(() => jest.advanceTimersByTime(300));
+}
+
+async function openGroupJoin() {
+  await act(async () =>
+    renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+  );
+  await act(async () =>
+    renderer.root
+      .findByType(MessageActionSheet)
+      .props.onOpenGroupJoinRequests(),
+  );
+}
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   mockBottomInset = 0;
@@ -188,6 +227,9 @@ test('a ready session keeps the brief intro without claiming to sync', async () 
 test('closing and reopening an approved group sheet blocks a late open from the earlier sheet', async () => {
   const previousSession = mockSession;
   jest.spyOn(customStickerApi, 'list').mockResolvedValue([]);
+  jest
+    .spyOn(groupChatJoinApi, 'listMyRequests')
+    .mockResolvedValue({ requests: [] });
   const groupThread: ChatThread = {
     id: 'joined-thread',
     groupId: 'private-group',
@@ -214,29 +256,255 @@ test('closing and reopening an approved group sheet blocks a late open from the 
       .mockResolvedValueOnce(groupThread),
   };
   try {
-    await act(async () => {
-      renderer = TestRenderer.create(<App />);
-    });
-    const menu = () => renderer.root.findByType(AppModals).props;
-    act(() => menu().onOpenGroupJoinRequests());
-    expect(menu().modalRoute).toBe('group-join');
-    expect(menu().groupJoin.code).toBeUndefined();
+    await renderAppForMessageMenu();
+    const navigation = appNavigation(renderer);
+    await openGroupJoin();
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    const join = () => renderer.root.findByType(ApplicantGroupJoinSheet);
+    expect(join().props.code).toBeUndefined();
 
-    const previousOpening = menu().onOpenApprovedGroupThread(groupThread.id);
-    act(() => menu().onCloseGroupJoin());
-    act(() => menu().onOpenGroupJoinRequests());
+    const previousOpening = join().props.onOpenThread(groupThread.id);
+    await act(async () => join().props.onClose());
+    await openGroupJoin();
     await act(async () => {
       receiveThread(groupThread);
       await previousOpening;
     });
-    expect(menu().modalRoute).toBe('group-join');
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
     expect(renderer.root.findAllByType(ChatScreen)).toHaveLength(0);
 
-    await act(async () => menu().onOpenApprovedGroupThread(groupThread.id));
-    expect(menu().groupJoin).toBeNull();
+    await act(async () => join().props.onOpenThread(groupThread.id));
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(navigation.getCurrentRoute()?.params).toEqual({
+      threadId: groupThread.id,
+    });
+    expect(renderer.root.findAllByType(ApplicantGroupJoinSheet)).toHaveLength(
+      0,
+    );
     expect(renderer.root.findByType(ChatScreen).props.thread).toEqual(
       groupThread,
     );
+  } finally {
+    mockSession = previousSession;
+  }
+});
+
+test('navigation back dismisses a group withdrawal confirmation before leaving the requests screen', async () => {
+  const previousSession = mockSession;
+  mockSession = { ...previousSession, chatGroupJoinApprovalEnabled: true };
+  const cancelRequest = jest.spyOn(groupChatJoinApi, 'cancel');
+  jest.spyOn(groupChatJoinApi, 'listMyRequests').mockResolvedValue({
+    requests: [
+      {
+        id: 'pending',
+        groupTitle: '周末小组',
+        status: 'pending',
+        createdAt: '2026-11-25T02:00:00.000Z',
+        updatedAt: '2026-11-25T02:00:00.000Z',
+        threadId: null,
+      },
+    ],
+  });
+  try {
+    await renderAppForMessageMenu();
+    await openGroupJoin();
+    const button = (accessibilityLabel: string) =>
+      renderer.root
+        .findAllByProps({ accessibilityLabel })
+        .find(node => typeof node.props.onPress === 'function');
+    await act(async () => button('撤回申请')!.props.onPress());
+    expect(button('确认撤回')).toBeDefined();
+
+    const navigation = appNavigation(renderer);
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    expect(button('确认撤回')).toBeUndefined();
+    expect(button('撤回申请')).toBeDefined();
+    expect(cancelRequest).not.toHaveBeenCalled();
+
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(renderer.root.findAllByType(ApplicantGroupJoinSheet)).toHaveLength(
+      0,
+    );
+  } finally {
+    mockSession = previousSession;
+  }
+});
+
+test.each([false, true])(
+  'iOS opens the scanner only after native dismissal and ignores stale requests on account change (%s)',
+  async switchAccount => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const previousSession = mockSession;
+    const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+    scan.mockClear();
+    scan.mockRejectedValueOnce({ code: 'scanner_cancelled' });
+    try {
+      await renderAppForMessageMenu();
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+      );
+      const navigation = appNavigation(renderer);
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+      const request =
+        renderer.root.findByType(MessageActionSheet).props.onScanQRCode;
+      await act(async () => {
+        request();
+        request();
+      });
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+      expect(scan).not.toHaveBeenCalled();
+      await act(async () => jest.advanceTimersByTime(550));
+      expect(navigation.getCurrentRoute()?.name).toBe('Scan');
+      expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
+      const { onTransitionEnd } = renderer.root.findByProps({
+        testID: 'stack-screen-Scan',
+      }).props;
+      await act(async () => onTransitionEnd(true));
+      expect(scan).not.toHaveBeenCalled();
+      if (switchAccount) {
+        mockSession = { ...mockSession, user: { id: 'next-account' } };
+        await act(async () => renderer.update(<App />));
+      }
+      // The scanner waits for the native presenter after the sheet closes.
+      await act(async () => onTransitionEnd(false));
+      await act(async () => onTransitionEnd(false));
+      expect(scan).toHaveBeenCalledTimes(switchAccount ? 0 : 1);
+      expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    } finally {
+      scan.mockReset();
+      scan.mockResolvedValue('miaoxun://ai/900202606160001');
+      mockSession = previousSession;
+    }
+  },
+);
+
+test.each(['PublicProfile', 'GroupJoin'] as const)(
+  'a successful iOS scan replaces the scanner with %s and returns directly to the root',
+  async destination => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    const previousSession = mockSession;
+    const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+    const code = 'a'.repeat(43);
+    const user = { id: 'peer', aiId: 'A12345678901', displayName: 'Peer' };
+    const aiPayload = `miaoxun://ai/${user.aiId}`;
+    const resolveScanPayload = jest.fn(async () => ({
+      user,
+      profile: { ...emptyProfile, userId: user.id, nickname: user.displayName },
+      relation: { isSelf: false, isFollowing: false, isFriend: false },
+    }));
+    const preview = jest
+      .spyOn(groupChatJoinApi, 'preview')
+      .mockResolvedValue({ groupTitle: '周末小组' });
+    mockSession = Object.assign({}, previousSession, {
+      resolveScanPayload,
+      chatGroupJoinApprovalEnabled: true,
+    });
+    scan.mockClear();
+    scan.mockResolvedValueOnce(
+      destination === 'GroupJoin' ? groupJoinQRCodePayload(code) : aiPayload,
+    );
+    try {
+      await renderAppForMessageMenu();
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+      );
+      await act(async () =>
+        renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
+      );
+      await act(async () => jest.advanceTimersByTime(550));
+      const navigation = appNavigation(renderer);
+      const routes = () =>
+        navigation.getRootState()?.routes.map(route => route.name);
+      expect(routes()).toEqual(['Root', 'Scan']);
+      expect(scan).not.toHaveBeenCalled();
+      const { onTransitionEnd } = renderer.root.findByProps({
+        testID: 'stack-screen-Scan',
+      }).props;
+      await act(async () => onTransitionEnd(false));
+
+      expect(scan).toHaveBeenCalledTimes(1);
+      expect(routes()).toEqual(['Root', destination]);
+      if (destination === 'GroupJoin') {
+        expect(navigation.getCurrentRoute()?.params).toEqual({
+          ownerId: mockSession.user.id,
+          requestId: expect.any(Number),
+          code,
+        });
+        expect(preview).toHaveBeenCalledWith(code, mockSession.token);
+        expect(resolveScanPayload).not.toHaveBeenCalled();
+        expect(
+          renderer.root.findByType(ApplicantGroupJoinSheet).props.code,
+        ).toBe(code);
+      } else {
+        expect(resolveScanPayload).toHaveBeenCalledWith(aiPayload);
+        expect(preview).not.toHaveBeenCalled();
+        expect(
+          renderer.root.findByType(PublicProfileScreen).props.profile.user,
+        ).toEqual(user);
+      }
+
+      await act(async () => navigation.goBack());
+      expect(routes()).toEqual(['Root']);
+    } finally {
+      scan.mockReset();
+      scan.mockResolvedValue('miaoxun://ai/900202606160001');
+      mockSession = previousSession;
+    }
+  },
+);
+
+test('Android starts the native scanner after the menu closes and leaves Root active on cancellation', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+  scan.mockClear();
+  scan.mockRejectedValueOnce({ code: 'scanner_cancelled' });
+  await renderAppForMessageMenu();
+  try {
+    const navigation = appNavigation(renderer);
+    const root = navigation.getCurrentRoute();
+    await act(async () =>
+      renderer.root
+        .findByType(ThreadListScreen)
+        .props.onOpenMessageActions(93, true),
+    );
+    const menu = renderer.root.findByType(MessageActionSheet);
+    expect(menu.props).toMatchObject({ anchorTop: 93, pullHintVisible: true });
+    await act(async () => menu.props.onScanQRCode());
+    expect(scan).not.toHaveBeenCalled();
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(navigation.getCurrentRoute()?.key).toBe(root?.key);
+    expect(renderer.root.findAllByType(MessageActionSheet)).toHaveLength(0);
+  } finally {
+    scan.mockReset();
+    scan.mockResolvedValue('miaoxun://ai/900202606160001');
+  }
+});
+
+test('changing account while the message menu exits cancels the unlaunched QR scan', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  const previousSession = mockSession;
+  const scan = jest.mocked(NativeModules.QRCodeScannerModule.scan);
+  scan.mockClear();
+  await renderAppForMessageMenu();
+  try {
+    await act(async () =>
+      renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
+    );
+    await act(async () =>
+      renderer.root.findByType(MessageActionSheet).props.onScanQRCode(),
+    );
+    mockSession = {
+      ...mockSession,
+      token: 'next-token',
+      user: { id: 'next-account' },
+    };
+    await act(async () => renderer.update(<App />));
+    await act(async () => jest.advanceTimersByTime(550));
+    expect(scan).not.toHaveBeenCalled();
+    expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
   } finally {
     mockSession = previousSession;
   }
@@ -406,15 +674,11 @@ test.each([
       threads: [thread],
       setActiveThreadId: activeThread,
     };
-    const navigation = createNavigationContainerRef<{
-      Root: undefined;
-      Chat: undefined;
-      Butler: undefined;
-    }>();
     try {
       await act(async () => {
         renderer = TestRenderer.create(<App />);
       });
+      const navigation = appNavigation(renderer);
       await act(async () =>
         renderer.root.findByType(LaunchAnimation).props.onDismiss(),
       );
@@ -658,9 +922,12 @@ test('opening a conversation from the thread list acknowledges the displayed rea
     .findAllByProps({ accessibilityLabel: '聊天设置' })
     .find(node => typeof node.props.onPress === 'function')!;
   await act(async () => settings.props.onPress());
+  const navigation = appNavigation(renderer);
+  expect(navigation.getCurrentRoute()?.name).toBe('ThreadSettings');
   await act(async () => observeVisible(3));
   expect(mockSession.markThreadRead).not.toHaveBeenCalled();
-  await act(async () => chat.findByType(ThreadSettingsSheet).props.onClose());
+  await act(async () => navigation.goBack());
+  expect(navigation.getCurrentRoute()?.name).toBe('Chat');
   expect(mockSession.markThreadRead).toHaveBeenCalledWith(
     thread.id,
     3,
@@ -789,17 +1056,31 @@ test('a finished recording survives settings and only discards when explicitly l
         .findAllByProps({ accessibilityLabel: label })
         .find(node => typeof node.props.onPress === 'function')!
         .props.onPress();
+    const navigation = appNavigation(renderer);
     await act(async () => press('聊天设置'));
-    await act(async () =>
-      chat().findByType(ThreadSettingsSheet).props.onClose(),
+    expect(navigation.getCurrentRoute()?.name).toBe('ThreadSettings');
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(voice().status).toBe('ready');
+    expect(release).not.toHaveBeenCalled();
+
+    await act(async () => navigation.goBack());
+    expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(confirm).toHaveBeenCalledWith(
+      '丢弃未发语音？',
+      expect.any(String),
+      expect.arrayContaining([expect.objectContaining({ text: '继续编辑' })]),
+      expect.objectContaining({ onDismiss: expect.any(Function) }),
     );
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();
+
     await act(async () => press('返回'));
     expect(confirm).toHaveBeenLastCalledWith(
       '丢弃未发语音？',
       expect.any(String),
       expect.arrayContaining([expect.objectContaining({ text: '继续编辑' })]),
+      expect.objectContaining({ onDismiss: expect.any(Function) }),
     );
     expect(voice().status).toBe('ready');
     expect(release).not.toHaveBeenCalled();
@@ -1000,9 +1281,10 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   });
   act(() => renderer.root.findByType(BottomBar).props.onSelectTab('agents'));
   expect(renderer.root.findByType(MiaoTaskFeed)).toBeTruthy();
-  expect(renderer.root.findByType(StatusBar).props.barStyle).toBe(
-    'light-content',
-  );
+  expect(
+    renderer.root.findByProps({ testID: 'stack-screen-Root' }).props
+      .screenOptions.statusBarStyle,
+  ).toBe('light');
   expect(
     StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'app-top-safe-area' }).props.style,
@@ -1028,9 +1310,10 @@ test('three root tabs retain the station, keep navigation under voice menus, and
     'unit-test-token',
     false,
   );
-  expect(renderer.root.findByType(StatusBar).props.barStyle).toBe(
-    'light-content',
-  );
+  expect(
+    renderer.root.findByProps({ testID: 'stack-screen-Root' }).props
+      .screenOptions.statusBarStyle,
+  ).toBe('light');
   expect(
     renderer.root.findByProps({ testID: 'retained-station-screen' }).props
       .active,
@@ -1041,8 +1324,7 @@ test('three root tabs retain the station, keep navigation under voice menus, and
       .active,
   ).toBe(false);
   const retainedThreadList = renderer.root.findByType(ThreadListScreen);
-  const retainedConversationList =
-    retainedThreadList.findByType(FlatList).instance;
+  const retainedConversationScroll = retainedThreadList.findByType(ScrollView);
   const retainedMessagePalette = retainedThreadList.props.palette;
   const retainedBottomBar = renderer.root.findByType(BottomBar);
   act(() =>
@@ -1053,8 +1335,8 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   // rather than an empty shell followed by newly mounted rows.
   expect(renderer.root.findByType(ThreadListScreen)).toBe(retainedThreadList);
   expect(
-    renderer.root.findByType(ThreadListScreen).findByType(FlatList).instance,
-  ).toBe(retainedConversationList);
+    renderer.root.findByType(ThreadListScreen).findByType(ScrollView),
+  ).toBe(retainedConversationScroll);
   expect(renderer.root.findByType(ThreadListScreen).props.active).toBe(false);
   expect(renderer.root.findByType(BottomBar)).toBe(retainedBottomBar);
   expect(
@@ -1081,8 +1363,8 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   }
   act(() => renderer.root.findByType(SecondFloorScreen).props.onClose());
   expect(
-    renderer.root.findByType(ThreadListScreen).findByType(FlatList).instance,
-  ).toBe(retainedConversationList);
+    renderer.root.findByType(ThreadListScreen).findByType(ScrollView),
+  ).toBe(retainedConversationScroll);
   expect(renderer.root.findByType(ThreadListScreen).props.active).toBe(true);
   expect(
     renderer.root.findByProps({ testID: 'messages-underlay' }).props
@@ -1104,9 +1386,19 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   act(() =>
     renderer.root.findByType(ThreadListScreen).props.onOpenSecondFloor(),
   );
+  const navigation = appNavigation(renderer);
+  const previousRootKey = navigation.getCurrentRoute()?.key;
+  await act(async () =>
+    renderer.root.findByType(SecondFloorScreen).props.onOpenSettings(),
+  );
+  expect(navigation.getCurrentRoute()?.name).toBe('Settings');
   mockSession = { ...mockSession, user: { id: 'account-2' } };
   await act(async () => renderer.update(<App />));
   expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
+  expect(navigation.getRootState()?.routes.map(route => route.name)).toEqual([
+    'Root',
+  ]);
+  expect(navigation.getCurrentRoute()?.key).not.toBe(previousRootKey);
   // A different account starts fresh on 讯, the same page a cold start opens.
   expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe(
     'messages',
@@ -1114,12 +1406,12 @@ test('three root tabs retain the station, keep navigation under voice menus, and
 });
 
 test('refreshes the session catalog when the app returns to the foreground', async () => {
-  let onStateChange: ((state: AppStateStatus) => void) | undefined;
+  const listeners = new Set<(state: AppStateStatus) => void>();
   jest
     .spyOn(AppState, 'addEventListener')
     .mockImplementation((event, handler) => {
-      if (event === 'change') onStateChange = handler;
-      return { remove: jest.fn() };
+      if (event === 'change') listeners.add(handler);
+      return { remove: () => listeners.delete(handler) };
     });
   AppState.currentState = 'active';
   await act(async () => {
@@ -1127,8 +1419,8 @@ test('refreshes the session catalog when the app returns to the foreground', asy
   });
 
   mockSession.refreshBootstrap.mockClear();
-  act(() => onStateChange?.('background'));
-  act(() => onStateChange?.('active'));
+  act(() => listeners.forEach(handler => handler('background')));
+  act(() => listeners.forEach(handler => handler('active')));
 
   expect(mockSession.refreshBootstrap).toHaveBeenCalledWith(
     'unit-test-token',
@@ -1138,7 +1430,6 @@ test('refreshes the session catalog when the app returns to the foreground', asy
 
 test('pull-down opens only from the top, and short or horizontal gestures preserve the conversation list', async () => {
   jest.useFakeTimers();
-  const create = jest.spyOn(PanResponder, 'create');
   const open = jest.fn();
   await act(async () => {
     renderer = TestRenderer.create(
@@ -1164,71 +1455,90 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
       </AIAssistProvider>,
     );
   });
-  const config = create.mock.calls[0][0];
-  const event = (dx: number, dy: number, release = false) => {
-    const point = { identifier: 0, pageX: dx, pageY: dy };
-    return {
-      nativeEvent: {
-        touches: release ? [] : [point],
-        changedTouches: release ? [point] : [],
-      },
-    } as never;
-  };
-  const gesture = { dx: 0, dy: 0, vx: 0, vy: 2 } as never;
   const haptic = NativeModules.MiaoxunHapticsModule.trigger as jest.Mock;
   haptic.mockClear();
-  const start = () =>
-    config.onStartShouldSetPanResponderCapture?.(event(0, 0), gesture);
-  const beginPull = () => {
-    start();
-    expect(
-      config.onMoveShouldSetPanResponderCapture?.(event(0, 20), gesture),
-    ).toBe(true);
-    act(() => config.onPanResponderGrant?.(event(0, 20), gesture));
+  const harness = secondFloorGestureHarness();
+  const [, offset] = jest.mocked(useScrollOffset).mock.lastCall!;
+  const scroll = (y: number) => {
+    offset!.value = y;
   };
-  start();
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(100, 15), gesture),
-  ).toBe(false);
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(0, 130), gesture),
-  ).toBe(false);
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 45, true), gesture));
-  expect(open).not.toHaveBeenCalled();
-  expect(haptic).not.toHaveBeenCalled();
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 0, 0);
+    await act(async () => {
+      pull.begin();
+      pull.move(0, 20);
+      jest.runAllTicks();
+    });
+    expect(pull.wasActivated()).toBe(true);
+    return pull;
+  };
+  const wrongAxis = harness.prepare(floorGestureIds.entry, 0, 0);
+  await act(async () => {
+    wrongAxis.begin();
+    wrongAxis.move(100, 15);
+    wrongAxis.move(0, 130);
+    wrongAxis.release(0, 175);
+  });
+  expect(wrongAxis.wasActivated()).toBe(false);
+
+  for (const distance of [45, 96]) {
+    const short = await beginPull();
+    await act(async () => {
+      short.release(0, distance);
+      jest.runAllTicks();
+    });
+    expect(open).not.toHaveBeenCalled();
+    expect(haptic).not.toHaveBeenCalled();
+  }
   expect(
     renderer.root
       .findAllByType(Text)
       .some(node => String(node.props.children).includes('下拉进入二楼')),
   ).toBe(false);
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 96, true), gesture));
-  expect(open).not.toHaveBeenCalled();
-  expect(haptic).not.toHaveBeenCalled();
-  beginPull();
-  act(() => config.onPanResponderMove?.(event(0, 175), gesture));
+
+  const reverseBeforeRelease = await beginPull();
+  await act(async () => {
+    reverseBeforeRelease.move(0, 175);
+    jest.runAllTicks();
+  });
   expect(
     renderer.root
       .findAllByType(Text)
       .some(node => node.props.children === '松开进入二楼'),
   ).toBe(true);
-  act(() => config.onPanResponderRelease?.(event(0, 167, true), gesture));
+  await act(async () => {
+    reverseBeforeRelease.release(0, 167);
+    jest.runAllTicks();
+  });
   expect(open).not.toHaveBeenCalled();
   expect(haptic).not.toHaveBeenCalled();
-  beginPull();
-  act(() => config.onPanResponderRelease?.(event(0, 168, true), gesture));
-  act(() => jest.runAllTimers());
+
+  const movedAwayFromTop = await beginPull();
+  await act(async () => {
+    scroll(4);
+    movedAwayFromTop.release(0, 175);
+    jest.runAllTicks();
+  });
+  expect(open).not.toHaveBeenCalled();
+  expect(haptic).not.toHaveBeenCalled();
+
+  const notAtTop = harness.prepare(floorGestureIds.entry, 0, 0);
+  await act(async () => {
+    scroll(240);
+    notAtTop.begin();
+    scroll(0);
+    notAtTop.move(0, 175);
+    notAtTop.release(0, 175);
+  });
+  expect(notAtTop.wasActivated()).toBe(false);
+  const valid = await beginPull();
+  await act(async () => {
+    valid.release(0, 168);
+    jest.runAllTimers();
+    jest.runAllTicks();
+  });
   expect(open).toHaveBeenCalledTimes(1);
-  expect(haptic).toHaveBeenCalledTimes(1);
-  expect(haptic).toHaveBeenCalledWith('hover');
-  renderer.root
-    .findByType(FlatList)
-    .props.onScroll({ nativeEvent: { contentOffset: { y: 240 } } });
-  config.onStartShouldSetPanResponderCapture?.(event(0, 0), gesture);
-  expect(
-    config.onMoveShouldSetPanResponderCapture?.(event(0, 140), gesture),
-  ).toBe(false);
+  expect(haptic.mock.calls).toEqual([['hover']]);
 });
 
 test('retained conversation surface clears an interrupted pull when leaving and returning', async () => {
@@ -1263,90 +1573,48 @@ test('retained conversation surface clears an interrupted pull when leaving and 
   await act(async () => {
     renderer = TestRenderer.create(screen(true));
   });
-  const surface = () =>
-    renderer.root.findByProps({ testID: 'messages-pull-surface' });
   const translationY = () => {
-    const content = surface()
-      .findAllByType(Animated.View)
-      .find(node =>
-        StyleSheet.flatten(node.props.style)?.transform?.some(
-          (transform: { translateY?: unknown }) => 'translateY' in transform,
-        ),
-      )!;
-    const translation = StyleSheet.flatten(content.props.style)
-      .transform![1] as { translateY: { __getValue: () => number } };
-    return translation.translateY.__getValue();
+    const [_, move] = floorAnimatedStyle(
+      renderer.root,
+      'messages-pull-translation',
+    ).transform!;
+    return (move as { translateY: number }).translateY;
   };
-  const touch = (
-    previousY: number,
-    currentY: number,
-    timestamp: number,
-    active = true,
-  ) => ({
-    nativeEvent: {
-      timestamp,
-      touches: active ? [{ identifier: 0, pageX: 100, pageY: currentY }] : [],
-      changedTouches: active
-        ? []
-        : [{ identifier: 0, pageX: 100, pageY: currentY }],
-    },
-    touchHistory: {
-      numberActiveTouches: active ? 1 : 0,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: timestamp,
-      touchBank: [
-        {
-          touchActive: active,
-          startTimeStamp: 1000,
-          startPageX: 100,
-          startPageY: 100,
-          previousTimeStamp: timestamp - 20,
-          previousPageX: 100,
-          previousPageY: previousY,
-          currentTimeStamp: timestamp,
-          currentPageX: 100,
-          currentPageY: currentY,
-        },
-      ],
-    },
-  });
-  // Exercise the rendered responder handlers, including RN's touch-history
-  // calculation and grant reset, rather than calling the PanResponder config.
-  expect(
-    surface().props.onStartShouldSetResponderCapture(touch(100, 100, 1000)),
-  ).toBe(false);
-  const captureMove = touch(100, 120, 1020);
-  expect(surface().props.onMoveShouldSetResponderCapture(captureMove)).toBe(
-    true,
-  );
-  act(() => {
-    surface().props.onResponderGrant(captureMove);
-    surface().props.onResponderMove(touch(120, 280, 1120));
-  });
+  const harness = secondFloorGestureHarness();
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 100, 100);
+    await act(async () => {
+      pull.begin();
+      pull.move(100, 120);
+      pull.move(100, 280);
+      jest.advanceTimersByTime(17);
+    });
+    return pull;
+  };
+  const pull = await beginPull();
+  expect(pull.wasActivated()).toBe(true);
   expect(translationY()).toBeGreaterThan(0);
-  act(() => surface().props.onResponderRelease(touch(280, 280, 1140, false)));
+  await act(async () => {
+    pull.release(100, 280);
+    jest.runAllTicks();
+  });
   expect(open).not.toHaveBeenCalled();
-  // Release has started the entrance animation: another pull is blocked until
-  // it finishes. Leaving must cancel that animation and clear its opening lock.
-  surface().props.onStartShouldSetResponderCapture(touch(100, 100, 1200));
-  expect(
-    surface().props.onMoveShouldSetResponderCapture(touch(100, 120, 1220)),
-  ).toBe(false);
+  // Release has started the entrance animation, so another pull is ignored.
+  const whileOpening = await beginPull();
+  expect(whileOpening.wasActivated()).toBe(false);
   await act(async () => renderer.update(screen(false)));
+  await act(async () => jest.runAllTimers());
   expect(translationY()).toBe(0);
-  act(() => jest.runAllTimers());
   expect(open).not.toHaveBeenCalled();
   await act(async () => renderer.update(screen(true)));
+  await act(async () => jest.advanceTimersByTime(17));
   expect(translationY()).toBe(0);
-  surface().props.onStartShouldSetResponderCapture(touch(100, 100, 2000));
-  expect(
-    surface().props.onMoveShouldSetResponderCapture(touch(100, 120, 2020)),
-  ).toBe(true);
-  act(() => {
-    surface().props.onResponderGrant(touch(100, 120, 2020));
-    surface().props.onResponderMove(touch(120, 280, 2120));
-    surface().props.onResponderRelease(touch(280, 280, 2140, false));
+  const next = await beginPull();
+  expect(next.wasActivated()).toBe(true);
+  await act(async () => {
+    next.release(100, 280);
     jest.runAllTimers();
+    jest.runAllTicks();
   });
   expect(open).toHaveBeenCalledTimes(1);
 });
@@ -1356,19 +1624,6 @@ test('a held pull shows the real floor and enables its controls only after relea
   jest
     .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
     .mockResolvedValue(false);
-  const completions: Array<(result: { finished: boolean }) => void> = [];
-  const timing = Animated.timing;
-  jest.spyOn(Animated, 'timing').mockImplementation((value, config) =>
-    config.toValue === 740
-      ? {
-          start: callback => {
-            if (callback) completions.push(callback);
-          },
-          stop: jest.fn(),
-          reset: jest.fn(),
-        }
-      : timing(value, config),
-  );
   await act(async () => {
     renderer = TestRenderer.create(<App />);
   });
@@ -1377,75 +1632,54 @@ test('a held pull shows the real floor and enables its controls only after relea
       nativeEvent: { layout: { width: 390, height: 740 } },
     }),
   );
-  const surface = () =>
-    renderer.root.findByProps({ testID: 'messages-pull-surface' });
-  const touch = (y: number, release = false) => ({
-    nativeEvent: {
-      touches: release ? [] : [{ identifier: 0, pageX: 100, pageY: y }],
-      changedTouches: release ? [{ identifier: 0, pageX: 100, pageY: y }] : [],
-    },
-    touchHistory: {
-      numberActiveTouches: release ? 0 : 1,
-      indexOfSingleActiveTouch: 0,
-      mostRecentTimeStamp: y,
-      touchBank: [
-        {
-          touchActive: !release,
-          startTimeStamp: 200,
-          startPageX: 100,
-          startPageY: 200,
-          previousTimeStamp: y - 1,
-          previousPageX: 100,
-          previousPageY: 200,
-          currentTimeStamp: y,
-          currentPageX: 100,
-          currentPageY: y,
-        },
-      ],
-    },
-  });
-  const beginPull = () => {
-    surface().props.onStartShouldSetResponderCapture(touch(200));
-    expect(surface().props.onMoveShouldSetResponderCapture(touch(380))).toBe(
-      true,
-    );
-    act(() => surface().props.onResponderGrant(touch(380)));
+  const harness = secondFloorGestureHarness();
+  const beginPull = async () => {
+    const pull = harness.prepare(floorGestureIds.entry, 100, 200);
+    await act(async () => {
+      pull.begin();
+      pull.move(100, 380);
+      jest.runAllTicks();
+    });
+    await act(async () => jest.advanceTimersByTime(17));
+    expect(pull.wasActivated()).toBe(true);
+    return pull;
   };
-  beginPull();
+  const pull = await beginPull();
   const floor = () => renderer.root.findByType(SecondFloorScreen);
   const layer = () =>
     renderer.root.findByProps({ testID: 'second-floor-layer' });
-  const viewport = StyleSheet.flatten(
-    renderer.root.findByProps({ testID: 'second-floor-entrance-clip' }).props
-      .style,
+  const viewport = floorAnimatedStyle(
+    renderer.root,
+    'second-floor-entrance-clip',
   );
-  const slide = viewport.transform![0] as {
-    translateY: { __getValue: () => number };
-  };
   expect(viewport.overflow).toBe('hidden');
-  expect(slide.translateY.__getValue()).toBe(-650);
+  expect(viewport.transform).toEqual([{ translateY: -650 }]);
   expect(floor().props.active).toBe(false);
   expect(layer().props.pointerEvents).toBe('none');
   expect(layer().props.accessibilityElementsHidden).toBe(true);
   expect(
-    renderer.root.findByProps({ testID: 'floor-landing-scroll' }),
-  ).toBeTruthy();
+    renderer.root.findAllByProps({ testID: 'floor-landing-scroll' }).length,
+  ).toBeGreaterThan(0);
   expect(
     renderer.root.findByProps({ testID: 'messages-underlay' }).props
       .pointerEvents,
   ).toBe('auto');
-  act(() => surface().props.onResponderRelease(touch(335, true)));
-  act(() => jest.runAllTimers());
+  await act(async () => {
+    pull.release(100, 335);
+    jest.runAllTimers();
+    jest.runAllTicks();
+  });
   expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
-  expect(completions).toHaveLength(0);
 
-  beginPull();
+  const commit = await beginPull();
   const held = floor();
-  act(() => surface().props.onResponderRelease(touch(380, true)));
+  await act(async () => {
+    commit.release(100, 380);
+    jest.runAllTicks();
+  });
   expect(floor()).toBe(held);
   expect(floor().props.active).toBe(false);
-  expect(completions).toHaveLength(1);
-  act(() => completions[0]({ finished: true }));
+  await act(async () => jest.runAllTimers());
   expect(floor()).not.toBe(held);
   expect(floor().props.active).toBe(true);
   expect(layer().props.pointerEvents).toBe('auto');
@@ -1584,9 +1818,15 @@ test('sending Miao voice to Butler clears the parent-owned long-press state', as
   ).toBeUndefined();
 });
 
-test.each(['header', 'system'])(
-  'closing a workspace by %s refreshes outcomes and resumes the covered station only after leaving',
-  async exit => {
+test.each([
+  ['ios', 'header'],
+  ['ios', 'system'],
+  ['android', 'header'],
+  ['android', 'system'],
+] as const)(
+  'closing a workspace on %s by %s refreshes outcomes and resumes the covered station only after leaving',
+  async (platform, exit) => {
+    jest.replaceProperty(Platform, 'OS', platform);
     jest.useFakeTimers();
     const w = agentWorkspace();
     jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(w);
@@ -1602,16 +1842,173 @@ test.each(['header', 'system'])(
     await act(async () =>
       renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(w),
     );
+    const navigation = appNavigation(renderer);
+    expect(navigation.getCurrentRoute()?.name).toBe('Task');
     act(() => renderer.root.findByType(BottomBar).props.onSelectTab('station'));
     expect(station().props.active).toBe(false);
     await act(async () => {
       if (exit === 'header')
         renderer.root.findByType(AgentWorkspaceScreen).props.onClose();
-      else renderer.root.findByType(Modal).props.onRequestClose();
+      else navigation.goBack();
     });
     expect(mockSession.refreshStationContent).toHaveBeenCalledTimes(1);
     expect(station().props.active).toBe(true);
     expect(renderer.root.findAllByType(AgentWorkspaceScreen)).toHaveLength(0);
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+  },
+);
+
+test.each([
+  ['android', 'Chat', 'album-manager'],
+  ['android', 'Butler', 'miaoxun-butler'],
+  ['ios', 'Chat', 'album-manager'],
+  ['ios', 'Butler', 'miaoxun-butler'],
+] as const)(
+  '%s returns from the task above %s and preserves that conversation draft',
+  async (platform, route, agentId) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const workspace = agentWorkspace();
+    jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+    const previous = mockSession;
+    const thread: ChatThread = {
+      id: 'workspace-source-thread',
+      title: '任务来源对话',
+      avatarText: '源',
+      kind: 'agent',
+      agentId,
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    };
+    mockSession = { ...previous, threads: [thread] };
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      const navigation = appNavigation(renderer);
+      await act(async () =>
+        renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+      );
+      const source = navigation.getCurrentRoute();
+      expect(source?.name).toBe(route);
+      const composer = () => renderer.root.findByType(ChatComposer);
+      await act(async () => composer().props.onChangeDraft('原会话草稿'));
+      await act(async () =>
+        renderer.root.findByType(ChatScreen).props.onOpenWorkspace(workspace),
+      );
+      const task = navigation.getCurrentRoute();
+      expect(task?.name).toBe('Task');
+      expect(navigation.getRootState()?.routes.at(-2)?.key).toBe(source?.key);
+      expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
+      expect(renderer.root.findByType(AIAssistProvider).props.scene.page).toBe(
+        route === 'Chat' ? 'messages.chat' : 'messages.butler',
+      );
+      if (platform === 'android') {
+        const escapeOwner = jest.mocked(
+          NativeModules.MiaoxunOverlayKeys.setEscapeOwner,
+        ).mock.lastCall?.[0];
+        expect(escapeOwner).toEqual(expect.any(String));
+        await act(async () =>
+          DeviceEventEmitter.emit('miaoxunOverlayEscape', escapeOwner),
+        );
+      } else {
+        await act(async () => navigation.goBack());
+      }
+      expect(navigation.getCurrentRoute()?.key).toBe(source?.key);
+      expect(composer().props.draft).toBe('原会话草稿');
+
+      await act(async () =>
+        renderer.root.findByType(ChatScreen).props.onOpenWorkspace(workspace),
+      );
+      const reopenedTask = navigation.getCurrentRoute();
+      await act(async () =>
+        renderer.root
+          .findByType(AgentWorkspaceScreen)
+          .props.onNewTask(workspace),
+      );
+      expect(navigation.getCurrentRoute()?.key).toBe(reopenedTask?.key);
+      expect(renderer.root.findByType(AIRequestComposer).props.draft).toContain(
+        workspace.goal,
+      );
+      mockSession = {
+        ...previous,
+        token: 'replacement-token',
+        user: { id: 'replacement-account' },
+      };
+      await act(async () => renderer.update(<App />));
+      expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+        'Root',
+      ]);
+      expect(renderer.root.findAllByType(AIRequestComposer)).toHaveLength(0);
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
+
+test.each(['android', 'ios'] as const)(
+  '%s opens the original Agent chat from a task above the root, leaving no task in the back stack',
+  async platform => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const previous = mockSession;
+    const thread: ChatThread = {
+      id: 'original-agent-thread',
+      title: '相册 Agent',
+      avatarText: '相',
+      kind: 'agent',
+      agentId: 'album-manager',
+      pinned: false,
+      lastContent: '',
+      unreadCount: 0,
+      messages: [],
+    };
+    const workspace = agentWorkspace({
+      executionMode: 'direct',
+      origin: {
+        kind: 'agent_conversation',
+        threadId: thread.id,
+        inputMessageId: 'origin-message',
+        agentId: 'album-manager',
+        agentVersion: '0.3.2',
+        capability: 'media.select',
+      },
+    });
+    mockSession = { ...previous, threads: [thread] };
+    jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+    try {
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      await act(async () =>
+        renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+      );
+      await act(async () =>
+        renderer.root.findByType(MiaoTaskFeed).props.onOpenWorkspace(workspace),
+      );
+      const navigation = appNavigation(renderer);
+      expect(navigation.getCurrentRoute()?.name).toBe('Task');
+      await act(async () =>
+        renderer.root
+          .findByType(AgentWorkspaceScreen)
+          .props.onNewTask(workspace),
+      );
+      expect(navigation.getRootState()?.routes.map(item => item.name)).toEqual([
+        'Root',
+        'Chat',
+      ]);
+      expect(renderer.root.findByType(ChatComposer).props.draft).toContain(
+        workspace.goal,
+      );
+    } finally {
+      mockSession = previous;
+    }
   },
 );
 

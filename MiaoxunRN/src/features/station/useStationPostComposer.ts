@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, ImageSourcePropType } from 'react-native';
+import { ImageSourcePropType } from 'react-native';
+import { choose, confirm, notify } from '../../shared/dialog';
 import { StationVisibility } from '../../models/api';
 import {
   PickedStationMedia,
@@ -239,27 +240,24 @@ export function useStationPostComposer({
       close(scope).catch(onActionError);
       return;
     }
-    Alert.alert(
-      textFor(language, '放弃此次编辑？', 'Discard this draft?'),
-      textFor(
+    confirm({
+      title: textFor(language, '放弃此次编辑？', 'Discard this draft?'),
+      message: textFor(
         language,
         '已编辑的内容不会保留。',
         'Your changes will not be saved.',
       ),
-      [
-        {
-          text: textFor(language, '继续编辑', 'Keep Editing'),
-          style: 'cancel',
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续编辑', 'Keep Editing'),
+      },
+      accept: {
+        text: textFor(language, '放弃', 'Discard'),
+        onPress: () => {
+          close(scope).catch(onActionError);
         },
-        {
-          text: textFor(language, '放弃', 'Discard'),
-          style: 'destructive',
-          onPress: () => {
-            close(scope).catch(onActionError);
-          },
-        },
-      ],
-    );
+      },
+    });
   };
   const addImages = async () => {
     if (locked() || picking.current) return;
@@ -268,7 +266,7 @@ export function useStationPostComposer({
       ? maxStationPostImageCount
       : maxStationPostImageCount - attachments.length;
     if (remaining <= 0) {
-      Alert.alert(textFor(language, '已达到 9 张图片', 'Nine Images Added'));
+      notify(textFor(language, '已达到 9 张图片', 'Nine Images Added'));
       return;
     }
     picking.current = true;
@@ -287,7 +285,7 @@ export function useStationPostComposer({
         item => item.byteSize === null || item.byteSize <= maxImageBytes,
       );
       if (valid.length !== picked.length)
-        Alert.alert(
+        notify(
           textFor(
             language,
             '图片过大，单张不能超过 25 MB。',
@@ -330,7 +328,7 @@ export function useStationPostComposer({
       const picked = await pickStationVideoFromLibrary();
       if (!current(scope) || locked() || !picked) return;
       if (picked.byteSize !== null && picked.byteSize > maxVideoBytes) {
-        Alert.alert(
+        notify(
           textFor(
             language,
             '视频不能超过 250 MB。',
@@ -378,19 +376,22 @@ export function useStationPostComposer({
   const openVisibilityMenu = () => {
     if (locked()) return;
     const scope = capture();
-    Alert.alert(textFor(language, '谁可以看', 'Post Visibility'), undefined, [
-      ...(['public', 'friends', 'private'] as const).map((value, index) => ({
-        text: [
-          textFor(language, '公开', 'Public'),
-          textFor(language, '好友可见', 'Friends'),
-          textFor(language, '仅自己可见', 'Only Me'),
-        ][index],
-        onPress: () => {
-          if (current(scope) && !locked()) setVisibility(value);
-        },
-      })),
-      { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-    ]);
+    choose({
+      title: textFor(language, '谁可以看', 'Post Visibility'),
+      buttons: [
+        ...(['public', 'friends', 'private'] as const).map((value, index) => ({
+          text: [
+            textFor(language, '公开', 'Public'),
+            textFor(language, '好友可见', 'Friends'),
+            textFor(language, '仅自己可见', 'Only Me'),
+          ][index],
+          onPress: () => {
+            if (current(scope) && !locked()) setVisibility(value);
+          },
+        })),
+        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
+      ],
+    });
   };
   const openLocationMenu = () => {
     if (locked()) return;
@@ -412,10 +413,10 @@ export function useStationPostComposer({
       );
       return;
     }
-    Alert.alert(
-      textFor(language, '动态位置', 'Post Location'),
-      locationLabel || value,
-      [
+    choose({
+      title: textFor(language, '动态位置', 'Post Location'),
+      message: locationLabel || value,
+      buttons: [
         {
           text: locationLabel
             ? textFor(language, '移除位置', 'Remove Location')
@@ -427,7 +428,7 @@ export function useStationPostComposer({
         },
         { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
       ],
-    );
+    });
   };
   const verifyPublication = async () => {
     if (busy.current) return;
@@ -455,7 +456,7 @@ export function useStationPostComposer({
   const publish = async () => {
     if (locked()) return;
     if (!canPublish) {
-      Alert.alert(
+      notify(
         textFor(
           language,
           '请输入文字，或添加图片、视频。',

@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useContext,
   forwardRef,
   useEffect,
   useImperativeHandle,
@@ -9,27 +10,24 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
-  Alert,
   GestureResponderEvent,
   Image,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { choose } from '../../shared/dialog';
 import { FileText, MapPin, RotateCcw } from 'lucide-react-native';
 
 import { ChatVideoMessage } from './ChatVideoMessage';
 import { ChatVoiceMessage } from './ChatVoiceMessage';
-import { ChatPageModal } from './ChatPageModal';
+import { ChatAttachmentPreviewContext } from './chatAttachmentPreviewContext';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
-import { ChatHeader } from '../../shared/ui';
+import { ChatImagePreviewRegistration } from './ChatImagePreview';
 import type { ChatAttachmentDTO } from '../../models/api';
-import { readChatAttachmentText } from '../../services/api/chatAttachmentApi';
 import { buildApiUrl } from '../../services/api/http';
 import { saveChatImageToLibrary } from '../../services/chatMediaLibrary';
 import { textFor } from '../../shared/i18n';
@@ -38,7 +36,7 @@ import {
   isChatLocationAttachment,
   openChatLocationInMaps,
 } from '../../services/chatLocation';
-import type { Palette } from '../../shared/theme';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
@@ -58,7 +56,7 @@ export type ChatMessageAttachmentsHandle = {
 export type ChatMessageAttachmentsProps = {
   attachments: ChatAttachmentDTO[];
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   reduceMotion?: boolean;
   onActionMessage: (message: string) => void;
@@ -157,13 +155,8 @@ export const ChatMessageAttachments = forwardRef<
   );
   const [viewerSelection, setViewerSelection] =
     useState<ImageViewerSelection | null>(null);
-  const [fileId, setFileId] = useState<string | null>(null);
-  const [fileState, setFileState] = useState<
-    | { status: 'idle' }
-    | { status: 'loading' }
-    | { status: 'ready'; text: string }
-    | { status: 'error'; message: string }
-  >({ status: 'idle' });
+  const openFileRoute = useContext(ChatAttachmentPreviewContext);
+  const invalidateFile = useRef<(() => void) | undefined>(undefined);
   const [imageFailures, setImageFailures] = useState<Set<string>>(
     () => new Set(),
   );
@@ -183,8 +176,6 @@ export const ChatMessageAttachments = forwardRef<
     .join(',')}`;
   const previewScopeRef = useRef(previewScope);
   previewScopeRef.current = previewScope;
-  const filePreviewOwner = useRef<string | null>(null);
-  const fileRequestEpoch = useRef(0);
   const consumedAction = useRef<ChatMessageAttachmentAction>(null);
   const viewerIndex =
     viewerSelection?.scope === previewScope
@@ -202,20 +193,13 @@ export const ChatMessageAttachments = forwardRef<
     };
   }, []);
 
-  const closeFilePreview = useCallback(() => {
-    fileRequestEpoch.current += 1;
-    filePreviewOwner.current = null;
-    setFileId(null);
-    setFileState({ status: 'idle' });
-  }, []);
-
   useEffect(() => {
-    closeFilePreview();
     setImageFailures(current => (current.size ? new Set() : current));
     return () => {
-      fileRequestEpoch.current += 1;
+      invalidateFile.current?.();
+      invalidateFile.current = undefined;
     };
-  }, [closeFilePreview, previewScope]);
+  }, [previewScope]);
 
   const t = useCallback(
     (zh: string, en: string) => textFor(language, zh, en),
@@ -259,35 +243,33 @@ export const ChatMessageAttachments = forwardRef<
   }, []);
   const openFilePreview = useCallback(
     (attachmentId?: string) => {
-      const next = files.find(item => item.id === attachmentId) || files[0];
-      if (!next) return;
-      const origin = previewScopeRef.current;
-      const epoch = ++fileRequestEpoch.current;
-      filePreviewOwner.current = origin;
-      const isCurrent = () =>
-        previewScopeRef.current === origin &&
-        fileRequestEpoch.current === epoch;
-      setFileId(next.id);
-      setFileState({ status: 'loading' });
-      readChatAttachmentText({ attachment: next, token })
-        .then(text => {
-          if (isCurrent()) setFileState({ status: 'ready', text });
-        })
-        .catch(error => {
-          if (!isCurrent()) return;
-          setFileState({
-            status: 'error',
-            message:
-              error instanceof Error
-                ? error.message
-                : t(
-                    '文件读取失败，请重试。',
-                    'Unable to read this file. Try again.',
-                  ),
-          });
-        });
+      const attachment = attachmentId
+        ? files.find(item => item.id === attachmentId)
+        : files[0];
+      if (
+        !attachment ||
+        !openFileRoute ||
+        previewScopeRef.current !== previewScope
+      )
+        return;
+      const invalidate = openFileRoute({
+        attachment,
+        token,
+        palette,
+        language,
+        reduceMotion,
+      });
+      if (invalidate) invalidateFile.current = invalidate;
     },
-    [files, t, token],
+    [
+      files,
+      language,
+      openFileRoute,
+      palette,
+      previewScope,
+      reduceMotion,
+      token,
+    ],
   );
   const saveImage = useCallback(
     async (attachmentId?: string) => {
@@ -381,10 +363,9 @@ export const ChatMessageAttachments = forwardRef<
     const image = images[index];
     if (!image || savesInFlight.current.has(`${previewScope}:${image.id}`))
       return;
-    Alert.alert(
-      t('图片操作', 'Image actions'),
-      undefined,
-      [
+    choose({
+      title: t('图片操作', 'Image actions'),
+      buttons: [
         ...(inViewer
           ? []
           : [
@@ -399,8 +380,8 @@ export const ChatMessageAttachments = forwardRef<
         },
         { text: t('取消', 'Cancel'), style: 'cancel' },
       ],
-      { cancelable: true },
-    );
+      options: { cancelable: true },
+    });
   };
   const sourceFor = useCallback(
     (attachment: ChatAttachmentDTO) => ({
@@ -411,10 +392,6 @@ export const ChatMessageAttachments = forwardRef<
     [token],
   );
   if (!validAttachments.length) return null;
-  const fileAttachment =
-    filePreviewOwner.current === previewScope
-      ? files.find(item => item.id === fileId)
-      : undefined;
   const single = images.length === 1;
   const columns = images.length === 2 || images.length === 4 ? 2 : 3;
   const imageSize = singleImageSize(
@@ -685,6 +662,7 @@ export const ChatMessageAttachments = forwardRef<
           <ChatVideoMessage
             key={token + ':' + attachment.id}
             {...{ attachment, token, palette, language }}
+            reduceMotion={reduceMotion}
             standalone={standalone}
             focused={focused}
             onLongPress={
@@ -758,71 +736,31 @@ export const ChatMessageAttachments = forwardRef<
         </Pressable>
       ))}
       {viewerAttachment ? (
-        <ChatAttachmentViewer
+        <ChatImagePreviewRegistration
           key={previewScope}
-          images={images}
-          index={viewerIndex}
-          language={language}
-          reduceMotion={reduceMotion}
-          saving={viewerSaving}
-          notice={viewerSaveNotice}
-          sourceFor={sourceFor}
-          onSelect={openImageViewer}
-          onActions={() => showImageActions(viewerIndex, true)}
-          onClose={closeImageViewer}
-        />
-      ) : null}
-      <ChatPageModal
-        visible={Boolean(fileAttachment)}
-        backgroundColor={palette.background}
-        reduceMotion={reduceMotion}
-        onBack={closeFilePreview}
-        testID="chat-attachment-file-preview"
-      >
-        <ChatHeader
-          title={fileAttachment?.filename ?? t('文件预览', 'File preview')}
+          attachment={viewerAttachment}
+          token={token}
           palette={palette}
           language={language}
-          onBack={closeFilePreview}
-          backTestID="chat-attachment-file-back"
-        />
-        <ScrollView contentContainerStyle={s.filePreview}>
-          {fileState.status === 'loading' ? (
-            <ActivityIndicator
-              testID="chat-attachment-file-loading"
-              color={palette.mint}
+          reduceMotion={reduceMotion}
+          onRemoved={closeImageViewer}
+        >
+          {onClose => (
+            <ChatAttachmentViewer
+              images={images}
+              index={viewerIndex}
+              language={language}
+              reduceMotion={reduceMotion}
+              saving={viewerSaving}
+              notice={viewerSaveNotice}
+              sourceFor={sourceFor}
+              onSelect={openImageViewer}
+              onActions={() => showImageActions(viewerIndex, true)}
+              onClose={onClose}
             />
-          ) : null}
-          {fileState.status === 'ready' ? (
-            <Text
-              testID="chat-attachment-file-body"
-              selectable
-              style={[s.fileBody, colorStyle(palette.text)]}
-            >
-              {fileState.text}
-            </Text>
-          ) : null}
-          {fileState.status === 'error' && fileAttachment ? (
-            <>
-              <Text accessibilityRole="alert" style={colorStyle(palette.rose)}>
-                {fileState.message}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => openFilePreview(fileAttachment.id)}
-                style={[
-                  s.fileRetry,
-                  surfaceBorderStyle(palette.surface, palette.border),
-                ]}
-              >
-                <Text style={colorStyle(palette.text)}>
-                  {t('重试', 'Retry')}
-                </Text>
-              </Pressable>
-            </>
-          ) : null}
-        </ScrollView>
-      </ChatPageModal>
+          )}
+        </ChatImagePreviewRegistration>
+      ) : null}
     </View>
   );
 });
@@ -896,19 +834,4 @@ const s = StyleSheet.create({
     maxWidth: '100%',
   },
   fileCopy: { flex: 1, minWidth: 0, gap: 2 },
-  filePreview: { padding: 16 },
-  fileBody: {
-    fontFamily: 'monospace',
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  fileRetry: {
-    alignSelf: 'flex-start',
-    minHeight: 44,
-    marginTop: 12,
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 8,
-  },
 });

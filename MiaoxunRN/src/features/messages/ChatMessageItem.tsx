@@ -1,6 +1,13 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
-import { ChatMergedForward } from './ChatMergedForward';
-import { ContextReference } from '../ai/AIInteraction';
+import {
+  ChatMergedForward,
+  type MergedForwardEntry,
+} from './ChatMergedForward';
+import {
+  ContextReference,
+  type OpenContextReference,
+} from '../ai/AIInteraction';
 import type { AIContextReference } from '../../models/aiTask';
 import React, { useRef } from 'react';
 import {
@@ -35,8 +42,7 @@ import {
 } from './WorkspaceMessageAction';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Palette, productColors } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { ThemeColors, productColors } from '../../shared/theme';
 import {
   AIAssistGestureSurface,
   AIAssistGestureHandle,
@@ -97,12 +103,14 @@ export function ChatMessageItem({
   renderUserAvatar,
   onOpenMessageMenu,
   onOpenReplyMessage,
+  onOpenMergedForward,
   isReplySourceDeleted,
   onRetrySend,
   onEditFailedMention,
   onOpenAgentAccess,
   onOpenContextReference,
   onSelectAlbumResultPhoto,
+  albumResultPreviewActive,
   onOpenWorkspace,
   onRestoreWorkspaceContext,
   onEditWorkspaceDiscussion,
@@ -125,7 +133,7 @@ export function ChatMessageItem({
   groupReceipt?: GroupMessageReceipt;
   item: ChatMessage;
   previousMessage: ChatMessage | null;
-  palette: Palette;
+  palette: ThemeColors;
   reduceMotion?: boolean;
   language: Language;
   currentUserId: string;
@@ -144,12 +152,14 @@ export function ChatMessageItem({
     measureSource?: MeasureMessageMenuSource,
   ) => void;
   onOpenReplyMessage?: (messageId: string) => void;
+  onOpenMergedForward?: (entry: MergedForwardEntry) => void;
   isReplySourceDeleted?: (messageId: string) => boolean;
   onRetrySend: (message: ChatMessage) => void;
   onEditFailedMention?: (message: ChatMessage) => void;
   onOpenAgentAccess?: () => void;
-  onOpenContextReference?: (reference: AIContextReference) => void;
+  onOpenContextReference?: OpenContextReference;
   onSelectAlbumResultPhoto?: (reference: AIContextReference) => void;
+  albumResultPreviewActive?: boolean;
   onOpenWorkspace?: (
     workspace: AgentWorkspace,
     draft?: WorkspaceContinuationDraft,
@@ -505,6 +515,7 @@ export function ChatMessageItem({
     event?: GestureResponderEvent,
     attachmentId?: string,
     measureSource?: MeasureMessageMenuSource,
+    pressPoint?: AIAssistPoint,
   ) => {
     const selected = visibleAttachments.find(
       attachment => attachment.id === attachmentId,
@@ -549,14 +560,16 @@ export function ChatMessageItem({
             }
           : action,
       );
-    openTools(event, {
+    const target = {
       actions,
       object: imageObject,
       measureInWindow: measureSource,
-    });
+    };
+    if (pressPoint) assistSurface.current?.openAt(pressPoint, target);
+    else openTools(event, target);
   };
 
-  const xunTheme = isXunPalette(palette);
+  const xunTheme = isXunScheme(palette.scheme);
   const cardBackground = isDarkPalette
     ? isMine
       ? palette.soft
@@ -737,12 +750,13 @@ export function ChatMessageItem({
             palette={palette}
             language={language}
           />
-        ) : mergedForward && token ? (
+        ) : mergedForward && token && onOpenMergedForward ? (
           <ChatMergedForward
             message={item}
             token={token}
             palette={palette}
             language={language}
+            onOpen={onOpenMergedForward}
             onOpenMessageActions={openAttachmentTools}
           />
         ) : sticker ? (
@@ -860,6 +874,7 @@ export function ChatMessageItem({
           messageId={item.id}
           palette={palette}
           language={language}
+          previewActive={albumResultPreviewActive}
           onSelectPhoto={onSelectAlbumResultPhoto}
         />
       ) : null}

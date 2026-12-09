@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
+import { confirm } from '../../shared/dialog';
 
 import { StationComicDiaryDTO, StationDiaryEntryDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
@@ -8,7 +9,7 @@ import {
   SettingsSegmentRow,
 } from '../../shared/settingsUi';
 import { styles } from '../../shared/styles';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl } from '../../shared/ui';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { StationContentEditorSection } from './StationContentEditorUi';
@@ -30,7 +31,7 @@ export function StationComicDiaryPanel({
   diary?: StationDiaryEntryDTO;
   initialPrompt?: string;
   comicDiaries: StationComicDiaryDTO[];
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onActionMessage: (message: string) => void;
@@ -130,54 +131,51 @@ export function StationComicDiaryPanel({
       return;
     }
     scope.confirmationOpen = true;
-    Alert.alert(
-      textFor(language, '删除漫画草稿', 'Delete Storyboard'),
-      textFor(
+    confirm({
+      title: textFor(language, '删除漫画草稿', 'Delete Storyboard'),
+      message: textFor(
         language,
         '删除后这份漫画分镜草稿将被移除。',
         'This storyboard draft will be removed.',
       ),
-      [
-        {
-          text: textFor(language, '取消', 'Cancel'),
-          style: 'cancel',
-          onPress: () => {
-            scope.confirmationOpen = false;
-          },
+      destructive: true,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+        onPress: () => {
+          scope.confirmationOpen = false;
         },
-        {
-          text: textFor(language, '删除', 'Delete'),
-          style: 'destructive',
-          onPress: () => {
-            if (!isCurrent() || scope.deletingId || !scope.confirmationOpen)
-              return;
-            scope.confirmationOpen = false;
-            scope.deletingId = draftId;
-            setDeletingDraftId(draftId);
-            session
-              .deleteStationComicDiary(draftId)
-              .then(() => {
-                if (isCurrent())
-                  onActionMessage(
-                    textFor(language, '漫画草稿已删除', 'Storyboard deleted'),
-                  );
-              })
-              .catch(error => {
-                if (isCurrent()) onActionError(error);
-              })
-              .finally(() => {
-                scope.deletingId = null;
-                if (isCurrent()) setDeletingDraftId(null);
-              });
-          },
+      },
+      accept: {
+        text: textFor(language, '删除', 'Delete'),
+        onPress: () => {
+          if (!isCurrent() || scope.deletingId || !scope.confirmationOpen)
+            return;
+          scope.confirmationOpen = false;
+          scope.deletingId = draftId;
+          setDeletingDraftId(draftId);
+          session
+            .deleteStationComicDiary(draftId)
+            .then(() => {
+              if (isCurrent())
+                onActionMessage(
+                  textFor(language, '漫画草稿已删除', 'Storyboard deleted'),
+                );
+            })
+            .catch(error => {
+              if (isCurrent()) onActionError(error);
+            })
+            .finally(() => {
+              scope.deletingId = null;
+              if (isCurrent()) setDeletingDraftId(null);
+            });
         },
-      ],
-      {
+      },
+      options: {
         onDismiss: () => {
           scope.confirmationOpen = false;
         },
       },
-    );
+    });
   };
 
   return (
@@ -329,7 +327,7 @@ function ComicDraftCard({
   onActionError,
 }: {
   draft: StationComicDiaryDTO;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   deleting: boolean;
   showFullStoryboard: boolean;

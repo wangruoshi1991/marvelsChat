@@ -1,7 +1,9 @@
+import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
+import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { ChatDeleteSheet } from './ChatDeleteSheet';
 import { getCurrentLocation } from '../../services/location';
 import { isChatLocation } from '../../services/chatLocation';
-import { ChatPageVisibility } from './ChatPageModal';
+import { ChatPageVisibility } from './ChatPageSurface';
 import {
   ChatSelectionBar,
   SelectableChatMessage,
@@ -33,19 +35,19 @@ import { useAITasks } from '../ai/useAITasks';
 import React, {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
-  Alert,
+  AccessibilityInfo,
   Animated,
   AppState,
   BackHandler,
   Easing,
   FlatList,
   Keyboard,
-  Modal,
   Platform,
   Pressable,
   Share,
@@ -54,16 +56,14 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import Reanimated from 'react-native-reanimated';
-import {
-  SafeAreaProvider,
-  SafeAreaView,
-  useSafeAreaInsets,
-} from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   AgentDTO,
   AvatarConfigDTO,
+  ChatAttachmentDTO,
   MessageDTO,
   GroupMentionInput,
   StationAlbumDTO,
@@ -79,6 +79,7 @@ import { useChatContentPreviews } from './useChatContentPreviews';
 import { AlbumChangeMessageCard } from './AlbumChangeMessageCard';
 import { AlbumScopePickerSheet } from './AlbumScopePickerSheet';
 import { AlbumPhotoPickerSheet } from './AlbumPhotoPickerSheet';
+import { ChatFullScreenSheet } from './ChatFullScreenSheet';
 import {
   albumChangePreviewReference,
   albumChangeReferenceTitle,
@@ -104,7 +105,7 @@ import { voiceCallConflictCopy } from '../../services/voiceCall/voiceCallResourc
 import { chatVoiceMessageContent } from '../../services/chatVoiceAudio';
 import { displayText, publicPresenceText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { isLightPalette, Palette } from '../../shared/theme';
+import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useAIAssist } from '../assist/AIAssistProvider';
 import { groupMembershipForThread } from '../session/sessionMappers';
@@ -126,23 +127,28 @@ import {
 } from './ChatComposer';
 import { groupMentionsForSend, rebaseGroupMentions } from './groupMentions';
 import { ChatMessageItem } from './ChatMessageItem';
+import {
+  mergedForwardItemCount,
+  type MergedForwardEntry,
+} from './ChatMergedForward';
 import { ChatConversationImageViewer } from './ChatConversationImageViewer';
+import { ChatImagePreviewRegistration } from './ChatImagePreview';
 import { ChatMessageMenu } from './ChatMessageMenu';
 import { ChatGroupPinBanner, ChatGroupPinSheet } from './ChatGroupMessagePin';
-import { ChatGroupAnnouncementSheet } from './ChatGroupAnnouncementSheet';
 import type { GroupAnnouncementState } from '../../services/api/groupAnnouncementApi';
 import { ChevronRight, Megaphone } from 'lucide-react-native';
 import { useGroupMessagePin } from './useGroupMessagePin';
 import { useGroupModeratedRecall } from './useGroupModeratedRecall';
-import { ChatForwardSheet } from './ChatForwardSheet';
+import { ChatForwardRegistration } from './ChatForwardRegistration';
 import { useChatMessageText } from './useChatMessageText';
 import { ChatMessageTextResult } from './ChatMessageTextResult';
-import { ChatAttachmentReview } from './ChatAttachmentReview';
+import { ChatAttachmentReviewRegistration } from './ChatAttachmentReviewRegistration';
 import { ChatPhotoAlbum } from './ChatPhotoAlbum';
+import { ChatPhotoAlbumRegistration } from './ChatPhotoAlbumRegistration';
 import type { ChatPhotoExport } from '../../services/chatPhotoLibrary';
 import type { ChatMessageAttachmentAction } from './ChatMessageAttachments';
 import { resolveMessagePalette } from './messagePalette';
-import { ThreadSettingsSheet } from './ThreadSettingsSheet';
+import type { ThreadSettingsProps } from './ThreadSettingsSheet';
 import { isThreadOnline } from './messageUtils';
 import {
   messageMenuGeometry,
@@ -153,6 +159,8 @@ import { AlbumAssistantStatus } from './AlbumAssistantStatus';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
+import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useRequestCloseSheet } from '../../shared/overlay/OverlayHost';
 import {
   iosBackEdge,
   useIOSBackGesture,
@@ -253,6 +261,22 @@ export function MessagesScreen(
   return <ThreadListScreen {...props} />;
 }
 
+type ComicPanel = { scope: string; restoreFocus?: () => void } & (
+  | { kind: 'history' | 'sources' }
+  | {
+      kind: 'detail';
+      comicId?: string;
+      preview?: ContentPreview;
+      fromHistory?: boolean;
+    }
+);
+
+type ReferencePreview = {
+  scope: string;
+  asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
+  restoreFocus?: () => void;
+};
+
 export function ChatScreen({
   token,
   chatMessageText,
@@ -277,6 +301,7 @@ export function ChatScreen({
   groupMessagePinSyncVersion,
   groupAnnouncementReadEnabled = false,
   groupAnnouncementSyncVersion,
+  onOpenGroupAnnouncement,
   onGroupAnnouncementChanged,
   openUnreadMention = false,
   onUnreadMentionRead,
@@ -296,6 +321,11 @@ export function ChatScreen({
   agents,
   renderUserAvatar,
   onBack,
+  routeFocused = true,
+  renderBackGuard,
+  mergedForwardEntry,
+  onOpenMergedForward,
+  onInvalidateMergedForward,
   onSend,
   onDeleteMessage,
   onBatchDeleteMessages,
@@ -307,6 +337,10 @@ export function ChatScreen({
   onGroupChanged,
   onActionError,
   onOpenPeerProfile,
+  threadSettingsOpen: isThreadSettingsOpen = false,
+  onOpenThreadSettings,
+  onCloseThreadSettings = () => {},
+  renderThreadSettings,
   initialDraft,
   initialGroupMentions,
   initialContextRefs,
@@ -359,6 +393,7 @@ export function ChatScreen({
   groupMessagePinSyncVersion?: number;
   groupAnnouncementReadEnabled?: boolean;
   groupAnnouncementSyncVersion?: number;
+  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
   onGroupAnnouncementChanged?: (state: GroupAnnouncementState) => void;
   openUnreadMention?: boolean;
   onUnreadMentionRead?: (readThrough: number) => Promise<void>;
@@ -369,7 +404,7 @@ export function ChatScreen({
   typingParticipants?: readonly { userId: string; displayName: string }[];
   onTypingChange?: (active: boolean) => void;
   onAuthorizeAlbumAI?: () => Promise<unknown>;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   currentUserId: string;
   currentUserName: string;
@@ -378,6 +413,11 @@ export function ChatScreen({
   agents: AgentDTO[];
   renderUserAvatar: UserAvatarRenderer;
   onBack: () => void;
+  routeFocused?: boolean;
+  renderBackGuard?: (onBack: () => void) => React.ReactNode;
+  mergedForwardEntry?: MergedForwardEntry;
+  onOpenMergedForward?: (entry: MergedForwardEntry) => void;
+  onInvalidateMergedForward?: () => void;
   onSend: (
     content: string,
     retryMessageId?: string,
@@ -407,6 +447,10 @@ export function ChatScreen({
   onGroupChanged?: (details?: GroupChatDetailsDTO) => void | Promise<void>;
   onActionError: (message: string) => void;
   onOpenPeerProfile?: () => void;
+  threadSettingsOpen?: boolean;
+  onOpenThreadSettings?: () => void;
+  onCloseThreadSettings?: () => void;
+  renderThreadSettings?: (props: ThreadSettingsProps) => React.ReactNode;
   initialDraft?: string;
   initialGroupMentions?: GroupMentionInput[];
   initialContextRefs?: AIContextReference[];
@@ -427,7 +471,7 @@ export function ChatScreen({
     draft?: WorkspaceContinuationDraft,
   ) => void;
   onPreserveDraftForAccess?: (draft: ChatDraftSnapshot) => void;
-  onRefreshThread?: () => Promise<void>;
+  onRefreshThread?: (signal?: AbortSignal) => Promise<void>;
   onAlbumChangeApplied?: () => void;
   onLoadHistory?: (request?: ChatHistoryRequest) => Promise<ChatHistoryPage>;
   forwardTargets?: ChatThread[];
@@ -455,12 +499,7 @@ export function ChatScreen({
     isAlbumAssistant && supportsAlbumChanges(token || '');
   const canRequestAlbumChanges =
     isAlbumAssistant && supportsAlbumChangeAdmission(token || '');
-  const [comicDetail, setComicDetail] = useState<{
-    comicId?: string;
-    preview?: ContentPreview;
-  }>();
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [requestedComicPanel, setRequestedComicPanel] = useState<ComicPanel>();
   const [locallyLeftGroupScope, setLocallyLeftGroupScope] = useState<
     string | null
   >(null);
@@ -482,18 +521,73 @@ export function ChatScreen({
   const chatScope = `${token || ''}:${currentUserId}:${thread.id}`;
   const chatScopeRef = useRef(chatScope);
   chatScopeRef.current = chatScope;
+  const comicPanel =
+    routeFocused && isComic && token && requestedComicPanel?.scope === chatScope
+      ? requestedComicPanel
+      : undefined;
+  const comicPanelRef = useRef(comicPanel);
+  comicPanelRef.current = comicPanel;
+  const comicTitle = useRef<Text>(null);
+  const myComicsButton = useRef<View>(null);
+  const setComicPanel = (next?: ComicPanel) => {
+    comicPanelRef.current = next;
+    setRequestedComicPanel(next);
+  };
+  const openComicPanel = (next: ComicPanel) => {
+    if (
+      !routeFocused ||
+      !isComic ||
+      !token ||
+      chatScopeRef.current !== next.scope
+    )
+      return;
+    Keyboard.dismiss();
+    setComicPanel(next);
+  };
+  const closeComicPanel = () => {
+    if (!comicPanel || comicPanelRef.current !== comicPanel) return;
+    setComicPanel(
+      comicPanel.kind === 'detail' && comicPanel.fromHistory
+        ? {
+            scope: comicPanel.scope,
+            kind: 'history',
+            restoreFocus: comicPanel.restoreFocus,
+          }
+        : undefined,
+    );
+  };
+  useLayoutEffect(() => {
+    if (requestedComicPanel && !comicPanel) setRequestedComicPanel(undefined);
+  }, [comicPanel, requestedComicPanel]);
+  useEffect(() => {
+    if (!comicPanel || !receiptActive) return;
+    const frame = requestAnimationFrame(() => {
+      if (comicPanelRef.current === comicPanel && comicTitle.current)
+        AccessibilityInfo.sendAccessibilityEvent(comicTitle.current, 'focus');
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [comicPanel, receiptActive]);
   const [albumPicker, setAlbumPicker] = useState<{
     scope: string;
     kind: 'station-album' | 'station-photo';
   }>();
   const albumPickerOpen =
-    canRequestAlbumChanges && albumPicker?.scope === chatScope;
+    routeFocused && canRequestAlbumChanges && albumPicker?.scope === chatScope;
   const albumPickerRef = useRef(albumPicker);
+  const albumPickerTitle = useRef<Text>(null);
   albumPickerRef.current = albumPicker;
   const closeAlbumOperationPicker = () => {
     albumPickerRef.current = undefined;
     setAlbumPicker(undefined);
   };
+  const closeCurrentAlbumPicker = () => {
+    if (albumPickerRef.current === albumPicker) closeAlbumOperationPicker();
+  };
+  useLayoutEffect(() => {
+    if (albumPickerOpen || !albumPickerRef.current) return;
+    albumPickerRef.current = undefined;
+    setAlbumPicker(undefined);
+  }, [albumPicker, albumPickerOpen]);
   const historyRevision = thread.historyRevision ?? 0;
   const historyRevisionRef = useRef(historyRevision);
   historyRevisionRef.current = historyRevision;
@@ -557,7 +651,7 @@ export function ChatScreen({
     agentId: thread.agentId,
     messages: thread.messages,
     visibleMessageIds: visibleMessages,
-    active: isComic && !comicDetail && !libraryOpen && !sourcesOpen,
+    active: isComic && !comicPanel,
   });
   const contributionAgentId =
     thread.kind !== 'group' &&
@@ -627,11 +721,6 @@ export function ChatScreen({
     !thread.agentId
       ? thread.groupId
       : undefined;
-  const [announcementScope, setAnnouncementScope] = useState<string>();
-  const showAnnouncement =
-    Boolean(announcementGroupId) &&
-    receiptActive &&
-    announcementScope === chatScope;
   const groupDepartureLabel =
     groupMembership === 'removed'
       ? textFor(language, '你已被移出群聊', 'You were removed from this group')
@@ -806,7 +895,7 @@ export function ChatScreen({
     active: Boolean(thread.agentId),
     kind: 'agent_message',
     threadId: thread.id,
-    onTaskReady: onRefreshThread,
+    onTaskReady: onRefreshThread ? () => onRefreshThread() : undefined,
   });
   const [isSending, setIsSending] = useState(false);
   const chatVoice = useChatVoice({
@@ -871,12 +960,38 @@ export function ChatScreen({
     messageId: string;
     action: ChatMessageAttachmentAction;
   } | null>(null);
-  const [referencePreview, setReferencePreview] = useState<Pick<
-    StationMediaAssetDTO,
-    'id' | 'kind' | 'status'
-  > | null>(null);
-  const [referencePreviewLoading, setReferencePreviewLoading] = useState(false);
-  const referencePreviewRequest = useRef(0);
+  const referencePreviewScope = routeFocused && token ? chatScope : undefined;
+  const isCurrentReferenceScope = useCurrentScope(referencePreviewScope);
+  const [requestedReferencePreview, setRequestedReferencePreview] =
+    useState<ReferencePreview>();
+  const referencePreview =
+    requestedReferencePreview?.scope === referencePreviewScope
+      ? requestedReferencePreview
+      : undefined;
+  const referencePreviewRef = useRef(referencePreview);
+  referencePreviewRef.current = referencePreview;
+  const referencePreviewTitle = useRef<Text>(null);
+  const referencePreviewRequest = useRef<symbol | null>(null);
+  useLayoutEffect(
+    () => () => {
+      referencePreviewRequest.current = null;
+    },
+    [referencePreviewScope],
+  );
+  useLayoutEffect(() => {
+    if (requestedReferencePreview && !referencePreview)
+      setRequestedReferencePreview(undefined);
+  }, [referencePreview, requestedReferencePreview]);
+  const hasCurrentReferencePreview = () =>
+    Boolean(referencePreview) &&
+    referencePreviewRef.current === referencePreview &&
+    isCurrentReferenceScope();
+  const closeReferencePreview = () => {
+    if (!hasCurrentReferencePreview()) return false;
+    referencePreviewRef.current = undefined;
+    setRequestedReferencePreview(undefined);
+    return true;
+  };
   const consumeAttachmentAction = useCallback(
     (consumed: ChatMessageAttachmentAction) => {
       setAttachmentAction(current =>
@@ -886,17 +1001,27 @@ export function ChatScreen({
     [],
   );
   const openContextReference = useCallback(
-    async (reference: AIContextReference) => {
-      if (reference.kind !== 'station-photo' || !token) return;
-      if (referencePreviewLoading) return;
-      const requestId = ++referencePreviewRequest.current;
-      setReferencePreviewLoading(true);
+    async (reference: AIContextReference, restoreFocus?: () => void) => {
+      if (
+        reference.kind !== 'station-photo' ||
+        !token ||
+        !referencePreviewScope ||
+        !isCurrentReferenceScope() ||
+        referencePreviewRequest.current ||
+        referencePreviewRef.current
+      )
+        return;
+      const request = Symbol();
+      referencePreviewRequest.current = request;
+      const isCurrentRequest = () =>
+        referencePreviewRequest.current === request &&
+        isCurrentReferenceScope();
       try {
         const asset = await stationContentApi.stationMediaAsset(
           token,
           reference.id,
         );
-        if (referencePreviewRequest.current !== requestId) return;
+        if (!isCurrentRequest()) return;
         if (asset.kind !== 'image' || asset.status !== 'uploaded') {
           throw new Error(
             textFor(
@@ -906,13 +1031,16 @@ export function ChatScreen({
             ),
           );
         }
-        setReferencePreview({
-          id: asset.id,
-          kind: asset.kind,
-          status: asset.status,
-        });
+        const preview = {
+          scope: referencePreviewScope,
+          asset: { id: asset.id, kind: asset.kind, status: asset.status },
+          restoreFocus,
+        };
+        Keyboard.dismiss();
+        referencePreviewRef.current = preview;
+        setRequestedReferencePreview(preview);
       } catch (error) {
-        if (referencePreviewRequest.current !== requestId) return;
+        if (!isCurrentRequest()) return;
         onActionError(
           error instanceof Error
             ? error.message
@@ -923,17 +1051,17 @@ export function ChatScreen({
               ),
         );
       } finally {
-        if (referencePreviewRequest.current === requestId)
-          setReferencePreviewLoading(false);
+        if (referencePreviewRequest.current === request)
+          referencePreviewRequest.current = null;
       }
     },
-    [language, onActionError, referencePreviewLoading, token],
-  );
-  useEffect(
-    () => () => {
-      referencePreviewRequest.current += 1;
-    },
-    [],
+    [
+      isCurrentReferenceScope,
+      language,
+      onActionError,
+      referencePreviewScope,
+      token,
+    ],
   );
   const [messageMenuPosition, setMessageMenuPosition] = useState<ReturnType<
     typeof messageMenuGeometry
@@ -1006,12 +1134,35 @@ export function ChatScreen({
   );
   const isPinTargetUnavailable = (id: string) =>
     isReplyDeleted(id, historyRevision) || isReplyRecalled(id);
+  useEffect(() => {
+    if (!mergedForwardEntry) return;
+    const { threadId, messageId, count } = mergedForwardEntry;
+    const message = history.visibleMessages.find(item => item.id === messageId);
+    if (
+      threadId !== thread.id ||
+      !message ||
+      mergedForwardItemCount(message) !== count ||
+      isReplyDeleted(messageId, message.historyRevision ?? historyRevision) ||
+      isReplyRecalled(messageId)
+    ) {
+      onInvalidateMergedForward?.();
+    }
+  }, [
+    history.visibleMessages,
+    historyRevision,
+    isReplyDeleted,
+    isReplyRecalled,
+    mergedForwardEntry,
+    onInvalidateMergedForward,
+    thread.id,
+  ]);
   const groupPin = useGroupMessagePin({
     historyScope,
     threadId: thread.id,
     token:
       groupMessagePinEnabled &&
       receiptActive &&
+      routeFocused &&
       groupMembership === 'active' &&
       thread.groupId &&
       !thread.agentId
@@ -1023,6 +1174,7 @@ export function ChatScreen({
     isUnavailable: isPinTargetUnavailable,
     onError: onActionError,
   });
+  const pinClearButton = useRef<View>(null);
   const unavailableReplyId =
     selectedReply &&
     (isReplyDeleted(selectedReply.id, selectedReply.historyRevision) ||
@@ -1078,54 +1230,50 @@ export function ChatScreen({
       if (broadcastConfirmation.current === snapshot)
         broadcastConfirmation.current = null;
     };
-    Alert.alert(
-      textFor(language, '@ 全体成员', 'Mention everyone'),
-      textFor(
+    confirm({
+      title: textFor(language, '@ 全体成员', 'Mention everyone'),
+      message: textFor(
         language,
         '发送后会在妙讯内提醒当前所有其他群成员。',
         'This message will alert all other current members in Miaoxun.',
       ),
-      [
-        {
-          text: textFor(language, '取消', 'Cancel'),
-          style: 'cancel',
-          onPress: cancel,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+        onPress: cancel,
+      },
+      accept: {
+        text: textFor(language, '确认发送', 'Send message'),
+        onPress: () => {
+          if (broadcastConfirmation.current !== snapshot) return;
+          cancel();
+          const current = broadcastState.current;
+          if (
+            !chatScopeActive.current ||
+            current.historyScope !== snapshot.historyScope
+          )
+            return;
+          if (
+            !current.available ||
+            current.composerDraft !== snapshot.composerDraft ||
+            current.replyTarget !== snapshot.replyTarget ||
+            current.attachmentReviewScope !== snapshot.attachmentReviewScope ||
+            (snapshot.attachmentReviewScope &&
+              current.previewAttachments !== snapshot.previewAttachments)
+          ) {
+            onActionError(
+              textFor(
+                language,
+                '草稿或群状态已变化，请重新确认发送。',
+                'The draft or group changed. Confirm the message again.',
+              ),
+            );
+            return;
+          }
+          action();
         },
-        {
-          text: textFor(language, '确认发送', 'Send message'),
-          onPress: () => {
-            if (broadcastConfirmation.current !== snapshot) return;
-            cancel();
-            const current = broadcastState.current;
-            if (
-              !chatScopeActive.current ||
-              current.historyScope !== snapshot.historyScope
-            )
-              return;
-            if (
-              !current.available ||
-              current.composerDraft !== snapshot.composerDraft ||
-              current.replyTarget !== snapshot.replyTarget ||
-              current.attachmentReviewScope !==
-                snapshot.attachmentReviewScope ||
-              (snapshot.attachmentReviewScope &&
-                current.previewAttachments !== snapshot.previewAttachments)
-            ) {
-              onActionError(
-                textFor(
-                  language,
-                  '草稿或群状态已变化，请重新确认发送。',
-                  'The draft or group changed. Confirm the message again.',
-                ),
-              );
-              return;
-            }
-            action();
-          },
-        },
-      ],
-      { cancelable: true, onDismiss: cancel },
-    );
+      },
+      options: { cancelable: true, onDismiss: cancel },
+    });
   };
 
   const initialReplyId = initialReplyTarget?.id ?? initialReplyToMessageId;
@@ -1226,32 +1374,33 @@ export function ChatScreen({
       return;
     }
     const target = chatVoice.recordingId;
-    Alert.alert(
-      textFor(language, '丢弃未发语音？', 'Discard unsent voice message?'),
-      textFor(
+    confirm({
+      title: textFor(
+        language,
+        '丢弃未发语音？',
+        'Discard unsent voice message?',
+      ),
+      message: textFor(
         language,
         '返回会话列表会丢弃这段录音。',
         'Leaving this chat will discard the recording.',
       ),
-      [
-        {
-          text: textFor(language, '继续编辑', 'Keep editing'),
-          style: 'cancel',
+      destructive: true,
+      cancel: {
+        text: textFor(language, '继续编辑', 'Keep editing'),
+      },
+      accept: {
+        text: textFor(language, '丢弃并返回', 'Discard and leave'),
+        onPress: () => {
+          if (
+            chatScopeActive.current &&
+            chatScopeRef.current === chatScope &&
+            voiceRecordingId.current === target
+          )
+            closeChat();
         },
-        {
-          text: textFor(language, '丢弃并返回', 'Discard and leave'),
-          style: 'destructive',
-          onPress: () => {
-            if (
-              chatScopeActive.current &&
-              chatScopeRef.current === chatScope &&
-              voiceRecordingId.current === target
-            )
-              closeChat();
-          },
-        },
-      ],
-    );
+      },
+    });
   };
   const openAgentAccess = onOpenAgentAccess
     ? () => {
@@ -1261,7 +1410,6 @@ export function ChatScreen({
         onOpenAgentAccess();
       }
     : undefined;
-  const [isThreadSettingsOpen, setIsThreadSettingsOpen] = useState(false);
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   useEffect(() => {
     if (mutedUntil) {
@@ -1296,16 +1444,44 @@ export function ChatScreen({
     scope: string;
     ids: Set<string>;
   }>();
-  const [forwardSelection, setForwardSelection] = useState<{
+  const [requestedForwardSelection, setForwardSelection] = useState<{
     scope: string;
     messages: ChatMessage[];
     fromSelection: boolean;
   }>();
-  const [deleteSelection, setDeleteSelection] = useState<{
+  const canSearchHistory =
+    Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
+  const forwardSelection =
+    requestedForwardSelection?.scope === historyScope &&
+    canSearchHistory &&
+    onForwardComplete
+      ? requestedForwardSelection
+      : undefined;
+  const isCurrentForwardHistory = useCurrentScope(forwardSelection?.scope);
+  useLayoutEffect(() => {
+    if (requestedForwardSelection && !forwardSelection)
+      setForwardSelection(undefined);
+  }, [forwardSelection, requestedForwardSelection]);
+  const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
+  const [requestedDeleteSelection, setDeleteSelection] = useState<{
     scope: string;
     messages: ChatMessage[];
     batch: boolean;
   }>();
+  const deleteScope = routeFocused ? historyScope : undefined;
+  const isCurrentDeleteScope = useCurrentScope(deleteScope);
+  const deleteSelection =
+    requestedDeleteSelection?.scope === deleteScope &&
+    (!requestedDeleteSelection?.batch || batchDelete)
+      ? requestedDeleteSelection
+      : undefined;
+  useLayoutEffect(() => {
+    if (requestedDeleteSelection && !deleteSelection)
+      setDeleteSelection(undefined);
+  }, [deleteSelection, requestedDeleteSelection]);
+  const deleteButton = useRef<View>(null);
+  const chatBackButton = useRef<View>(null);
+  const requestCloseSheet = useRequestCloseSheet();
   const selection =
     messageSelection?.scope === historyScope ? messageSelection : undefined;
   const closeSelection = useCallback(() => setMessageSelection(undefined), []);
@@ -1316,6 +1492,8 @@ export function ChatScreen({
   interactionBlockedRef.current = isChatInteractionBlocked;
   const listRef = useRef<FlatList<ChatTimelineItem>>(null);
   const listScope = `${historyScope}:${searchWindow?.revision ?? 'live'}`;
+  const menuScope = routeFocused ? listScope : undefined;
+  const isCurrentMenuScope = useCurrentScope(menuScope);
   const historyAnchor = useChatHistoryAnchor(listScope, listRef);
   const [mentionViewport, setMentionViewport] = useState<{
     scope: string;
@@ -1495,36 +1673,20 @@ export function ChatScreen({
     );
     return () => listener.remove();
   }, [tracksForeground]);
-  useEffect(() => {
-    if (
-      !pendingAlbumReply ||
-      !receiptActive ||
-      !readForeground ||
-      !canRefreshAlbumThread
-    )
-      return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = () => {
-      refreshAlbumThread
-        .current?.()
-        .catch(() => undefined)
-        .finally(() => {
-          if (active) timer = setTimeout(poll, 3000);
-        });
-    };
-    timer = setTimeout(poll, 3000);
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [
-    chatScope,
-    pendingAlbumReply,
-    receiptActive,
-    readForeground,
-    canRefreshAlbumThread,
-  ]);
+  const albumPollingScope = useMemo(createMobileQueryScope, [chatScope]);
+  useMobilePolling({
+    queryKey: ['workspace-chat', thread.id, albumPollingScope],
+    enabled:
+      pendingAlbumReply &&
+      receiptActive &&
+      readForeground &&
+      canRefreshAlbumThread,
+    initialDelayMs: 3000,
+    intervalMs: 3000,
+    run: async signal => {
+      await refreshAlbumThread.current?.(signal).catch(() => undefined);
+    },
+  });
   const readLiveChat =
     receiptActive &&
     readForeground &&
@@ -1533,7 +1695,6 @@ export function ChatScreen({
     !(historyFocus?.scope === historyScope) &&
     !historyRequest?.request.around &&
     !openUnreadMention &&
-    !showAnnouncement &&
     openChatPages === 0 &&
     !groupPin.intent &&
     !isChatInteractionBlocked &&
@@ -1542,8 +1703,9 @@ export function ChatScreen({
     !forwardSelection &&
     !deleteSelection &&
     !attachmentMessage &&
-    !libraryOpen &&
-    !sourcesOpen;
+    comicPanel?.kind !== 'history' &&
+    comicPanel?.kind !== 'sources' &&
+    !(comicPanel?.kind === 'detail' && comicPanel.fromHistory);
   reportVisibleRead.current = () => {
     const visible = visibleRead.current;
     if (
@@ -1563,7 +1725,7 @@ export function ChatScreen({
     token,
     currentUserId,
     availability: chatGroupMessageReceipts,
-    active: receiptActive,
+    active: receiptActive || isThreadSettingsOpen,
     timelineActive: readLiveChat,
     viewportScope: groupViewportScope,
     activeMembership: groupMembership === 'active',
@@ -1614,8 +1776,6 @@ export function ChatScreen({
   const isDarkPalette = !isLightPalette(messagePalette);
   const canConfigureThread =
     Boolean(thread.peerUserId) || thread.kind === 'group';
-  const canSearchHistory =
-    Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
   const canBrowseConversationImages =
     chatImageHistoryEnabled &&
     canSearchHistory &&
@@ -1623,6 +1783,7 @@ export function ChatScreen({
   const [conversationImages, setConversationImages] = useState<
     React.ComponentProps<typeof ChatConversationImageViewer>['origin'] & {
       scope: string;
+      attachment: ChatAttachmentDTO;
     }
   >();
   useEffect(() => {
@@ -1637,7 +1798,6 @@ export function ChatScreen({
     canSearchHistory &&
     source.threadId === thread.id &&
     canSelectForwardMessage(source);
-  const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
   const forwardingAvailable = canSearchHistory && Boolean(onForwardComplete);
   const canSelectMessage = batchDelete
     ? canSelectDeleteMessage
@@ -1834,7 +1994,7 @@ export function ChatScreen({
     setSelectedMessage(null);
     setMessageMenuPosition(null);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     closeMessageMenu();
     return () => {
       menuAnchor.current = null;
@@ -1843,7 +2003,7 @@ export function ChatScreen({
         cancelAnimationFrame(menuFrameTask.current);
       menuFrameTask.current = null;
     };
-  }, [closeMessageMenu, listScope]);
+  }, [closeMessageMenu, menuScope]);
   useEffect(() => {
     if (
       selectedMessage &&
@@ -1911,7 +2071,16 @@ export function ChatScreen({
     }).start();
   }, [chatTranslateX, reduceMotion]);
   const backGesture = useIOSBackGesture({
-    enabled: !isChatInteractionBlocked && !finishingSwipe.current,
+    enabled:
+      routeFocused &&
+      !albumPickerOpen &&
+      !comicPanel &&
+      !referencePreview &&
+      !deleteSelection &&
+      !groupPin.intent &&
+      openChatPages === 0 &&
+      !isChatInteractionBlocked &&
+      !finishingSwipe.current,
     reduceMotion,
     translateX: chatTranslateX,
     width: windowSize.width,
@@ -1952,13 +2121,24 @@ export function ChatScreen({
     return true;
   }, [closeMessageMenu, closeSelection, selectedMessage, selection]);
   const backFromChat = () => {
-    if (!closeMessageActionLayer()) closeChatRef.current();
+    if (requestCloseSheet?.() || deleteSelection) return;
+    if (referencePreview) closeReferencePreview();
+    else if (comicPanel) closeComicPanel();
+    else if (!closeMessageActionLayer()) closeChatRef.current();
   };
   useEffect(() => {
-    if (Platform.OS !== 'android') return;
+    if (
+      Platform.OS !== 'android' ||
+      !routeFocused ||
+      albumPickerOpen ||
+      comicPanel ||
+      referencePreview
+    )
+      return;
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (requestCloseSheet?.()) return true;
         if (assist.isActive) return false;
         if (
           !closeMessageActionLayer() &&
@@ -1969,16 +2149,25 @@ export function ChatScreen({
       },
     );
     return () => subscription.remove();
-  }, [assist.isActive, closeMessageActionLayer]);
+  }, [
+    albumPickerOpen,
+    assist.isActive,
+    closeMessageActionLayer,
+    comicPanel,
+    referencePreview,
+    requestCloseSheet,
+    routeFocused,
+  ]);
   const positionMessageMenu = () => {
     const anchor = menuAnchor.current;
     const area = messageAreaRef.current;
-    if (!anchor || !area || anchor.scope !== listScope) return;
+    if (!anchor || !area || anchor.scope !== menuScope) return;
     const revision = ++menuMeasurement.current;
     const current = () =>
       menuAnchor.current === anchor &&
       menuMeasurement.current === revision &&
       messageAreaRef.current === area &&
+      isCurrentMenuScope() &&
       chatScopeActive.current &&
       chatScopeRef.current === chatScope;
     const position = (message: MessageMenuFrame | null) => {
@@ -2034,10 +2223,16 @@ export function ChatScreen({
     attachmentId?: string,
     measureSource?: MeasureMessageMenuSource,
   ) => {
-    if (messageFrame.width <= 0 || messageFrame.height <= 0) return;
+    if (
+      !menuScope ||
+      !isCurrentMenuScope() ||
+      messageFrame.width <= 0 ||
+      messageFrame.height <= 0
+    )
+      return;
     const fraction = (value: number) => Math.max(0, Math.min(1, value));
     menuAnchor.current = {
-      scope: listScope,
+      scope: menuScope,
       point: {
         x: fraction((point.x - messageFrame.x) / messageFrame.width),
         y: fraction((point.y - messageFrame.y) / messageFrame.height),
@@ -2052,6 +2247,7 @@ export function ChatScreen({
   };
   const showAnnouncementBanner = Boolean(
     announcementGroupId &&
+      onOpenGroupAnnouncement &&
       thread.groupAnnouncementUnread &&
       !selection &&
       !openUnreadMention,
@@ -2084,6 +2280,13 @@ export function ChatScreen({
     const createdAt = Date.parse(selectedMessage.createdAt);
     return !Number.isNaN(createdAt) && Date.now() - createdAt <= recallWindowMs;
   })();
+  const visibleMessageMenu =
+    menuScope &&
+    selectedMessage &&
+    !isReplyDeleted(selectedMessage.id, selectedMessage.historyRevision) &&
+    !recalledHistoryMessageIds.has(selectedMessage.id)
+      ? messageMenuPosition
+      : null;
   const moderatedRecall = useGroupModeratedRecall({
     scope: historyScope,
     groupId:
@@ -2193,7 +2396,7 @@ export function ChatScreen({
   const openAlbumOperationPicker = (
     kind: 'station-album' | 'station-photo',
   ) => {
-    if (!canSelectAlbumOperationSource()) return;
+    if (!routeFocused || !canSelectAlbumOperationSource()) return;
     Keyboard.dismiss();
     setAlbumPicker({ scope: chatScope, kind });
   };
@@ -2253,6 +2456,7 @@ export function ChatScreen({
           token={token}
           palette={messagePalette}
           language={language}
+          viewerActive={routeFocused}
           {...entry}
           busy={Boolean(entry?.busy) || isSending}
           loading={!entry || entry.loading}
@@ -2267,21 +2471,27 @@ export function ChatScreen({
           onRefresh={() => {
             previews.refresh(reference.id).catch(onActionError);
           }}
-          onOpen={() => {
+          onOpen={restoreFocus => {
             if (entry?.preview)
-              setComicDetail({
+              openComicPanel({
+                scope: chatScope,
+                kind: 'detail',
+                restoreFocus,
                 preview: entry.preview,
                 ...(entry.preview.kind === 'comic' && entry.preview.result
                   ? { comicId: entry.preview.result.comicDiaryId }
                   : {}),
               });
           }}
-          onOpenSource={mediaAssetId => {
-            openContextReference({
-              kind: 'station-photo',
-              id: mediaAssetId,
-              title: textFor(language, '参考图片', 'Reference image'),
-            }).catch(() => undefined);
+          onOpenSource={(mediaAssetId, restoreFocus) => {
+            openContextReference(
+              {
+                kind: 'station-photo',
+                id: mediaAssetId,
+                title: textFor(language, '参考图片', 'Reference image'),
+              },
+              restoreFocus,
+            ).catch(() => undefined);
           }}
           onSelectContext={() => {
             if (submitting.current || !entry?.preview) return;
@@ -2365,6 +2575,7 @@ export function ChatScreen({
         isDarkPalette={isDarkPalette}
         renderUserAvatar={renderUserAvatar}
         onOpenMessageMenu={openMessageMenu}
+        onOpenMergedForward={onOpenMergedForward}
         onOpenReplyMessage={
           canSearchHistory && !openUnreadMention
             ? id => {
@@ -2389,6 +2600,7 @@ export function ChatScreen({
                   scope: historyScope,
                   messageId: timelineMessage.id,
                   attachmentId: photo.id,
+                  attachment: photo,
                   images,
                 });
               }
@@ -2397,6 +2609,7 @@ export function ChatScreen({
         onAttachmentActionConsumed={consumeAttachmentAction}
         onActionMessage={onActionError}
         onOpenContextReference={openContextReference}
+        albumResultPreviewActive={routeFocused}
         onConfirmUIPreferences={onConfirmUIPreferences}
         contentPreviewCard={contentPreviewCard || albumChangeCard}
         onSelectAlbumResultPhoto={
@@ -2632,9 +2845,7 @@ export function ChatScreen({
     setWorkspaceContext(undefined);
     setContentContext(undefined);
     setContentContextTitle(undefined);
-    setComicDetail(undefined);
-    setLibraryOpen(false);
-    setSourcesOpen(false);
+    setRequestedComicPanel(undefined);
     setReplyTarget(null);
     setMessageSelection(undefined);
     setForwardSelection(undefined);
@@ -3611,18 +3822,30 @@ export function ChatScreen({
     attachmentReviewScope === chatScope &&
     !attachmentMessage &&
     previewAttachments.length > 0;
-  const photoAlbumElement = activePhotoAlbum ? (
-    <ChatPhotoAlbum
-      key={activePhotoAlbum.epoch}
-      palette={messagePalette}
-      language={language}
-      limit={activePhotoAlbum.limit}
-      originalEnabled={chatOriginalImageEnabled}
-      onClose={activePhotoAlbum.close}
-      onSend={activePhotoAlbum.send}
-      embeddedBack={attachmentReviewOpen ? embeddedAlbumBack : undefined}
-    />
-  ) : null;
+  const photoAlbumProps = activePhotoAlbum && {
+    palette: messagePalette,
+    language,
+    limit: activePhotoAlbum.limit,
+    originalEnabled: chatOriginalImageEnabled,
+    onClose: activePhotoAlbum.close,
+    onSend: activePhotoAlbum.send,
+  };
+  const photoAlbumElement =
+    activePhotoAlbum && photoAlbumProps ? (
+      attachmentReviewOpen ? (
+        <ChatPhotoAlbum
+          {...photoAlbumProps}
+          key={activePhotoAlbum.epoch}
+          embeddedBack={embeddedAlbumBack}
+        />
+      ) : (
+        <ChatPhotoAlbumRegistration
+          {...photoAlbumProps}
+          key={activePhotoAlbum.epoch}
+          active={routeFocused}
+        />
+      )
+    ) : null;
   return (
     <ChatPageVisibility.Provider value={reportChatPageVisibility}>
       <View
@@ -3667,6 +3890,7 @@ export function ChatScreen({
                     : undefined
                 }
                 onBack={backFromChat}
+                backRef={chatBackButton}
                 onStartVoiceCall={
                   !selection && onStartVoiceCall
                     ? () => {
@@ -3676,7 +3900,10 @@ export function ChatScreen({
                     : undefined
                 }
                 onOpenSettings={
-                  !selection && !openUnreadMention && canConfigureThread
+                  !selection &&
+                  !openUnreadMention &&
+                  canConfigureThread &&
+                  onOpenThreadSettings
                     ? () => {
                         stopTyping();
                         Keyboard.dismiss();
@@ -3685,7 +3912,7 @@ export function ChatScreen({
                           ['preparing', 'recording'].includes(chatVoice.status)
                         )
                           chatVoice.finish(true);
-                        setIsThreadSettingsOpen(true);
+                        onOpenThreadSettings();
                       }
                     : undefined
                 }
@@ -3718,10 +3945,7 @@ export function ChatScreen({
                         'View and confirm the group announcement',
                       )}
                       testID="chat-group-announcement-banner"
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        setAnnouncementScope(chatScope);
-                      }}
+                      onPress={() => onOpenGroupAnnouncement?.(thread)}
                       style={({ pressed }) => [
                         taskStyles.announcementBanner,
                         pairGroupBanners && taskStyles.pairedAnnouncement,
@@ -3759,6 +3983,7 @@ export function ChatScreen({
                       readFailed={groupPin.readFailed}
                       busy={groupPin.busy}
                       compact={pairGroupBanners}
+                      clearButtonRef={pinClearButton}
                       onOpen={() => {
                         if (!groupPin.pin) return;
                         Keyboard.dismiss();
@@ -3823,12 +4048,22 @@ export function ChatScreen({
               {isComic ? (
                 <View style={taskStyles.comicEntry}>
                   <Action
+                    buttonRef={myComicsButton}
                     label={textFor(language, '我的漫画', 'My comics')}
                     palette={messagePalette}
-                    onPress={() => {
-                      Keyboard.dismiss();
-                      setLibraryOpen(true);
-                    }}
+                    onPress={() =>
+                      openComicPanel({
+                        scope: chatScope,
+                        kind: 'history',
+                        restoreFocus: () => {
+                          if (myComicsButton.current)
+                            AccessibilityInfo.sendAccessibilityEvent(
+                              myComicsButton.current,
+                              'focus',
+                            );
+                        },
+                      })
+                    }
                   />
                 </View>
               ) : null}
@@ -3876,6 +4111,10 @@ export function ChatScreen({
                     }
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="interactive"
+                    accessibilityElementsHidden={Boolean(visibleMessageMenu)}
+                    importantForAccessibility={
+                      visibleMessageMenu ? 'no-hide-descendants' : 'auto'
+                    }
                     scrollEnabled={!assist.isActive && !selectedMessage}
                     onScroll={event => {
                       onChatScroll(event);
@@ -4103,18 +4342,13 @@ export function ChatScreen({
                     onPress={openLatest}
                   />
                 ) : null}
-                {selectedMessage &&
-                !isReplyDeleted(
-                  selectedMessage.id,
-                  selectedMessage.historyRevision,
-                ) &&
-                messageMenuPosition ? (
+                {visibleMessageMenu && selectedMessage ? (
                   <ChatMessageMenu
                     palette={messagePalette}
                     language={language}
                     selectedMessage={selectedMessage}
-                    position={messageMenuPosition}
-                    arrowLeft={messageMenuPosition.arrowLeft}
+                    position={visibleMessageMenu}
+                    arrowLeft={visibleMessageMenu.arrowLeft}
                     canRecall={canRecallSelectedMessage}
                     pinAction={selectedPinAction}
                     onGroupPin={message => {
@@ -4315,6 +4549,7 @@ export function ChatScreen({
                         })
                     : undefined
                 }
+                deleteButtonRef={deleteButton}
               />
             ) : searchWindow || openUnreadMention ? null : hasLeftGroup ? (
               <View
@@ -4573,10 +4808,13 @@ export function ChatScreen({
                 }}
                 onSelectStationSources={
                   isComic && token
-                    ? () => {
-                        Keyboard.dismiss();
-                        setSourcesOpen(true);
-                      }
+                    ? () =>
+                        openComicPanel({
+                          scope: chatScope,
+                          kind: 'sources',
+                          restoreFocus: () =>
+                            composerHandle.current?.focusToolsTrigger(),
+                        })
                     : undefined
                 }
                 onSelectStationAlbum={
@@ -4622,7 +4860,10 @@ export function ChatScreen({
                 backgroundColor: messagePalette.surface,
               }}
             />
-            {Platform.OS === 'ios' && !isChatInteractionBlocked ? (
+            {renderBackGuard?.(backFromChat)}
+            {Platform.OS === 'ios' &&
+            routeFocused &&
+            !isChatInteractionBlocked ? (
               <View
                 {...backGesture}
                 testID="chat-back-edge"
@@ -4634,7 +4875,9 @@ export function ChatScreen({
           </Animated.View>
         </Reanimated.View>
         {attachmentReviewOpen ? (
-          <ChatAttachmentReview
+          <ChatAttachmentReviewRegistration
+            key={chatScope}
+            active={routeFocused}
             photoSelection={photoSelection}
             items={previewAttachments}
             locationToken={locationSelection ? token : undefined}
@@ -4691,7 +4934,7 @@ export function ChatScreen({
                 submitting.current ||
                 mediaPicker.current?.scope === chatScope
               )
-                return;
+                return false;
               mediaDraft.current = null;
               setAttachmentReviewScope(undefined);
               setAttachmentSendError('');
@@ -4720,265 +4963,284 @@ export function ChatScreen({
             }
           >
             {photoAlbumElement}
-          </ChatAttachmentReview>
+          </ChatAttachmentReviewRegistration>
         ) : (
           photoAlbumElement
         )}
         {albumPickerOpen && albumPicker && token ? (
-          <Modal
-            visible
-            presentationStyle="fullScreen"
-            onRequestClose={closeAlbumOperationPicker}
-          >
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                {albumPicker.kind === 'station-album' ? (
-                  <AlbumScopePickerSheet
-                    key={chatScope}
-                    token={token}
-                    userId={currentUserId}
-                    currentAlbumId={
-                      contextRefs.find(ref => ref.kind === 'station-album')?.id
-                    }
-                    palette={messagePalette}
-                    language={language}
-                    withPhoto={contextRefs.some(
-                      ref => ref.kind === 'station-photo',
-                    )}
-                    onClose={closeAlbumOperationPicker}
-                    onSelect={album => {
-                      if (
-                        albumPickerRef.current !== albumPicker ||
-                        album.userId !== currentUserId
-                      )
-                        return;
-                      selectAlbumOperationSource({
-                        kind: 'station-album',
-                        id: album.id,
-                        title: album.title,
-                      });
-                    }}
-                  />
-                ) : (
-                  <AlbumPhotoPickerSheet
-                    key={chatScope}
-                    token={token}
-                    userId={currentUserId}
-                    currentPhotoId={
-                      contextRefs.find(ref => ref.kind === 'station-photo')?.id
-                    }
-                    palette={messagePalette}
-                    language={language}
-                    onClose={closeAlbumOperationPicker}
-                    onSelect={photo => {
-                      if (
-                        albumPickerRef.current !== albumPicker ||
-                        photo.userId !== currentUserId
-                      )
-                        return;
-                      selectAlbumOperationSource({
-                        kind: 'station-photo',
-                        id: photo.id,
-                        title:
-                          photo.originalFilename ||
-                          textFor(language, '所选照片', 'Selected photo'),
-                      });
-                    }}
-                  />
-                )}
-              </SafeAreaView>
-            </SafeAreaProvider>
-          </Modal>
-        ) : null}
-        {isComic && token && (comicDetail || libraryOpen || sourcesOpen) ? (
-          <Modal
-            visible
-            presentationStyle="fullScreen"
-            onRequestClose={() => {
-              if (comicDetail) setComicDetail(undefined);
-              else {
-                setLibraryOpen(false);
-                setSourcesOpen(false);
-              }
+          <ChatFullScreenSheet
+            id="chat-album-operation"
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeCurrentAlbumPicker}
+            onShow={() => {
+              if (albumPickerTitle.current)
+                AccessibilityInfo.sendAccessibilityEvent(
+                  albumPickerTitle.current,
+                  'focus',
+                );
+            }}
+            onDismiss={() => {
+              if (chatScopeActive.current && chatScopeRef.current === chatScope)
+                composerHandle.current?.focusToolsTrigger();
             }}
           >
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                {comicDetail ? (
-                  <ComicDetailScreen
-                    key={`${chatScope}:${
-                      comicDetail.comicId || comicDetail.preview?.id
-                    }`}
-                    token={token}
-                    {...comicDetail}
-                    palette={messagePalette}
-                    language={language}
-                    onBack={() => setComicDetail(undefined)}
-                    onPublish={draftToPublish => {
-                      setComicDetail(undefined);
-                      setLibraryOpen(false);
-                      onPublishComic?.(draftToPublish);
-                    }}
-                    onSave={async (_frameIndex, mediaAssetId) => {
-                      await saveComicImageToLibrary({ token, mediaAssetId });
-                    }}
-                  />
-                ) : libraryOpen ? (
-                  <MyComicsScreen
-                    key={chatScope}
-                    token={token}
-                    palette={messagePalette}
-                    language={language}
-                    onBack={() => setLibraryOpen(false)}
-                    onOpen={comicId => setComicDetail({ comicId })}
-                  />
-                ) : (
-                  <ComicSourcePickerSheet
-                    key={chatScope}
-                    token={token}
-                    albums={albums}
-                    mediaAssets={mediaAssets}
-                    references={contextRefs}
-                    palette={messagePalette}
-                    language={language}
-                    onClose={() => setSourcesOpen(false)}
-                    onSelect={references => {
-                      setContextRefs(references);
-                      setSourcesOpen(false);
-                    }}
-                  />
-                )}
-              </SafeAreaView>
-            </SafeAreaProvider>
-          </Modal>
-        ) : null}
-        <Modal
-          visible={referencePreview !== null}
-          presentationStyle="fullScreen"
-          onRequestClose={() => setReferencePreview(null)}
-        >
-          {referencePreview ? (
-            <SafeAreaProvider>
-              <SafeAreaView
-                style={[
-                  styles.chatSwipeSurface,
-                  { backgroundColor: messagePalette.background },
-                ]}
-              >
-                <StationMediaPreviewScreen
-                  asset={referencePreview}
-                  token={token || ''}
-                  timestampMs={null}
-                  palette={messagePalette}
-                  language={language}
-                  onBack={() => setReferencePreview(null)}
-                  onUnavailable={() => {
-                    setReferencePreview(null);
-                    onActionError(
-                      textFor(
-                        language,
-                        '这张素材已不可用，请重新选择。',
-                        'This media is unavailable. Choose it again.',
-                      ),
-                    );
-                  }}
-                  onActionMessage={onActionError}
-                />
-              </SafeAreaView>
-            </SafeAreaProvider>
-          ) : null}
-        </Modal>
-        <ThreadSettingsSheet
-          visible={isThreadSettingsOpen}
-          threadId={thread.id}
-          muted={Boolean(thread.pendingMuted ?? thread.muted)}
-          palette={messagePalette}
-          language={language}
-          onClose={() => setIsThreadSettingsOpen(false)}
-          onSetMuted={onSetMuted}
-          onClearHistory={onClearHistory}
-          token={token}
-          groupId={thread.kind === 'group' ? thread.groupId : undefined}
-          currentUserId={currentUserId}
-          groupManagementEnabled={chatGroupManagementEnabled}
-          groupJoinApprovalEnabled={groupJoinApprovalEnabled}
-          groupMentionsEnabled={groupMentionsEnabled}
-          groupMemberMuteEnabled={groupMemberMuteEnabled}
-          groupReadReceipts={
-            groupReceipts.supported
-              ? {
-                  value: groupReceipts.preference?.shareReadReceipts,
-                  saving: groupReceipts.preferenceSaving,
-                  loading: groupReceipts.preferenceLoading,
-                  error: groupReceipts.preferenceError,
-                  onChange: groupReceipts.setSharing,
-                  onRetry: groupReceipts.retryPreference,
+            {albumPicker.kind === 'station-album' ? (
+              <AlbumScopePickerSheet
+                key={chatScope}
+                titleRef={albumPickerTitle}
+                token={token}
+                userId={currentUserId}
+                currentAlbumId={
+                  contextRefs.find(ref => ref.kind === 'station-album')?.id
                 }
-              : undefined
-          }
-          groupAnnouncementReadEnabled={groupAnnouncementReadEnabled}
-          groupAnnouncementVersion={thread.groupAnnouncementVersion}
-          groupAnnouncementSyncVersion={groupAnnouncementSyncVersion}
-          onGroupAnnouncementChanged={onGroupAnnouncementChanged}
-          groupManagementRevision={thread.groupManagementRevision}
-          groupMembershipStatus={groupMembership}
-          searchFiltersEnabled={chatHistoryFiltersEnabled}
-          historyRevision={historyRevision}
-          deletedMessageIds={getDeletedMessageIds?.(thread.id)}
-          recalledMessageIds={recalledHistoryMessageIds}
-          hasLeftGroup={hasLeftGroup}
-          onGroupLeft={revision => {
+                palette={messagePalette}
+                language={language}
+                withPhoto={contextRefs.some(
+                  ref => ref.kind === 'station-photo',
+                )}
+                onClose={closeCurrentAlbumPicker}
+                onSelect={album => {
+                  if (
+                    albumPickerRef.current !== albumPicker ||
+                    album.userId !== currentUserId
+                  )
+                    return;
+                  selectAlbumOperationSource({
+                    kind: 'station-album',
+                    id: album.id,
+                    title: album.title,
+                  });
+                }}
+              />
+            ) : (
+              <AlbumPhotoPickerSheet
+                key={chatScope}
+                titleRef={albumPickerTitle}
+                token={token}
+                userId={currentUserId}
+                currentPhotoId={
+                  contextRefs.find(ref => ref.kind === 'station-photo')?.id
+                }
+                palette={messagePalette}
+                language={language}
+                onClose={closeCurrentAlbumPicker}
+                onSelect={photo => {
+                  if (
+                    albumPickerRef.current !== albumPicker ||
+                    photo.userId !== currentUserId
+                  )
+                    return;
+                  selectAlbumOperationSource({
+                    kind: 'station-photo',
+                    id: photo.id,
+                    title:
+                      photo.originalFilename ||
+                      textFor(language, '所选照片', 'Selected photo'),
+                  });
+                }}
+              />
+            )}
+          </ChatFullScreenSheet>
+        ) : null}
+        {comicPanel && token ? (
+          <ChatFullScreenSheet
+            id="chat-comic-workspace"
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeComicPanel}
+            onDismiss={comicPanel.restoreFocus}
+          >
+            {comicPanel.kind === 'detail' ? (
+              <ComicDetailScreen
+                key={`${chatScope}:${
+                  comicPanel.comicId || comicPanel.preview?.id
+                }`}
+                token={token}
+                titleRef={comicTitle}
+                comicId={comicPanel.comicId}
+                preview={comicPanel.preview}
+                palette={messagePalette}
+                language={language}
+                onBack={closeComicPanel}
+                onPublish={draftToPublish => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setComicPanel(undefined);
+                  onPublishComic?.(draftToPublish);
+                }}
+                onSave={async (_frameIndex, mediaAssetId) => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  await saveComicImageToLibrary({ token, mediaAssetId });
+                }}
+              />
+            ) : comicPanel.kind === 'history' ? (
+              <MyComicsScreen
+                key={chatScope}
+                token={token}
+                titleRef={comicTitle}
+                palette={messagePalette}
+                language={language}
+                onBack={closeComicPanel}
+                onOpen={comicId => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setComicPanel({
+                    scope: chatScope,
+                    kind: 'detail',
+                    comicId,
+                    fromHistory: true,
+                    restoreFocus: comicPanel.restoreFocus,
+                  });
+                }}
+              />
+            ) : (
+              <ComicSourcePickerSheet
+                key={chatScope}
+                token={token}
+                titleRef={comicTitle}
+                albums={albums}
+                mediaAssets={mediaAssets}
+                references={contextRefs}
+                palette={messagePalette}
+                language={language}
+                onClose={closeComicPanel}
+                onSelect={references => {
+                  if (comicPanelRef.current !== comicPanel) return;
+                  setContextRefs(references);
+                  setComicPanel(undefined);
+                }}
+              />
+            )}
+          </ChatFullScreenSheet>
+        ) : null}
+        {referencePreview && token ? (
+          <ChatFullScreenSheet
+            id="chat-reference-preview"
+            backgroundColor={messagePalette.background}
+            onRequestClose={closeReferencePreview}
+            onShow={() => {
+              if (hasCurrentReferencePreview() && referencePreviewTitle.current)
+                AccessibilityInfo.sendAccessibilityEvent(
+                  referencePreviewTitle.current,
+                  'focus',
+                );
+            }}
+            onDismiss={() => {
+              if (isCurrentReferenceScope()) referencePreview.restoreFocus?.();
+            }}
+          >
+            <StationMediaPreviewScreen
+              asset={referencePreview.asset}
+              token={token}
+              timestampMs={null}
+              palette={messagePalette}
+              language={language}
+              titleRef={referencePreviewTitle}
+              onBack={closeReferencePreview}
+              onUnavailable={() => {
+                if (closeReferencePreview())
+                  onActionError(
+                    textFor(
+                      language,
+                      '这张素材已不可用，请重新选择。',
+                      'This media is unavailable. Choose it again.',
+                    ),
+                  );
+              }}
+              onActionMessage={message => {
+                if (hasCurrentReferencePreview()) onActionError(message);
+              }}
+            />
+          </ChatFullScreenSheet>
+        ) : null}
+        {renderThreadSettings?.({
+          visible: isThreadSettingsOpen,
+          threadId: thread.id,
+          muted: Boolean(thread.pendingMuted ?? thread.muted),
+          palette: messagePalette,
+          language,
+          onClose: onCloseThreadSettings,
+          onSetMuted,
+          onClearHistory,
+          token,
+          groupId: thread.kind === 'group' ? thread.groupId : undefined,
+          currentUserId,
+          groupManagementEnabled: chatGroupManagementEnabled,
+          groupJoinApprovalEnabled,
+          groupMentionsEnabled,
+          groupMemberMuteEnabled,
+          groupReadReceipts: groupReceipts.supported
+            ? {
+                value: groupReceipts.preference?.shareReadReceipts,
+                saving: groupReceipts.preferenceSaving,
+                loading: groupReceipts.preferenceLoading,
+                error: groupReceipts.preferenceError,
+                onChange: groupReceipts.setSharing,
+                onRetry: groupReceipts.retryPreference,
+              }
+            : undefined,
+          groupAnnouncementReadEnabled,
+          groupAnnouncementVersion: thread.groupAnnouncementVersion,
+          groupAnnouncementSyncVersion,
+          onGroupAnnouncementChanged,
+          groupManagementRevision: thread.groupManagementRevision,
+          groupMembershipStatus: groupMembership,
+          searchFiltersEnabled: chatHistoryFiltersEnabled,
+          historyRevision,
+          deletedMessageIds: getDeletedMessageIds?.(thread.id),
+          recalledMessageIds: recalledHistoryMessageIds,
+          hasLeftGroup,
+          onGroupLeft: revision => {
             if (revision === undefined) setLocallyLeftGroupScope(chatScope);
             return onGroupLeft?.(revision);
-          }}
-          onGroupChanged={onGroupChanged}
-          onOpenProfile={thread.peerAiId ? onOpenPeerProfile : undefined}
-          onOpenMessage={canSearchHistory ? openHistoryMessage : undefined}
-          onActionError={onActionError}
-        />
-        {showAnnouncement && announcementGroupId && token ? (
-          <ChatGroupAnnouncementSheet
-            scope={chatScope}
-            groupId={announcementGroupId}
-            token={token}
-            palette={messagePalette}
-            language={language}
-            minimumVersion={thread.groupAnnouncementVersion}
-            syncVersion={groupAnnouncementSyncVersion}
-            onClose={() => setAnnouncementScope(undefined)}
-            onChanged={onGroupAnnouncementChanged}
-          />
-        ) : null}
+          },
+          onGroupChanged,
+          onOpenProfile: thread.peerAiId ? onOpenPeerProfile : undefined,
+          onOpenMessage: canSearchHistory ? openHistoryMessage : undefined,
+          onActionError,
+        })}
         {groupPin.intent ? (
           <ChatGroupPinSheet
             palette={messagePalette}
             language={language}
             kind={groupPin.intent.kind}
+            reduceMotion={reduceMotion}
             replacing={
               groupPin.intent.kind === 'set' && groupPin.intent.replacing
             }
             onCancel={groupPin.cancel}
             onConfirm={groupPin.confirm}
+            onDismiss={confirmed => {
+              if (!groupPin.isCurrent()) return;
+              const target =
+                (!confirmed &&
+                  groupPin.intent?.kind === 'clear' &&
+                  groupPin.intent.source === 'banner' &&
+                  pinClearButton.current) ||
+                chatBackButton.current;
+              if (target)
+                AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+            }}
           />
         ) : null}
-        {deleteSelection?.scope === historyScope ? (
+        {deleteSelection ? (
           <ChatDeleteSheet
             key={historyScope}
             scope={historyScope}
             messages={deleteSelection.messages}
             palette={messagePalette}
             language={language}
-            onClose={() => setDeleteSelection(undefined)}
+            reduceMotion={reduceMotion}
+            onClose={() =>
+              setDeleteSelection(current =>
+                current === deleteSelection ? undefined : current,
+              )
+            }
+            onDismiss={() => {
+              if (!isCurrentDeleteScope()) return;
+              const target =
+                (deleteSelection.batch && deleteButton.current) ||
+                chatBackButton.current;
+              if (target)
+                AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+            }}
             onComplete={deletedIds => {
               if (!deleteSelection.batch) return;
               setMessageSelection(current => {
@@ -4989,16 +5251,14 @@ export function ChatScreen({
               });
             }}
             onDelete={async ids => {
-              if (deleteSelection.batch && batchDelete) return batchDelete(ids);
+              if (deleteSelection.batch) return batchDelete?.(ids) ?? [];
               await onDeleteMessage(ids[0]);
               return [{ messageId: ids[0], status: 'deleted' }];
             }}
           />
         ) : null}
-        {forwardSelection?.scope === historyScope &&
-        token &&
-        onForwardComplete ? (
-          <ChatForwardSheet
+        {forwardSelection && token && onForwardComplete ? (
+          <ChatForwardRegistration
             key={historyScope}
             scope={historyScope}
             messages={forwardSelection.messages}
@@ -5012,7 +5272,9 @@ export function ChatScreen({
             palette={messagePalette}
             language={language}
             onClose={(didForward, remainingMessageIds) => {
-              setForwardSelection(undefined);
+              setForwardSelection(current =>
+                current === forwardSelection ? undefined : current,
+              );
               if (!didForward || !forwardSelection.fromSelection) return;
               if (remainingMessageIds?.length) {
                 setMessageSelection(current =>
@@ -5035,7 +5297,7 @@ export function ChatScreen({
                 destination.id,
                 clientMessageId,
               );
-              if (chatScopeActive.current && chatScopeRef.current === chatScope)
+              if (isCurrentForwardHistory())
                 onForwardComplete(destination, result.messages);
             }}
             onForwardMerged={
@@ -5048,10 +5310,7 @@ export function ChatScreen({
                       destination.id,
                       clientMessageId,
                     );
-                    if (
-                      chatScopeActive.current &&
-                      chatScopeRef.current === chatScope
-                    )
+                    if (isCurrentForwardHistory())
                       onForwardComplete(destination, result.messages);
                   }
                 : undefined
@@ -5061,17 +5320,28 @@ export function ChatScreen({
         {canBrowseConversationImages &&
         conversationImages?.scope === historyScope &&
         token ? (
-          <ChatConversationImageViewer
+          <ChatImagePreviewRegistration
             key={`${historyScope}:${conversationImages.messageId}:${conversationImages.attachmentId}`}
-            threadId={thread.id}
-            historyRevision={historyRevision}
+            attachment={conversationImages.attachment}
             token={token}
-            origin={conversationImages}
+            palette={messagePalette}
             language={language}
             reduceMotion={reduceMotion}
-            isUnavailable={isPinTargetUnavailable}
-            onClose={() => setConversationImages(undefined)}
-          />
+            onRemoved={() => setConversationImages(undefined)}
+          >
+            {onClose => (
+              <ChatConversationImageViewer
+                threadId={thread.id}
+                historyRevision={historyRevision}
+                token={token}
+                origin={conversationImages}
+                language={language}
+                reduceMotion={reduceMotion}
+                isUnavailable={isPinTargetUnavailable}
+                onClose={onClose}
+              />
+            )}
+          </ChatImagePreviewRegistration>
         ) : null}
       </View>
     </ChatPageVisibility.Provider>

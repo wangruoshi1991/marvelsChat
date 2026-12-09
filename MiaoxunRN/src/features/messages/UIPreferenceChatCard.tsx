@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { uiPreferencesApi } from '../../services/api/uiPreferencesApi';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/sessionTypes';
 import {
   describeUIPreferenceChanges,
@@ -19,7 +19,7 @@ export function UIPreferenceChatCard({
 }: {
   token: string;
   previewId: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onConfirm: (id: string, baseRevision: number) => Promise<unknown>;
 }) {

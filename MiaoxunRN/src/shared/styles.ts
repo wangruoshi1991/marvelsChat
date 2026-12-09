@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { spacing } from './theme';
 import { messageStyles } from './messageStyles';
 import { stationStyles } from './stationStyles';
+import { fontSizes } from './theme/tokens';
 
 export const styles = StyleSheet.create({
   ...messageStyles,
@@ -24,17 +25,25 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  authTopNoticeText: { color: '#ffffff', fontSize: 13, fontWeight: '900' },
+  authTopNoticeText: {
+    color: '#ffffff',
+    fontSize: fontSizes.size13,
+    fontWeight: '900',
+  },
   authContent: { flexGrow: 1, gap: 28, justifyContent: 'center', padding: 24 },
   authHero: { gap: 12 },
-  authTitle: { fontSize: 48, fontWeight: '900' },
-  authSubtitle: { fontSize: 19, fontWeight: '600', lineHeight: 27 },
+  authTitle: { fontSize: fontSizes.size48, fontWeight: '900' },
+  authSubtitle: {
+    fontSize: fontSizes.size19,
+    fontWeight: '600',
+    lineHeight: 27,
+  },
   authFields: { gap: 10 },
   authSubmitContent: { alignItems: 'center', flexDirection: 'row', gap: 8 },
   authLargeInput: {
     borderRadius: 12,
     borderWidth: 1,
-    fontSize: 15,
+    fontSize: fontSizes.size15,
     minHeight: 50,
     paddingHorizontal: 13,
     paddingVertical: 12,
@@ -47,9 +56,17 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  authSubmitText: { color: '#ffffff', fontSize: 17, fontWeight: '900' },
+  authSubmitText: {
+    color: '#ffffff',
+    fontSize: fontSizes.size17,
+    fontWeight: '900',
+  },
   authValidationSlot: { minHeight: 18, justifyContent: 'center' },
-  authValidationText: { fontSize: 12, fontWeight: '800', lineHeight: 16 },
+  authValidationText: {
+    fontSize: fontSizes.size12,
+    fontWeight: '800',
+    lineHeight: 16,
+  },
   authFieldErrorHidden: { color: 'transparent' },
   authModeRow: {
     alignItems: 'center',
@@ -58,8 +75,8 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingTop: 2,
   },
-  authModeText: { fontSize: 13, fontWeight: '700' },
-  authModeAction: { fontSize: 13, fontWeight: '900' },
+  authModeText: { fontSize: fontSizes.size13, fontWeight: '700' },
+  authModeAction: { fontSize: fontSizes.size13, fontWeight: '900' },
   disabledButton: { opacity: 0.56 },
   pointerEventsBoxNone: { pointerEvents: 'box-none' },
   pointerEventsNone: { pointerEvents: 'none' },
@@ -69,8 +86,16 @@ export const styles = StyleSheet.create({
     padding: 24,
   },
   restorePanel: { gap: 14 },
-  restoreTitle: { fontSize: 26, fontWeight: '900', lineHeight: 34 },
-  restoreMessage: { fontSize: 15, fontWeight: '700', lineHeight: 23 },
+  restoreTitle: {
+    fontSize: fontSizes.size26,
+    fontWeight: '900',
+    lineHeight: 34,
+  },
+  restoreMessage: {
+    fontSize: fontSizes.size15,
+    fontWeight: '700',
+    lineHeight: 23,
+  },
   restorePrimaryButton: {
     alignItems: 'center',
     borderRadius: 12,
@@ -79,13 +104,17 @@ export const styles = StyleSheet.create({
     minHeight: 50,
     paddingHorizontal: 16,
   },
-  restorePrimaryText: { color: '#ffffff', fontSize: 16, fontWeight: '900' },
+  restorePrimaryText: {
+    color: '#ffffff',
+    fontSize: fontSizes.size16,
+    fontWeight: '900',
+  },
   restoreSecondaryButton: {
     alignItems: 'center',
     minHeight: 40,
     justifyContent: 'center',
   },
-  restoreSecondaryText: { fontSize: 14, fontWeight: '800' },
+  restoreSecondaryText: { fontSize: fontSizes.size14, fontWeight: '800' },
   shell: { flex: 1 },
   screen: { flex: 1 },
   segment: {
@@ -114,7 +143,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   segmentText: {
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '800',
     textAlign: 'center',
   },
@@ -126,7 +155,11 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 5,
     paddingVertical: 2,
   },
-  segmentBadgeText: { color: '#ffffff', fontSize: 10, fontWeight: '900' },
+  segmentBadgeText: {
+    color: '#ffffff',
+    fontSize: fontSizes.size10,
+    fontWeight: '900',
+  },
   avatar: {
     alignItems: 'center',
     borderRadius: 14,
@@ -149,7 +182,7 @@ export const styles = StyleSheet.create({
   // Prototype `.xun-avatar`: white initial on the plate, `800` weight.
   avatarInitial: { color: '#FFFFFF', fontWeight: '800' },
   avatarAccent: {
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     fontWeight: '900',
     position: 'absolute',
     right: 5,
@@ -203,18 +236,22 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chatHeaderTitle: {
-    fontSize: 17,
+    fontSize: fontSizes.size17,
     fontWeight: '900',
     textAlign: 'center',
   },
-  chatHeaderTitleXun: { fontSize: 19, fontWeight: '600' },
+  chatHeaderTitleXun: { fontSize: fontSizes.size19, fontWeight: '600' },
   chatHeaderSubtitleRow: {
     alignItems: 'center',
     flexDirection: 'row',
     gap: 4,
     justifyContent: 'center',
   },
-  chatHeaderSubtitle: { fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  chatHeaderSubtitle: {
+    fontSize: fontSizes.size11,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
   chatHeaderSpacer: { width: 42 },
   chatHeaderCallButton: { height: 44, width: 44, marginRight: 4 },
   chatHeaderActionButton: {
@@ -243,7 +280,7 @@ export const styles = StyleSheet.create({
   backButtonXun: { backgroundColor: 'transparent' },
   headerTitle: {
     flex: 1,
-    fontSize: 17,
+    fontSize: fontSizes.size17,
     fontWeight: '900',
     textAlign: 'center',
   },
@@ -285,7 +322,7 @@ export const styles = StyleSheet.create({
     height: 44,
   },
   // V15 `.x3-search-title` uses the same 17px title with a 650-ish weight.
-  xunSearchTitle: { fontSize: 17, fontWeight: '600' },
+  xunSearchTitle: { fontSize: fontSizes.size17, fontWeight: '600' },
   searchField: {
     alignItems: 'center',
     borderRadius: 5,
@@ -296,10 +333,15 @@ export const styles = StyleSheet.create({
     minHeight: 38,
     paddingHorizontal: 12,
   },
-  searchInput: { flex: 1, fontSize: 14, minHeight: 38, paddingVertical: 8 },
+  searchInput: {
+    flex: 1,
+    fontSize: fontSizes.size14,
+    minHeight: 38,
+    paddingVertical: 8,
+  },
   xunSearchInput: {
     flex: 1,
-    fontSize: 13,
+    fontSize: fontSizes.size13,
     minHeight: 43,
     paddingVertical: 8,
   },
@@ -324,7 +366,7 @@ export const styles = StyleSheet.create({
     width: 21,
   },
   xunSearchClearGlyph: {
-    fontSize: 17,
+    fontSize: fontSizes.size17,
     fontWeight: '600',
     lineHeight: 19,
     textAlign: 'center',
@@ -344,8 +386,12 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  searchSectionTitle: { color: '#000000', fontSize: 15, fontWeight: '700' },
-  searchSectionAction: { fontSize: 12, fontWeight: '600' },
+  searchSectionTitle: {
+    color: '#000000',
+    fontSize: fontSizes.size15,
+    fontWeight: '700',
+  },
+  searchSectionAction: { fontSize: fontSizes.size12, fontWeight: '600' },
   xunSearchSectionHeader: {
     minHeight: 32,
   },
@@ -357,7 +403,7 @@ export const styles = StyleSheet.create({
   xunSearchResultSection: { gap: 0 },
   xunSearchResultEmpty: { paddingVertical: 15 },
   xunSearchResultRowSpacing: { marginBottom: 14 },
-  xunSearchSectionTitle: { fontSize: 14, fontWeight: '500' },
+  xunSearchSectionTitle: { fontSize: fontSizes.size14, fontWeight: '500' },
   xunSearchSectionAction: { fontWeight: '500' },
   searchHistoryList: { flexDirection: 'row', flexWrap: 'wrap', gap: 9 },
   searchHistoryCollapsed: { overflow: 'hidden' },
@@ -388,7 +434,7 @@ export const styles = StyleSheet.create({
   searchChipText: {
     color: 'rgba(0,0,0,0.6)',
     flexShrink: 1,
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '500',
   },
   searchChipDelete: {
@@ -407,14 +453,14 @@ export const styles = StyleSheet.create({
   },
   searchHistoryToggleText: {
     color: '#0B8271',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '600',
   },
   searchDirectoryList: { gap: 12, width: '100%' },
   searchDirectoryGroup: { gap: 3 },
   searchDirectoryInitial: {
     color: 'rgba(0,0,0,0.6)',
-    fontSize: 12,
+    fontSize: fontSizes.size12,
     fontWeight: '500',
   },
   searchRow: {
@@ -434,11 +480,15 @@ export const styles = StyleSheet.create({
   xunSearchRowDivider: { borderBottomWidth: 1 },
   searchRowCopy: { flex: 1, gap: 5 },
   xunSearchRowCopy: { gap: 8 },
-  searchRowTitle: { fontSize: 15, fontWeight: '900' },
-  xunSearchRowTitle: { fontSize: 15, fontWeight: '600', lineHeight: 20 },
-  searchRowBody: { fontSize: 12, lineHeight: 18 },
+  searchRowTitle: { fontSize: fontSizes.size15, fontWeight: '900' },
+  xunSearchRowTitle: {
+    fontSize: fontSizes.size15,
+    fontWeight: '600',
+    lineHeight: 20,
+  },
+  searchRowBody: { fontSize: fontSizes.size12, lineHeight: 18 },
   xunSearchRowBody: { lineHeight: 17 },
-  searchEmpty: { fontSize: 13, lineHeight: 20 },
+  searchEmpty: { fontSize: fontSizes.size13, lineHeight: 20 },
   searchBottomFade: {
     flexBasis: '9%',
     flexGrow: 0,
@@ -457,9 +507,9 @@ export const styles = StyleSheet.create({
     padding: 14,
   },
   publicProfileCopy: { flex: 1, gap: 5 },
-  publicProfileName: { fontSize: 20, fontWeight: '900' },
-  publicProfileMeta: { fontSize: 12, fontWeight: '700' },
-  publicProfileBio: { fontSize: 13, lineHeight: 19 },
+  publicProfileName: { fontSize: fontSizes.size20, fontWeight: '900' },
+  publicProfileMeta: { fontSize: fontSizes.size12, fontWeight: '700' },
+  publicProfileBio: { fontSize: fontSizes.size13, lineHeight: 19 },
   publicProfileStats: {
     flexDirection: 'row',
     gap: 10,
@@ -473,8 +523,8 @@ export const styles = StyleSheet.create({
     gap: 4,
     paddingVertical: 12,
   },
-  publicProfileStatValue: { fontSize: 20, fontWeight: '900' },
-  publicProfileStatTitle: { fontSize: 12, fontWeight: '800' },
+  publicProfileStatValue: { fontSize: fontSizes.size20, fontWeight: '900' },
+  publicProfileStatTitle: { fontSize: fontSizes.size12, fontWeight: '800' },
   publicProfileActions: {
     flexDirection: 'row',
     gap: 10,
@@ -489,7 +539,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   publicProfileActionOutlined: { borderWidth: 1 },
-  publicProfileActionText: { fontSize: 15, fontWeight: '900' },
+  publicProfileActionText: { fontSize: fontSizes.size15, fontWeight: '900' },
   loadingState: {
     flex: 1,
   },
@@ -500,10 +550,14 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
-  loadingStateText: { fontSize: 13, fontWeight: '800', textAlign: 'center' },
+  loadingStateText: {
+    fontSize: fontSizes.size13,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
   relationshipStack: { gap: 12 },
   relationshipSection: { gap: 8 },
-  relationshipSectionTitle: { fontSize: 12, fontWeight: '900' },
+  relationshipSectionTitle: { fontSize: fontSizes.size12, fontWeight: '900' },
   relationshipRow: {
     alignItems: 'center',
     borderRadius: spacing.cardRadius,
@@ -524,9 +578,9 @@ export const styles = StyleSheet.create({
     width: 38,
   },
   relationshipCopy: { flex: 1, gap: 3 },
-  relationshipName: { fontSize: 14, fontWeight: '900' },
-  relationshipMeta: { fontSize: 12, fontWeight: '700' },
-  relationshipEmpty: { fontSize: 12, lineHeight: 18 },
+  relationshipName: { fontSize: fontSizes.size14, fontWeight: '900' },
+  relationshipMeta: { fontSize: fontSizes.size12, fontWeight: '700' },
+  relationshipEmpty: { fontSize: fontSizes.size12, lineHeight: 18 },
   bottomBar: {
     borderTopWidth: 1,
     flexDirection: 'row',
@@ -541,7 +595,7 @@ export const styles = StyleSheet.create({
     gap: 5,
   },
   tabIcon: { height: 20, width: 20 },
-  tabTitle: { fontSize: 12, fontWeight: '700' },
+  tabTitle: { fontSize: fontSizes.size12, fontWeight: '700' },
   avatarStage: {
     alignItems: 'center',
     height: 318,
@@ -566,14 +620,14 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 42,
   },
-  settingsLargeTitle: { fontSize: 34, fontWeight: '900' },
+  settingsLargeTitle: { fontSize: fontSizes.size34, fontWeight: '900' },
   settingsSegmentRow: { gap: 8 },
-  settingsSegmentTitle: { fontSize: 12, fontWeight: '700' },
+  settingsSegmentTitle: { fontSize: fontSizes.size12, fontWeight: '700' },
   settingsInputWrap: { gap: 7 },
   settingsInput: {
     borderRadius: spacing.cardRadius,
     borderWidth: 1,
-    fontSize: 14,
+    fontSize: fontSizes.size14,
     minHeight: 42,
     paddingHorizontal: 10,
     paddingVertical: 9,
@@ -589,15 +643,15 @@ export const styles = StyleSheet.create({
     minHeight: 42,
     paddingHorizontal: 12,
   },
-  settingsActionButtonText: { fontSize: 14, fontWeight: '900' },
+  settingsActionButtonText: { fontSize: fontSizes.size14, fontWeight: '900' },
   settingsRowTitleWrap: {
     alignItems: 'center',
     flex: 1,
     flexDirection: 'row',
     gap: 8,
   },
-  settingsRowTitle: { fontSize: 15, fontWeight: '700' },
-  settingHint: { fontSize: 12, lineHeight: 18 },
+  settingsRowTitle: { fontSize: fontSizes.size15, fontWeight: '700' },
+  settingHint: { fontSize: fontSizes.size12, lineHeight: 18 },
   toastWrap: {
     alignItems: 'center',
     left: 0,
@@ -611,7 +665,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 9,
   },
-  toastText: { fontSize: 12, fontWeight: '900' },
+  toastText: { fontSize: fontSizes.size12, fontWeight: '900' },
   qrModalOverlay: {
     bottom: 0,
     left: 0,
@@ -647,14 +701,14 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     width: 42,
   },
-  qrTitle: { flex: 1, fontSize: 20, fontWeight: '900' },
+  qrTitle: { flex: 1, fontSize: fontSizes.size20, fontWeight: '900' },
   qrTimer: {
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
-  qrTimerText: { fontSize: 12, fontWeight: '900' },
+  qrTimerText: { fontSize: fontSizes.size12, fontWeight: '900' },
   qrRefreshButton: {
     alignItems: 'center',
     borderRadius: 999,
@@ -722,7 +776,7 @@ export const styles = StyleSheet.create({
   },
   qrHandMark: {
     bottom: 9,
-    fontSize: 10,
+    fontSize: fontSizes.size10,
     fontWeight: '900',
     letterSpacing: 0,
     position: 'absolute',
@@ -737,7 +791,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  qrAiIdText: { fontSize: 12, fontWeight: '900' },
+  qrAiIdText: { fontSize: fontSizes.size12, fontWeight: '900' },
   settingGroup: {
     borderRadius: spacing.cardRadius,
     borderWidth: 1,
@@ -745,5 +799,5 @@ export const styles = StyleSheet.create({
     marginHorizontal: 14,
     padding: 14,
   },
-  settingTitle: { fontSize: 12, fontWeight: '900' },
+  settingTitle: { fontSize: fontSizes.size12, fontWeight: '900' },
 });

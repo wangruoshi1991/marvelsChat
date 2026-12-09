@@ -1,7 +1,10 @@
 import React from 'react';
-import { StyleSheet, Text } from 'react-native';
+import { BackHandler, Platform, StyleSheet, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
-import { ChatGroupPinBanner } from '../src/features/messages/ChatGroupMessagePin';
+import {
+  ChatGroupPinBanner,
+  ChatGroupPinSheet,
+} from '../src/features/messages/ChatGroupMessagePin';
 import { useGroupMessagePin } from '../src/features/messages/useGroupMessagePin';
 import type { ChatMessage } from '../src/features/session/sessionTypes';
 import { MiaoxunApiError } from '../src/services/api/http';
@@ -10,10 +13,19 @@ import {
   type GroupMessagePinState,
 } from '../src/services/api/groupMessagePinApi';
 import { palettes } from '../src/shared/theme';
+import {
+  OverlayHost,
+  OverlayProvider,
+} from '../src/shared/overlay/OverlayHost';
 
 jest.mock('../src/services/api/groupMessagePinApi', () => ({
   groupMessagePinApi: { get: jest.fn(), set: jest.fn(), clear: jest.fn() },
 }));
+
+jest.mock('react-native-safe-area-context', () => {
+  const NativeView = require('react-native').View;
+  return { SafeAreaProvider: NativeView, SafeAreaView: NativeView };
+});
 
 const message: ChatMessage = {
   id: 'mine',
@@ -45,10 +57,12 @@ function Harness({
   account = 'owner-token',
   member = false,
   unavailable = false,
+  showSheet = false,
 }: {
   account?: string;
   member?: boolean;
   unavailable?: boolean;
+  showSheet?: boolean;
 }) {
   pin = useGroupMessagePin({
     historyScope: account + '-history',
@@ -59,7 +73,18 @@ function Harness({
     isUnavailable: id => id === message.id && unavailable,
     onError,
   });
-  return null;
+  if (!showSheet || !pin.intent) return null;
+  return (
+    <ChatGroupPinSheet
+      palette={palettes.light}
+      language="zh"
+      kind={pin.intent.kind}
+      replacing={pin.intent.kind === 'set' && pin.intent.replacing}
+      reduceMotion
+      onCancel={pin.cancel}
+      onConfirm={pin.confirm}
+    />
+  );
 }
 
 beforeEach(() => {
@@ -68,6 +93,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => tree.unmount());
   jest.useRealTimers();
+  jest.restoreAllMocks();
 });
 
 test('a compact pin stays on one line with independent open and clear controls', async () => {
@@ -134,6 +160,70 @@ test('canceling either prompt sends no write and retains the server pin', async 
   expect(pin.pin?.messageId).toBe('older');
   expect(groupMessagePinApi.set).not.toHaveBeenCalled();
   expect(groupMessagePinApi.clear).not.toHaveBeenCalled();
+});
+
+test('Android Back closes only the pin prompt and stale callbacks cannot affect a new prompt', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  const subscriptions = new Set<
+    Parameters<typeof BackHandler.addEventListener>[1]
+  >();
+  jest
+    .spyOn(BackHandler, 'addEventListener')
+    .mockImplementation((_event, handle) => {
+      subscriptions.add(handle);
+      return { remove: () => subscriptions.delete(handle) };
+    });
+  const oldState = state(1, 'older');
+  jest.mocked(groupMessagePinApi.get).mockResolvedValue(oldState);
+  jest.mocked(groupMessagePinApi.set).mockResolvedValue(state(2, message.id));
+  await act(async () => {
+    tree = TestRenderer.create(
+      <OverlayProvider>
+        <Harness showSheet />
+        <OverlayHost />
+      </OverlayProvider>,
+    );
+  });
+  const control = (testID: string) =>
+    tree.root
+      .findAllByProps({ testID })
+      .find(node => typeof node.props.onPress === 'function')!;
+  await act(async () => pin.begin(message));
+  await act(async () => control('chat-group-pin-duration-7d').props.onPress());
+  const stale = tree.root.findByType(ChatGroupPinSheet).props;
+  await act(async () => {
+    expect(
+      [...subscriptions]
+        .reverse()
+        .some(handle => handle({ type: 'hardwareBackPress', timeStamp: 0 })),
+    ).toBe(true);
+  });
+  expect(tree.root.findAllByType(ChatGroupPinSheet)).toHaveLength(0);
+  await act(async () => pin.begin(message));
+  expect(
+    control('chat-group-pin-duration-24h').props.accessibilityState.checked,
+  ).toBe(true);
+  await act(async () => {
+    stale.onCancel();
+    stale.onConfirm('7d');
+  });
+  expect(groupMessagePinApi.set).not.toHaveBeenCalled();
+  expect(tree.root.findByType(ChatGroupPinSheet)).toBeDefined();
+  await act(async () =>
+    control('chat-group-pin-duration-indefinite').props.onPress(),
+  );
+  const submit = control('chat-group-pin-confirm').props.onPress;
+  await act(async () => {
+    submit();
+    submit();
+  });
+  expect(groupMessagePinApi.set).toHaveBeenCalledTimes(1);
+  expect(groupMessagePinApi.set).toHaveBeenCalledWith(
+    'thread',
+    { baseRevision: 1, messageId: message.id, duration: 'indefinite' },
+    'owner-token',
+  );
+  expect(tree.root.findAllByType(ChatGroupPinSheet)).toHaveLength(0);
 });
 
 test('a write conflict re-reads the pin and requires a fresh confirmation', async () => {

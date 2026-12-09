@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  Modal,
+  AccessibilityInfo,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,17 +9,17 @@ import {
   View,
 } from 'react-native';
 import { ChevronRight, Pin, PinOff, RotateCw } from 'lucide-react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type {
   GroupMessagePinDuration,
   GroupMessagePinState,
 } from '../../services/api/groupMessagePinApi';
 import { textFor } from '../../shared/i18n';
-import type { Palette } from '../../shared/theme';
-import { useReduceMotion } from '../../shared/useReduceMotion';
+import { Sheet } from '../../shared/overlay/OverlayHost';
+import type { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 
-type Props = { palette: Palette; language: Language };
+type Props = { palette: ThemeColors; language: Language };
 
 export function ChatGroupPinBanner({
   palette,
@@ -29,6 +30,7 @@ export function ChatGroupPinBanner({
   compact = false,
   onOpen,
   onClear,
+  clearButtonRef,
   onRetry,
 }: Props & {
   pin?: GroupMessagePinState['pin'];
@@ -37,6 +39,7 @@ export function ChatGroupPinBanner({
   compact?: boolean;
   onOpen: () => void;
   onClear?: () => void;
+  clearButtonRef?: React.Ref<View>;
   onRetry: () => void;
 }) {
   const t = (zh: string, en: string) => textFor(language, zh, en);
@@ -117,6 +120,7 @@ export function ChatGroupPinBanner({
       </Pressable>
       {onClear ? (
         <Pressable
+          ref={clearButtonRef}
           accessibilityRole="button"
           accessibilityLabel={clearLabel}
           accessibilityState={{ disabled: busy, busy }}
@@ -140,16 +144,21 @@ export function ChatGroupPinSheet({
   language,
   kind,
   replacing,
+  reduceMotion,
   onCancel,
   onConfirm,
+  onDismiss,
 }: Props & {
   kind: 'set' | 'clear';
   replacing?: boolean;
+  reduceMotion: boolean;
   onCancel: () => void;
   onConfirm: (duration: GroupMessagePinDuration) => void;
+  onDismiss?: (confirmed: boolean) => void;
 }) {
   const [duration, setDuration] = useState<GroupMessagePinDuration>('24h');
-  const reduceMotion = useReduceMotion();
+  const titleRef = useRef<Text>(null);
+  const confirmed = useRef(false);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const choices: { value: GroupMessagePinDuration; label: string }[] = [
     { value: '24h', label: t('24 小时', '24 hours') },
@@ -169,118 +178,125 @@ export function ChatGroupPinSheet({
     : t('确认置顶', 'Confirm pin');
 
   return (
-    <Modal
-      transparent
-      animationType={reduceMotion ? 'none' : 'fade'}
-      presentationStyle="overFullScreen"
+    <Sheet
+      id="chat-group-pin"
+      enterDuration={!reduceMotion && Platform.OS === 'android' ? 200 : 0}
+      exitDuration={reduceMotion ? 0 : Platform.OS === 'android' ? 200 : 400}
       onRequestClose={onCancel}
+      onShow={() => {
+        if (titleRef.current)
+          AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+      }}
+      onDismiss={onDismiss ? () => onDismiss(confirmed.current) : undefined}
     >
-      <SafeAreaProvider>
-        <SafeAreaView style={s.overlay} edges={['bottom', 'top']}>
-          <Pressable
-            accessible={false}
-            style={StyleSheet.absoluteFill}
-            onPress={onCancel}
-          />
-          <View
-            accessibilityViewIsModal
-            onAccessibilityEscape={onCancel}
-            style={[s.panel, { backgroundColor: palette.surface }]}
-          >
-            <ScrollView bounces={false} contentContainerStyle={s.sheetContent}>
-              <Text
-                accessibilityRole="header"
-                style={[s.title, { color: palette.text }]}
-              >
-                {title}
-              </Text>
-              <Text style={[s.detail, { color: palette.secondaryText }]}>
-                {clear
-                  ? t(
-                      '群成员将不再看到这条置顶横幅。',
-                      'The banner will be removed for group members.',
-                    )
-                  : replacing
-                  ? t(
-                      '这条消息将替换当前群置顶。请选择时长。',
-                      'This message will replace the current group pin. Choose a duration.',
-                    )
-                  : t(
-                      '可查看原消息的群成员将在聊天顶部看到它。',
-                      'Group members who can see the original message will see it at the top of chat.',
-                    )}
-              </Text>
-              {!clear ? (
-                <View accessibilityRole="radiogroup" style={s.choices}>
-                  {choices.map(choice => {
-                    const checked = choice.value === duration;
-                    return (
-                      <Pressable
-                        key={choice.value}
-                        accessibilityRole="radio"
-                        accessibilityState={{ checked }}
-                        onPress={() => setDuration(choice.value)}
-                        testID={`chat-group-pin-duration-${choice.value}`}
+      <SafeAreaView style={s.overlay} edges={['bottom', 'top']}>
+        <Pressable
+          accessible={false}
+          testID="chat-group-pin-backdrop"
+          style={StyleSheet.absoluteFill}
+          onPress={onCancel}
+        />
+        <View
+          accessibilityViewIsModal
+          onAccessibilityEscape={onCancel}
+          testID="chat-group-pin-sheet"
+          style={[s.panel, { backgroundColor: palette.surface }]}
+        >
+          <ScrollView bounces={false} contentContainerStyle={s.sheetContent}>
+            <Text
+              ref={titleRef}
+              accessibilityRole="header"
+              style={[s.title, { color: palette.text }]}
+            >
+              {title}
+            </Text>
+            <Text style={[s.detail, { color: palette.secondaryText }]}>
+              {clear
+                ? t(
+                    '群成员将不再看到这条置顶横幅。',
+                    'The banner will be removed for group members.',
+                  )
+                : replacing
+                ? t(
+                    '这条消息将替换当前群置顶。请选择时长。',
+                    'This message will replace the current group pin. Choose a duration.',
+                  )
+                : t(
+                    '可查看原消息的群成员将在聊天顶部看到它。',
+                    'Group members who can see the original message will see it at the top of chat.',
+                  )}
+            </Text>
+            {!clear ? (
+              <View accessibilityRole="radiogroup" style={s.choices}>
+                {choices.map(choice => {
+                  const checked = choice.value === duration;
+                  return (
+                    <Pressable
+                      key={choice.value}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked }}
+                      onPress={() => setDuration(choice.value)}
+                      testID={`chat-group-pin-duration-${choice.value}`}
+                      style={[
+                        s.choice,
+                        {
+                          backgroundColor: checked
+                            ? palette.soft
+                            : palette.surface,
+                          borderColor: checked ? palette.text : palette.border,
+                        },
+                      ]}
+                    >
+                      <Text
                         style={[
-                          s.choice,
-                          {
-                            backgroundColor: checked
-                              ? palette.soft
-                              : palette.surface,
-                            borderColor: checked
-                              ? palette.text
-                              : palette.border,
-                          },
+                          { color: palette.text },
+                          checked && s.selectedChoice,
                         ]}
                       >
-                        <Text
-                          style={[
-                            { color: palette.text },
-                            checked && s.selectedChoice,
-                          ]}
-                        >
-                          {choice.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : null}
-              <View style={s.actions}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={onCancel}
-                  testID="chat-group-pin-cancel"
-                  style={[s.action, { borderColor: palette.border }]}
-                >
-                  <Text style={[s.buttonText, { color: palette.text }]}>
-                    {t('取消', 'Cancel')}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => onConfirm(duration)}
-                  testID="chat-group-pin-confirm"
+                        {choice.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+            <View style={s.actions}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={onCancel}
+                testID="chat-group-pin-cancel"
+                style={[s.action, { borderColor: palette.border }]}
+              >
+                <Text style={[s.buttonText, { color: palette.text }]}>
+                  {t('取消', 'Cancel')}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => {
+                  confirmed.current = true;
+                  onConfirm(duration);
+                }}
+                testID="chat-group-pin-confirm"
+                style={[
+                  s.action,
+                  { borderColor: clear ? palette.rose : palette.text },
+                ]}
+              >
+                <Text
                   style={[
-                    s.action,
-                    { borderColor: clear ? palette.rose : palette.text },
+                    s.buttonText,
+                    { color: clear ? palette.rose : palette.text },
                   ]}
                 >
-                  <Text
-                    style={[
-                      s.buttonText,
-                      { color: clear ? palette.rose : palette.text },
-                    ]}
-                  >
-                    {confirm}
-                  </Text>
-                </Pressable>
-              </View>
-            </ScrollView>
-          </View>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </Modal>
+                  {confirm}
+                </Text>
+              </Pressable>
+            </View>
+          </ScrollView>
+        </View>
+      </SafeAreaView>
+    </Sheet>
   );
 }
 

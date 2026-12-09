@@ -17,6 +17,8 @@
     "@react-native-clipboard/clipboard": "^1.16.3",
     "@react-navigation/native": "^7.5.2",
     "@react-navigation/native-stack": "^7.21.1",
+    "@shopify/flash-list": "^2.3.3",
+    "@tanstack/react-query": "5.108.7",
     "lucide-react-native": "^1.20.0",
     "pinyin-pro": "^3.27.0",
     "react": "19.2.3",
@@ -33,7 +35,8 @@
     "react-native-video": "6.19.2",
     "react-native-webrtc": "155.0.1",
     "react-native-webview": "^14.0.1",
-    "react-native-worklets": "~0.14.1"
+    "react-native-worklets": "~0.14.1",
+    "zustand": "5.1.0"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

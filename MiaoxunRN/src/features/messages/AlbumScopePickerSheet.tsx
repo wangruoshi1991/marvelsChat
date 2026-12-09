@@ -1,3 +1,4 @@
+import { isXunScheme } from '../../shared/theme/schemes';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,8 +13,7 @@ import {
   type OwnedAlbumListItem,
 } from '../../services/api/stationContentApi';
 import { textFor } from '../../shared/i18n';
-import { Palette } from '../../shared/theme';
-import { isXunPalette } from '../../shared/xunPalette';
+import { ThemeColors } from '../../shared/theme';
 import type { Language } from '../session/sessionTypes';
 import { Action } from './ContentPreviewMessageCard';
 
@@ -26,15 +26,17 @@ export function AlbumScopePickerSheet({
   language,
   onSelect,
   onClose,
+  titleRef,
 }: {
   token: string;
   userId: string;
   currentAlbumId?: string;
   withPhoto?: boolean;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   onSelect: (album: OwnedAlbumListItem) => void;
   onClose: () => void;
+  titleRef?: React.Ref<Text>;
 }) {
   const [requestPage, setRequestPage] = useState({
     after: null as string | null,
@@ -93,6 +95,7 @@ export function AlbumScopePickerSheet({
           onPress={onClose}
         />
         <Text
+          ref={titleRef}
           accessibilityRole="header"
           style={[s.title, { color: palette.text }]}
         >
@@ -211,7 +214,7 @@ export function AlbumScopePickerSheet({
           testID="album-scope-confirm"
           label={t('使用所选相册', 'Use selected album')}
           palette={palette}
-          primary={!isXunPalette(palette)}
+          primary={!isXunScheme(palette.scheme)}
           disabled={!selectable || state === 'loading'}
           onPress={() => {
             if (selected && selectable) onSelect(selected);

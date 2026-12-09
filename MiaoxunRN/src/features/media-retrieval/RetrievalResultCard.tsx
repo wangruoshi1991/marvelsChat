@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { AccessibilityInfo, Image, Pressable, Text, View } from 'react-native';
 import { Play, ImageOff } from 'lucide-react-native';
-import { Palette } from '../../shared/theme';
+import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { textFor } from '../../shared/i18n';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
@@ -21,14 +21,20 @@ export function RetrievalResultCard({
 }: {
   result: MediaRetrievalSearchResult;
   token: string;
-  palette: Palette;
+  palette: ThemeColors;
   language: Language;
   disabled: boolean;
   inline?: boolean;
-  onPress: () => void;
+  onPress: (restoreFocus?: () => void) => void;
 }) {
   const [imageFailed, setImageFailed] = useState(false);
   const [photoRatio, setPhotoRatio] = useState(4 / 3);
+  const button = useRef<View>(null);
+  const openWithFocusReturn = () =>
+    onPress(() => {
+      if (button.current)
+        AccessibilityInfo.sendAccessibilityEvent(button.current, 'focus');
+    });
   const c = resolveStationColors(palette);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const seconds =
@@ -53,11 +59,12 @@ export function RetrievalResultCard({
   if (inlinePhoto) {
     return (
       <Pressable
+        ref={button}
         testID="album-chat-photo"
         accessibilityRole="button"
         accessibilityLabel={openLabel}
         disabled={disabled}
-        onPress={onPress}
+        onPress={openWithFocusReturn}
         style={[
           styles.inlinePhoto,
           { backgroundColor: c.soft, aspectRatio: photoRatio },
@@ -98,10 +105,11 @@ export function RetrievalResultCard({
   ];
   return (
     <Pressable
+      ref={button}
       accessibilityRole="button"
       accessibilityLabel={openLabel}
       disabled={disabled}
-      onPress={onPress}
+      onPress={result.kind === 'video' ? openWithFocusReturn : () => onPress()}
       style={[
         styles.result,
         { borderColor: c.border, backgroundColor: c.surface },

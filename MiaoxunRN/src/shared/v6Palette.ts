@@ -1,4 +1,4 @@
-import { Palette } from './theme';
+import type { ThemeColors } from './theme';
 
 export const v6Colors = {
   background: '#11121e',
@@ -11,9 +11,13 @@ export const v6Colors = {
 };
 
 /** V6 defines one dark canvas for the signed-in product screens. */
-export function v6Palette(palette: Palette): Palette {
+export function v6Palette(
+  palette: ThemeColors,
+  scheme: 'miao' | 'station' = 'miao',
+): ThemeColors {
   return {
     ...palette,
+    scheme,
     background: v6Colors.background,
     surface: v6Colors.surface,
     soft: v6Colors.soft,
@@ -24,10 +28,4 @@ export function v6Palette(palette: Palette): Palette {
     mint: v6Colors.accent,
     input: '#151a28',
   };
-}
-
-export function isV6Palette(palette: Palette): boolean {
-  return (
-    palette.background === v6Colors.background && palette.text === v6Colors.text
-  );
 }

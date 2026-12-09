@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert } from 'react-native';
+import { confirm } from '../../shared/dialog';
 import {
   AgentDTO,
   OwnedAgentDTO,
@@ -274,75 +274,73 @@ export function useAgentAccessConfirmation(options: Options) {
     const cancel = () => {
       if (confirmation.current === request) confirmation.current += 1;
     };
-    Alert.alert(
-      `${label}${language === 'zh' ? '' : ' '}${agent.name}`,
-      description,
-      [
-        {
-          text: textFor(language, '取消', 'Cancel'),
-          style: 'cancel',
-          onPress: cancel,
-        },
-        {
-          text: consentVersion
-            ? textFor(
-                language,
-                `同意并${label}`,
-                `Agree and ${label.toLowerCase()}`,
-              )
-            : label,
-          style: enabled ? 'default' : 'destructive',
-          onPress: async () => {
-            if (!mounted.current || confirmation.current !== request) return;
-            confirmation.current += 1;
-            if (
-              snapshot() !== captured ||
-              revision.current.value !== capturedRevision
-            ) {
-              reportError(
-                id,
-                new Error(
-                  textFor(
-                    language,
-                    '账号、Agent 信息或授权已更新，请重新查看范围后确认。',
-                    'Account, agent information or access changed. Review the current scopes and confirm again.',
-                  ),
+    confirm({
+      title: `${label}${language === 'zh' ? '' : ' '}${agent.name}`,
+      message: description,
+      destructive: !enabled,
+      cancel: {
+        text: textFor(language, '取消', 'Cancel'),
+        onPress: cancel,
+      },
+      accept: {
+        text: consentVersion
+          ? textFor(
+              language,
+              `同意并${label}`,
+              `Agree and ${label.toLowerCase()}`,
+            )
+          : label,
+        style: 'default',
+        onPress: async () => {
+          if (!mounted.current || confirmation.current !== request) return;
+          confirmation.current += 1;
+          if (
+            snapshot() !== captured ||
+            revision.current.value !== capturedRevision
+          ) {
+            reportError(
+              id,
+              new Error(
+                textFor(
+                  language,
+                  '账号、Agent 信息或授权已更新，请重新查看范围后确认。',
+                  'Account, agent information or access changed. Review the current scopes and confirm again.',
                 ),
-              );
-              return;
-            }
-            if (pending.current.has(id) || current.current.externalBusy) return;
-            pending.current.add(id);
-            setUpdatingAgents(new Set(pending.current));
-            setErrors(value => ({ ...value, [id]: '' }));
-            try {
-              const setAccess = current.current.onSetAgentEnabled;
-              await (enabled || productVersionId
-                ? setAccess(
-                    id,
-                    enabled,
-                    scopes,
-                    consentVersion,
-                    productVersionId || undefined,
-                  )
-                : setAccess(id, enabled, scopes));
-              if (
-                mounted.current &&
-                current.current.accessToken === requestSession
-              )
-                current.current.onChanged?.(action);
-            } catch (cause) {
-              if (current.current.accessToken === requestSession)
-                reportError(id, cause);
-            } finally {
-              pending.current.delete(id);
-              if (mounted.current) setUpdatingAgents(new Set(pending.current));
-            }
-          },
+              ),
+            );
+            return;
+          }
+          if (pending.current.has(id) || current.current.externalBusy) return;
+          pending.current.add(id);
+          setUpdatingAgents(new Set(pending.current));
+          setErrors(value => ({ ...value, [id]: '' }));
+          try {
+            const setAccess = current.current.onSetAgentEnabled;
+            await (enabled || productVersionId
+              ? setAccess(
+                  id,
+                  enabled,
+                  scopes,
+                  consentVersion,
+                  productVersionId || undefined,
+                )
+              : setAccess(id, enabled, scopes));
+            if (
+              mounted.current &&
+              current.current.accessToken === requestSession
+            )
+              current.current.onChanged?.(action);
+          } catch (cause) {
+            if (current.current.accessToken === requestSession)
+              reportError(id, cause);
+          } finally {
+            pending.current.delete(id);
+            if (mounted.current) setUpdatingAgents(new Set(pending.current));
+          }
         },
-      ],
-      { cancelable: true, onDismiss: cancel },
-    );
+      },
+      options: { cancelable: true, onDismiss: cancel },
+    });
   };
   const confirmAccess = (id: string, action: AgentAccessAction) => {
     prepareConfirmation(id, action).catch(cause => reportError(id, cause));
