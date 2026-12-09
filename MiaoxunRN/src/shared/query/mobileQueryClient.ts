@@ -15,3 +15,5 @@ export const mobileQueryClient = new QueryClient({
     },
   },
 });
+
+mobileQueryClient.setQueryDefaults(['session'], { gcTime: Infinity });
