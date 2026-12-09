@@ -1,6 +1,8 @@
 [Unit]
 Description=Miaoxun media retrieval worker
-Requires=postgresql@18-main.service
+## PostgreSQL package upgrades restart the cluster; the app reconnects on its own.
+## A hard Requires= stopped these units on 2026-12-09 06:40 (pg 18.6→18.7 upgrade).
+Wants=postgresql@18-main.service
 After=network-online.target postgresql@18-main.service marvels-chat-backend.service
 Wants=network-online.target
 StartLimitIntervalSec=300
