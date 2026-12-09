@@ -1,21 +1,28 @@
 import { Pencil, Plus } from 'lucide-react-native';
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
   Image,
-  PanResponder,
   Pressable,
   ScrollView,
   Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  GestureStateManager,
+  usePanGesture,
+} from 'react-native-gesture-handler';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { contactIconAssets } from '../../assets/icons';
 import {
@@ -27,6 +34,7 @@ import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
+import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Language } from '../session/useMiaoxunSession';
 import type {
@@ -35,6 +43,24 @@ import type {
 } from './stationTypes';
 
 const swipeOpenThreshold = -72;
+const swipeStartDistance = 8;
+const swipeStartRatio = 1.35;
+const swipeReleaseRatio = 1.25;
+const swipeFlingSpeed = -550;
+const swipeDurationMs = 180;
+// Equivalent to the RN spring with speed 22 and bounciness 6.
+const swipeReturnSpring = {
+  stiffness: 554.5094117647059,
+  damping: 34.671481310067136,
+  mass: 1,
+};
+type SwipePoint = { x: number; y: number };
+type SwipeDrag = SwipePoint & {
+  startOffset: number;
+  dx: number;
+  dy: number;
+  velocityX: number;
+};
 
 export function StationContentListScreen({
   kind,
@@ -73,7 +99,7 @@ export function StationContentListScreen({
   );
 
   return (
-    <View
+    <GestureHandlerRootView
       accessibilityViewIsModal
       style={[
         styles.stationContentListScreen,
@@ -236,7 +262,7 @@ export function StationContentListScreen({
           </View>
         )}
       </ScrollView>
-    </View>
+    </GestureHandlerRootView>
   );
 }
 
@@ -259,73 +285,137 @@ function StationContentSwipeRow({
   onOpen: () => void;
   onEdit: () => void;
 }) {
-  const translateX = useRef(new Animated.Value(0)).current;
-  const openedRef = useRef(false);
-  const windowSize = useWindowDimensions();
+  const { width } = useWindowDimensions();
+  const swipeWidth = Math.max(width, 320);
   const reduceMotion = useReduceMotion();
-  useEffect(() => {
-    if (reduceMotion) translateX.setValue(0);
-  }, [reduceMotion, translateX]);
-
-  const resetPosition = useCallback(() => {
-    if (reduceMotion) {
-      translateX.setValue(0);
-      return;
-    }
-    Animated.spring(translateX, {
-      toValue: 0,
-      useNativeDriver: true,
-      speed: 22,
-      bounciness: 6,
-    }).start();
-  }, [reduceMotion, translateX]);
-
-  const editFromSwipe = useCallback(() => {
-    if (openedRef.current) return;
-    openedRef.current = true;
-    const finish = () => {
-      onEdit();
-      translateX.setValue(0);
-      openedRef.current = false;
-    };
-    if (reduceMotion) {
-      finish();
-      return;
-    }
-    Animated.timing(translateX, {
-      toValue: -Math.max(windowSize.width, 320),
-      duration: 180,
-      useNativeDriver: true,
-    }).start(finish);
-  }, [onEdit, reduceMotion, translateX, windowSize.width]);
-
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          gesture.dx < -8 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.35,
-        onPanResponderMove: (_event, gesture) => {
-          translateX.setValue(
-            Math.max(
-              Math.min(gesture.dx, 0),
-              -Math.max(windowSize.width, 320) * 0.46,
-            ),
-          );
-        },
-        onPanResponderRelease: (_event, gesture) => {
-          if (
-            (gesture.dx <= swipeOpenThreshold || gesture.vx <= -0.55) &&
-            Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.25
-          ) {
-            editFromSwipe();
-            return;
-          }
-          resetPosition();
-        },
-        onPanResponderTerminate: resetPosition,
-      }),
-    [editFromSwipe, resetPosition, translateX, windowSize.width],
+  const translateX = useSharedValue(0);
+  const touchStart = useSharedValue<SwipePoint | null>(null);
+  const activationPoint = useSharedValue<SwipePoint | null>(null);
+  const drag = useSharedValue<SwipeDrag | null>(null);
+  const editing = useSharedValue(false);
+  const scope = useMemo(
+    () => ({ token, kind, id: item.id }),
+    [token, kind, item.id],
   );
+  const isCurrent = useCurrentScope(scope);
+  const latestEdit = useRef(onEdit);
+  latestEdit.current = onEdit;
+  const reportEdit = useCallback(() => {
+    if (isCurrent()) latestEdit.current();
+    scheduleOnUI(() => {
+      'worklet';
+      if (!editing.value) return;
+      editing.value = false;
+      translateX.value = 0;
+    });
+  }, [editing, isCurrent, translateX]);
+
+  const resetPosition = () => {
+    'worklet';
+    translateX.value = reduceMotion ? 0 : withSpring(0, swipeReturnSpring);
+  };
+  const edit = (animated: boolean) => {
+    'worklet';
+    if (editing.value) return;
+    editing.value = true;
+    if (reduceMotion || !animated) {
+      scheduleOnRN(reportEdit);
+      return;
+    }
+    translateX.value = withTiming(
+      -swipeWidth,
+      { duration: swipeDurationMs, easing: Easing.inOut(Easing.ease) },
+      finished => {
+        if (finished) scheduleOnRN(reportEdit);
+      },
+    );
+  };
+  const clearSwipe = () => {
+    'worklet';
+    touchStart.value = null;
+    activationPoint.value = null;
+    drag.value = null;
+  };
+  const swipe = usePanGesture({
+    testID: `station-content-swipe-${item.id}`,
+    activeOffsetX: -swipeStartDistance,
+    manualActivation: true,
+    maxPointers: 1,
+    onBegin: event => {
+      'worklet';
+      touchStart.value = { x: event.absoluteX, y: event.absoluteY };
+    },
+    onTouchesDown: event => {
+      'worklet';
+      if (event.numberOfTouches === 1) return;
+      if (drag.value) resetPosition();
+      clearSwipe();
+      GestureStateManager.fail(event.handlerTag);
+    },
+    onTouchesMove: event => {
+      'worklet';
+      const start = touchStart.value;
+      const touch = event.allTouches[0];
+      if (
+        !start ||
+        !touch ||
+        event.numberOfTouches !== 1 ||
+        activationPoint.value
+      )
+        return;
+      const dx = touch.absoluteX - start.x;
+      const dy = touch.absoluteY - start.y;
+      if (dx < -swipeStartDistance && -dx > Math.abs(dy) * swipeStartRatio) {
+        activationPoint.value = { x: touch.absoluteX, y: touch.absoluteY };
+        GestureStateManager.activate(event.handlerTag);
+      }
+    },
+    onActivate: () => {
+      'worklet';
+      const point = activationPoint.value;
+      if (!point) return;
+      cancelAnimation(translateX);
+      editing.value = false;
+      drag.value = {
+        ...point,
+        startOffset: translateX.value,
+        dx: 0,
+        dy: 0,
+        velocityX: 0,
+      };
+    },
+    onUpdate: event => {
+      'worklet';
+      const current = drag.value;
+      if (!current || event.numberOfPointers !== 1) return;
+      const dx = event.absoluteX - current.x;
+      const dy = event.absoluteY - current.y;
+      drag.value = { ...current, dx, dy, velocityX: event.velocityX };
+      translateX.value = Math.max(
+        Math.min(current.startOffset + dx, 0),
+        -Math.max(swipeWidth * 0.46, -current.startOffset),
+      );
+    },
+    onDeactivate: event => {
+      'worklet';
+      const current = drag.value;
+      if (!current) return;
+      if (
+        !event.canceled &&
+        (current.dx <= swipeOpenThreshold ||
+          current.velocityX <= swipeFlingSpeed) &&
+        Math.abs(current.dx) > Math.abs(current.dy) * swipeReleaseRatio
+      ) {
+        edit(true);
+      } else {
+        resetPosition();
+      }
+    },
+    onFinalize: clearSwipe,
+  });
+  const swipeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.value }],
+  }));
 
   const album = kind === 'album' ? (item as StationAlbumDTO) : null;
   const diary = kind === 'diary' ? (item as StationDiaryEntryDTO) : null;
@@ -338,8 +428,9 @@ function StationContentSwipeRow({
       )
     : null;
 
-  return (
+  const content = (
     <View
+      collapsable={false}
       style={[
         styles.stationContentSwipeTrack,
         { backgroundColor: palette.mint },
@@ -352,10 +443,13 @@ function StationContentSwipeRow({
         </Text>
       </View>
       <Animated.View
-        {...panResponder.panHandlers}
-        style={{ transform: [{ translateX }] }}
+        style={swipeStyle}
+        testID={`station-content-swipe-row-${item.id}`}
       >
         <Pressable
+          accessibilityActions={[
+            { name: 'edit', label: textFor(language, '编辑', 'Edit') },
+          ]}
           accessibilityHint={textFor(
             language,
             '点按查看详情，向左滑动编辑',
@@ -363,6 +457,10 @@ function StationContentSwipeRow({
           )}
           accessibilityLabel={item.title}
           accessibilityRole="button"
+          onAccessibilityAction={event => {
+            if (event.nativeEvent.actionName === 'edit')
+              scheduleOnUI(edit, false);
+          }}
           onPress={onOpen}
           style={[
             styles.stationContentListRow,
@@ -429,6 +527,7 @@ function StationContentSwipeRow({
       </Animated.View>
     </View>
   );
+  return <GestureDetector gesture={swipe}>{content}</GestureDetector>;
 }
 
 type ContentItem = StationDiaryEntryDTO | StationAlbumDTO;

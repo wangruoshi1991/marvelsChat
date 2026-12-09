@@ -423,7 +423,7 @@
 - iOS 26.5 和 27.2 各通过 7 项 XCUITest，覆盖根页、普通 push、原生表单、透明弹层、全屏栈页面、RN Modal 和连续提示。截图显示一个提示，底层按钮继续可点，旧计时器不会清掉不同文字的新提示。XCTest 对同一位置的提示文字报告两条引用，实际读屏行为留待真机。 [iOS 26.5](/private/tmp/miaoxun-p6-call-overlay.q9HwsZMw/ios26-call-overlay-candidate-toast-visual.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p6-call-overlay.q9HwsZMw/ios27-call-overlay-candidate-toast-visual.xcresult)
 - Pixel 7 API 36 验证根页、普通 push、原生表单、透明弹层、全屏栈页面和 RN Dialog。每次只显示一个提示，页面按钮可继续操作。Android 返回只关闭 Dialog，根页保持原状态。APK 和端口转发已恢复。 [Android 验收](/private/tmp/miaoxun-p6-overlay-android.l44xONO5/android-toast-verified-final.log)
 - `./scripts/check-repository.sh` 全部通过。RN Jest 164 套、2,080 项，比上一组多 1 项。App 回归核对了提示只显示一次、1,600ms 自动消失和 Android 发帖草稿保留。 [整仓检查](/private/tmp/miaoxun-p6-overlay-android.l44xONO5/check-repository-toast.log)
-- 模拟器使用真实组件、原生导航和本地测试数据。真机读屏、真实账号触发的提示和通话全链路留到统一验收。首组按用户确认完成本地提交。下一组迁移会话操作面板，保留其确认、返回、焦点和动效行为。 [提交前整仓检查](/private/tmp/miaoxun-p6-toast-commit.mhKKkpq2/check-repository.log)
+- 模拟器使用真实组件、原生导航和本地测试数据。真机读屏、真实账号触发的提示和通话全链路留到统一验收。按用户确认完成本地提交 `8cae30b`。下一组为会话操作面板。 [提交前整仓检查](/private/tmp/miaoxun-p6-toast-commit.mhKKkpq2/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 启动动画
 
@@ -440,7 +440,7 @@
 - iOS 26.5 和 27.2 均用最终源码通过 6 项 XCUITest。覆盖顶部进入、短拉和斜拉回位、从列表中途滑回顶部、固定返回区、信息页底边退出，以及通过按钮返回后保留会话列表位置。两台原版对照在 100pt 短拉后仍留有预览，最终候选的首行回到 y=205。 [iOS 26.5](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios26-second-floor-candidate-verified-current.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios27-second-floor-candidate-verified-current.xcresult) · [原版对照](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/ios26-second-floor-baseline-geometry.log)
 - Pixel 7 API 36 重编 Debug APK 后通过 17 个原生检查点。包括从会话行下拉、短拉回位、回到列表顶端后仍留在讯页、固定返回区、信息页先读到底再另起一指退出，以及第二指从其他区域落下时取消。额外复测通过底边短滑后向回滚动，再次到底后只在下一次长滑退出。已恢复原 APK 和端口转发。 [APK 构建](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-build-removed-touch-surface.log) · [Android 验证](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-competing-smoke.log) · [滚动复测](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-competing-recheck.log) · [帧统计](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/android-candidate-competing/framestats.txt)
 - `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,077 项，测试数与上一组相同。定向二楼和会话行回归共 145 项通过，通话相关 Jest 6 套、45 项通过。 [整仓检查](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/check-repository-second-floor-final.log) · [二楼 Jest](/private/tmp/miaoxun-second-floor-jest.PctabtvE/final.log) · [通话 Jest](/private/tmp/miaoxun-p5-second-floor.4mstrBoY/jest-voice-call-regression.log)
-- 模拟器用 Debug 外壳、生产模式 JS bundle 和合成会话、通知验证手势与滚动。真机手感、读屏、Animation Hitches，以及 Android 原生包变更后的真实通话全链路，按用户安排留到统一设备验收。本组按用户确认完成本地提交。下一组为 `LaunchAnimation`。 [提交前整仓检查](/private/tmp/miaoxun-p5-second-floor-commit.ZdzEEiAz/check-repository.log)
+- 模拟器用 Debug 外壳、生产模式 JS bundle 和合成会话、通知验证手势与滚动。真机手感、读屏、Animation Hitches，以及 Android 原生包变更后的真实通话全链路，按用户安排留到统一设备验收。按用户确认完成本地提交 `c65ffd1`。下一组为 `LaunchAnimation`。 [提交前整仓检查](/private/tmp/miaoxun-p5-second-floor-commit.ZdzEEiAz/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 语音快捷菜单
 
@@ -466,7 +466,7 @@
 - iOS 26.5 和 27.2 的最终候选各通过 5 条 XCUITest。覆盖瓦片门控、短拖、双指、重试、横竖拖、缩放、回原点、锁定和父级滚动。两版基线在原四项用例中各通过 2 项，长横拖未提交坐标。最终候选从结果列表起手时滚动 156pt 且没有坐标写入，从地图起手时父层保持在原位置。 [iOS 26.5](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/ios26-map-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/ios27-map-candidate-final.xcresult)
 - Android 位置确认页的手势根包住地图及父级 ScrollView。Pixel 7 API 36 的最终候选在 12 条结果撑满列表时，地图内纵拖提交一次坐标，列表内纵拖正常滚动。按住地图时共 300,093 个底图像素变化，1,730 个图钉像素位置一致，坐标和新瓦片请求均等到松手。瓦片未就绪、短拖、多指和锁定均通过，原 APK 和 Metro 转发已恢复。 [Android 溢出对照](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-map-overflow-comparison.log) · [最终结果](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-map-final-summary.log) · [帧统计](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/android-candidate-root-full/framestats.txt)
 - 地图、附件确认和地理计算相关 Jest 3 套、59 项通过。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,072 项，比上一组多 3 项，包含工作树上的日记／相册草稿测试。 [定向 Jest](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/jest-map-android-root.log) · [整仓检查](/private/tmp/miaoxun-p5-map-picker.JTnYUVBS/check-repository-map-android-root.log)
-- 真机地图手势、读屏和掉帧留到统一 TestFlight 验收。按用户确认本地提交。下一组为 `useMiaoCardGesture`／`MiaoTaskCard`。 [提交前整仓检查](/private/tmp/miaoxun-p5-map-commit.TpIu7YmY/check-repository.log)
+- 真机地图手势、读屏和掉帧留到统一 TestFlight 验收。按用户确认完成本地提交 `e406749`。下一组为 `useMiaoCardGesture`／`MiaoTaskCard`。 [提交前整仓检查](/private/tmp/miaoxun-p5-map-commit.TpIu7YmY/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 跨消息图片查看器
 
@@ -493,7 +493,7 @@
 - 两版 iOS 模拟器的候选均通过左右翻页、短滑与竖滑停留、首尾边界、选择保留以及按钮和左缘返回。旧版在同一脚本的长横滑未翻页，原有按钮可以翻页。iOS 验证使用真实独立相册宿主和合成图片。 [iOS 26.5](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios26-album-candidate-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios27-album-candidate-final.xcresult) · [iOS 基线](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/ios27-album-baseline-observe.log)
 - Pixel 7 API 36 的独立和内嵌原生弹层均通过左右翻页、短滑与竖滑停留、末页边界及选择。独立相册通过顶部按钮关闭，内嵌样例通过两次系统返回回到网格并关闭。单独点内嵌样例的顶部返回按钮时，原版和候选都未关闭，完整附件确认页待复测。Android 已恢复原 Metro 端口。 [Android 独立](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/android-album-candidate.log) · [内嵌系统返回](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/android-album-embedded-system-back.log)
 - `chatPhotoAlbum` 定向 Jest 18 项通过，新增 2 项覆盖阈值、取消、首尾以及静止第二指。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,063 项，包含同一工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-chat-photo-album.aHe7sgUk/check-repository-release-final.log)
-- iOS 内嵌宿主、真实系统相册权限、实际发送及真机交互留待后续验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,063 项通过。下一组为聊天附件查看器手势。 [提交前整仓检查](/private/tmp/miaoxun-p5-chatalbum-commit.WX0PJGEp/check-repository.log)
+- iOS 内嵌宿主、真实系统相册权限、实际发送及真机交互留待后续验收。按用户确认完成本地提交 `04e6beb`，提交前复验仍为 RN Jest 164 套、2,063 项通过。下一组为聊天附件查看器手势。 [提交前整仓检查](/private/tmp/miaoxun-p5-chatalbum-commit.WX0PJGEp/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 「我」页固定头部拖动
 
@@ -501,7 +501,14 @@
 - iOS 26.5 和 27.2 上原版与候选四轮均通过，八个关键状态的布局坐标一致。WebView 仍接收横向、纵向触摸，纵拖可带动头部折叠，约 420ms 长按仍显示原有操作菜单。每轮 WebView 文档和 GLB 模型各加载一次。 [iOS 26.5](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/ios26-station-drag-candidate-first.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/ios27-station-drag-candidate-first.xcresult)
 - Pixel 7 API 36 通过固定头部和列表折叠往返、舞台长按菜单及单次加载。前后截图验证横拖可改变模型投影。两版部分折叠的停点略有差异；不同原生运动采样只用于验证行为。已保存模拟器帧统计。 [Android 对照](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-compare-first.log) · [横拖复验](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-orbit-compare.log) · [帧统计](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/android-candidate/framestats.txt)
 - `stationTabLifecycle` 通过 13 项，增加垂直判定、取消续接和不可用状态验证。整仓 `./scripts/check-repository.sh` 通过，RN Jest 164 套、2,061 项，包含同一工作树上的日记／相册草稿测试。 [整仓检查](/private/tmp/miaoxun-p5-station-header-gestures.YM2h5t30/check-repository-final.log)
-- 真机 3D 手感、读屏和掉帧留到最终 TestFlight 构建验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,061 项通过。下一组为聊天相册预览翻页。 [提交前整仓检查](/private/tmp/miaoxun-p5-stationscreen-commit.mVtoPwMB/check-repository.log)
+- 真机 3D 手感、读屏和掉帧留到最终 TestFlight 构建验收。按用户确认完成本地提交 `93ed29e`，提交前复验仍为 RN Jest 164 套、2,061 项通过。下一组为聊天相册预览翻页。 [提交前整仓检查](/private/tmp/miaoxun-p5-stationscreen-commit.mVtoPwMB/check-repository.log)
+
+#### 2026-12-04 移动端基础架构迁移 P5 小站内容列表左滑
+
+- `StationContentListScreen` 的日记和相册行改用 Gesture Handler 3 与 Reanimated。保留左滑超过 8pt、起手横纵比 1.35、激活后 72pt 或向左 550pt/s 和结束横纵比 1.25。沿用 180ms 滑出、回弹参数和减弱动态效果。行手势遇多指会取消。新手势可以从动画当前帧接手，取消或离开列表后的旧动画不会打开编辑。读屏增加现有「编辑」动作，点按仍查看详情。
+- 两版 iOS 模拟器各通过一条原生 XCUITest。原版与候选均通过日记的短滑回位、长滑一次编辑、点按查看、纵滑列表和筛选。Pixel 7 API 36 在原生 Modal 内验证日记和相册的短滑、编辑、点按和纵滚，已保存帧统计。模拟器测试使用本地样例，当前正式小站没有直接进入此列表的可见入口。 [iOS 26.5](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/ios26-candidate-release-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/ios27-candidate-release-final.xcresult) · [Android 日记](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/android-final-compare.log) · [Android 相册](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/android-album-final.log) · [帧数据](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/android-candidate/framestats.txt)
+- 小站列表定向 Jest 13 项通过，含 64ms 中断滑出后从当前位移接手。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,058 项，比会话行左滑多 4 项。 [整仓检查](/private/tmp/miaoxun-p5-station-content-list.f6tJfzqo/check-repository-release-final.log)
+- 这组改动曾作为未提交草稿保留，期间先完成了 `StationScreen` 及后续 P6–P9。2026-12-09 按用户确认在分支最新提交上单独提交，提交前整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 168 套、2,224 项。当前正式小站仍没有进入此列表的可见入口。真机手感、读屏和掉帧仍留到最终 TestFlight 构建验收。 [提交前整仓检查](/tmp/miaoxun-station-list-commit.qWSwwy/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 会话行左滑
 
@@ -511,7 +518,7 @@
 - Android 从页面头部下拉可进入二楼，原版与候选结果一致。从行内下拉时两版组件样例均未触发二楼，该入口留待完整 App 验收。 [二楼对照](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/android-floor-release-final.log)
 - iOS 26.5 和 27.2 的最终候选各通过 3 条 XCUITest，覆盖短滑、单行展开、置顶、纵滚、反向收起、点按进聊天、长按进菜单及原生双指后恢复单指。iOS 未覆盖跨行双指。 [iOS 26.5](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/ios26-candidate-release-final.xcresult) · [iOS 27.2](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/ios27-candidate-release-final.xcresult)
 - 定向 Jest 4 套、62 项通过。整仓 `./scripts/check-repository.sh` 全部通过，RN Jest 164 套、2,054 项，比小站头部折叠多 4 项。 [整仓检查](/private/tmp/miaoxun-p5-thread-swipe.5l0B6GKR/check-repository-release-final.log)
-- 真机会话滑动手感、读屏、动画中途接手和可比的掉帧数据，留到最终 TestFlight 构建验收。本组已获用户确认可本地提交，提交前复验仍为 RN Jest 164 套、2,054 项通过。下一组为 `StationContentListScreen` 的内容行左滑。 [提交前整仓检查](/private/tmp/miaoxun-p5-thread-commit.mzBYsyw1/check-repository.log)
+- 真机会话滑动手感、读屏、动画中途接手和可比的掉帧数据，留到最终 TestFlight 构建验收。按用户确认完成本地提交 `ab8e2da`，提交前复验仍为 RN Jest 164 套、2,054 项通过。下一组为 `StationContentListScreen` 的内容行左滑。 [提交前整仓检查](/private/tmp/miaoxun-p5-thread-commit.mzBYsyw1/check-repository.log)
 
 #### 2026-12-04 移动端基础架构迁移 P5 小站头部折叠
 

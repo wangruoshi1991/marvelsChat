@@ -1,5 +1,18 @@
 import React from 'react';
-import { Alert, Text, TextInput } from 'react-native';
+import { AccessibilityInfo, Alert, Text, TextInput } from 'react-native';
+import {
+  GestureStateManager,
+  type GestureTouchEvent,
+  type PanGesture,
+  PointerType,
+  State,
+} from 'react-native-gesture-handler';
+import {
+  createGestureController,
+  getByGestureTestId,
+} from 'react-native-gesture-handler/jest-utils';
+import { getAnimatedStyle } from 'react-native-reanimated';
+import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import ReactTestRenderer from 'react-test-renderer';
 
 import { StationContentListScreen } from '../src/features/station/StationContentListScreen';
@@ -28,6 +41,86 @@ const diaryEntry = {
   createdAt: '2026-08-12T08:00:00.000Z',
   updatedAt: '2026-08-12T09:00:00.000Z',
 };
+
+const diaryTarget = { kind: 'diary', id: diaryEntry.id };
+const diaryList = (onOpen: jest.Mock, onEdit: jest.Mock) => (
+  <StationContentListScreen
+    albums={[]}
+    diaryEntries={[diaryEntry]}
+    kind="diary"
+    language="zh"
+    mediaAssets={[]}
+    onBack={jest.fn()}
+    onCreate={jest.fn()}
+    onOpen={onOpen}
+    onEdit={onEdit}
+    palette={palettes.light}
+    token="token"
+  />
+);
+
+const readAnimatedStyle =
+  getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
+const rowTransform = (renderer: ReactTestRenderer.ReactTestRenderer) =>
+  readAnimatedStyle(
+    renderer.root
+      .findAllByProps({ testID: `station-content-swipe-row-${diaryEntry.id}` })
+      .find(node => node.props.jestAnimatedStyle)!,
+  ).transform;
+
+function contentGesture() {
+  const gestureId = `station-content-swipe-${diaryEntry.id}`;
+  const gesture = getByGestureTestId(gestureId) as PanGesture;
+  const { jsEventHandler } = gesture.detectorCallbacks;
+  if (!jsEventHandler) throw new Error('Station swipe handler is unavailable');
+  const controller = createGestureController(gestureId);
+  let active = false;
+  const activation = jest
+    .spyOn(GestureStateManager, 'activate')
+    .mockImplementation(() => {
+      active = true;
+      controller.activate();
+    });
+  const sendTouch = (
+    eventType: GestureTouchEvent['eventType'],
+    x: number,
+    y: number,
+  ) => {
+    const point = { id: 1, x, y, absoluteX: 190 + x, absoluteY: 170 + y };
+    jsEventHandler({
+      handlerTag: gesture.handlerTag,
+      numberOfTouches: 1,
+      state: active ? State.ACTIVE : State.BEGAN,
+      eventType,
+      allTouches: [point],
+      changedTouches: [point],
+      pointerType: PointerType.TOUCH,
+    });
+  };
+  return {
+    activation,
+    begin() {
+      activation.mockClear();
+      controller.begin({ absoluteX: 190, absoluteY: 170 });
+      sendTouch(1, 0, 0);
+    },
+    move(dx: number, dy: number, velocityX = 0) {
+      sendTouch(2, dx, dy);
+      if (active)
+        controller.update({
+          absoluteX: 190 + dx,
+          absoluteY: 170 + dy,
+          numberOfPointers: 1,
+          velocityX,
+        });
+    },
+    end: () => controller.end(),
+    cancel: () => controller.cancel(),
+  };
+}
+
+const time = (ms: number) =>
+  ReactTestRenderer.act(async () => jest.advanceTimersByTime(ms));
 
 describe('station module management', () => {
   it('does not render placeholder diary cards for missing entries', async () => {
@@ -358,47 +451,202 @@ describe('station module management', () => {
     await ReactTestRenderer.act(() => renderer!.unmount());
   });
 
-  it('opens an existing diary in the shared editor and exposes swipe handlers', async () => {
+  it('opens the diary on tap and exposes the same edit through accessibility', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+    });
     const onOpen = jest.fn();
     const onEdit = jest.fn();
-    let renderer: ReactTestRenderer.ReactTestRenderer;
+    let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+    try {
+      await ReactTestRenderer.act(() => {
+        renderer = ReactTestRenderer.create(diaryList(onOpen, onEdit));
+      });
 
-    await ReactTestRenderer.act(() => {
-      renderer = ReactTestRenderer.create(
-        <StationContentListScreen
-          albums={[]}
-          diaryEntries={[diaryEntry]}
-          kind="diary"
-          language="zh"
-          mediaAssets={[]}
-          onBack={jest.fn()}
-          onCreate={jest.fn()}
-          onOpen={onOpen}
-          onEdit={onEdit}
-          palette={palettes.light}
-          token="token"
-        />,
+      const row = renderer!.root.findByProps({
+        accessibilityLabel: '今天的日记',
+      });
+      expect(
+        renderer!.root.findByProps({ accessibilityViewIsModal: true }),
+      ).toBeTruthy();
+      expect(row.props.accessibilityHint).toContain('向左滑动');
+      expect(row.props.accessibilityActions).toEqual([
+        { name: 'edit', label: '编辑' },
+      ]);
+
+      await ReactTestRenderer.act(() => row.props.onPress());
+      expect(onOpen).toHaveBeenCalledWith(diaryTarget);
+      expect(onEdit).not.toHaveBeenCalled();
+      await ReactTestRenderer.act(async () =>
+        row.props.onAccessibilityAction({
+          nativeEvent: { actionName: 'edit' },
+        }),
       );
+      await time(17);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onEdit).toHaveBeenCalledTimes(1);
+      expect(onEdit).toHaveBeenCalledWith(diaryTarget);
+
+      expect(
+        renderer!.root.findByProps({ children: '2026 年 8 月' }),
+      ).toBeTruthy();
+    } finally {
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      jest.useRealTimers();
+    }
+  });
+
+  describe('station content row gestures', () => {
+    let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
+    let onOpen: jest.Mock;
+    let onEdit: jest.Mock;
+
+    async function mount(reduceMotion: boolean) {
+      jest
+        .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+        .mockResolvedValue(reduceMotion);
+      await ReactTestRenderer.act(async () => {
+        renderer = ReactTestRenderer.create(diaryList(onOpen, onEdit));
+      });
+      await time(17);
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers({
+        doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
+      });
+      onOpen = jest.fn();
+      onEdit = jest.fn();
     });
 
-    const row = renderer!.root.findByProps({
-      accessibilityLabel: '今天的日记',
+    afterEach(async () => {
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      renderer = undefined;
+      jest.useRealTimers();
+      jest.restoreAllMocks();
     });
-    expect(
-      renderer!.root.findByProps({ accessibilityViewIsModal: true }),
-    ).toBeTruthy();
-    expect(row.props.accessibilityHint).toContain('向左滑动');
-    expect(typeof row.parent?.props.onResponderMove).toBe('function');
 
-    await ReactTestRenderer.act(() => row.props.onPress());
-    expect(onOpen).toHaveBeenCalledWith({ kind: 'diary', id: 'diary-1' });
-    expect(onEdit).not.toHaveBeenCalled();
+    it('requires a clear left swipe and keeps the original distance and flick thresholds', async () => {
+      await mount(true);
+      for (const [dx, dy] of [
+        [-8, 0],
+        [-20, 15],
+        [30, 0],
+      ] as const) {
+        const row = contentGesture();
+        await ReactTestRenderer.act(async () => {
+          row.begin();
+          row.move(dx, dy);
+          row.cancel();
+        });
+        expect(row.activation).not.toHaveBeenCalled();
+      }
 
-    expect(
-      renderer!.root.findByProps({ children: '2026 年 8 月' }),
-    ).toBeTruthy();
+      const release = async (dx: number, dy: number, vx: number) => {
+        const row = contentGesture();
+        await ReactTestRenderer.act(async () => {
+          row.begin();
+          row.move(-9, 0);
+          row.move(-9 + dx, dy, vx);
+          row.end();
+        });
+      };
+      await release(-71, 0, -549);
+      await release(-75, 60, -1000);
+      expect(onEdit).not.toHaveBeenCalled();
+      await release(-72, 0, 0);
+      expect(onEdit).toHaveBeenCalledTimes(1);
+      await time(17);
+      await release(-30, 0, -550);
+      expect(onEdit).toHaveBeenCalledTimes(2);
+      expect(onEdit).toHaveBeenLastCalledWith(diaryTarget);
+      expect(onOpen).not.toHaveBeenCalled();
+      await time(17);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: 0 }]);
+    });
 
-    await ReactTestRenderer.act(() => renderer!.unmount());
+    it('tracks the finger and edits only after its 180 ms exit animation', async () => {
+      await mount(false);
+      const row = contentGesture();
+      await ReactTestRenderer.act(async () => {
+        row.begin();
+        row.move(-9, 0);
+        row.move(-89, 0);
+      });
+      await time(17);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: -80 }]);
+      expect(onEdit).not.toHaveBeenCalled();
+      await ReactTestRenderer.act(async () => row.end());
+      await time(160);
+      expect(onEdit).not.toHaveBeenCalled();
+      await time(60);
+      expect(onEdit).toHaveBeenCalledTimes(1);
+      expect(onEdit).toHaveBeenCalledWith(diaryTarget);
+      expect(onOpen).not.toHaveBeenCalled();
+      await time(17);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: 0 }]);
+    });
+
+    it('picks up an interrupted exit animation from its current position without editing', async () => {
+      await mount(false);
+      const firstSwipe = contentGesture();
+      await ReactTestRenderer.act(async () => {
+        firstSwipe.begin();
+        firstSwipe.move(-9, 0);
+        firstSwipe.move(-89, 0);
+        firstSwipe.end();
+      });
+      await time(64);
+      const transform = rowTransform(renderer!);
+      const offset = (transform?.[0] as { translateX: number }).translateX;
+      expect(offset).toBeLessThan(-80);
+      expect(onEdit).not.toHaveBeenCalled();
+
+      const interruption = contentGesture();
+      await ReactTestRenderer.act(async () => {
+        interruption.begin();
+        interruption.move(-9, 0);
+      });
+      await time(17);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: offset }]);
+      await ReactTestRenderer.act(async () => interruption.move(11, 0));
+      await time(17);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: offset + 20 }]);
+      await ReactTestRenderer.act(async () => interruption.cancel());
+      await time(1000);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: 0 }]);
+      expect(onEdit).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('restores a cancelled row and ignores an exit animation that completes after unmount', async () => {
+      await mount(false);
+      const row = contentGesture();
+      await ReactTestRenderer.act(async () => {
+        row.begin();
+        row.move(-9, 0);
+        row.move(-105, 0);
+        row.cancel();
+      });
+      await time(1000);
+      expect(rowTransform(renderer!)).toEqual([{ translateX: 0 }]);
+      expect(onEdit).not.toHaveBeenCalled();
+
+      const newSwipe = contentGesture();
+      await ReactTestRenderer.act(async () => {
+        newSwipe.begin();
+        newSwipe.move(-9, 0);
+        newSwipe.move(-105, 0);
+        newSwipe.end();
+      });
+      await time(64);
+      expect(onEdit).not.toHaveBeenCalled();
+      await ReactTestRenderer.act(async () => renderer?.unmount());
+      renderer = undefined;
+      await time(500);
+      expect(onEdit).not.toHaveBeenCalled();
+      expect(onOpen).not.toHaveBeenCalled();
+    });
   });
 
   it('requires at least one photo before a new album can be saved', async () => {
