@@ -17,7 +17,7 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   default: () => ({ width: 400, height: 800, scale: 3, fontScale: 1 }),
 }));
 
-const copyAIID = jest.fn();
+const copyFriendCode = jest.fn();
 const openLocation = jest.fn();
 const stageMounted = jest.fn();
 const stageUnmounted = jest.fn();
@@ -45,13 +45,13 @@ function header(
       language="zh"
       locationLabel="上海"
       nickname="测试昵称"
-      onCopyAIID={copyAIID}
+      onCopyFriendCode={copyFriendCode}
       onOpenLocation={openLocation}
       palette={palettes.light}
       presenceStatus="online"
       renderUserAvatar={() => <View testID="station-header-user-avatar" />}
       stage={stage}
-      aiId="900000000000001"
+      friendCode="0900000000000001"
     />
   );
 }
@@ -116,7 +116,12 @@ describe('station profile collapse', () => {
       .map(node => node.props.children);
     expect(texts).toContain('我的信息');
     expect(texts).toContain('测试昵称');
-    expect(texts).toContain('ID · 900000000000001');
+    expect(texts).toContain('好友号');
+    expect(texts).toContain('0900 0000 0000 0001');
+    renderer!.root
+      .findByProps({ testID: 'station-friend-code' })
+      .props.onPress();
+    expect(copyFriendCode).toHaveBeenCalledTimes(1);
     expect(texts).toContain(longBio);
     expect(texts).toContain('上海');
     expect(texts).toContain('中文 / English');
@@ -242,7 +247,7 @@ describe('station profile collapse', () => {
     expect(stageUnmounted).not.toHaveBeenCalled();
   });
 
-  it('keeps the original header geometry at expanded, intermediate and collapsed frames', async () => {
+  it('keeps the compact header geometry at expanded, intermediate and collapsed frames', async () => {
     await updateFrame(() => {
       renderer = ReactTestRenderer.create(header(collapseProgress));
     });
@@ -251,17 +256,17 @@ describe('station profile collapse', () => {
         renderer!.root
           .findAllByProps({ testID: 'station-profile-card' })
           .find(node => typeof node.props.onLayout === 'function')!
-          .props.onLayout({ nativeEvent: { layout: { width, height: 280 } } }),
+          .props.onLayout({ nativeEvent: { layout: { width, height: 224 } } }),
       );
     await measureCard(360);
     const card = () => animatedStyle(renderer!, 'station-profile-card');
     const cell = () => animatedStyle(renderer!, 'station-profile-avatar-cell');
     const name = () => animatedStyle(renderer!, 'station-profile-name');
     expect(card()).toMatchObject({
-      minHeight: 280,
+      minHeight: 224,
       borderRadius: 12,
       paddingHorizontal: 18,
-      paddingVertical: 18,
+      paddingVertical: 12,
     });
     expect(cell()).toMatchObject({ height: 200, borderRadius: 9 });
     expect(cell().width).toBeCloseTo(136.08);
@@ -271,10 +276,10 @@ describe('station profile collapse', () => {
       collapseProgress.value = 0.5;
     });
     expect(card()).toMatchObject({
-      minHeight: 172,
+      minHeight: 144,
       borderRadius: 11,
       paddingHorizontal: 15,
-      paddingVertical: 13,
+      paddingVertical: 10,
     });
     expect(cell()).toMatchObject({ height: 123, borderRadius: 16 });
     expect(cell().width).toBeCloseTo(92.3);

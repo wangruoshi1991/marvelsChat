@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-09 真机反馈修复候选
+
+- 基线为合并 PG 软依赖修复的 `ad6d7ff`。iPhone 14 Pro 上的开发签名 `1.0 (63)` 用于本轮反馈。原 PG PR #25 已经合入 `main`，降级库清理已经完成。此次生产只读复核返回 `/api/health` 200、`/api/ready` 200，未认证 bootstrap 401。
+- 讯页必须从列表顶部起手才能下拉进入二楼，预览与正式打开保留同一页面实例，底边上滑由退出手势接管。会话行松手时直接滑到目标位置，聊天页边缘返回由 UI 线程驱动。iOS 26.5 模拟器 4 项通过，最终会话行复验 2 项通过，真机手感待复验。 [手势验收](/private/tmp/miaoxun-device-gestures-ios.ZHfAP2/ios26-thread-list-candidate-device-fixes.xcresult) · [会话行复验](/private/tmp/miaoxun-device-gestures-ios.ZHfAP2/ios26-thread-list-candidate-swipe-owner.xcresult)
+- 新增迁移 098，为现有账号和新账号分配 16 位随机数字好友号。保留原 AI ID 和二维码。本人可从「我」页复制。「讯 → + → 添加朋友」按完整好友号查找可公开的账号，进入真实主页后可发送好友申请。申请人从「讯 → 任务」或「妙 → 任务实时动态」看入群进度，并接收共享已读状态的审批结果。隔离 PostgreSQL 18 空库应用 97 条，097 升级只应用 098，旧标识保持一致。搜索、群聊和通话专项 79 项通过，实际 HTTP 集成通过。 [迁移回放](/private/tmp/miaoxun-device-followup.79EBVH/migration-replay.log) · [升级](/private/tmp/miaoxun-device-followup.79EBVH/upgrade-migration.log) · [PG 专项](/private/tmp/miaoxun-device-followup.79EBVH/domain-pg-final.log) · [HTTP 集成](/private/tmp/miaoxun-social-http.IsrEHh/http.log)
+- 相册、动态推迟屏幕外的鉴权媒体加载。发送前照片预览只渲染当前及邻近大图，视频源保持稳定。管家首次会话将消息与协作贡献一起呈现，后续更新保留浏览意图。「我」页切换栏与内容卡同宽。iPhone 17 模拟器的切换栏可点宽度从 336pt 增至 364pt，上下各留 9pt，iPhone SE 保持同样间距。 [媒体定向验证](/private/tmp/miaoxun-acceptance-media-final.log) · [我页模拟器截图](/private/tmp/miaoxun-device-station-ios.3QxcnT/ios26-thread-list-candidate-station-friendcode-shots/01-my-agents.png)
+- `./scripts/check-repository.sh` 全部通过，RN Jest 168 套、2,229 项。并发写入的 80 个隔离账号均获得不同的有效好友号。iOS Debug `1.0 (63)` 候选已完成 Xcode 构建，核对正式 HTTPS、内嵌 JS 和签名。设备当前无法连接，候选尚待安装与真机复验。 [整仓检查](/private/tmp/miaoxun-device-followup.79EBVH/check-repository-final.log) · [iOS 构建](/private/tmp/miaoxun-device-followup.79EBVH/xcodebuild-final.log)
+- 生产后端通话功能当前关闭。普通私聊可看到电话入口和不可用原因。现有通话实现支持隔离单进程前台测试，跨网认证 TURN、通话后台恢复尚未实现。全链路验收需要先确定配套后端与通话验证环境，再用两台设备验证登录、实时恢复、呼叫、接听、拒接、挂断、静音、扬声器、耳机、浮条及前后台行为。TestFlight 等待验收。
+
 #### 2026-12-09 PG 软依赖修复入库
 
 - 06:40（北京时间），`unattended-upgrades` 将 PostgreSQL 从 18.6 升到 18.7 并重启集群。后端、AI 任务 Worker 和媒体检索 Worker 因 `Requires=` 随之停止，生产 API 中断。恢复窗口发布 `main` 的 `b16cce4`，迁移账本由 75 条增至 96 条。`/api/health` 和 `/api/ready` 返回 200，未认证请求返回 401。

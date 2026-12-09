@@ -2,8 +2,7 @@ import { spacing } from '../theme';
 import { fontSizes } from '../theme/tokens';
 
 export const stationProfileStyles = {
-  // Prototype `.me-profile`: 12px radius, 18px padding. Its `min-height:
-  // 35dvh` is applied at render time, where the window height is known.
+  // The minimum height follows the actual stage size in StationProfileHeader.
   stationIdentityCard: {
     borderRadius: 12,
     gap: 0,
@@ -129,8 +128,8 @@ export const stationProfileStyles = {
     borderWidth: 1,
     flexDirection: 'row',
     gap: 3,
-    marginHorizontal: 14,
-    marginVertical: 8,
+    marginBottom: 4,
+    marginTop: 4,
     padding: 4,
   },
   stationSwitchV6: {
@@ -142,7 +141,7 @@ export const stationProfileStyles = {
     borderRadius: 7,
     flex: 1,
     justifyContent: 'center',
-    minHeight: 42,
+    minHeight: 44,
     paddingHorizontal: 12,
   },
   // Prototype `.me-switch-button[aria-selected="true"]`:

@@ -294,6 +294,20 @@ describe('Station post experience', () => {
       .map(node => node.props.source);
 
     expect(remoteImages).toHaveLength(3);
+    const source = remoteImages[0].props.source;
+    expect(source.headers).toEqual({ Authorization: 'Bearer token' });
+    await ReactTestRenderer.act(async () => remoteImages[0].props.onError());
+    const retry = renderer!.root.find(
+      node =>
+        node.props.accessibilityLabel === '照片加载失败，点按重试' &&
+        typeof node.props.onPress === 'function',
+    );
+    await ReactTestRenderer.act(async () => retry.props.onPress());
+    expect(
+      renderer!.root
+        .findAllByType(Image)
+        .find(node => node.props.source?.uri === source.uri)?.props.source,
+    ).toEqual({ ...source, cache: 'reload' });
     // me-post-author-copy: one 「今天 10:32」 line, with the city appended only
     // when the post carries one.
     expect(

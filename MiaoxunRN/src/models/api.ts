@@ -76,6 +76,7 @@ export type UserDTO = {
   phoneNumber?: string | null;
   displayName: string;
   aiId: string;
+  friendCode?: string;
   role: string;
   adminPermissions?: string[];
   status?: string | null;
@@ -461,6 +462,7 @@ export type PublicProfileDTO = {
     id: string;
     displayName: string;
     aiId: string;
+    friendCode?: string | null;
     presenceStatus?: PublicPresenceStatus;
     presenceMode?: PresenceMode;
   };

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { Images, Pencil, Plus } from 'lucide-react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { StationAlbumDTO, StationMediaAssetDTO } from '../../models/api';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
@@ -29,6 +30,8 @@ import type {
   UIPreferences,
 } from '../ui/uiPreferenceTypes';
 import { uiFontSize, uiRowGap } from '../ui/uiPreferences';
+import { MediaViewportItem } from '../station/MediaViewportItem';
+import { useMediaViewport } from '../station/useMediaViewport';
 
 function AlbumCover({
   album,
@@ -39,6 +42,7 @@ function AlbumCover({
   onOpen,
   onEdit,
   scene,
+  loadMedia,
 }: {
   album: StationAlbumDTO;
   cover: StationMediaAssetDTO;
@@ -48,6 +52,7 @@ function AlbumCover({
   onOpen: () => void;
   onEdit: () => void;
   scene: AIAssistScene;
+  loadMedia: boolean;
 }) {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'error'>(
     'loading',
@@ -103,24 +108,27 @@ function AlbumCover({
       onPressOverride={status === 'error' ? retry : undefined}
       style={[s.cover, { backgroundColor: colors.soft }]}
     >
-      <Image
-        key={attempt}
-        accessibilityLabel={textFor(
-          language,
-          `${album.title}封面`,
-          `${album.title} cover`,
-        )}
-        source={{
-          uri: buildStationMediaFileUrl(cover.id),
-          headers: { Authorization: `Bearer ${token}` },
-          ...(attempt > 0 ? { cache: 'reload' as const } : {}),
-        }}
-        resizeMode="cover"
-        onLoad={() => finish('loaded')}
-        onError={() => finish('error')}
-        style={s.image}
-      />
-      {status === 'loading' ? (
+      {loadMedia ? (
+        <Image
+          key={attempt}
+          accessibilityLabel={textFor(
+            language,
+            `${album.title}封面`,
+            `${album.title} cover`,
+          )}
+          source={{
+            uri: buildStationMediaFileUrl(cover.id),
+            headers: { Authorization: `Bearer ${token}` },
+            ...(attempt > 0 ? { cache: 'reload' as const } : {}),
+          }}
+          resizeMode="cover"
+          resizeMethod="resize"
+          onLoad={() => finish('loaded')}
+          onError={() => finish('error')}
+          style={s.image}
+        />
+      ) : null}
+      {loadMedia && status === 'loading' ? (
         <View
           pointerEvents="none"
           style={[s.coverLoading, { backgroundColor: colors.soft }]}
@@ -179,6 +187,22 @@ export function SecondFloorAlbumList({
   onEdit: (id: string) => void;
   scrollProps?: SecondFloorPageScrollProps;
 }) {
+  const mediaViewport = useMediaViewport();
+  const gridTop = useSharedValue<number | null>(null);
+  const covers = useMemo(() => {
+    const byAlbum = new Map<string, StationMediaAssetDTO>();
+    for (const asset of mediaAssets) {
+      if (
+        asset.albumId &&
+        asset.kind === 'image' &&
+        asset.status === 'uploaded' &&
+        !byAlbum.has(asset.albumId)
+      ) {
+        byAlbum.set(asset.albumId, asset);
+      }
+    }
+    return byAlbum;
+  }, [mediaAssets]);
   const { scheme, colors, v6, xun, accent } = theme;
   const uploadVisible = uploadPreference?.visible !== false;
   const uploadLabel =
@@ -218,6 +242,8 @@ export function SecondFloorAlbumList({
   return (
     <SecondFloorScrollView
       {...scrollProps}
+      mediaViewport={mediaViewport}
+      testID="second-floor-album-scroll"
       showsVerticalScrollIndicator={false}
       contentContainerStyle={[
         s.panel,
@@ -330,7 +356,13 @@ export function SecondFloorAlbumList({
             )
           : textFor(language, '你的相册', 'Your albums')}
       </Text>
-      <View style={s.grid}>
+      <View
+        testID="second-floor-album-grid"
+        style={s.grid}
+        onLayout={event => {
+          gridTop.value = event.nativeEvent.layout.y;
+        }}
+      >
         {albums.length ? (
           albums.map(album => {
             const scene: AIAssistScene = {
@@ -345,15 +377,14 @@ export function SecondFloorAlbumList({
                 label: textFor(language, '相册列表', 'Album list'),
               },
             };
-            const cover = mediaAssets.find(
-              asset =>
-                asset.albumId === album.id &&
-                asset.kind === 'image' &&
-                asset.status === 'uploaded',
-            );
+            const cover = covers.get(album.id);
             return (
-              <View
+              <MediaViewportItem
                 key={album.id}
+                testID={`second-floor-album-${album.id}`}
+                viewport={mediaViewport}
+                sectionTop={gridTop}
+                mediaEnabled={Boolean(cover)}
                 style={[
                   s.album,
                   {
@@ -363,91 +394,96 @@ export function SecondFloorAlbumList({
                   },
                 ]}
               >
-                <View style={s.open}>
-                  {cover ? (
-                    <AlbumCover
-                      key={`${token}:${cover.id}`}
-                      album={album}
-                      cover={cover}
-                      token={token}
-                      colors={colors}
-                      language={language}
-                      onOpen={() => onOpen(album.id)}
-                      onEdit={() => onEdit(album.id)}
-                      scene={scene}
-                    />
-                  ) : (
-                    <AlbumContextActions
-                      album={album}
-                      scene={scene}
-                      palette={colors}
-                      language={language}
+                {loadMedia => (
+                  <>
+                    <View style={s.open}>
+                      {cover ? (
+                        <AlbumCover
+                          key={`${token}:${cover.id}`}
+                          loadMedia={loadMedia}
+                          album={album}
+                          cover={cover}
+                          token={token}
+                          colors={colors}
+                          language={language}
+                          onOpen={() => onOpen(album.id)}
+                          onEdit={() => onEdit(album.id)}
+                          scene={scene}
+                        />
+                      ) : (
+                        <AlbumContextActions
+                          album={album}
+                          scene={scene}
+                          palette={colors}
+                          language={language}
+                          accessibilityLabel={textFor(
+                            language,
+                            `查看相册${album.title}`,
+                            `View album ${album.title}`,
+                          )}
+                          onOpen={() => onOpen(album.id)}
+                          onEdit={() => onEdit(album.id)}
+                          style={[s.cover, { backgroundColor: colors.soft }]}
+                        >
+                          <Images color={colors.secondaryText} size={25} />
+                        </AlbumContextActions>
+                      )}
+                      <AlbumContextActions
+                        album={album}
+                        scene={scene}
+                        palette={colors}
+                        language={language}
+                        accessibilityLabel={textFor(
+                          language,
+                          `查看相册${album.title}`,
+                          `View album ${album.title}`,
+                        )}
+                        onOpen={() => onOpen(album.id)}
+                        onEdit={() => onEdit(album.id)}
+                        style={s.copy}
+                      >
+                        <Text
+                          style={[
+                            s.name,
+                            {
+                              color: colors.text,
+                              fontSize: uiFontSize(uiPreferences, 13),
+                              lineHeight: uiFontSize(uiPreferences, 18),
+                            },
+                          ]}
+                        >
+                          {album.title}
+                        </Text>
+                        <Text
+                          style={[
+                            s.body,
+                            captionStyle,
+                            { color: colors.secondaryText },
+                          ]}
+                        >
+                          {textFor(
+                            language,
+                            `${album.mediaCount} 个素材`,
+                            `${album.mediaCount} items`,
+                          )}
+                        </Text>
+                      </AlbumContextActions>
+                    </View>
+                    <Pressable
+                      accessibilityRole="button"
                       accessibilityLabel={textFor(
                         language,
-                        `查看相册${album.title}`,
-                        `View album ${album.title}`,
+                        `编辑相册${album.title}`,
+                        `Edit album ${album.title}`,
                       )}
-                      onOpen={() => onOpen(album.id)}
-                      onEdit={() => onEdit(album.id)}
-                      style={[s.cover, { backgroundColor: colors.soft }]}
+                      onPress={() => onEdit(album.id)}
+                      style={[s.albumEdit, { backgroundColor: colors.surface }]}
                     >
-                      <Images color={colors.secondaryText} size={25} />
-                    </AlbumContextActions>
-                  )}
-                  <AlbumContextActions
-                    album={album}
-                    scene={scene}
-                    palette={colors}
-                    language={language}
-                    accessibilityLabel={textFor(
-                      language,
-                      `查看相册${album.title}`,
-                      `View album ${album.title}`,
-                    )}
-                    onOpen={() => onOpen(album.id)}
-                    onEdit={() => onEdit(album.id)}
-                    style={s.copy}
-                  >
-                    <Text
-                      style={[
-                        s.name,
-                        {
-                          color: colors.text,
-                          fontSize: uiFontSize(uiPreferences, 13),
-                          lineHeight: uiFontSize(uiPreferences, 18),
-                        },
-                      ]}
-                    >
-                      {album.title}
-                    </Text>
-                    <Text
-                      style={[
-                        s.body,
-                        captionStyle,
-                        { color: colors.secondaryText },
-                      ]}
-                    >
-                      {textFor(
-                        language,
-                        `${album.mediaCount} 个素材`,
-                        `${album.mediaCount} items`,
-                      )}
-                    </Text>
-                  </AlbumContextActions>
-                </View>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={textFor(
-                    language,
-                    `编辑相册${album.title}`,
-                    `Edit album ${album.title}`,
-                  )}
-                  onPress={() => onEdit(album.id)}
-                  style={[s.albumEdit, { backgroundColor: colors.surface }]}
-                >
-                  <Pencil size={14} color={colors.secondaryText} />
-                </Pressable>
-              </View>
+                      <Pencil size={14} color={colors.secondaryText} />
+                    </Pressable>
+                  </>
+                )}
+              </MediaViewportItem>
             );
           })
         ) : (

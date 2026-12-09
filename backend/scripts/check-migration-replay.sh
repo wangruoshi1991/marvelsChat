@@ -122,6 +122,16 @@ WITH checks(check_name, passed) AS (
       WHERE conrelid = 'users'::regclass
         AND conname IN ('users_ai_id_random_key', 'chk_users_ai_id_random_format')
     )),
+    ('numeric friend codes are populated, valid and distinct', (
+      SELECT count(DISTINCT friend_code) = count(*) AND bool_and(friend_code ~ '^[0-9]{16}$')
+      FROM users
+    )),
+    ('friend code uniqueness and format are enforced', (
+      SELECT count(*) = 2
+      FROM pg_constraint
+      WHERE conrelid = 'users'::regclass
+        AND conname IN ('users_friend_code_key', 'chk_users_friend_code_format')
+    )),
     ('presence mode check constraint exists', EXISTS (
       SELECT 1
       FROM pg_constraint

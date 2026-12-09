@@ -1,4 +1,4 @@
-import { aiIdPattern } from "./ai-id.js";
+import { aiIdPattern, friendCodePattern } from "./ai-id.js";
 import { normalizeAvatarConfig } from "./avatar-service.js";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
@@ -99,6 +99,15 @@ export async function updateProfileVisibility(userId, visibility = {}) {
 export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds = [] }) {
   const normalizedAiId = String(aiId || "").trim();
   if (!aiIdPattern.test(normalizedAiId)) return null;
+  return readPublicProfile({ viewerUserId, onlineUserIds, aiId: normalizedAiId });
+}
+
+export async function getPublicProfileByFriendCode({ viewerUserId, friendCode, onlineUserIds = [] }) {
+  if (typeof friendCode !== "string" || !friendCodePattern.test(friendCode)) return null;
+  return readPublicProfile({ viewerUserId, onlineUserIds, friendCode });
+}
+
+async function readPublicProfile({ viewerUserId, onlineUserIds, aiId, friendCode }) {
   const onlineIds = normalizeOnlineUserIds(onlineUserIds);
   const rows = await query(
     `SELECT
@@ -106,6 +115,7 @@ export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds
       u.display_name,
       u.ai_id,
       u.ai_id_random,
+      u.friend_code,
       u.presence_mode,
       (u.id = ANY(?::text[])) AS is_connected,
       p.nickname,
@@ -139,9 +149,10 @@ export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN profile_visibility v ON v.user_id = u.id
-    WHERE u.ai_id_random = ? AND u.status = 'active'
+    WHERE u.status = 'active'
+      ${friendCode ? "AND u.friend_code = ? AND v.show_ai_id = TRUE AND u.id <> ?" : "AND u.ai_id_random = ?"}
     LIMIT 1`,
-    [onlineIds, normalizedAiId],
+    friendCode ? [onlineIds, friendCode, viewerUserId] : [onlineIds, aiId],
   );
   if (!rows.length) return null;
 

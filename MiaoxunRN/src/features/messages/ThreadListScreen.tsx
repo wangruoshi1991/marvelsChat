@@ -11,6 +11,8 @@ import React, {
 import {
   AccessibilityInfo,
   BackHandler,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   ScrollView,
@@ -84,6 +86,10 @@ import { useSecondFloorEntranceGesture } from '../second-floor/useSecondFloorEnt
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
+  GroupJoinTaskNotices,
+  type GroupJoinTasks,
+} from './GroupJoinTaskNotices';
+import {
   ConversationActionsSheet,
   conversationActionLabel,
   type ConversationAction,
@@ -131,6 +137,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   busy,
   listScope,
   listTouches,
+  swipeOwner,
   touchObserver,
   thread,
   palette,
@@ -151,6 +158,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   busy: boolean;
   listScope: object;
   listTouches: SharedValue<ListTouchState>;
+  swipeOwner: SharedValue<string | null>;
   touchObserver: ManualGesture;
   thread: ChatThread;
   palette: ThemeColors;
@@ -274,6 +282,14 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
       GestureStateManager.fail(current.handlerTag);
     },
   );
+  useAnimatedReaction(
+    () => swipeOwner.value === thread.id,
+    ownsSwipe => {
+      // React can batch two native completions into one selected row change.
+      // The losing row may keep the same props, so clear its preview here.
+      if (!ownsSwipe && drag.value === null && targetOffset.value < 0) snap(0);
+    },
+  );
   // A recycled cell can still have a drag or animation from its previous row.
   useLayoutEffect(() => {
     const recycled = previousThreadId.current !== thread.id;
@@ -394,9 +410,10 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
         distance >= Math.abs(current.dy) * swipeAxisRatio &&
         (distance >= swipeCommitDistance ||
           (distance >= swipeFlingDistance && speed >= swipeFlingSpeed));
-      // The list owns which row is open. Fall back to its current target
-      // until it accepts the result, since another row may win the update.
-      snap(settledOffset);
+      // Begin the committed motion before JS updates the selected row.
+      // The layout effect still reconciles recycled or covered rows.
+      if (commit) swipeOwner.value = revealed ? null : thread.id;
+      snap(commit ? (revealed ? 0 : -revealWidth) : settledOffset);
       if (commit) scheduleOnRN(reportReveal, !revealed);
     },
     onFinalize: clearSwipe,
@@ -805,6 +822,7 @@ export function ThreadListScreen({
   onOpenTask,
   onOpenWorkspace,
   onOpenAgentParticipant,
+  groupJoinTasks,
   uiPreferences,
 }: {
   token?: string;
@@ -844,6 +862,7 @@ export function ThreadListScreen({
     workspace: AgentWorkspace,
     step: AgentWorkspace['steps'][number],
   ) => void;
+  groupJoinTasks?: GroupJoinTasks;
   uiPreferences?: UIPreferences;
 }) {
   const assist = useAIAssist();
@@ -889,6 +908,7 @@ export function ThreadListScreen({
     generation: 0,
     blocked: false,
   });
+  const swipeOwner = useSharedValue<string | null>(null);
   // A row's native recognizer can only see fingers that land on that row.
   // Observe the surface without taking the gesture away from its children.
   const touchObserver = useManualGesture({
@@ -1086,18 +1106,26 @@ export function ThreadListScreen({
     selectedMessageTab === 'chat';
   const newButton = useRef<View>(null);
   const scrollOffset = useSharedValue(0);
+  const recyclerOffset = useSharedValue(0);
   const localProgress = useSharedValue(0);
   const progress = secondFloorProgress ?? localProgress;
   const scrollGesture = useNativeGesture();
+  const onListScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      recyclerOffset.value = event.nativeEvent.contentOffset.y;
+    },
+    [recyclerOffset],
+  );
   const renderScroll = useCallback(
     (props: ScrollViewProps) => (
       <ThreadListScrollView
         {...props}
         gesture={scrollGesture}
         scrollOffset={scrollOffset}
+        recyclerOffset={recyclerOffset}
       />
     ),
-    [scrollGesture, scrollOffset],
+    [recyclerOffset, scrollGesture, scrollOffset],
   );
   const { pan, shifted, cue, pullStatus, openFromControl } =
     useSecondFloorEntranceGesture({
@@ -1116,15 +1144,13 @@ export function ThreadListScreen({
       reduceMotion,
       progress,
       scrollOffset,
+      recyclerOffset,
       scrollGesture,
       touchObserver,
       onOpen: onOpenSecondFloor,
       onPreview: onSecondFloorPreviewChange,
     });
   const pageGesture = useSimultaneousGestures(touchObserver, pan);
-  useEffect(() => {
-    scrollOffset.value = 0;
-  }, [scrollOffset, selectedMessageTab]);
   const unread = visibleThreads.reduce(
     (total, thread) => total + thread.unreadCount,
     0,
@@ -1160,6 +1186,7 @@ export function ThreadListScreen({
         busy={busy}
         listScope={scope}
         listTouches={listTouches}
+        swipeOwner={swipeOwner}
         touchObserver={touchObserver}
         thread={item}
         palette={colors}
@@ -1197,6 +1224,7 @@ export function ThreadListScreen({
       revealedThread,
       runAction,
       scope,
+      swipeOwner,
       touchObserver,
       uiPreferences,
     ],
@@ -1565,6 +1593,7 @@ export function ThreadListScreen({
             // rows cancel their own gestures while this surface is inactive.
             key={`chat-list:${selectedMessageTab}`}
             renderScrollComponent={renderScroll}
+            onScroll={onListScroll}
             onScrollBeginDrag={() => setRevealedThread(null)}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
@@ -1598,6 +1627,14 @@ export function ThreadListScreen({
             palette={colors}
             language={language}
             agents={agents}
+            tasksHeader={
+              <GroupJoinTaskNotices
+                palette={colors}
+                language={language}
+                fontSize={uiFontSize(uiPreferences, 14)}
+                tasks={groupJoinTasks}
+              />
+            }
             onOpenTask={task => onOpenTask?.(task)}
             onOpenWorkspace={onOpenWorkspace}
             onOpenAgentParticipant={onOpenAgentParticipant}
@@ -1693,9 +1730,10 @@ const ThreadListScrollView = React.forwardRef<
   ScrollViewProps & {
     gesture: NativeGesture;
     scrollOffset: SharedValue<number>;
+    recyclerOffset: SharedValue<number>;
   }
 >(function ThreadListNativeScrollView(
-  { gesture, scrollOffset, ...props },
+  { gesture, scrollOffset, recyclerOffset, ...props },
   ref,
 ) {
   const nativeScroll = useAnimatedRef<ScrollView>();
@@ -1703,9 +1741,18 @@ const ThreadListScrollView = React.forwardRef<
   // view directly so the second-floor pan reads the offset on the UI thread.
   useScrollOffset(nativeScroll, scrollOffset);
   useImperativeHandle(ref, () => nativeScroll.current!, [nativeScroll]);
+  useLayoutEffect(() => {
+    scrollOffset.value = 0;
+    recyclerOffset.value = 0;
+  }, [recyclerOffset, scrollOffset]);
   return (
     <GestureDetector gesture={gesture}>
-      <ScrollView {...props} ref={nativeScroll} />
+      <ScrollView
+        {...props}
+        ref={nativeScroll}
+        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior="never"
+      />
     </GestureDetector>
   );
 });

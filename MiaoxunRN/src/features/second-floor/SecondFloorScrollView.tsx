@@ -4,7 +4,6 @@ import {
   GestureDetector,
   useCompetingGestures,
   useNativeGesture,
-  useSimultaneousGestures,
 } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedScrollHandler,
@@ -12,20 +11,26 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { useSecondFloorExitGesture } from './useSecondFloorExitGesture';
+import type { MediaViewport } from '../station/useMediaViewport';
 
-type ScrollProps = React.ComponentProps<typeof ScrollView>;
+type ScrollProps = React.ComponentProps<typeof ScrollView> & {
+  mediaViewport?: MediaViewport;
+};
 
 const scrollEndTolerance = 3;
 
 function FloorScrollWithExit({
   floorExit,
+  mediaViewport,
   onLayout,
   onContentSizeChange,
   ...props
 }: ScrollProps & Required<SecondFloorPageScrollProps>) {
-  const offset = useSharedValue(0);
+  const localOffset = useSharedValue(0);
+  const localViewportHeight = useSharedValue(0);
+  const offset = mediaViewport?.offset ?? localOffset;
+  const viewportHeight = mediaViewport?.height ?? localViewportHeight;
   const contentHeight = useSharedValue(0);
-  const viewportHeight = useSharedValue(0);
   // Android previously consulted canScrollVertically; iOS used a 3pt tolerance.
   const tolerance = Platform.OS === 'android' ? 0 : scrollEndTolerance;
   const readBottom = () => {
@@ -41,14 +46,12 @@ function FloorScrollWithExit({
       floorExit,
       readBottom,
     );
-  const android = Platform.OS === 'android';
   const native = useNativeGesture({
     simultaneousWith: floorExit.touchObserver,
-    // Android measures scroll deltas in the moving page's coordinates. The
-    // bottom-edge gesture gets first claim, otherwise native scrolling wins.
-    requireToFail: android ? gesture : undefined,
+    // An upward bottom-edge swipe moves the floor itself. Let that gesture
+    // resolve first so the scroll view cannot bounce during the same motion.
+    requireToFail: gesture,
   });
-  const simultaneous = useSimultaneousGestures(native, gesture);
   const competing = useCompetingGestures(gesture, native);
   const updateMetrics = (event: {
     contentOffset: { y: number };
@@ -71,14 +74,15 @@ function FloorScrollWithExit({
     },
   });
   return (
-    <GestureDetector gesture={android ? competing : simultaneous}>
+    <GestureDetector gesture={competing}>
       <Animated.ScrollView
         {...props}
         alwaysBounceVertical={
           props.alwaysBounceVertical ?? Platform.OS === 'ios'
         }
         onLayout={event => {
-          viewportHeight.value = event.nativeEvent.layout.height;
+          const height = event.nativeEvent.layout.height;
+          if (height > 0) viewportHeight.value = height;
           onLayout?.(event);
         }}
         onContentSizeChange={(width, height) => {
@@ -94,10 +98,34 @@ function FloorScrollWithExit({
 
 export function SecondFloorScrollView({
   floorExit,
+  mediaViewport,
   ...props
 }: ScrollProps & SecondFloorPageScrollProps) {
   return floorExit ? (
-    <FloorScrollWithExit {...props} floorExit={floorExit} />
+    <FloorScrollWithExit
+      {...props}
+      floorExit={floorExit}
+      mediaViewport={mediaViewport}
+    />
+  ) : mediaViewport ? (
+    <ScrollView
+      {...props}
+      onLayout={event => {
+        const height = event.nativeEvent.layout.height;
+        if (height > 0) mediaViewport.height.value = height;
+        props.onLayout?.(event);
+      }}
+      onScroll={event => {
+        const height = event.nativeEvent.layoutMeasurement?.height;
+        if (height > 0) mediaViewport.height.value = height;
+        mediaViewport.offset.value = Math.max(
+          0,
+          event.nativeEvent.contentOffset.y,
+        );
+        props.onScroll?.(event);
+      }}
+      scrollEventThrottle={props.scrollEventThrottle ?? 32}
+    />
   ) : (
     <ScrollView {...props} />
   );

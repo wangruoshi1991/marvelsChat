@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -36,7 +36,6 @@ import {
   StationDiaryEntryDTO,
   StationPostDTO,
 } from '../../models/api';
-import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
@@ -44,10 +43,14 @@ import { Language } from '../session/useMiaoxunSession';
 import { UserAvatarRenderer } from '../messages/messageTypes';
 import { resolveStationColors } from './stationTheme';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
+import { StationMediaGridImage } from './StationMediaGridImage';
+import { type MediaViewport, useMediaVisibility } from './useMediaViewport';
 
 export function StationPostsPanel({
   palette,
   language,
+  mediaViewport,
+  mediaActive = true,
   stationContent,
   profile,
   renderUserAvatar,
@@ -62,6 +65,8 @@ export function StationPostsPanel({
 }: {
   palette: ThemeColors;
   language: Language;
+  mediaViewport?: MediaViewport;
+  mediaActive?: boolean;
   stationContent: StationContentDTO;
   profile: ProfileDTO;
   renderUserAvatar: UserAvatarRenderer;
@@ -84,8 +89,11 @@ export function StationPostsPanel({
   onActionError: (error: unknown) => void;
   onOpenDiaryDetail: (entryId: string) => void;
 }) {
-  const posts = stationContent.posts;
-  const timeline = postTimeline(posts, stationContent.diaryEntries);
+  const { posts, diaryEntries } = stationContent;
+  const timeline = useMemo(
+    () => postTimeline(posts, diaryEntries),
+    [posts, diaryEntries],
+  );
   const colors = resolveStationColors(palette);
   if (!timeline.length) {
     return (
@@ -117,6 +125,8 @@ export function StationPostsPanel({
             key={item.post.id}
             agents={agents}
             language={language}
+            mediaViewport={mediaViewport}
+            mediaActive={mediaActive}
             ownedAgents={ownedAgents}
             palette={palette}
             post={item.post}
@@ -242,6 +252,8 @@ function diaryDisplayTitle(entry: StationDiaryEntryDTO) {
 function StationPostCard({
   agents,
   language,
+  mediaViewport,
+  mediaActive,
   ownedAgents,
   palette,
   post,
@@ -255,6 +267,8 @@ function StationPostCard({
 }: {
   agents?: AgentDTO[];
   language: Language;
+  mediaViewport?: MediaViewport;
+  mediaActive: boolean;
   ownedAgents: OwnedAgentDTO[];
   palette: ThemeColors;
   post: StationPostDTO;
@@ -312,6 +326,12 @@ function StationPostCard({
     .filter((agent): agent is NonNullable<typeof agent> => Boolean(agent));
   const colors = resolveStationColors(palette);
   const previewMedia = post.media.slice(0, 3);
+  const hasPreviewImage = previewMedia.some(asset => asset.kind === 'image');
+  const { loadMedia, onLayout } = useMediaVisibility(
+    mediaViewport,
+    undefined,
+    mediaActive && hasPreviewImage,
+  );
 
   const toggleInteraction = (type: 'like' | 'favorite') => {
     if (interactionPending) return;
@@ -430,7 +450,10 @@ function StationPostCard({
   ];
 
   return (
-    <View style={[styles.stationFeedCard, { backgroundColor: colors.surface }]}>
+    <View
+      onLayout={mediaViewport && hasPreviewImage ? onLayout : undefined}
+      style={[styles.stationFeedCard, { backgroundColor: colors.surface }]}
+    >
       <View style={styles.stationFeedBody}>
         <View style={styles.stationFeedAuthorRow}>
           <View style={styles.stationFeedAuthorAvatar}>
@@ -523,14 +546,16 @@ function StationPostCard({
               ]}
             >
               {asset.kind === 'image' ? (
-                <Image
-                  resizeMode="cover"
-                  source={{
-                    uri: buildStationMediaFileUrl(asset.id),
-                    headers: { Authorization: `Bearer ${token}` },
-                  }}
-                  style={styles.stationFeedMediaImage}
-                />
+                loadMedia && (
+                  <StationMediaGridImage
+                    key={`${token}:${asset.id}`}
+                    assetId={asset.id}
+                    token={token}
+                    language={language}
+                    color={colors.text}
+                    style={styles.stationFeedMediaImage}
+                  />
+                )
               ) : (
                 <View style={styles.stationFeedVideo}>
                   <View style={styles.stationFeedVideoPlay}>
@@ -539,7 +564,7 @@ function StationPostCard({
                 </View>
               )}
               {index === 2 && post.media.length > previewMedia.length ? (
-                <View style={styles.stationFeedMediaMore}>
+                <View pointerEvents="none" style={styles.stationFeedMediaMore}>
                   <Text style={styles.stationFeedMediaMoreText}>
                     +{post.media.length - previewMedia.length}
                   </Text>

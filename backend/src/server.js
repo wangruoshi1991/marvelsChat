@@ -156,7 +156,7 @@ registerChatMessageReceiptRoutes(app, { authenticate, asyncHandler });
 registerGroupMessageReceiptRoutes(app, { authenticate, asyncHandler });
 registerVoiceCallRoutes(app, { authenticate, asyncHandler, service: voiceCalls });
 registerCustomStickerRoutes(app, { authenticate, asyncHandler });
-registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser });
+registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser, sendNotificationChanged });
 
 registerStationRoutes(app, { authenticate, asyncHandler });
 

@@ -159,6 +159,7 @@ export function ChatHeader({
   backTestID,
   backRef,
   onStartVoiceCall,
+  onVoiceCallUnavailable,
   onOpenSettings,
 }: {
   palette: ThemeColors;
@@ -171,6 +172,7 @@ export function ChatHeader({
   backTestID?: string;
   backRef?: React.Ref<View>;
   onStartVoiceCall?: () => void;
+  onVoiceCallUnavailable?: () => void;
   onOpenSettings?: () => void;
 }) {
   const xun = isXunScheme(palette.scheme);
@@ -239,23 +241,31 @@ export function ChatHeader({
           </View>
         ) : null}
       </View>
-      {onStartVoiceCall ? (
+      {onStartVoiceCall || onVoiceCallUnavailable ? (
         <Pressable
-          testID="chat-start-voice-call"
+          testID={
+            onStartVoiceCall
+              ? 'chat-start-voice-call'
+              : 'chat-voice-call-unavailable'
+          }
           accessibilityRole="button"
-          accessibilityLabel={textFor(
-            language,
-            '发起语音通话',
-            'Start voice call',
-          )}
-          onPress={onStartVoiceCall}
+          accessibilityLabel={
+            onStartVoiceCall
+              ? textFor(language, '发起语音通话', 'Start voice call')
+              : textFor(language, '语音通话不可用', 'Voice calls unavailable')
+          }
+          onPress={onStartVoiceCall ?? onVoiceCallUnavailable}
           style={[
             styles.chatHeaderActionButton,
             styles.chatHeaderCallButton,
             { backgroundColor: palette.surface },
           ]}
         >
-          <Phone color={palette.mint} size={21} strokeWidth={2.1} />
+          <Phone
+            color={onStartVoiceCall ? palette.mint : palette.secondaryText}
+            size={21}
+            strokeWidth={2.1}
+          />
         </Pressable>
       ) : null}
       {onOpenSettings ? (

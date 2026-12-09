@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { aiIdPattern } from "./ai-id.js";
+import { aiIdPattern, friendCodePattern } from "./ai-id.js";
 import { messageContextReferencesSchema } from "./ai-context.js";
 import { workspaceContextSchema } from "./workspace-discussion-contract.js";
 import {
@@ -601,6 +601,10 @@ export const searchHistoryParamsSchema = z.object({
 
 export const searchUsersSchema = z.object({
   query: z.string().trim().min(2).max(120),
+});
+
+export const friendCodeSearchSchema = z.object({
+  friendCode: z.string().trim().regex(friendCodePattern),
 });
 
 export const eventSchema = z.object({

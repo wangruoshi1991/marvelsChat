@@ -8,9 +8,11 @@ import { StationAgentsPanel } from './StationAgentsPanel';
 import { StationPostsPanel } from './StationPostsPanel';
 import type { StationTab } from './stationTypes';
 import type { AlbumAIConsentVersion } from './albumAssistantAuthorization';
+import type { MediaViewport } from './useMediaViewport';
 
 export function StationPanel({
   active,
+  mediaViewport,
   palette,
   language,
   selectedTab,
@@ -32,6 +34,7 @@ export function StationPanel({
   onActionError,
 }: {
   active: boolean;
+  mediaViewport: MediaViewport;
   palette: ThemeColors;
   language: Language;
   selectedTab: StationTab;
@@ -78,6 +81,8 @@ export function StationPanel({
           }
         >
           <StationPostsPanel
+            mediaViewport={mediaViewport}
+            mediaActive={active && selectedTab === 'posts'}
             palette={palette}
             language={language}
             stationContent={stationContent}

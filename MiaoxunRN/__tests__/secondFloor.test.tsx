@@ -1194,8 +1194,37 @@ test('late album creation response after unmount cannot upload selected photos',
   expect(upload).not.toHaveBeenCalled();
 });
 
-test('album covers use authenticated uploaded image references and open their real album', () => {
+async function placeAlbumCovers(
+  albums: ReadonlyArray<{ id: string; y: number }>,
+) {
+  await act(async () => {
+    renderer.root
+      .findByType(ScrollView)
+      .props.onLayout({ nativeEvent: { layout: { height: 300 } } });
+    renderer.root
+      .find(
+        node =>
+          node.type === View && node.props.testID === 'second-floor-album-grid',
+      )
+      .props.onLayout({ nativeEvent: { layout: { y: 150 } } });
+    for (const item of albums) {
+      renderer.root
+        .find(
+          node =>
+            node.type === View &&
+            node.props.testID === `second-floor-album-${item.id}`,
+        )
+        .props.onLayout({
+          nativeEvent: { layout: { y: item.y, height: 140 } },
+        });
+    }
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+}
+
+test('album covers use authenticated uploaded image references and defer offscreen requests', async () => {
   const open = jest.fn();
+  const later = { ...album, id: 'later-album', title: '另一相册' };
   const media = [
     {
       id: 'not-ready',
@@ -1204,6 +1233,7 @@ test('album covers use authenticated uploaded image references and open their re
       status: 'pending_upload',
     },
     { id: 'real-cover', albumId: album.id, kind: 'image', status: 'uploaded' },
+    { id: 'later-cover', albumId: later.id, kind: 'image', status: 'uploaded' },
   ] as unknown as Parameters<typeof SecondFloorAlbumList>[0]['mediaAssets'];
   act(() => {
     renderer = TestRenderer.create(
@@ -1211,7 +1241,7 @@ test('album covers use authenticated uploaded image references and open their re
         theme={secondFloorTheme('auth', 'light')}
         language="zh"
         token="unit-token"
-        albums={[album]}
+        albums={[album, later]}
         mediaAssets={media}
         onCreate={jest.fn()}
         onOpen={open}
@@ -1219,12 +1249,34 @@ test('album covers use authenticated uploaded image references and open their re
       />,
     );
   });
+  expect(renderer.root.findAllByType(Image)).toHaveLength(0);
+  await placeAlbumCovers([
+    { id: album.id, y: 0 },
+    { id: later.id, y: 950 },
+  ]);
   expect(renderer.root.findByType(Image).props.source).toEqual({
     uri: 'http://127.0.0.1:4390/api/station/media-assets/real-cover/file',
     headers: { Authorization: 'Bearer unit-token' },
   });
   act(() => button(`查看相册${album.title}`).props.onPress());
   expect(open).toHaveBeenCalledWith(album.id);
+  await act(async () => {
+    const scroll = renderer.root.findByType(ScrollView);
+    scroll.props.onLayout({ nativeEvent: { layout: { height: 0 } } });
+    scroll.props.onScroll({
+      nativeEvent: {
+        contentOffset: { y: 1000 },
+        layoutMeasurement: { height: 300 },
+      },
+    });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  expect(
+    renderer.root.findAllByType(Image).map(image => image.props.source.uri),
+  ).toEqual([
+    'http://127.0.0.1:4390/api/station/media-assets/real-cover/file',
+    'http://127.0.0.1:4390/api/station/media-assets/later-cover/file',
+  ]);
 });
 
 test('album cover and title share their real object and floor location without nested touch targets', () => {
@@ -1273,7 +1325,7 @@ test('album cover and title share their real object and floor location without n
   expect(open).not.toHaveBeenCalled();
 });
 
-test('failed album covers show a retry action and ignore old image callbacks after retry', () => {
+test('failed album covers show a retry action and ignore old image callbacks after retry', async () => {
   const open = jest.fn();
   const media = [
     { id: 'real-cover', albumId: album.id, kind: 'image', status: 'uploaded' },
@@ -1292,6 +1344,7 @@ test('failed album covers show a retry action and ignore old image callbacks aft
       />,
     );
   });
+  await placeAlbumCovers([{ id: album.id, y: 0 }]);
   expect(text()).toContain('加载封面');
   const firstImageCallbacks = renderer.root.findByType(Image).props;
   act(() => firstImageCallbacks.onError());

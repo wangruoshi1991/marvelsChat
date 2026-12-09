@@ -54,4 +54,9 @@ test("search and scan have independent authenticated user quotas", () => {
     assert.ok(Number(blocked.headers["Retry-After"]) > 0);
     assert.equal(check(path, "second").result, undefined);
   }
+  assert.equal(check("/api/search/users/by-friend-code", "first").result.status, 429);
+  for (let attempt = 0; attempt < 19; attempt += 1) {
+    assert.equal(check("/api/search/users/by-friend-code", "second").result, undefined);
+  }
+  assert.equal(check("/api/search/users", "second").result.status, 429);
 });

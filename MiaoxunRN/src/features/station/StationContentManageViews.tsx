@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -9,7 +8,18 @@ import {
   View,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import { ChevronRight, Globe2, LockKeyhole, Users } from 'lucide-react-native';
+import {
+  ChevronRight,
+  Film,
+  Globe2,
+  LockKeyhole,
+  Users,
+} from 'lucide-react-native';
+import {
+  type SharedValue,
+  useDerivedValue,
+  useSharedValue,
+} from 'react-native-reanimated';
 
 import {
   StationAlbumDTO,
@@ -18,7 +28,6 @@ import {
   StationMediaAssetDTO,
   StationVisibility,
 } from '../../models/api';
-import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
@@ -30,6 +39,9 @@ import {
   StationContentEditorSection,
 } from './StationContentEditorUi';
 import type { StationManageTarget } from './stationTypes';
+import { MediaViewportItem } from './MediaViewportItem';
+import { StationMediaGridImage } from './StationMediaGridImage';
+import { type MediaViewport, useMediaScroll } from './useMediaViewport';
 
 type ContentViewProps = {
   target: StationManageTarget;
@@ -64,6 +76,8 @@ export function StationContentDetailView({
   onActionError,
 }: ContentViewProps & { onEdit?: () => void }) {
   const item = diary || album;
+  const { viewport, ...mediaScroll } = useMediaScroll();
+  const albumTop = useSharedValue<number | null>(null);
 
   return (
     <View
@@ -84,7 +98,10 @@ export function StationContentDetailView({
             : textFor(language, '相册详情', 'Album')
         }
       />
-      <ScrollView contentContainerStyle={styles.stationEditorBody}>
+      <ScrollView
+        {...(album ? mediaScroll : {})}
+        contentContainerStyle={styles.stationEditorBody}
+      >
         {missing || !item ? (
           <StationContentEditorSection
             title={textFor(language, '内容不存在', 'Content Missing')}
@@ -160,9 +177,14 @@ export function StationContentDetailView({
                   `Photos ${albumMedia.length}`,
                 )}
                 palette={palette}
+                onLayout={event => {
+                  albumTop.value = event.nativeEvent.layout.y;
+                }}
               >
                 <AlbumMediaGrid
                   albumMedia={albumMedia}
+                  sectionTop={albumTop}
+                  viewport={viewport}
                   emptyText={textFor(language, '暂无照片', 'No photos yet')}
                   language={language}
                   palette={palette}
@@ -237,6 +259,8 @@ export function StationContentEditView({
     target.kind === 'diary'
       ? textFor(language, '编辑日记', 'Edit Diary')
       : textFor(language, '编辑相册', 'Edit Album');
+  const { viewport, ...mediaScroll } = useMediaScroll();
+  const albumTop = useSharedValue<number | null>(null);
 
   return (
     <KeyboardAvoidingView
@@ -259,6 +283,7 @@ export function StationContentEditView({
         title={pageTitle}
       />
       <ScrollView
+        {...(album ? mediaScroll : {})}
         contentContainerStyle={styles.stationEditorBody}
         keyboardShouldPersistTaps="handled"
       >
@@ -392,6 +417,9 @@ export function StationContentEditView({
               <StationContentEditorSection
                 title={textFor(language, '相册照片', 'Album Photos')}
                 palette={palette}
+                onLayout={event => {
+                  albumTop.value = event.nativeEvent.layout.y;
+                }}
               >
                 <View style={styles.stationManagePhotoHeader}>
                   <Text
@@ -421,6 +449,8 @@ export function StationContentEditView({
                 </View>
                 <AlbumMediaGrid
                   albumMedia={albumMedia}
+                  sectionTop={albumTop}
+                  viewport={viewport}
                   deletingAssetId={deletingAssetId}
                   emptyText={textFor(language, '暂无照片', 'No photos yet')}
                   language={language}
@@ -473,6 +503,8 @@ export function StationContentEditView({
 
 function AlbumMediaGrid({
   albumMedia,
+  sectionTop,
+  viewport,
   emptyText,
   language,
   palette,
@@ -481,6 +513,8 @@ function AlbumMediaGrid({
   onDeleteMediaAsset,
 }: {
   albumMedia: StationMediaAssetDTO[];
+  sectionTop: SharedValue<number | null>;
+  viewport: MediaViewport;
   emptyText: string;
   language: Language;
   palette: ThemeColors;
@@ -488,6 +522,12 @@ function AlbumMediaGrid({
   deletingAssetId?: string | null;
   onDeleteMediaAsset?: (assetId: string) => void;
 }) {
+  const gridTop = useSharedValue<number | null>(null);
+  const localTop = useDerivedValue(() => {
+    const section = sectionTop.value;
+    const grid = gridTop.value;
+    return section === null || grid === null ? null : section + grid;
+  });
   if (!albumMedia.length) {
     return (
       <Text
@@ -499,61 +539,78 @@ function AlbumMediaGrid({
   }
 
   return (
-    <View style={styles.stationManageMediaGrid}>
+    <View
+      style={styles.stationManageMediaGrid}
+      onLayout={event => {
+        gridTop.value = event.nativeEvent.layout.y;
+      }}
+    >
       {albumMedia.map(asset => (
-        <View
+        <MediaViewportItem
           key={asset.id}
+          viewport={viewport}
+          sectionTop={localTop}
+          mediaEnabled={asset.status === 'uploaded' && asset.kind === 'image'}
           style={[
             styles.stationManageMediaItem,
             { backgroundColor: palette.soft },
           ]}
         >
-          {asset.status === 'uploaded' &&
-          (!onDeleteMediaAsset || asset.kind === 'image') ? (
-            <Image
-              resizeMode="cover"
-              source={{
-                uri: buildStationMediaFileUrl(asset.id),
-                headers: { Authorization: `Bearer ${token}` },
-              }}
-              style={styles.stationManageMediaImage}
-            />
-          ) : (
-            <Text
-              style={[
-                styles.stationAlbumCoverText,
-                { color: palette.secondaryText },
-              ]}
-            >
-              {textFor(
-                language,
-                onDeleteMediaAsset ? '上传中' : '处理中',
-                onDeleteMediaAsset ? 'Uploading' : 'Processing',
+          {loadMedia => (
+            <>
+              {asset.status === 'uploaded' ? (
+                asset.kind === 'image' ? (
+                  loadMedia && (
+                    <StationMediaGridImage
+                      key={`${token}:${asset.id}`}
+                      assetId={asset.id}
+                      token={token}
+                      language={language}
+                      color={palette.text}
+                      style={styles.stationManageMediaImage}
+                    />
+                  )
+                ) : (
+                  <Film size={24} color={palette.secondaryText} />
+                )
+              ) : (
+                <Text
+                  style={[
+                    styles.stationAlbumCoverText,
+                    { color: palette.secondaryText },
+                  ]}
+                >
+                  {textFor(
+                    language,
+                    onDeleteMediaAsset ? '上传中' : '处理中',
+                    onDeleteMediaAsset ? 'Uploading' : 'Processing',
+                  )}
+                </Text>
               )}
-            </Text>
+              {onDeleteMediaAsset ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={deletingAssetId === asset.id}
+                  onPress={() => onDeleteMediaAsset(asset.id)}
+                  style={[
+                    styles.stationManageMediaDelete,
+                    { backgroundColor: palette.surface },
+                    deletingAssetId === asset.id && styles.disabledButton,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.stationManageMediaDeleteText,
+                      { color: palette.rose },
+                    ]}
+                  >
+                    {textFor(language, '删除', 'Delete')}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </>
           )}
-          {onDeleteMediaAsset ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={deletingAssetId === asset.id}
-              onPress={() => onDeleteMediaAsset(asset.id)}
-              style={[
-                styles.stationManageMediaDelete,
-                { backgroundColor: palette.surface },
-                deletingAssetId === asset.id && styles.disabledButton,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.stationManageMediaDeleteText,
-                  { color: palette.rose },
-                ]}
-              >
-                {textFor(language, '删除', 'Delete')}
-              </Text>
-            </Pressable>
-          ) : null}
-        </View>
+        </MediaViewportItem>
       ))}
     </View>
   );

@@ -56,6 +56,7 @@ const rebound = {
   stiffness: 554.5094117647059,
   damping: 40.4288524781627,
   mass: 1,
+  overshootClamping: true,
   reduceMotion: ReduceMotion.Never,
 };
 const axisDistance = 10;
@@ -144,6 +145,18 @@ export function useSecondFloorExitGesture(
     'worklet';
     if (drag.base !== null && !closing.value)
       progress.value = withSpring(1, rebound);
+  };
+  const updatePreview = (
+    { direction, extent }: SecondFloorExitMotion,
+    base: number,
+    dx: number,
+    dy: number,
+  ) => {
+    'worklet';
+    const along = direction === 'left' || direction === 'right' ? dx : dy;
+    const forward = direction === 'left' || direction === 'up' ? -along : along;
+    const departure = base + (forward * exitDamping) / extent;
+    progress.value = 1 - Math.max(0, Math.min(maximumPreview, departure));
   };
   const clearTouch = (reboundOnCancel = true) => {
     'worklet';
@@ -257,9 +270,8 @@ export function useSecondFloorExitGesture(
       const atBottom =
         drag.bottomAtStart === true && (!readBottom || readBottom() === true);
       if (!atBottom) {
-        showReady(false);
-        restore(drag);
-        if (drag.base !== null) touch.value = { ...drag, base: null };
+        clearTouch();
+        GestureStateManager.fail(event.handlerTag);
         return;
       }
       if (!drag.acquired) scheduleOnRN(acquired);
@@ -271,11 +283,7 @@ export function useSecondFloorExitGesture(
           motionDirection.value = direction;
           base = 1 - progress.value;
         }
-        const along = direction === 'left' || direction === 'right' ? dx : dy;
-        const forward =
-          direction === 'left' || direction === 'up' ? -along : along;
-        const departure = base + (forward * exitDamping) / extent;
-        progress.value = 1 - Math.max(0, Math.min(maximumPreview, departure));
+        updatePreview(drag.motion, base, dx, dy);
       }
       touch.value = { ...drag, acquired: true, base };
       if (!drag.acquired) GestureStateManager.activate(event.handlerTag);
@@ -302,7 +310,15 @@ export function useSecondFloorExitGesture(
           drag.distance,
         )
       ) {
-        if (drag.base !== null) queuedDeparture.value = drag.motion;
+        if (drag.base !== null) {
+          updatePreview(
+            drag.motion,
+            drag.base,
+            point.absoluteX - drag.point.absoluteX,
+            point.absoluteY - drag.point.absoluteY,
+          );
+          queuedDeparture.value = drag.motion;
+        }
         clearTouch(false);
         scheduleOnRN(committed, drag.motion);
         if (drag.acquired) GestureStateManager.deactivate(event.handlerTag);

@@ -114,6 +114,7 @@ type RouteElementsContextValue = {
   stationOutfit: StationOutfitScreenProps & { ownerId?: string };
   stationPostComposer: Omit<StationPostComposerScreenProps, 'initialDraft'>;
   createGroup: React.ReactNode;
+  addFriend: React.ReactNode;
   search: React.ReactNode;
   groupJoin: React.ReactNode;
   publicProfile: React.ReactNode;

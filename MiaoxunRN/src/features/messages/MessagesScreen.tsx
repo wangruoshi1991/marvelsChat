@@ -42,10 +42,9 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo,
-  Animated,
+  ActivityIndicator,
   AppState,
   BackHandler,
-  Easing,
   FlatList,
   Keyboard,
   Platform,
@@ -57,6 +56,7 @@ import {
   View,
 } from 'react-native';
 import { confirm } from '../../shared/dialog';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -161,10 +161,8 @@ import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useRequestCloseSheet } from '../../shared/overlay/OverlayHost';
-import {
-  iosBackEdge,
-  useIOSBackGesture,
-} from '../../shared/gestures/useIOSBackGesture';
+import { iosBackEdge } from '../../shared/gestures/useIOSBackGesture';
+import { useChatBackGesture } from './useChatBackGesture';
 import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { customStickerApi } from '../../services/api/customStickerApi';
@@ -285,6 +283,7 @@ export function ChatScreen({
   chatOriginalImageEnabled = false,
   chatImageAIEnabled = false,
   onStartVoiceCall,
+  onVoiceCallUnavailable,
   voiceCallOpen = false,
   chatMessageReceipts,
   chatGroupMessageReceipts,
@@ -377,6 +376,7 @@ export function ChatScreen({
   chatOriginalImageEnabled?: boolean;
   chatImageAIEnabled?: boolean;
   onStartVoiceCall?: () => void;
+  onVoiceCallUnavailable?: () => void;
   voiceCallOpen?: boolean;
   chatMessageReceipts?: ChatMessageReceiptAvailability;
   chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
@@ -668,10 +668,23 @@ export function ChatScreen({
         }
       : undefined,
   );
+  const butlerTimelineLoading =
+    contributionAgentId === 'miaoxun-butler' &&
+    !workspaceContribution &&
+    contributions.initialLoading;
   const timeline = useMemo(
     () =>
-      buildChatTimeline(history.visibleMessages, contributions.contributions),
-    [history.visibleMessages, contributions.contributions],
+      butlerTimelineLoading
+        ? []
+        : buildChatTimeline(
+            history.visibleMessages,
+            contributions.contributions,
+          ),
+    [
+      butlerTimelineLoading,
+      history.visibleMessages,
+      contributions.contributions,
+    ],
   );
   const initialContextReset = professional
     ? initialAgentContextReset
@@ -1767,7 +1780,6 @@ export function ChatScreen({
         visibleMentionWindow,
     });
   const messageAreaRef = useRef<View>(null);
-  const chatTranslateX = useRef(new Animated.Value(0)).current;
   const windowSize = useWindowDimensions();
   const messagePalette = useMemo(
     () => resolveMessagePalette(palette),
@@ -1966,9 +1978,25 @@ export function ChatScreen({
       );
   }
   const isSelectedMessageMine = Boolean(messageMenuPosition?.isMine);
+  const bottomScrollFrame = useRef<number | null>(null);
+  const animateBottomScroll = useRef(false);
+  useEffect(
+    () => () => {
+      if (bottomScrollFrame.current !== null)
+        cancelAnimationFrame(bottomScrollFrame.current);
+      bottomScrollFrame.current = null;
+      animateBottomScroll.current = false;
+    },
+    [listScope],
+  );
   const scrollToBottom = useCallback(
     (animated: boolean) => {
-      requestAnimationFrame(() => {
+      animateBottomScroll.current ||= animated;
+      if (bottomScrollFrame.current !== null) return;
+      bottomScrollFrame.current = requestAnimationFrame(() => {
+        const shouldAnimate = animateBottomScroll.current;
+        bottomScrollFrame.current = null;
+        animateBottomScroll.current = false;
         if (
           interactionBlockedRef.current ||
           isRestoringHistoryAnchor() ||
@@ -1978,7 +2006,7 @@ export function ChatScreen({
         }
         const offset = bottomOffset();
         if (offset !== null)
-          listRef.current?.scrollToOffset({ animated, offset });
+          listRef.current?.scrollToOffset({ animated: shouldAnimate, offset });
       });
     },
     [bottomOffset, isRestoringHistoryAnchor, listScope, shouldFollow],
@@ -2056,21 +2084,11 @@ export function ChatScreen({
     (searchWindow || historyFocus?.scope === historyScope) && !openUnreadMention
       ? returnToLatest
       : requestCloseChat;
-  const finishingSwipe = useRef(false);
-  const resetChatSwipe = useCallback(() => {
-    if (finishingSwipe.current) return;
-    if (reduceMotion) {
-      chatTranslateX.setValue(0);
-      return;
-    }
-    Animated.timing(chatTranslateX, {
-      toValue: 0,
-      duration: 220,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [chatTranslateX, reduceMotion]);
-  const backGesture = useIOSBackGesture({
+  const {
+    gesture: backGesture,
+    style: chatSwipeStyle,
+    reset: resetChatSwipe,
+  } = useChatBackGesture({
     enabled:
       routeFocused &&
       !albumPickerOpen &&
@@ -2079,40 +2097,19 @@ export function ChatScreen({
       !deleteSelection &&
       !groupPin.intent &&
       openChatPages === 0 &&
-      !isChatInteractionBlocked &&
-      !finishingSwipe.current,
+      !isChatInteractionBlocked,
     reduceMotion,
-    translateX: chatTranslateX,
+    scope: chatScope,
     width: windowSize.width,
-    onCancel: resetChatSwipe,
-    onBack: () => {
-      if (finishingSwipe.current) return;
-      if (
-        reduceMotion ||
-        searchWindow ||
-        historyFocus?.scope === historyScope ||
-        directPhotoSending.current === chatScope ||
-        currentVoiceStatus === 'ready' ||
-        currentVoiceStatus === 'failed' ||
-        currentVoiceStatus === 'uploading'
-      ) {
-        resetChatSwipe();
-        closeChatRef.current();
-        return;
-      }
-      finishingSwipe.current = true;
-      Animated.timing(chatTranslateX, {
-        toValue: windowSize.width,
-        duration: 220,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }).start(({ finished }) => {
-        finishingSwipe.current = false;
-        if (finished) closeChatRef.current();
-      });
-    },
+    returnsInPlace: () =>
+      Boolean(searchWindow) ||
+      historyFocus?.scope === historyScope ||
+      directPhotoSending.current === chatScope ||
+      currentVoiceStatus === 'ready' ||
+      currentVoiceStatus === 'failed' ||
+      currentVoiceStatus === 'uploading',
+    onBack: () => closeChatRef.current(),
   });
-  useEffect(() => () => chatTranslateX.stopAnimation(), [chatTranslateX]);
   const composerHandle = useRef<ChatComposerHandle>(null);
   const closeMessageActionLayer = useCallback(() => {
     if (selection) closeSelection();
@@ -2813,16 +2810,24 @@ export function ChatScreen({
       messages: thread.messages.length,
       lastKey,
     };
-    if (searchWindow || (workspaceContribution && initial)) return;
+    if (
+      butlerTimelineLoading ||
+      searchWindow ||
+      (workspaceContribution && initial)
+    )
+      return;
     if (initial && onLoadHistory) liveScrollIntent.current = scope;
     if (!initial && ((!newMessages && !newTail) || !shouldFollow())) return;
     scrollToBottom(false);
+    if (contributionAgentId === 'miaoxun-butler') return;
     const afterPaint = setTimeout(() => {
       scrollToBottom(false);
     }, 80);
     return () => clearTimeout(afterPaint);
   }, [
     scrollToBottom,
+    butlerTimelineLoading,
+    contributionAgentId,
     listScope,
     onLoadHistory,
     searchWindow,
@@ -3858,13 +3863,12 @@ export function ChatScreen({
           testID="chat-keyboard-surface"
           style={[styles.chatSwipeSurface, keyboardSurfaceStyle]}
         >
-          <Animated.View
+          <Reanimated.View
+            testID="chat-swipe-surface"
             style={[
               styles.chatSwipeSurface,
-              {
-                backgroundColor: messagePalette.background,
-                transform: [{ translateX: chatTranslateX }],
-              },
+              { backgroundColor: messagePalette.background },
+              chatSwipeStyle,
             ]}
           >
             <View style={styles.chatSwipeSurface}>
@@ -3898,6 +3902,9 @@ export function ChatScreen({
                         onStartVoiceCall();
                       }
                     : undefined
+                }
+                onVoiceCallUnavailable={
+                  selection ? undefined : onVoiceCallUnavailable
                 }
                 onOpenSettings={
                   !selection &&
@@ -4091,6 +4098,19 @@ export function ChatScreen({
                     testID={onLoadHistory ? 'chat-history-list' : undefined}
                     style={styles.chatMessageList}
                     data={timeline}
+                    ListEmptyComponent={
+                      butlerTimelineLoading ? (
+                        <ActivityIndicator
+                          accessibilityLabel={textFor(
+                            language,
+                            '正在加载管家对话',
+                            'Loading Butler conversation',
+                          )}
+                          color={messagePalette.secondaryText}
+                          testID="butler-timeline-loading"
+                        />
+                      ) : null
+                    }
                     extraData={groupReceipts.receipts}
                     keyExtractor={item => item.key}
                     contentContainerStyle={styles.messages}
@@ -4864,15 +4884,16 @@ export function ChatScreen({
             {Platform.OS === 'ios' &&
             routeFocused &&
             !isChatInteractionBlocked ? (
-              <View
-                {...backGesture}
-                testID="chat-back-edge"
-                accessible={false}
-                importantForAccessibility="no"
-                style={[iosBackEdge, { bottom: safeAreaInsets.bottom }]}
-              />
+              <GestureDetector gesture={backGesture}>
+                <View
+                  testID="chat-back-edge"
+                  accessible={false}
+                  importantForAccessibility="no"
+                  style={[iosBackEdge, { bottom: safeAreaInsets.bottom }]}
+                />
+              </GestureDetector>
             ) : null}
-          </Animated.View>
+          </Reanimated.View>
         </Reanimated.View>
         {attachmentReviewOpen ? (
           <ChatAttachmentReviewRegistration

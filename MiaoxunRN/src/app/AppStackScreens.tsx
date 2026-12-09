@@ -76,11 +76,13 @@ export function GroupJoinStackScreen({
   session,
   voiceCallOverlay,
   code,
+  targetRequestId,
   onCloseGroupJoin,
   onOpenApprovedGroupThread,
   isGroupJoinCurrent,
 }: ScreenProps & {
   code?: string;
+  targetRequestId?: string;
   onCloseGroupJoin: () => void;
   onOpenApprovedGroupThread: (threadId: string) => Promise<void>;
   isGroupJoinCurrent: () => boolean;
@@ -114,6 +116,7 @@ export function GroupJoinStackScreen({
           palette={messagePalette}
           language={session.language}
           code={code}
+          targetRequestId={targetRequestId}
           onClose={onCloseGroupJoin}
           onOpenThread={onOpenApprovedGroupThread}
           onConfirmationBackChange={rememberConfirmationBack}

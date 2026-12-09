@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -699,6 +700,7 @@ function PhotoReviewSequence({
 }) {
   const [active, setActive] = useState({ index: 0, key: items[0]?.clientKey });
   const [width, setWidth] = useState(0);
+  const [scrollingPosition, setScrollingPosition] = useState(0);
   const pager = useRef<ScrollView>(null);
   const thumbnails = useRef<ScrollView>(null);
   const activeKeyIndex = items.findIndex(item => item.clientKey === active.key);
@@ -715,6 +717,7 @@ function PhotoReviewSequence({
         ? previous
         : { index: position, key: currentKey },
     );
+    setScrollingPosition(position);
     pager.current?.scrollTo({ x: position * width, animated: false });
     thumbnails.current?.scrollTo({
       x: Math.max(0, position - 2) * 54,
@@ -722,15 +725,11 @@ function PhotoReviewSequence({
     });
   }, [currentKey, position, width]);
   if (!current) return null;
+  const pageAtOffset = (offset: number) =>
+    Math.max(0, Math.min(items.length - 1, Math.round(offset / width)));
   const onSwipeEnd = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!width) return;
-    const index = Math.max(
-      0,
-      Math.min(
-        items.length - 1,
-        Math.round(event.nativeEvent.contentOffset.x / width),
-      ),
-    );
+    const index = pageAtOffset(event.nativeEvent.contentOffset.x);
     setActive({ index, key: items[index].clientKey });
   };
   const photoLabel = (item: ChatAttachmentDraft, index: number) =>
@@ -753,6 +752,12 @@ function PhotoReviewSequence({
             pagingEnabled
             scrollEnabled={!locked && items.length > 1}
             showsHorizontalScrollIndicator={false}
+            onScroll={event => {
+              setScrollingPosition(
+                pageAtOffset(event.nativeEvent.contentOffset.x),
+              );
+            }}
+            scrollEventThrottle={32}
             onMomentumScrollEnd={onSwipeEnd}
             style={{ backgroundColor: palette.soft }}
           >
@@ -765,15 +770,18 @@ function PhotoReviewSequence({
                   index === position ? 'auto' : 'no-hide-descendants'
                 }
               >
-                <Image
-                  testID="chat-photo-preview"
-                  accessible
-                  accessibilityRole="image"
-                  accessibilityLabel={photoLabel(item, index)}
-                  source={{ uri: item.localUri }}
-                  resizeMode="contain"
-                  style={s.photoImage}
-                />
+                {Math.abs(index - scrollingPosition) <= 1 && (
+                  <Image
+                    testID="chat-photo-preview"
+                    accessible
+                    accessibilityRole="image"
+                    accessibilityLabel={photoLabel(item, index)}
+                    source={{ uri: item.localUri }}
+                    resizeMode="contain"
+                    resizeMethod="resize"
+                    style={s.photoImage}
+                  />
+                )}
               </View>
             ))}
           </ScrollView>
@@ -823,6 +831,7 @@ function PhotoReviewSequence({
               <Image
                 source={{ uri: item.localUri }}
                 resizeMode="cover"
+                resizeMethod="resize"
                 style={s.photoImage}
               />
               {item.status === 'failed' ? (
@@ -882,6 +891,7 @@ function LocalVideoPreview({
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState(false);
+  const source = useMemo(() => ({ uri }), [uri]);
   const callActive = useVoiceCallActivity();
   const isAndroid = Platform.OS === 'android';
   const player = useRef<VideoRef>(null);
@@ -918,7 +928,7 @@ function LocalVideoPreview({
       <Video
         ref={player}
         testID="chat-attachment-local-video"
-        source={{ uri }}
+        source={source}
         controls
         paused
         resizeMode="contain"

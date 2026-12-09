@@ -1,4 +1,10 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -78,10 +84,13 @@ export function StationMediaPreviewScreen({
       subscription.remove();
     };
   }, []);
-  const source = {
-    uri: buildStationMediaFileUrl(asset.id),
-    headers: { Authorization: `Bearer ${token}` },
-  };
+  const source = useMemo(
+    () => ({
+      uri: buildStationMediaFileUrl(asset.id),
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    [asset.id, token],
+  );
   const handleError = async () => {
     setLoading(false);
     setFailed(true);
@@ -213,7 +222,7 @@ export function StationMediaPreviewScreen({
         ) : asset.kind === 'video' ? (
           mountVideo && (
             <Video
-              key={`${asset.id}-${attempt}`}
+              key={`${token}:${asset.id}:${attempt}`}
               ref={videoRef}
               source={source}
               style={local.media}

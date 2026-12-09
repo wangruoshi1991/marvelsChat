@@ -9,8 +9,8 @@ import {
 } from 'react-native';
 import {
   ContactRound,
-  ClipboardCheck,
   MessageCirclePlus,
+  UserRoundPlus,
   UsersRound,
 } from 'lucide-react-native';
 
@@ -40,7 +40,8 @@ type MessageActionSheetProps = {
   onStartChat: () => void;
   onCreateGroup: () => void;
   onScanQRCode: () => void;
-  onOpenGroupJoinRequests?: () => void;
+  onAddFriend: () => void;
+  groupJoinAvailable?: boolean;
   firstActionRef?: React.Ref<View>;
 };
 
@@ -97,7 +98,8 @@ export function MessageActionSheet({
   onStartChat,
   onCreateGroup,
   onScanQRCode,
-  onOpenGroupJoinRequests,
+  onAddFriend,
+  groupJoinAvailable = false,
   firstActionRef,
 }: MessageActionSheetProps) {
   const xunTheme = isXunScheme(palette.scheme);
@@ -167,25 +169,22 @@ export function MessageActionSheet({
           symbol="card"
           palette={palette}
           title={
-            onOpenGroupJoinRequests
+            groupJoinAvailable
               ? textFor(language, '扫一扫', 'Scan QR code')
               : textFor(language, '扫描名片', 'Scan card')
           }
           onPress={onScanQRCode}
           xunTheme={xunTheme}
-          last={!onOpenGroupJoinRequests}
         />
-        {onOpenGroupJoinRequests ? (
-          <ActionSheetRow
-            icon={ClipboardCheck}
-            symbol="check"
-            palette={palette}
-            title={textFor(language, '入群申请', 'Join requests')}
-            onPress={onOpenGroupJoinRequests}
-            xunTheme={xunTheme}
-            last
-          />
-        ) : null}
+        <ActionSheetRow
+          icon={UserRoundPlus}
+          symbol="plus"
+          palette={palette}
+          title={textFor(language, '添加朋友', 'Add friends')}
+          onPress={onAddFriend}
+          xunTheme={xunTheme}
+          last
+        />
       </View>
     </View>
   );
@@ -258,7 +257,7 @@ function ActionSheetRow({
   );
 }
 
-const xunMenuGlyphs = { dot: '●', phone: '☏', card: '▣', check: '✓' };
+const xunMenuGlyphs = { dot: '●', phone: '☏', card: '▣', plus: '+' };
 type XunMenuSymbol = keyof typeof xunMenuGlyphs;
 
 function XunMenuIcon({ symbol }: { symbol: XunMenuSymbol }) {

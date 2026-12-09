@@ -25,6 +25,7 @@ import {
 type Props = {
   token: string;
   code?: string;
+  targetRequestId?: string;
   palette: ThemeColors;
   language: Language;
   onClose: () => void;
@@ -44,6 +45,7 @@ const previewFailure = [
 export function ApplicantGroupJoinSheet({
   token,
   code,
+  targetRequestId,
   palette,
   language,
   onClose,
@@ -154,6 +156,16 @@ export function ApplicantGroupJoinSheet({
     if (confirmation) setConfirmation(undefined);
     else onClose();
   };
+  const targetedRequest = requests?.find(
+    request => request.id === targetRequestId,
+  );
+  const displayedRequests =
+    targetedRequest && requests
+      ? [
+          targetedRequest,
+          ...requests.filter(request => request !== targetedRequest),
+        ]
+      : requests;
 
   return (
     <GroupJoinPage
@@ -226,7 +238,7 @@ export function ApplicantGroupJoinSheet({
               title={t('暂无入群申请', 'No join requests')}
             />
           ) : null}
-          {requests?.map(request => {
+          {displayedRequests?.map(request => {
             const threadId = request.threadId;
             return (
               <GroupJoinCard

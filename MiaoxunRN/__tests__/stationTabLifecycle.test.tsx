@@ -183,7 +183,7 @@ function stationScreen(tab: StationTab, active = true, openContent = action) {
         language="zh"
         onActionError={action}
         onActionMessage={action}
-        onCopyAIID={action}
+        onCopyFriendCode={action}
         onOpenAgentThread={action}
         onOpenAvatar3d={action}
         onOpenStationContent={openContent}

@@ -9,7 +9,6 @@ export const stationLayoutStyles = {
   // viewport and report no scrollable extent.
   stationScrollContent: { flexGrow: 0, paddingBottom: 118 },
   stationTopContent: {
-    paddingBottom: 8,
     paddingHorizontal: 14,
     paddingTop: 10,
     // Keep the collapsing profile card and its tab switch outside the panel's
@@ -17,7 +16,7 @@ export const stationLayoutStyles = {
     // shrinks and can let the panel paint across the switch.
     zIndex: 20,
   },
-  stationPanelWrap: { paddingHorizontal: 14, paddingTop: 8 },
+  stationPanelWrap: { paddingHorizontal: 14, paddingTop: 6 },
   // Page-level overflow: the card and the switch keep only design elements.
   stationOverflowRow: {
     alignItems: 'center',

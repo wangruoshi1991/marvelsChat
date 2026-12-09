@@ -35,6 +35,7 @@ type AITaskInboxProps = {
   palette: ThemeColors;
   language: Language;
   agents: AgentDTO[];
+  tasksHeader?: React.ReactNode;
   onOpenTask: (task: AITaskDTO) => void;
   onOpenWorkspace?: (workspace: AgentWorkspace) => void;
   onOpenAgentParticipant?: (
@@ -73,6 +74,7 @@ export function AITaskInbox({
   palette,
   language,
   agents,
+  tasksHeader,
   onOpenTask,
   onOpenWorkspace,
   onOpenAgentParticipant,
@@ -170,6 +172,7 @@ export function AITaskInbox({
                 </Text>
               </Pressable>
             </View>
+            {tasksHeader}
             {error ? (
               <Text
                 accessibilityRole="alert"

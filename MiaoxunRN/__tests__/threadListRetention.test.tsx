@@ -1,4 +1,5 @@
 import React from 'react';
+import { FlashList } from '@shopify/flash-list';
 import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import {
   GestureStateManager,
@@ -143,6 +144,37 @@ test('a retained nonzero native scroll position cannot become a false top-edge p
     fromTop.move(120, 400);
   });
   expect(fromTop.wasActivated()).toBe(true);
+});
+
+test('the recycler bottom and an interrupted return to the top cannot open the floor', async () => {
+  await act(async () => {
+    tree = Renderer.create(screen(true));
+  });
+  const [, nativeOffset] = jest.mocked(useScrollOffset).mock.lastCall!;
+  const reportRecyclerOffset = (y: number) =>
+    tree!.root.findByType(FlashList).props.onScroll({
+      nativeEvent: { contentOffset: { x: 0, y } },
+    });
+  const harness = secondFloorGestureHarness();
+  const fromBottom = harness.prepare(floorGestureIds.entry, 120, 300);
+  await act(async () => {
+    reportRecyclerOffset(1200);
+    fromBottom.begin();
+    reportRecyclerOffset(0);
+    fromBottom.move(120, 510);
+    fromBottom.release(120, 510);
+  });
+  expect(fromBottom.wasActivated()).toBe(false);
+  const movedAway = harness.prepare(floorGestureIds.entry, 120, 300);
+  await act(async () => {
+    movedAway.begin();
+    movedAway.move(120, 320);
+    movedAway.move(120, 510);
+    nativeOffset!.value = 10;
+    movedAway.release(120, 510);
+    expect(openFloor).not.toHaveBeenCalled();
+  });
+  expect(movedAway.wasActivated()).toBe(true);
 });
 
 test('a hidden retained row cannot capture a new swipe', async () => {
