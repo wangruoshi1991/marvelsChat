@@ -43,7 +43,8 @@ test("database startup precedes application services and backup execution", asyn
     ]);
 
   for (const applicationService of [backendService, workerService]) {
-    assert.match(applicationService, /Requires=postgresql@18-main\.service/);
+    assert.match(applicationService, /Wants=postgresql@18-main\.service/);
+    assert.doesNotMatch(applicationService, /Requires=postgresql@18-main\.service/);
     assert.match(applicationService, /After=.*postgresql@18-main\.service/);
   }
   assert.match(backupService, /Requires=postgresql@18-main\.service/);

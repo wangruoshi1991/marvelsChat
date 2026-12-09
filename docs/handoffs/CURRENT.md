@@ -4,6 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-09 PG 软依赖修复入库
+
+- 06:40（北京时间），`unattended-upgrades` 将 PostgreSQL 从 18.6 升到 18.7 并重启集群。后端、AI 任务 Worker 和媒体检索 Worker 因 `Requires=` 随之停止，生产 API 中断。恢复窗口发布 `main` 的 `b16cce4`，迁移账本由 75 条增至 96 条。`/api/health` 和 `/api/ready` 返回 200，未认证请求返回 401。
+- 同日已在服务器三个单元文件中改用 `Wants=`。原文件备份在 `backups/systemd-pg-soft-dependency-20261209/`（权限 `0700`），回退时还原文件后运行 `systemctl daemon-reload`。`postgresql@18-main.service` 的 `RequiredBy` 仅余数据库备份单元。实际 PostgreSQL 重启演练待验证。
+- 本次将三个 `deploy` 示例及对应部署测试同步为 `Wants=`，数据库备份单元继续使用 `Requires=`。合并后按停写转储核查结果清理降级库，TestFlight 等待真机验收。
+- P7 旧小站内容列表、`AITaskInbox` 和 Expo 图片迁移已确认暂缓。P5 小站左滑草稿此前留在原工作树，后已单独提交 `e68f7ec` 并随 `b16cce4` 合入 `main`。
+
 #### 2026-12-09 移动端基础架构迁移 P9 App 状态与导航收尾
 
 - 会话数据已本地提交 `e0aecb7`，提交前整仓 RN Jest 168 套、2,224 项通过。`App.tsx` 只挂载 Provider 和导航器，移除无消费者的 `SessionContext`。聊天和管家路由使用会话 ID，入群路由携带账号 ID、请求序号与扫码加入参数，迟到响应仍由当前路由和会话检查拦截。
