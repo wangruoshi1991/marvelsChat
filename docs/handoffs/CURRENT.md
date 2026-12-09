@@ -4,6 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-09 移动端基础架构迁移 P9 App 状态与导航收尾
+
+- 会话数据已本地提交 `e0aecb7`，提交前整仓 RN Jest 168 套、2,224 项通过。`App.tsx` 只挂载 Provider 和导航器，移除无消费者的 `SessionContext`。聊天和管家路由使用会话 ID，入群路由携带账号 ID、请求序号与扫码加入参数，迟到响应仍由当前路由和会话检查拦截。
+- 草稿 store 承载管家、请求和聊天草稿，账号更换或退出时清空。二楼工具与通话浮条各自持有 UI 状态。页面继续沿用既有文案、布局与交互。
+- iOS 26.5 和 27.2 真 App 各通过 3 条 XCUITest，包含回环登录、聊天和二楼设置往返、退出。Android Pixel 7 API 36 的真 App 通过聊天历史搜索往返、二楼权限和设置往返、我的页签和浮条跨页恢复。Android 冷启动系统弹出 System UI 无响应，模拟器启动完成后重复同一流程通过。Android 通话状态由本地夹具提供。 [iOS 26.5](/tmp/miaoxun-p9-simulator.y55WEAqt/ios26-root-theme-candidate-p9-final.xcresult) · [iOS 27.2](/tmp/miaoxun-p9-simulator.y55WEAqt/ios27-root-theme-candidate-p9-final.xcresult) · [Android 导航](/tmp/miaoxun-p9-android.D95pkl86/p9-warm-status.log) · [Android 浮条](/tmp/miaoxun-p9-android.D95pkl86/p9-call-call.log) · [整仓检查](/tmp/miaoxun-p9-check.2fTGMy81/repository-e-final.log)
+- P8、P9 批量本地改造已到收尾。真机登录、实时连接恢复和通话全链路按用户安排留到统一设备验收。下一步可从当前本地分支开展新需求，待另行授权后再安排分发。此前明确暂缓的 P7 条目和 P5 小站草稿仍在原记录。
+
 #### 2026-12-09 移动端基础架构迁移 P9 会话数据
 
 - 查询与实时事件已本地提交 `9466416`，提交前整仓 RN Jest 168 套、2,224 项通过。

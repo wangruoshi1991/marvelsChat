@@ -43,6 +43,7 @@ backend ai-task-worker -> PostgreSQL tasks/workspaces/nodes / agents / configure
 
 | 目录或入口 | 维护边界 |
 | --- | --- |
+| `MiaoxunRN/src/App.tsx`、`src/AppNavigator.tsx` | App 入口挂载全局 Provider，导航器负责页面注册、路由参数与跨页面编排 |
 | `MiaoxunRN/src/features/` | 按业务组织页面、会话状态和交互；容器管理副作用，展示组件不自行获取另一份业务状态 |
 | `MiaoxunRN/src/services/api/` | 按领域拆分API客户端；`apiClient.ts`只聚合这些入口，原生能力适配位于`services/` |
 | `MiaoxunRN/src/models/`、`src/shared/` | 公开DTO类型与共享UI；同一内容不按页面复制模型或执行逻辑 |
@@ -62,6 +63,7 @@ backend ai-task-worker -> PostgreSQL tasks/workspaces/nodes / agents / configure
 
 - `React Native`：页面、导航状态和移动端交互。
 - `TypeScript`：业务类型、API DTO 和前端状态逻辑。
+- `Zustand` 管理会话身份、偏好和能力，以及草稿、二楼工具和通话浮条状态。`TanStack Query` 管理服务端数据、轮询和账号缓存。任务和协作的实时消息只提示重新读取。 [实时合同](api/task-realtime.md)
 - `react-native-keychain`：保存登录 token。
 - `react-native-safe-area-context`：处理 iOS 安全区。
 - `Info.plist` / Xcode build settings：显式注入 `MiaoxunAPIBaseURL` 等原生配置。

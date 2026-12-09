@@ -275,6 +275,9 @@ test('closing and reopening an approved group sheet blocks a late open from the 
 
     await act(async () => join().props.onOpenThread(groupThread.id));
     expect(navigation.getCurrentRoute()?.name).toBe('Chat');
+    expect(navigation.getCurrentRoute()?.params).toEqual({
+      threadId: groupThread.id,
+    });
     expect(renderer.root.findAllByType(ApplicantGroupJoinSheet)).toHaveLength(
       0,
     );
@@ -424,6 +427,11 @@ test.each(['PublicProfile', 'GroupJoin'] as const)(
       expect(scan).toHaveBeenCalledTimes(1);
       expect(routes()).toEqual(['Root', destination]);
       if (destination === 'GroupJoin') {
+        expect(navigation.getCurrentRoute()?.params).toEqual({
+          ownerId: mockSession.user.id,
+          requestId: expect.any(Number),
+          code,
+        });
         expect(preview).toHaveBeenCalledWith(code, mockSession.token);
         expect(resolveScanPayload).not.toHaveBeenCalled();
         expect(
