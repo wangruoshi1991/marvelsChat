@@ -10,6 +10,7 @@ import { createNotification, NOTIFICATION_KINDS } from "./notification-service.j
 const maxPendingPerGroup = 50;
 const maxPendingPerAccount = 20;
 const applicantListLimit = 100;
+const managerTaskListLimit = 100;
 
 const codeInvalid = () => new HttpError(404, "群二维码无效或已过期，请向管理员索取新的二维码。", { code: "GROUP_JOIN_CODE_INVALID" });
 const requestNotFound = () => new HttpError(404, "入群申请不存在。", { code: "GROUP_JOIN_REQUEST_NOT_FOUND" });
@@ -43,6 +44,17 @@ async function withGroupManager({ userId, groupId }, operation) {
     assertGroupManager(group);
     return operation(connection);
   });
+}
+
+const activeGroupManagers = `
+  FROM chat_groups g
+  JOIN chat_group_members manager ON manager.group_id = g.id AND manager.left_at IS NULL
+    AND (manager.user_id = g.owner_user_id OR manager.role = 'admin')
+  JOIN users account ON account.id = manager.user_id AND account.status = 'active'`;
+
+async function listGroupManagerIds(runQuery, groupId) {
+  const rows = await runQuery(`SELECT manager.user_id ${activeGroupManagers} WHERE g.id = ?`, [groupId]);
+  return rows.map(row => row.user_id);
 }
 
 export const getGroupJoinCode = input => withGroupManager(input, async connection => {
@@ -106,7 +118,7 @@ export function submitGroupJoinRequest({ code, userId }) {
     const [previous] = await connection.query(`
       SELECT * FROM chat_group_join_requests
       WHERE group_id = ? AND applicant_user_id = ? AND status = 'pending' FOR UPDATE`, [group.id, userId]);
-    if (previous) return { request: publicRequest(previous), created: false };
+    if (previous) return { request: publicRequest(previous), created: false, managerIds: [] };
     const [counts] = await connection.query(`
       SELECT
         (SELECT count(*) FROM chat_group_join_requests WHERE group_id = ? AND status = 'pending') AS group_count,
@@ -119,7 +131,11 @@ export function submitGroupJoinRequest({ code, userId }) {
     const [created] = await connection.query(`
       INSERT INTO chat_group_join_requests (id, group_id, applicant_user_id, group_title)
       VALUES (?, ?, ?, ?) RETURNING *`, [randomUUID(), group.id, userId, group.title]);
-    return { request: publicRequest(created), created: true };
+    return {
+      request: publicRequest(created),
+      created: true,
+      managerIds: await listGroupManagerIds(connection.query, group.id),
+    };
   });
 }
 
@@ -147,11 +163,26 @@ export function cancelGroupJoinRequest({ userId, requestId }) {
     const [row] = await connection.query(`
       SELECT * FROM chat_group_join_requests WHERE id = ? AND applicant_user_id = ? FOR UPDATE`, [requestId, userId]);
     if (!row) throw requestNotFound();
-    if (row.status === 'cancelled') return publicRequest(row);
+    if (row.status === 'cancelled') return { request: publicRequest(row), managerIds: [] };
     if (row.status !== 'pending') throw requestResolved();
     const updated = await changeRequestStatus(connection, requestId, 'cancelled');
-    return publicRequest({ ...row, ...updated });
+    return {
+      request: publicRequest({ ...row, ...updated }),
+      managerIds: await listGroupManagerIds(connection.query, row.group_id),
+    };
   });
+}
+
+export async function listGroupJoinTaskRequests({ userId }) {
+  const rows = await query(`
+    SELECT r.*, COALESCE(NULLIF(p.nickname, ''), u.display_name) AS display_name
+    ${activeGroupManagers}
+    JOIN chat_group_join_requests r ON r.group_id = g.id AND r.status = 'pending'
+    JOIN users u ON u.id = r.applicant_user_id
+    LEFT JOIN user_profiles p ON p.user_id = u.id
+    WHERE manager.user_id = ?
+    ORDER BY r.created_at DESC, r.id DESC LIMIT ?`, [userId, managerTaskListLimit]);
+  return rows.map(row => ({ ...managerRequest(row), groupId: row.group_id }));
 }
 
 const managerRequestsQuery = `
@@ -181,7 +212,8 @@ export async function decideGroupJoinRequest({ userId, groupId, requestId, decis
     assertGroupManager(group);
     const [row] = await connection.query(`${managerRequestsQuery} AND r.id = ? FOR UPDATE OF r`, [groupId, requestId]);
     if (!row) throw requestNotFound();
-    if (row.status === status) return { request: managerRequest(row), recipients: [], notification: null };
+    if (row.status === status)
+      return { request: managerRequest(row), recipients: [], notification: null, managerIds: [] };
     if (row.status !== 'pending') throw requestResolved();
     let recipients = [];
     if (status === 'approved') {
@@ -200,7 +232,13 @@ export async function decideGroupJoinRequest({ userId, groupId, requestId, decis
       kind: status === 'approved' ? NOTIFICATION_KINDS.GROUP_JOIN_APPROVED : NOTIFICATION_KINDS.GROUP_JOIN_REJECTED,
       targetType: 'group_join_request',
       targetId: requestId,
+      payload: { groupTitle: row.group_title },
     }, connection.query);
-    return { request: managerRequest({ ...row, ...updated }), recipients, notification };
+    return {
+      request: managerRequest({ ...row, ...updated }),
+      recipients,
+      notification,
+      managerIds: await listGroupManagerIds(connection.query, groupId),
+    };
   });
 }

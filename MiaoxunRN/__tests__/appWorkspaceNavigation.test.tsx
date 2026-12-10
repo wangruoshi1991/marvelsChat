@@ -134,6 +134,7 @@ let mockSession = {
   refreshStationContent: jest.fn(async () => emptyStationContent),
   refreshBootstrap: jest.fn(async () => undefined),
   chatGroupJoinApprovalEnabled: false,
+  chatGroupJoinTaskApprovalsEnabled: false,
   chatGroupUnreadMentionNavigationEnabled: false,
   chatHistoryPaginationEnabled: false,
   loadApprovedGroupThread: jest.fn<Promise<ChatThread | null>, [string]>(),
@@ -156,12 +157,105 @@ async function renderAppForMessageMenu() {
 
 async function openGroupJoin() {
   await act(async () =>
-    renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+    renderer.root.findByType(BottomBar).props.onSelectTab('messages'),
   );
   await act(async () =>
-    renderer.root.findByType(MiaoTaskFeed).props.groupJoinTasks.onOpen(),
+    renderer.root
+      .findByType(ThreadListScreen)
+      .props.onSelectMessageTab('tasks'),
+  );
+  const notice =
+    renderer.root.findByType(ThreadListScreen).props.groupJoinTasks.notices[0];
+  await act(async () =>
+    renderer.root
+      .findByType(ThreadListScreen)
+      .props.groupJoinTasks.onOpen(notice),
   );
 }
+
+test('only Xun Tasks shows a pending manager request and approves or declines it inline', async () => {
+  const previousSession = mockSession;
+  const first = {
+    id: 'approve-me',
+    groupId: 'weekend-group',
+    groupTitle: '周末小组',
+    status: 'pending' as const,
+    applicant: { id: 'applicant', displayName: '申请人' },
+    createdAt: '2026-12-10T02:00:00.000Z',
+    updatedAt: '2026-12-10T02:00:00.000Z',
+    threadId: null,
+  };
+  const second = { ...first, id: 'decline-me' };
+  let requests = [first, second];
+  jest
+    .spyOn(groupChatJoinApi, 'listTaskApprovals')
+    .mockImplementation(async () => ({ requests }));
+  jest
+    .spyOn(groupChatJoinApi, 'listMyRequests')
+    .mockResolvedValue({ requests: [] });
+  const decide = jest
+    .spyOn(groupChatJoinApi, 'decide')
+    .mockImplementation(async (_groupId, id, decision) => {
+      const request = requests.find(item => item.id === id)!;
+      requests = requests.filter(item => item.id !== id);
+      return {
+        request: {
+          ...request,
+          status: decision === 'approve' ? 'approved' : 'rejected',
+        },
+      };
+    });
+  mockSession = {
+    ...previousSession,
+    chatGroupJoinApprovalEnabled: true,
+    chatGroupJoinTaskApprovalsEnabled: true,
+  };
+  const action = (testID: string) =>
+    renderer.root.findAllByProps({ testID }).find(node => node.props.onPress);
+  try {
+    await renderAppForMessageMenu();
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    expect(
+      renderer.root.findAll(
+        node =>
+          node.props.accessibilityRole === 'tab' &&
+          node.props.accessibilityValue?.text === '2 条入群申请待处理或未读',
+      ),
+    ).not.toHaveLength(0);
+    const approveId = 'group-join-task-approve-approve-me';
+    const rejectId = 'group-join-task-reject-decline-me';
+    expect(action(approveId)).toBeUndefined();
+    await act(async () =>
+      renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+    );
+    expect(
+      renderer.root.findByType(MiaoTaskFeed).props.groupJoinTasks,
+    ).toBeUndefined();
+    expect(action(approveId)).toBeUndefined();
+    await act(async () =>
+      renderer.root.findByType(BottomBar).props.onSelectTab('messages'),
+    );
+    await act(async () =>
+      renderer.root
+        .findByType(ThreadListScreen)
+        .props.onSelectMessageTab('tasks'),
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    await act(async () => action(approveId)!.props.onPress());
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    expect(action(approveId)).toBeUndefined();
+    await act(async () => action(rejectId)!.props.onPress());
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    expect(action(rejectId)).toBeUndefined();
+    expect(decide.mock.calls).toEqual([
+      ['weekend-group', 'approve-me', 'approve', mockSession.token],
+      ['weekend-group', 'decline-me', 'reject', mockSession.token],
+    ]);
+    expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
+  } finally {
+    mockSession = previousSession;
+  }
+});
 
 test('group join decisions live in task notifications and open the matching request', async () => {
   const previousSession = mockSession;

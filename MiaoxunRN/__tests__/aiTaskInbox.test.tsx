@@ -274,6 +274,24 @@ test('shows fetch errors with retry and preserves known task state if a later re
   expect(text()).toContain('找到我上传的雪山视频');
 });
 
+test('shows task notices without the empty message and refreshes them with the inbox', async () => {
+  list.mockResolvedValue([]);
+  const onRefreshTaskNotices = jest.fn(async () => undefined);
+  await act(async () => {
+    renderer = TestRenderer.create(
+      inbox({
+        tasksHeader: <Text>入群申请已通过</Text>,
+        onRefreshTaskNotices,
+      }),
+    );
+  });
+  expect(text()).toContain('入群申请已通过');
+  expect(text()).not.toContain('还没有任务');
+
+  await act(async () => button('刷新任务').props.onPress());
+  expect(onRefreshTaskNotices).toHaveBeenCalledTimes(1);
+});
+
 test('displays an interrupted result and an unavailable recalled goal without inventing progress', async () => {
   list.mockResolvedValue([
     task({

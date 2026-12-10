@@ -36,6 +36,7 @@ type AITaskInboxProps = {
   language: Language;
   agents: AgentDTO[];
   tasksHeader?: React.ReactNode;
+  onRefreshTaskNotices?: () => Promise<void>;
   onOpenTask: (task: AITaskDTO) => void;
   onOpenWorkspace?: (workspace: AgentWorkspace) => void;
   onOpenAgentParticipant?: (
@@ -75,6 +76,7 @@ export function AITaskInbox({
   language,
   agents,
   tasksHeader,
+  onRefreshTaskNotices,
   onOpenTask,
   onOpenWorkspace,
   onOpenAgentParticipant,
@@ -93,7 +95,11 @@ export function AITaskInbox({
     legacy.loading ||
     Boolean(onOpenWorkspace && !collaboration.loaded && !error);
   const refresh = () =>
-    Promise.all([legacy.refresh(), collaboration.refresh()]);
+    Promise.all([
+      legacy.refresh(),
+      collaboration.refresh(),
+      onRefreshTaskNotices?.(),
+    ]);
   const entries: InboxEntry[] = [
     ...legacy.tasks.map(task => ({ kind: 'task' as const, task })),
     ...collaboration.workspaces.map(workspace => ({
@@ -193,7 +199,7 @@ export function AITaskInbox({
                 {textFor(language, '正在读取任务…', 'Loading tasks…')}
               </Text>
             </>
-          ) : !error ? (
+          ) : !error && !tasksHeader ? (
             <>
               <Text style={[s.emptyTitle, { color: palette.text }]}>
                 {textFor(

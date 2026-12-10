@@ -15,6 +15,10 @@ export type GroupJoinManagerRequestDTO = GroupJoinRequestDTO & {
   applicant: { id: string; displayName: string };
 };
 
+export type GroupJoinTaskApprovalDTO = GroupJoinManagerRequestDTO & {
+  groupId: string;
+};
+
 export type GroupJoinCodeStatusDTO = {
   active: boolean;
   expiresAt: string | null;
@@ -67,10 +71,10 @@ export const groupChatJoinApi = {
     );
   },
 
-  listMyRequests(token: string) {
+  listMyRequests(token: string, signal?: AbortSignal) {
     return request<{ requests: GroupJoinRequestDTO[] }>(
       `${applicantPath}/requests`,
-      { token },
+      { token, signal },
     );
   },
 
@@ -85,6 +89,13 @@ export const groupChatJoinApi = {
     return request<{ requests: GroupJoinManagerRequestDTO[] }>(
       managerPath(groupId, 'join-requests'),
       { token },
+    );
+  },
+
+  listTaskApprovals(token: string, signal?: AbortSignal) {
+    return request<{ requests: GroupJoinTaskApprovalDTO[] }>(
+      `${applicantPath}/pending`,
+      { token, signal },
     );
   },
 
