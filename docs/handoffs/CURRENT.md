@@ -1,8 +1,29 @@
 # 妙讯当前交接入口
 
-更新：2026-12-09。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-10。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-10 第二轮真机反馈修复合并
+
+- 本次为客户端呈现与手势修复，涵盖「我」页 AI ID 纯文本显示与形象区加宽、讯页加号对齐、二楼按实测容器尺寸完成进出动画，以及聊天右滑露出原会话列表。合并 SHA 见对应 PR 的合并记录。 [第二轮真机反馈修复 PR](https://github.com/wangruoshi1991/marvelsChat/pulls?q=is%3Apr+is%3Amerged+base%3Amain+head%3Acodex%2Fdevice-acceptance-fixes+in%3Atitle+%22second+round+device+feedback+polish%22)
+- 独立代码复核确认四项改动通过。二楼裁切由外层容器负责，聊天滑动层序、左上角返回和会话行滑动归属初始化符合设计。
+- 待真机复验五项：二楼触发阈值、二楼松手过渡、聊天右滑返回、iPhone SE 字号和讯页加号对齐。通话全链路与 TestFlight 继续按各自验收流程推进。
+
+#### 2026-12-10 真机反馈复验包
+
+- 「我」页以纯文本 `AI ID:` 展示可复制的 16 位数字，去掉外层胶囊和数字分组。左侧形象区由资料卡内容宽度的 42% 加宽到 46%。iPhone 17 和 iPhone SE 模拟器均通过布局与切换复验，完整号码在默认字号下一行显示。 [窄屏截图](/private/tmp/miaoxun-station-polish.5mn2it/iosse-thread-list-candidate-ai-id-layout-final-shots/01-my-agents.png)
+- 讯页加号与「对话／任务」垂直居中，向右移动 8pt，保留 44pt 点击区。二楼下拉和上滑使用实测容器尺寸，松手后沿当前位置完成过渡。iOS 27.2 两项测试通过，覆盖顶部进入、底部防误触、上滑退出和列表位置保留。 [讯页截图](/private/tmp/miaoxun-station-polish.5mn2it/xun-header-final.png) · [二楼测试](/private/tmp/miaoxun-device-gestures-ios.ZHfAP2/ios27-thread-list-candidate-floor-polish.xcresult)
+- iOS 聊天右滑时随手势露出原会话列表。短划取消和长划退出已在 iOS 26.5 验证，抽查中间帧未见白页。点左上角返回会直接回到上一页。 [滑动中截图](/private/tmp/miaoxun-chat-edge-ios.SBrtvF/mid-swipe.png)
+- 整仓检查全绿，RN Jest 168 套、2,229 项。连接正式 HTTPS 的开发签名包 `1.0 (63)` 已原位更新到 iPhone 14 Pro，设备锁屏阻止远程启动。解锁打开 App 后复验实际手感。 [整仓日志](/private/tmp/miaoxun-station-polish.5mn2it/check-repository-final.log) · [真机构建](/private/tmp/miaoxun-polish-iphone.QJOL3l/xcodebuild-final.log)
+
+#### 2026-12-09 真机反馈修复上线（迁移 098）
+
+- PR #26 通过 CI 并合入 `main`。生产后端在 2026-12-10 11:19（北京时间）恢复公网服务，运行合并提交 `6f9fefe4c1ff7ac778910c2dcab5f96f782c868c`，部署制品 387 项文件校验通过。 [PR #26](https://github.com/wangruoshi1991/marvelsChat/pull/26)
+- 生产账本最新为 `098_random_user_friend_codes.sql`，共 97 条。098 为存量账号回填 16 位随机数字好友号，汇总核验全部符合格式且唯一。停写备份已实际恢复到隔离库，99 张公开表的行数及迁移账本一致。
+- 首次启动时新制品的依赖目录权限导致服务账号无法读取模块。修正该制品的依赖权限后，服务账号成功加载全部 12 项直接依赖。开流后 API、AI 任务 Worker、媒体检索 Worker 均为 `active`、`NRestarts=0`，备份定时器已恢复。公网和本机 `/api/health`、`/api/ready` 均返回 200，未认证 bootstrap 和好友号搜索均返回 401。
+- 12 月 10 日，开发签名验收包 `1.0 (63)` 已直接更新到 iPhone 14 Pro，iOS 客户端源码对应 `de22498`，与合并提交 `6f9fefe` 的文件树相同。已核对安装结果、启动和运行进程。
+- 待用真机复验手势与滚动手感、登录与实时连接恢复、好友号和媒体流程。通话全链路需先具备可用的双设备测试环境，生产通话仍关闭。TestFlight 等待真机验收和单独授权。
 
 #### 2026-12-09 真机反馈修复候选
 

@@ -25,7 +25,10 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, {
+  SlideInRight,
+  useSharedValue,
+} from 'react-native-reanimated';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import {
   NavigationContainer,
@@ -366,6 +369,7 @@ type MessageMenuAction =
   | 'create-group'
   | 'add-friend';
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const chatSlideIn = SlideInRight.duration(250);
 
 // Module-level ref so RootScreen can call navigate/goBack without useNavigation.
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
@@ -412,14 +416,12 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
     chatPhotoAlbum,
     stationPhotoPreview,
   } = useRouteElements();
-  const { palette } = useTheme();
   const focused = useIsFocused();
   return (
     <SafeAreaProvider>
-      <SafeAreaView
-        edges={['top']}
-        testID="chat-route-safe-area"
-        style={[styles.safeArea, { backgroundColor: palette.background }]}
+      <Animated.View
+        entering={Platform.OS === 'ios' ? chatSlideIn : undefined}
+        style={styles.safeArea}
       >
         <ChatAttachmentPreviewContext.Provider
           value={request => chatAttachmentPreview.open(request, route.key)}
@@ -444,7 +446,7 @@ function ChatNavScreen({ route }: { route: { key: string } }) {
             </ChatAttachmentReviewContext.Provider>
           </ChatForwardContext.Provider>
         </ChatAttachmentPreviewContext.Provider>
-      </SafeAreaView>
+      </Animated.View>
       {focused ? callOverlay : null}
     </SafeAreaProvider>
   );
@@ -2546,7 +2548,7 @@ export function AppNavigator(): React.JSX.Element {
     const friendCode = session.user?.friendCode;
     if (!friendCode) return;
     Clipboard.setString(friendCode);
-    showToast(textFor(session.language, '已复制好友号', 'Friend code copied'));
+    showToast(textFor(session.language, '已复制 AI ID', 'AI ID copied'));
   };
 
   const { startQRCodeScan } = profileFlows;
@@ -2693,16 +2695,12 @@ export function AppNavigator(): React.JSX.Element {
   const chatPalette = isChatRoute
     ? paletteForScheme('xun', appearance)
     : messagePalette;
-  const isRootTabRoute = Boolean(session.token) && !isChatRoute;
+  const isRootTabRoute = Boolean(session.token);
   const voiceDockBottomOffset = navigationHeight + 102;
-  const rootBackgroundColor = isChatRoute
-    ? chatPalette.background
-    : palette.background;
-  const topSafeAreaColor = isChatRoute
-    ? chatPalette.background
-    : isRootTabRoute && selectedTab !== 'station'
-    ? workspacePalette(palette).background
-    : palette.background;
+  const topSafeAreaColor =
+    isRootTabRoute && selectedTab !== 'station'
+      ? workspacePalette(palette).background
+      : palette.background;
   const bottomSafeAreaColor =
     session.token && selectedTab === 'messages' && secondFloorOpen
       ? workspacePalette(palette).background
@@ -3266,7 +3264,7 @@ export function AppNavigator(): React.JSX.Element {
     <SafeAreaProvider>
       <View
         testID="app-background-root"
-        style={[styles.safeArea, { backgroundColor: rootBackgroundColor }]}
+        style={[styles.safeArea, { backgroundColor: palette.background }]}
       >
         <SafeAreaView
           edges={['top']}
@@ -3715,6 +3713,7 @@ export function AppNavigator(): React.JSX.Element {
                       <ThemeProvider scheme="floor" appearance={appearance}>
                         <SecondFloorScreen
                           progress={secondFloorProgress}
+                          viewport={secondFloorViewport}
                           active={
                             secondFloorOpen &&
                             !isChatRoute &&
@@ -4442,6 +4441,14 @@ export function AppNavigator(): React.JSX.Element {
     allowRemoval: () => allowChatRemoval.current,
   };
   const fadeAnimation = reduceMotion ? 'none' : 'fade';
+  const chatRouteOptions: NativeStackNavigationOptions = {
+    ...(Platform.OS === 'ios'
+      ? { presentation: 'transparentModal', animation: 'none' }
+      : {}),
+    gestureEnabled: false,
+    statusBarStyle: chatStatusBarStyle,
+    animationTypeForReplace: routeName === 'Task' ? 'pop' : 'push',
+  };
   const chatPageOptions = (
     routeKey: string,
     statusBarStyle: 'light' | 'dark',
@@ -4729,28 +4736,18 @@ export function AppNavigator(): React.JSX.Element {
                       component={RootNavScreen}
                       options={{ freezeOnBlur: false }}
                     />
-                    {/* ChatScreen's edge gesture runs its draft and media guards. */}
+                    {/* iOS keeps Root attached while ChatScreen slides itself. */}
                     <Stack.Screen
                       name="Chat"
                       component={ChatNavScreen}
                       listeners={{ transitionEnd: restorePhotoSourceFocus }}
-                      options={{
-                        gestureEnabled: false,
-                        statusBarStyle: chatStatusBarStyle,
-                        animationTypeForReplace:
-                          routeName === 'Task' ? 'pop' : 'push',
-                      }}
+                      options={chatRouteOptions}
                     />
                     <Stack.Screen
                       name="Butler"
                       component={ChatNavScreen}
                       listeners={{ transitionEnd: restorePhotoSourceFocus }}
-                      options={{
-                        gestureEnabled: false,
-                        statusBarStyle: chatStatusBarStyle,
-                        animationTypeForReplace:
-                          routeName === 'Task' ? 'pop' : 'push',
-                      }}
+                      options={chatRouteOptions}
                     />
                     <Stack.Screen
                       name="MergedForward"

@@ -17,12 +17,11 @@ export const stationProfileStyles = {
     letterSpacing: 0.9,
     marginBottom: 8,
   },
-  // Prototype `.me-profile-main`: two columns — the avatar cell at 42%, the
-  // identity copy filling the rest — with an 18px gap.
+  // The identity copy fills the space beside the measured avatar stage.
   stationIdentityTopRowWithStage: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 18,
+    gap: 12,
   },
   // Prototype `.me-avatar-wrap`: 9px radius, pale teal plate. Its width and
   // height are animated against the measured row, so no flex basis here — a
@@ -73,14 +72,10 @@ export const stationProfileStyles = {
     fontWeight: '700',
     lineHeight: 25,
   },
-  // Prototype `.me-id`: a 99px pill, not bare text.
-  stationIdentityIdPill: {
+  stationIdentityIdButton: {
     alignSelf: 'flex-start',
-    borderRadius: 99,
     marginTop: 7,
     maxWidth: '100%',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
   },
   stationIdentityId: { fontSize: fontSizes.size12, lineHeight: 16 },
   // Prototype `.me-location`: 6px gap, 10px above, muted small text.

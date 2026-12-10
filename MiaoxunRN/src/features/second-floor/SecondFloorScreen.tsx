@@ -49,7 +49,10 @@ import { useTheme } from '../../shared/theme/ThemeProvider';
 import { textFor } from '../../shared/i18n';
 import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { secondFloorTheme } from './secondFloorTheme';
-import { secondFloorGestureMinimum } from '../../shared/gestures/secondFloorGesture';
+import {
+  secondFloorGestureMinimum,
+  secondFloorSettleDuration,
+} from '../../shared/gestures/secondFloorGesture';
 import { triggerHaptic } from '../../shared/haptics';
 import { entranceCurve, useReduceMotion } from '../../shared/useReduceMotion';
 import { SecondFloorAlbums } from './SecondFloorAlbums';
@@ -129,6 +132,7 @@ const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
 export function SecondFloorScreen({
   active = true,
   progress: sharedProgress,
+  viewport,
   language,
   session,
   onClose,
@@ -143,6 +147,7 @@ export function SecondFloorScreen({
 }: {
   active?: boolean;
   progress?: SharedValue<number>;
+  viewport?: { width: number; height: number };
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   onClose: () => void;
@@ -161,6 +166,8 @@ export function SecondFloorScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { width, height, fontScale } = useWindowDimensions();
+  const floorWidth = viewport?.width || width;
+  const floorHeight = viewport?.height || height;
   const { scheme, appearance } = useTheme();
   const theme = useMemo(
     () => secondFloorTheme(scheme, appearance),
@@ -279,17 +286,17 @@ export function SecondFloorScreen({
       direction: exitGestureDirection,
       extent:
         exitGestureDirection === 'left' || exitGestureDirection === 'right'
-          ? width
-          : height,
+          ? floorWidth
+          : floorHeight,
       duration: exitGesture.animationMs,
       reduceMotion,
     }),
     [
       exitGesture.animationMs,
       exitGestureDirection,
-      height,
+      floorHeight,
+      floorWidth,
       reduceMotion,
-      width,
     ],
   );
   const exitStyle = useAnimatedStyle(() => {
@@ -298,11 +305,10 @@ export function SecondFloorScreen({
     const fraction =
       direction === 'left' || direction === 'up' ? -departure : departure;
     return {
-      opacity: interpolate(departure, [0, 0.75, 1], [1, 1, 0]),
       transform: [
         direction === 'left' || direction === 'right'
-          ? { translateX: fraction * width }
-          : { translateY: fraction * height },
+          ? { translateX: fraction * floorWidth }
+          : { translateY: fraction * floorHeight },
       ],
     };
   });
@@ -425,8 +431,11 @@ export function SecondFloorScreen({
         progress.value = withTiming(
           0,
           {
-            duration: motion.duration,
-            easing: Easing.bezier(...entranceCurve),
+            duration: secondFloorSettleDuration(
+              motion.duration,
+              progress.value,
+            ),
+            easing: Easing.bezier(0.33, 0.66, 0.66, 1),
             reduceMotion: ReduceMotion.Never,
           },
           finished => {

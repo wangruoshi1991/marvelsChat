@@ -10,6 +10,11 @@ export type SecondFloorPullPreview = {
   distance: number;
 };
 
+export function secondFloorSettleDuration(duration: number, remaining: number) {
+  'worklet';
+  return duration + Math.round(duration * Math.min(1, Math.max(0, remaining)));
+}
+
 export function isDirectedDrag(
   direction: 'left' | 'right' | 'up' | 'down',
   dx: number,

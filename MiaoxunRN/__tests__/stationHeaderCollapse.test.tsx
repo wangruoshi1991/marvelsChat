@@ -116,11 +116,12 @@ describe('station profile collapse', () => {
       .map(node => node.props.children);
     expect(texts).toContain('我的信息');
     expect(texts).toContain('测试昵称');
-    expect(texts).toContain('好友号');
-    expect(texts).toContain('0900 0000 0000 0001');
-    renderer!.root
-      .findByProps({ testID: 'station-friend-code' })
-      .props.onPress();
+    expect(texts).toContain('0900000000000001');
+    const aiId = renderer!.root.findByProps({ testID: 'station-ai-id' });
+    expect(aiId.props.accessibilityLabel).toBe('复制 AI ID 0900000000000001');
+    expect(aiId.findAllByType(Text)[0].props.children[0]).toBe('AI ID: ');
+    expect(StyleSheet.flatten(aiId.props.style).borderRadius).toBeUndefined();
+    aiId.props.onPress();
     expect(copyFriendCode).toHaveBeenCalledTimes(1);
     expect(texts).toContain(longBio);
     expect(texts).toContain('上海');
@@ -269,7 +270,7 @@ describe('station profile collapse', () => {
       paddingVertical: 12,
     });
     expect(cell()).toMatchObject({ height: 200, borderRadius: 9 });
-    expect(cell().width).toBeCloseTo(136.08);
+    expect(cell().width).toBeCloseTo(149.04);
     expect(name()).toMatchObject({ fontSize: 21, letterSpacing: 0 });
 
     await updateFrame(() => {
@@ -282,7 +283,7 @@ describe('station profile collapse', () => {
       paddingVertical: 10,
     });
     expect(cell()).toMatchObject({ height: 123, borderRadius: 16 });
-    expect(cell().width).toBeCloseTo(92.3);
+    expect(cell().width).toBeCloseTo(98.9);
     expect(name()).toMatchObject({ fontSize: 18.5, letterSpacing: -0.15 });
 
     await updateFrame(() => {
@@ -302,7 +303,7 @@ describe('station profile collapse', () => {
     await updateFrame(() => {
       collapseProgress.value = 0;
     });
-    expect(cell().width).toBeCloseTo(161.28);
+    expect(cell().width).toBeCloseTo(176.64);
     expect(cell().height).toBe(200);
   });
 

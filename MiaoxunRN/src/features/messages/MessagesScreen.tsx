@@ -3860,16 +3860,19 @@ export function ChatScreen({
         onAccessibilityEscape={backFromChat}
       >
         <Reanimated.View
-          testID="chat-keyboard-surface"
-          style={[styles.chatSwipeSurface, keyboardSurfaceStyle]}
+          testID="chat-swipe-surface"
+          style={[
+            styles.chatSwipeSurface,
+            {
+              backgroundColor: messagePalette.background,
+              paddingTop: safeAreaInsets.top,
+            },
+            chatSwipeStyle,
+          ]}
         >
           <Reanimated.View
-            testID="chat-swipe-surface"
-            style={[
-              styles.chatSwipeSurface,
-              { backgroundColor: messagePalette.background },
-              chatSwipeStyle,
-            ]}
+            testID="chat-keyboard-surface"
+            style={[styles.chatSwipeSurface, keyboardSurfaceStyle]}
           >
             <View style={styles.chatSwipeSurface}>
               <ChatHeader

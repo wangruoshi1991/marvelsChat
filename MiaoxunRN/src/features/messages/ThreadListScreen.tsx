@@ -105,6 +105,8 @@ import {
 } from '../ui/uiPreferences';
 
 const unreadBadgeInlineFontScale = 1.3;
+const xunTopBarHeight = 62;
+const xunTopBarPaddingTop = 3;
 const swipeStartDistance = 16;
 const swipeCommitDistance = 48;
 const swipeFlingDistance = 30;
@@ -1074,6 +1076,7 @@ export function ThreadListScreen({
     0.8,
     Math.min(1.3, messageButtonScale * (newActionPreference.sizeScale ?? 1)),
   );
+  const newActionHeight = Math.max(44, 44 * newActionScale);
   const messageRowGap = uiRowGap(uiPreferences, 'messages', xunTheme ? 0 : 3);
   const newActionSlot = uiButtonSlot(
     uiPreferences,
@@ -1081,6 +1084,10 @@ export function ThreadListScreen({
     'newAction',
     'xun.threadList.newThread',
   );
+  const centeredXunTopAction =
+    xunTheme &&
+    !inlineUnreadBadge &&
+    (newActionSlot === undefined || newActionSlot === 'topRight');
   const pullGesture = gestureUIPreference(
     uiPreferences,
     'messages.pullToSecondFloor',
@@ -1444,14 +1451,15 @@ export function ThreadListScreen({
               }}
               style={[
                 s.iconButton,
-                xunTheme &&
-                  !inlineUnreadBadge &&
-                  (newActionSlot === undefined ||
-                    newActionSlot === 'topRight') &&
-                  s.xunTopAction,
+                centeredXunTopAction && s.xunTopAction,
+                centeredXunTopAction && {
+                  top:
+                    (xunTopBarHeight + xunTopBarPaddingTop - newActionHeight) /
+                    2,
+                },
                 (inlineUnreadBadge || newActionSlot === 'headerRight') &&
                   s.headerRightAction,
-                newActionSlot === 'topRight' && s.topRightAction,
+                !xunTheme && newActionSlot === 'topRight' && s.topRightAction,
                 topActionThemeStyle,
                 s.minimumTouchTarget,
                 {
@@ -1459,7 +1467,7 @@ export function ThreadListScreen({
                     newActionPreference.label ? 64 : 44,
                     44 * newActionScale,
                   ),
-                  height: Math.max(44, 44 * newActionScale),
+                  height: newActionHeight,
                   borderRadius:
                     uiPreferences?.surfaces.messages.buttonRadius ?? 7,
                 },
@@ -1808,13 +1816,14 @@ const s = StyleSheet.create({
     paddingBottom: 10,
   },
   topBarSpacer: { width: 40, height: 40 },
-  xunTopBar: { height: 62, paddingTop: 3, paddingBottom: 0 },
+  xunTopBar: {
+    height: xunTopBarHeight,
+    paddingTop: xunTopBarPaddingTop,
+    paddingBottom: 0,
+  },
   xunTopAction: {
     position: 'absolute',
-    top: 16,
-    right: 25,
-    width: 25,
-    height: 25,
+    right: 17,
     borderWidth: 0,
   },
   topRightAction: {
