@@ -49,7 +49,7 @@ function cardHorizontalPadding(progress: number) {
 
 /**
  * Prototype `.me-profile`: the card holds exactly five items in the right
- * column — kicker, name, friend code, bio, location — plus the 3D block on the
+ * column — kicker, name, AI ID, bio, location — plus the 3D block on the
  * left and the online badge on its corner. QR, profile edit and tags are not
  * part of the card; their entries live in the page-level overflow menu.
  *
@@ -134,7 +134,7 @@ export function StationProfileHeader({
   const stageStyle = useAnimatedStyle(() => {
     const progress = collapseProgress.value;
     const rowWidth = cardWidth.value - 2 * cardHorizontalPadding(progress);
-    const expandedStageWidth = Math.max(rowWidth * 0.42, 64);
+    const expandedStageWidth = Math.max(rowWidth * 0.46, 64);
     // The copy column reflows beside the stage and the same WebView follows
     // its real viewport. A transform would leave both layout dimensions fixed.
     return {
@@ -287,17 +287,14 @@ export function StationProfileHeader({
               <Pressable
                 accessibilityLabel={textFor(
                   language,
-                  `复制好友号 ${friendCode}`,
-                  `Copy friend code ${friendCode}`,
+                  `复制 AI ID ${friendCode}`,
+                  `Copy AI ID ${friendCode}`,
                 )}
                 accessibilityRole="button"
                 hitSlop={4}
                 onPress={onCopyFriendCode}
-                style={[
-                  styles.stationIdentityIdPill,
-                  { backgroundColor: colors.soft },
-                ]}
-                testID="station-friend-code"
+                style={styles.stationIdentityIdButton}
+                testID="station-ai-id"
               >
                 <Text
                   style={[
@@ -305,18 +302,12 @@ export function StationProfileHeader({
                     { color: secondaryTextColor },
                   ]}
                 >
-                  {textFor(language, '好友号', 'Friend code')}
-                </Text>
-                <Text
-                  style={[
-                    styles.stationIdentityId,
-                    { color: textColor, fontVariant: ['tabular-nums'] },
-                  ]}
-                >
-                  {`${friendCode.slice(0, 4)} ${friendCode.slice(
-                    4,
-                    8,
-                  )} ${friendCode.slice(8, 12)} ${friendCode.slice(12)}`}
+                  {'AI ID: '}
+                  <Text
+                    style={{ color: textColor, fontVariant: ['tabular-nums'] }}
+                  >
+                    {friendCode}
+                  </Text>
                 </Text>
               </Pressable>
             ) : (
@@ -326,7 +317,7 @@ export function StationProfileHeader({
                   { color: secondaryTextColor },
                 ]}
               >
-                {textFor(language, '好友号暂不可用', 'Friend code unavailable')}
+                {textFor(language, 'AI ID 暂不可用', 'AI ID unavailable')}
               </Text>
             )}
             {bio ? (

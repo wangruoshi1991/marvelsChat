@@ -25,16 +25,16 @@ export function SecondFloorEntranceLayer({
   const extent = horizontal
     ? viewport.width || window.width
     : viewport.height || window.height;
-  const clipped = Boolean(
+  const sliding = Boolean(
     !open && preview && !preview.reduceMotion && extent > 0,
   );
-  // The clipping viewport moves while the floor stays in its final position.
-  const clip = useAnimatedStyle(() => {
-    const slide = clipped
+  // Move the whole floor with the pull, then transfer the same view at rest.
+  const entrance = useAnimatedStyle(() => {
+    const slide = sliding
       ? (Math.min(1, Math.max(0, progress.value)) - 1) * extent
       : 0;
     const opacity =
-      open || clipped
+      open || sliding
         ? 1
         : preview?.reduceMotion
         ? interpolate(
@@ -49,14 +49,6 @@ export function SecondFloorEntranceLayer({
       transform: [horizontal ? { translateX: slide } : { translateY: slide }],
     };
   });
-  const content = useAnimatedStyle(() => {
-    const rest = clipped
-      ? (1 - Math.min(1, Math.max(0, progress.value))) * extent
-      : 0;
-    return {
-      transform: [horizontal ? { translateX: rest } : { translateY: rest }],
-    };
-  });
   return (
     <View
       testID="second-floor-layer"
@@ -67,18 +59,15 @@ export function SecondFloorEntranceLayer({
     >
       <Animated.View
         testID="second-floor-entrance-clip"
-        style={[styles.content, styles.clipped, clip]}
+        style={[styles.content, entrance]}
       >
-        <Animated.View style={[styles.content, content]}>
-          {children}
-        </Animated.View>
+        {children}
       </Animated.View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  layer: { ...StyleSheet.absoluteFill, zIndex: 1 },
-  clipped: { overflow: 'hidden' },
+  layer: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 1 },
   content: { flex: 1 },
 });

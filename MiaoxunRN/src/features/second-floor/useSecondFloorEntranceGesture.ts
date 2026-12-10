@@ -20,6 +20,7 @@ import {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import {
   isDirectedDrag,
+  secondFloorSettleDuration,
   type SecondFloorPullPreview,
 } from '../../shared/gestures/secondFloorGesture';
 import { triggerHaptic } from '../../shared/haptics';
@@ -60,7 +61,6 @@ const returnSpring = {
   mass: 1,
   reduceMotion: ReduceMotion.Never,
 };
-const offsetLimit = 150;
 const atTop = (offset: number) => {
   'worklet';
   return offset <= 1;
@@ -181,7 +181,7 @@ export function useSecondFloorEntranceGesture({
     'worklet';
     if (pull.base === null) return;
     const along = pull.preview.direction === 'right' ? pull.dx : pull.dy;
-    const pixels = Math.max(0, Math.min(offsetLimit, pull.base + along * 0.5));
+    const pixels = Math.max(0, Math.min(pull.extent, pull.base + along * 0.5));
     progress.value = pixels / pull.extent;
     indicate(
       isDirectedDrag(
@@ -324,8 +324,11 @@ export function useSecondFloorEntranceGesture({
         progress.value = withTiming(
           1,
           {
-            duration: pull.duration,
-            easing: Easing.inOut(Easing.ease),
+            duration: secondFloorSettleDuration(
+              pull.duration,
+              1 - progress.value,
+            ),
+            easing: Easing.bezier(0.33, 0.66, 0.66, 1),
             reduceMotion: ReduceMotion.Never,
           },
           finished => {

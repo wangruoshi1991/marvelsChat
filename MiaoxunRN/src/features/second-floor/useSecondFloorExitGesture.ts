@@ -62,7 +62,6 @@ const rebound = {
 const axisDistance = 10;
 const startDistance = 12;
 const exitDamping = 0.9;
-const maximumPreview = 0.4;
 
 export function useSecondFloorExitTouchObserver(enabled: boolean) {
   const pointerGeneration = useSharedValue(0);
@@ -156,7 +155,7 @@ export function useSecondFloorExitGesture(
     const along = direction === 'left' || direction === 'right' ? dx : dy;
     const forward = direction === 'left' || direction === 'up' ? -along : along;
     const departure = base + (forward * exitDamping) / extent;
-    progress.value = 1 - Math.max(0, Math.min(maximumPreview, departure));
+    progress.value = 1 - Math.max(0, Math.min(1, departure));
   };
   const clearTouch = (reboundOnCancel = true) => {
     'worklet';

@@ -77,7 +77,7 @@ jest.mock('react-native-safe-area-context', () => {
     SafeAreaProvider: NativeView,
     SafeAreaView: NativeView,
     useSafeAreaInsets: () => ({
-      top: 0,
+      top: mockTopInset,
       bottom: mockBottomInset,
       left: 0,
       right: 0,
@@ -140,6 +140,7 @@ let mockSession = {
 };
 let renderer: TestRenderer.ReactTestRenderer;
 let mockBottomInset = 0;
+let mockTopInset = 0;
 
 async function renderAppForMessageMenu() {
   jest.useFakeTimers();
@@ -263,6 +264,7 @@ test('Add Friends validates numeric input and presents a real profile after exac
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   mockBottomInset = 0;
+  mockTopInset = 0;
   jest.restoreAllMocks();
   jest.useRealTimers();
 });
@@ -793,13 +795,6 @@ test.each([
       expect(navigation.getCurrentRoute()?.name).toBe(
         agentId === 'album-manager' ? 'Chat' : 'Butler',
       );
-      const safeArea = renderer.root.findByProps({
-        testID: 'chat-route-safe-area',
-      });
-      expect(safeArea.props.edges).toContain('top');
-      expect(safeArea.findByType(ChatScreen)).toBe(
-        renderer.root.findByType(ChatScreen),
-      );
       expect(
         renderer.root.findByProps({ testID: 'app-shell' }).props.pointerEvents,
       ).toBe('none');
@@ -1187,6 +1182,7 @@ test('chat safe area moves with the sliding screen and leaves the retained botto
     messages: [],
   };
   mockBottomInset = 34;
+  mockTopInset = 54;
   mockSession = { ...originalSession, threads: [thread] };
   try {
     await act(async () => {
@@ -1202,15 +1198,22 @@ test('chat safe area moves with the sliding screen and leaves the retained botto
     await act(async () =>
       renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
     );
-    const area = renderer.root.findByProps({ testID: 'chat-route-safe-area' });
-    expect(area.props.edges).toEqual(['top']);
-    const chat = area.findByType(ChatScreen);
+    const nativeScene = renderer.root.findByProps({
+      testID: 'stack-screen-Chat',
+    });
+    expect(nativeScene.props.screenOptions).toMatchObject({
+      presentation: 'transparentModal',
+      animation: 'none',
+      gestureEnabled: false,
+    });
+    const chat = nativeScene.findByType(ChatScreen);
     const slidingSurface = chat
       .findAllByProps({ testID: 'chat-swipe-surface' })
       .find(node => node.props.jestAnimatedStyle)!;
     const swipeTransform = () =>
       floorAnimatedStyle(chat, 'chat-swipe-surface').transform;
     expect(swipeTransform()).toEqual([{ translateX: 0 }]);
+    expect(StyleSheet.flatten(slidingSurface.props.style).paddingTop).toBe(54);
     const bottomInset = slidingSurface.findByProps({
       testID: 'chat-bottom-safe-area',
     });
@@ -1753,7 +1756,7 @@ test('a held pull shows the real floor and enables its controls only after relea
     renderer.root,
     'second-floor-entrance-clip',
   );
-  expect(viewport.overflow).toBe('hidden');
+  expect(StyleSheet.flatten(layer().props.style).overflow).toBe('hidden');
   expect(viewport.transform).toEqual([{ translateY: -650 }]);
   expect(floor().props.active).toBe(false);
   expect(layer().props.pointerEvents).toBe('none');

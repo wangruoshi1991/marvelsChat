@@ -332,10 +332,12 @@ test.each(['ios', 'android'] as const)(
       .mocked(withSpring)
       .mockImplementation(target => target);
     const motionFrames: number[] = [];
+    const motionDurations: number[] = [];
     const completions: Array<(finished: boolean) => void> = [];
     jest.mocked(withTiming).mockImplementation((target, config, callback) => {
       if (target === 0 && callback) {
         motionFrames.push(progress.value);
+        motionDurations.push(config!.duration!);
         completions.push(callback);
         return target;
       }
@@ -369,7 +371,9 @@ test.each(['ios', 'android'] as const)(
     await input(() => short.move(100, 400));
     await advance();
     expect(progress.value).toBeLessThan(1);
-    expect(floorAnimatedStyle(tree!.root, 'second-floor').opacity).toBe(1);
+    expect(floorAnimatedStyle(tree!.root, 'second-floor')).not.toHaveProperty(
+      'opacity',
+    );
     await input(() => short.release(100, 400));
     expect(restore).toHaveBeenCalledTimes(1);
     expect(progress.value).toBe(1);
@@ -394,6 +398,9 @@ test.each(['ios', 'android'] as const)(
     await advance();
     expect(completions).toHaveLength(1);
     expect(motionFrames).toEqual([dragFrame]);
+    expect(motionDurations[0]).toBeGreaterThan(
+      session().uiPreferences!.gestures['secondFloor.swipeToExit']!.animationMs,
+    );
     await input(() => completions[0](true));
     expect(close).toHaveBeenCalledTimes(1);
     expect(haptic).toHaveBeenCalledTimes(1);
