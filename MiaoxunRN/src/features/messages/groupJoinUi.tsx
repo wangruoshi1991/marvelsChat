@@ -46,7 +46,7 @@ export function useGroupJoinAction(scope: unknown, language: Language) {
   return { busy, error, run };
 }
 
-function groupJoinError(
+export function groupJoinError(
   language: Language,
   issue: unknown,
   failure: readonly [string, string],
@@ -98,8 +98,8 @@ function groupJoinError(
     case 'GROUP_PERMISSION_REQUIRED':
     case 'GROUP_NOT_FOUND':
       message = [
-        '当前群权限已变化，请返回群聊资料。',
-        'Group access has changed. Return to group info.',
+        '当前群权限已变化，请刷新。',
+        'Group access has changed. Refresh and try again.',
       ];
       break;
   }

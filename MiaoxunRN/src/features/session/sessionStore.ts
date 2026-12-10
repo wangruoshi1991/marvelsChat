@@ -20,6 +20,8 @@ function sessionCapabilities(source?: SessionCapabilitySource) {
       source?.chatThreadManagementEnabled === true,
     chatGroupManagementEnabled: source?.chatGroupManagementEnabled === true,
     chatGroupJoinApprovalEnabled: source?.chatGroupJoinApprovalEnabled === true,
+    chatGroupJoinTaskApprovalsEnabled:
+      source?.chatGroupJoinTaskApprovalsEnabled === true,
     chatGroupMentionsEnabled: source?.chatGroupMentionsEnabled === true,
     chatGroupUnreadMentionNavigationEnabled:
       source?.chatGroupUnreadMentionNavigationEnabled === true,

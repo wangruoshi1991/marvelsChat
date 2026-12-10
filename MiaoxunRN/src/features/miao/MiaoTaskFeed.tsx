@@ -32,10 +32,6 @@ import {
   type MiaoFeedRow,
 } from './miaoFeedRows';
 import { relativeTimeText } from '../messages/messageUtils';
-import {
-  GroupJoinTaskNotices,
-  type GroupJoinTasks,
-} from '../messages/GroupJoinTaskNotices';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
 import { v6Palette } from '../../shared/v6Palette';
@@ -56,7 +52,6 @@ export function MiaoTaskFeed({
   waterfall,
   voiceMenuExpanded = false,
   onOpenTask,
-  groupJoinTasks,
   onOpenWorkspace,
   onOpenAgentParticipant,
   onKeyboard,
@@ -70,7 +65,6 @@ export function MiaoTaskFeed({
   waterfall: boolean;
   voiceMenuExpanded?: boolean;
   onOpenTask: (task: AITaskDTO) => void;
-  groupJoinTasks?: GroupJoinTasks;
   onOpenWorkspace?: (workspace: AgentWorkspace) => void;
   onOpenAgentParticipant?: (
     workspace: AgentWorkspace,
@@ -281,21 +275,12 @@ export function MiaoTaskFeed({
     () => <View style={{ height: separatorHeight }} />,
     [separatorHeight],
   );
-  const joinRequests = (
-    <GroupJoinTaskNotices
-      palette={colors}
-      language={language}
-      fontSize={uiFontSize(uiPreferences, 14)}
-      tasks={groupJoinTasks}
-    />
-  );
   if (!feedVisible) {
     return (
       <View
         testID="miao-task-feed-hidden"
         style={[s.empty, { backgroundColor: colors.background }]}
       >
-        {joinRequests}
         <Text
           style={{
             color: colors.secondaryText,
@@ -349,7 +334,6 @@ export function MiaoTaskFeed({
           >
             {textFor(language, '任务实时动态', 'Live task activity')}
           </Text>
-          {joinRequests}
           {loadError ? (
             <View style={s.error} accessibilityLiveRegion="polite">
               <WorkspaceState

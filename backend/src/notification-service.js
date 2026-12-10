@@ -25,11 +25,11 @@ const notificationTemplates = Object.freeze({
   }),
   [NOTIFICATION_KINDS.GROUP_JOIN_APPROVED]: () => ({
     title: "入群申请已通过",
-    body: "在妙页任务中查看结果。",
+    body: "在讯页的任务中查看结果。",
   }),
   [NOTIFICATION_KINDS.GROUP_JOIN_REJECTED]: () => ({
     title: "入群申请未通过",
-    body: "在妙页任务中查看结果。",
+    body: "在讯页的任务中查看结果。",
   }),
 });
 

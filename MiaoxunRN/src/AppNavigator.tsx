@@ -63,6 +63,7 @@ import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
 import { MessageActionsOverlay } from './features/messages/MessageActionSheet';
 import { isGroupJoinNotice } from './features/messages/groupJoinNotice';
 import type { GroupJoinTasks } from './features/messages/GroupJoinTaskNotices';
+import { useGroupJoinTasks } from './features/messages/useGroupJoinTasks';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
 import { AddFriendScreen } from './features/profile/AddFriendScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
@@ -1798,7 +1799,31 @@ export function AppNavigator(): React.JSX.Element {
     goBackFrom('GroupJoin');
   }, [activeGroupJoin?.requestId]);
 
-  const { chatGroupJoinApprovalEnabled, loadApprovedGroupThread } = session;
+  const {
+    chatGroupJoinApprovalEnabled,
+    chatGroupJoinTaskApprovalsEnabled,
+    loadApprovedGroupThread,
+  } = session;
+  const showXun =
+    rootFocused && selectedTab === 'messages' && Boolean(session.token);
+  const showXunTasks = showXun && selectedMessageTab === 'tasks';
+  const isCurrentGroupJoinTaskPage = useCurrentScope(
+    showXunTasks ? workspaceOwner : null,
+  );
+  const groupJoinTaskData = useGroupJoinTasks({
+    token: session.token,
+    language,
+    approvalsEnabled: showXun && chatGroupJoinTaskApprovalsEnabled === true,
+    myRequestsEnabled: showXunTasks && chatGroupJoinApprovalEnabled,
+    onDecided: decision => {
+      if (!isCurrentGroupJoinTaskPage()) return;
+      showToast(
+        decision === 'approve'
+          ? textFor(language, '已同意入群申请', 'Join request approved')
+          : textFor(language, '已拒绝入群申请', 'Join request declined'),
+      );
+    },
+  });
   const groupJoinNotices = useMemo(
     () => session.notices.filter(isGroupJoinNotice),
     [session.notices],
@@ -1864,10 +1889,13 @@ export function AppNavigator(): React.JSX.Element {
   const groupJoinTasks: GroupJoinTasks | undefined =
     chatGroupJoinApprovalEnabled
       ? {
+          ...groupJoinTaskData,
           notices: groupJoinNotices,
           onOpen: notice => {
             if (
               navigationRef.getCurrentRoute()?.name !== 'Root' ||
+              selectedTab !== 'messages' ||
+              selectedMessageTab !== 'tasks' ||
               workspaceOwnerRef.current !== workspaceOwner
             )
               return;
@@ -3372,7 +3400,6 @@ export function AppNavigator(): React.JSX.Element {
                         setSelectedMiaoTask({ owner: workspaceOwner, task })
                       }
                       onOpenAgentParticipant={openAgentWorkspaceParticipant}
-                      groupJoinTasks={groupJoinTasks}
                       uiPreferences={session.uiPreferences}
                     />
                   ) : null}

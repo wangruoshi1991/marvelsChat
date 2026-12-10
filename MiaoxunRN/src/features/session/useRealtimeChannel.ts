@@ -11,6 +11,10 @@ import { buildRealtimeUrl } from '../../services/apiClient';
 import { isConversationState } from '../../services/api/messageApi';
 import { trackRealtimeQueryTransport } from '../../shared/query/realtimeQueryTransport';
 import { invalidateTaskQueries } from '../../shared/query/taskQueryEvents';
+import {
+  invalidateGroupJoinTasks,
+  isGroupJoinResultKind,
+} from '../messages/groupJoinNotice';
 import { realtimeReconnectDelaysMs } from './sessionDefaults';
 import {
   applyPresenceToRelationships,
@@ -223,6 +227,9 @@ export function useRealtimeChannel({
           if (!isCurrentSession()) return;
           // Open group detail panels can revalidate even if app sync fails.
           invalidateGroupChatDetails();
+          invalidateGroupJoinTasks(
+            payload.type === 'threads.changed' ? 'approvals' : undefined,
+          );
           incrementalSync(false, true).catch(reportBackgroundFailure);
           return;
         }
@@ -295,6 +302,13 @@ export function useRealtimeChannel({
           payload.type === 'relationships.changed'
         ) {
           if (payload.type === 'notification.changed') {
+            if (payload.reason === 'group.join.queue.changed') {
+              invalidateGroupJoinTasks('approvals');
+              return;
+            }
+            if (isGroupJoinResultKind(payload.notificationKind)) {
+              invalidateGroupJoinTasks('mine');
+            }
             const title =
               typeof payload.title === 'string' ? payload.title.trim() : '';
             const body =

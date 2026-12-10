@@ -28,6 +28,7 @@ import { AuthScreen } from '../src/features/auth/AuthScreen';
 import { DeleteAccountSheet } from '../src/features/settings/DeleteAccountSheet';
 import { albumAssistantConsent } from '../src/features/station/albumAssistantAuthorization';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+import { mobileQueryClient } from '../src/shared/query/mobileQueryClient';
 import { palettes } from '../src/shared/theme';
 import {
   assertAIContract,
@@ -2413,6 +2414,36 @@ describe('session synchronization', () => {
     await ReactTestRenderer.act(() => {
       renderer?.unmount();
     });
+  });
+
+  test('group approval realtime events refresh the task queue without a global toast', async () => {
+    let renderer: ReactTestRenderer.ReactTestRenderer | null = null;
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(<SessionHarness />);
+      MockWebSocket.instances[0]?.emitReady();
+      await flushEffects();
+    });
+    const invalidate = jest.spyOn(mobileQueryClient, 'invalidateQueries');
+    const syncCount = mockedApiClient.sync.mock.calls.length;
+    try {
+      await ReactTestRenderer.act(async () => {
+        MockWebSocket.instances[0].emit({
+          type: 'notification.changed',
+          reason: 'group.join.queue.changed',
+          title: null,
+          body: null,
+        });
+        await flushEffects();
+      });
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: ['group-join-tasks', 'approvals'],
+      });
+      expect(currentSession?.realtimeNotificationNotice).toBeNull();
+      expect(mockedApiClient.sync).toHaveBeenCalledTimes(syncCount);
+    } finally {
+      invalidate.mockRestore();
+      await ReactTestRenderer.act(() => renderer?.unmount());
+    }
   });
 
   test('incremental sync refreshes the Agent catalogue without expanding ownership', async () => {

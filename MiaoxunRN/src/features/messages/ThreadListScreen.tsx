@@ -87,6 +87,7 @@ import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
   GroupJoinTaskNotices,
+  hasGroupJoinTaskNotices,
   type GroupJoinTasks,
 } from './GroupJoinTaskNotices';
 import {
@@ -1162,6 +1163,15 @@ export function ThreadListScreen({
     (total, thread) => total + thread.unreadCount,
     0,
   );
+  const taskInboxVisible = isUIModuleVisible(
+    uiPreferences,
+    'messages',
+    'taskInbox',
+  );
+  const groupJoinTaskCount = taskInboxVisible
+    ? (groupJoinTasks?.approvals?.requests.length ?? 0) +
+      (groupJoinTasks?.notices.filter(notice => !notice.readAt).length ?? 0)
+    : 0;
   const busy = Boolean(busyThread);
   const openThread = useCallback(
     (target: ChatThread) => {
@@ -1324,21 +1334,22 @@ export function ThreadListScreen({
             >
               {(['chat', 'tasks'] as const).map(tab => {
                 const selected = selectedMessageTab === tab;
+                const count = tab === 'chat' ? unread : groupJoinTaskCount;
+                const countLabel =
+                  tab === 'chat'
+                    ? textFor(language, `${count} 条未读`, `${count} unread`)
+                    : textFor(
+                        language,
+                        `${count} 条入群申请待处理或未读`,
+                        `${count} pending or unread group join requests`,
+                      );
                 return (
                   <Pressable
                     key={tab}
                     accessibilityRole="tab"
                     accessibilityState={{ selected }}
                     accessibilityValue={
-                      tab === 'chat' && unread > 0
-                        ? {
-                            text: textFor(
-                              language,
-                              `${unread} 条未读`,
-                              `${unread} unread`,
-                            ),
-                          }
-                        : undefined
+                      count > 0 ? { text: countLabel } : undefined
                     }
                     onPress={() => onSelectMessageTab(tab)}
                     style={[
@@ -1371,8 +1382,10 @@ export function ThreadListScreen({
                         tab === 'chat' ? 'Chats' : 'Tasks',
                       )}
                     </Text>
-                    {tab === 'chat' && unread > 0 ? (
+                    {count > 0 ? (
                       <View
+                        accessibilityElementsHidden
+                        importantForAccessibility="no-hide-descendants"
                         style={[
                           s.badge,
                           xunTheme && !inlineUnreadBadge && s.xunTabBadge,
@@ -1392,7 +1405,7 @@ export function ThreadListScreen({
                             { color: badgeText },
                           ]}
                         >
-                          {unread > 99 ? '99+' : unread}
+                          {count > 99 ? '99+' : count}
                         </Text>
                       </View>
                     ) : null}
@@ -1627,21 +1640,23 @@ export function ThreadListScreen({
             }
             renderItem={renderThread}
           />
-        ) : selectedMessageTab === 'tasks' &&
-          isUIModuleVisible(uiPreferences, 'messages', 'taskInbox') ? (
+        ) : selectedMessageTab === 'tasks' && taskInboxVisible ? (
           <AITaskInbox
             token={token}
             active={active}
             palette={colors}
             language={language}
             agents={agents}
+            onRefreshTaskNotices={groupJoinTasks?.onRefresh}
             tasksHeader={
-              <GroupJoinTaskNotices
-                palette={colors}
-                language={language}
-                fontSize={uiFontSize(uiPreferences, 14)}
-                tasks={groupJoinTasks}
-              />
+              hasGroupJoinTaskNotices(groupJoinTasks) ? (
+                <GroupJoinTaskNotices
+                  palette={colors}
+                  language={language}
+                  fontSize={uiFontSize(uiPreferences, 14)}
+                  tasks={groupJoinTasks}
+                />
+              ) : undefined
             }
             onOpenTask={task => onOpenTask?.(task)}
             onOpenWorkspace={onOpenWorkspace}
