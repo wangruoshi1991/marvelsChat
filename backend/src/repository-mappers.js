@@ -52,6 +52,7 @@ export const publicUser = (row) => ({
   phoneNumber: row.phone_number || null,
   displayName: row.display_name,
   aiId: row.ai_id_random,
+  friendCode: row.friend_code,
   role: row.role,
   adminPermissions: parseJson(row.admin_permissions, []),
   status: row.status,
@@ -430,6 +431,7 @@ export const mapPublicProfile = (row, relation = {}) => {
       id: row.user_id,
       displayName: row.display_name,
       aiId: canShowAiId ? row.ai_id_random : "",
+      friendCode: canShowAiId ? row.friend_code ?? null : null,
       presenceStatus: publicPresenceStatus({
         presenceMode: normalizePresenceMode(row.presence_mode),
         isConnected: row.is_connected === true,

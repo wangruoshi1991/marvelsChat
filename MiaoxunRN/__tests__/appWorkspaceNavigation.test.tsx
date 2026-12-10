@@ -2,7 +2,6 @@ import React from 'react';
 import {
   AccessibilityInfo,
   Alert,
-  Animated,
   AppState,
   AppStateStatus,
   BackHandler,
@@ -17,6 +16,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { useScrollOffset } from 'react-native-reanimated';
 import TestRenderer, { act } from 'react-test-renderer';
 import App from '../src/App';
@@ -37,8 +37,10 @@ import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
 import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
 import { PublicProfileScreen } from '../src/features/profile/PublicProfileScreen';
+import { AddFriendScreen } from '../src/features/profile/AddFriendScreen';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import {
+  defaultProfileVisibility,
   emptyProfile,
   emptyRelationships,
   emptyStationContent,
@@ -51,6 +53,8 @@ import { customStickerApi } from '../src/services/api/customStickerApi';
 import { groupUnreadMentionApi } from '../src/services/api/groupUnreadMentionApi';
 import { groupChatJoinApi } from '../src/services/api/groupChatJoinApi';
 import { groupJoinQRCodePayload } from '../src/services/groupJoinQRCode';
+import { apiClient } from '../src/services/apiClient';
+import type { NoticeDTO } from '../src/models/api';
 import { agentWorkspace } from '../__fixtures__/agentWorkspace';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
@@ -120,7 +124,8 @@ let mockSession = {
   agentReadiness: {},
   ownedAgents: [],
   threads: [] as ChatThread[],
-  notices: [],
+  notices: [] as NoticeDTO[],
+  markNotificationRead: jest.fn(async (_notificationId: string) => {}),
   unreadNoticeCount: 0,
   setActiveThreadId: jest.fn(),
   sendMessage: jest.fn(async () => true),
@@ -150,14 +155,111 @@ async function renderAppForMessageMenu() {
 
 async function openGroupJoin() {
   await act(async () =>
+    renderer.root.findByType(BottomBar).props.onSelectTab('agents'),
+  );
+  await act(async () =>
+    renderer.root.findByType(MiaoTaskFeed).props.groupJoinTasks.onOpen(),
+  );
+}
+
+test('group join decisions live in task notifications and open the matching request', async () => {
+  const previousSession = mockSession;
+  mockSession = {
+    ...previousSession,
+    chatGroupJoinApprovalEnabled: true,
+    notices: [
+      {
+        id: 'group-approval-notice',
+        kind: 'group.join.approved',
+        targetType: 'group_join_request',
+        targetId: 'approved-request-id',
+        title: '入群申请已通过',
+        body: '',
+      },
+      {
+        id: 'social-notice',
+        kind: 'friend.accepted',
+        title: '新的朋友',
+        body: '',
+      },
+    ],
+  };
+  jest
+    .spyOn(groupChatJoinApi, 'listMyRequests')
+    .mockResolvedValue({ requests: [] });
+  try {
+    await renderAppForMessageMenu();
+    const threads = renderer.root.findByType(ThreadListScreen);
+    expect(threads.props.notices.map((notice: NoticeDTO) => notice.id)).toEqual(
+      ['social-notice'],
+    );
+    await act(async () => threads.props.onOpenMessageActions());
+    const menu = renderer.root.findByType(MessageActionSheet);
+    expect(
+      menu.findAllByProps({ accessibilityLabel: '入群申请' }),
+    ).toHaveLength(0);
+    await act(async () => menu.props.onBack());
+    await act(async () => threads.props.onSelectMessageTab('tasks'));
+    const notice = renderer.root
+      .findAllByProps({ accessibilityLabel: '入群申请已通过' })
+      .find(node => typeof node.props.onPress === 'function');
+    expect(notice).toBeDefined();
+    await act(async () => notice!.props.onPress());
+    expect(mockSession.markNotificationRead).toHaveBeenCalledWith(
+      'group-approval-notice',
+    );
+    expect(
+      renderer.root.findByType(ApplicantGroupJoinSheet).props.targetRequestId,
+    ).toBe('approved-request-id');
+  } finally {
+    mockSession = previousSession;
+  }
+});
+
+test('Add Friends validates numeric input and presents a real profile after exact lookup', async () => {
+  const friendCode = '0123456789012345';
+  const profile = {
+    user: {
+      id: 'new-friend',
+      displayName: '新朋友',
+      aiId: 'ExampleAi0123',
+      friendCode,
+    },
+    profile: { ...emptyProfile, userId: 'new-friend', nickname: '新朋友' },
+    relation: { isSelf: false, isFriend: false, isFollowing: false },
+    visibility: defaultProfileVisibility,
+  } as Awaited<ReturnType<typeof apiClient.profileByFriendCode>>;
+  const lookup = jest
+    .spyOn(apiClient, 'profileByFriendCode')
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(profile);
+  await renderAppForMessageMenu();
+  await act(async () =>
     renderer.root.findByType(ThreadListScreen).props.onOpenMessageActions(),
   );
   await act(async () =>
-    renderer.root
-      .findByType(MessageActionSheet)
-      .props.onOpenGroupJoinRequests(),
+    renderer.root.findByType(MessageActionSheet).props.onAddFriend(),
   );
-}
+  const page = () => renderer.root.findByType(AddFriendScreen);
+  const input = () => page().findByType(TextInput);
+  await act(async () => input().props.onChangeText(friendCode.slice(0, -1)));
+  await act(async () => input().props.onSubmitEditing());
+  expect(lookup).not.toHaveBeenCalled();
+  await act(async () => input().props.onChangeText(' 0123 4567 8901 2345 '));
+  await act(async () => input().props.onSubmitEditing());
+  expect(
+    page().findAllByProps({ accessibilityRole: 'alert' }).length,
+  ).toBeGreaterThan(0);
+  await act(async () => input().props.onSubmitEditing());
+  expect(lookup).toHaveBeenCalledWith(
+    friendCode,
+    mockSession.token,
+    expect.any(AbortSignal),
+  );
+  expect(
+    renderer.root.findByType(PublicProfileScreen).props.profile.user.id,
+  ).toBe('new-friend');
+});
 afterEach(async () => {
   await act(async () => renderer?.unmount());
   mockBottomInset = 0;
@@ -711,40 +813,11 @@ test.each([
             }),
           ).toBe(true);
         } else {
-          const edge = renderer.root.findByProps({ testID: 'chat-back-edge' });
-          const touch = (x: number, timestamp: number, active: boolean) => {
-            const point = { identifier: 0, pageX: x, pageY: 100 };
-            return {
-              nativeEvent: {
-                touches: active ? [point] : [],
-                changedTouches: active ? [] : [point],
-              },
-              touchHistory: {
-                numberActiveTouches: active ? 1 : 0,
-                indexOfSingleActiveTouch: 0,
-                mostRecentTimeStamp: timestamp,
-                touchBank: [
-                  {
-                    touchActive: active,
-                    startTimeStamp: 1000,
-                    startPageX: 8,
-                    startPageY: 100,
-                    previousTimeStamp: 1000,
-                    previousPageX: 8,
-                    previousPageY: 100,
-                    currentTimeStamp: timestamp,
-                    currentPageX: x,
-                    currentPageY: 100,
-                  },
-                ],
-              },
-            };
-          };
-          const start = touch(8, 1000, true);
-          edge.props.onStartShouldSetResponderCapture(start);
-          expect(edge.props.onStartShouldSetResponder(start)).toBe(true);
-          edge.props.onResponderGrant(start);
-          edge.props.onResponderRelease(touch(300, 1040, false));
+          const edge = createGestureController('chat-back-pan');
+          const start = { absoluteX: 8, absoluteY: 100 };
+          edge.begin(start);
+          edge.activate(start);
+          edge.end({ absoluteX: 300, absoluteY: 100, velocityX: 1000 });
         }
       });
 
@@ -1097,6 +1170,11 @@ test('a finished recording survives settings and only discards when explicitly l
 });
 
 test('chat safe area moves with the sliding screen and leaves the retained bottom bar anchored', async () => {
+  jest.useFakeTimers();
+  jest.replaceProperty(Platform, 'OS', 'ios');
+  jest
+    .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+    .mockResolvedValue(false);
   const originalSession = mockSession;
   const thread: ChatThread = {
     id: 'safe-area-thread',
@@ -1128,9 +1206,12 @@ test('chat safe area moves with the sliding screen and leaves the retained botto
     expect(area.props.edges).toEqual(['top']);
     const chat = area.findByType(ChatScreen);
     const slidingSurface = chat
-      .findAllByType(Animated.View)
-      .find(node => StyleSheet.flatten(node.props.style)?.transform);
-    const bottomInset = slidingSurface!.findByProps({
+      .findAllByProps({ testID: 'chat-swipe-surface' })
+      .find(node => node.props.jestAnimatedStyle)!;
+    const swipeTransform = () =>
+      floorAnimatedStyle(chat, 'chat-swipe-surface').transform;
+    expect(swipeTransform()).toEqual([{ translateX: 0 }]);
+    const bottomInset = slidingSurface.findByProps({
       testID: 'chat-bottom-safe-area',
     });
     expect(bottomInset.props.style.height).toBe(34);
@@ -1138,6 +1219,26 @@ test('chat safe area moves with the sliding screen and leaves the retained botto
     expect(bottomArea().props.edges).toEqual([]);
     expect(bottomBar()).toBe(bar);
 
+    const edge = createGestureController('chat-back-pan');
+    const touch = (absoluteX: number) => ({
+      absoluteX,
+      absoluteY: 100,
+      numberOfPointers: 1,
+      velocityX: 0,
+    });
+    await act(async () => {
+      edge.begin(touch(8));
+      edge.activate(touch(8));
+      edge.update(touch(88));
+      jest.advanceTimersByTime(17);
+    });
+    expect(swipeTransform()).toEqual([{ translateX: 80 }]);
+    expect(bottomBar()).toBe(bar);
+    await act(async () => {
+      edge.cancel();
+      jest.advanceTimersByTime(300);
+    });
+    expect(swipeTransform()).toEqual([{ translateX: 0 }]);
     await act(async () => chat.props.onBack());
     expect(renderer.root.findAllByType(ChatScreen)).toHaveLength(0);
     expect(bottomArea()).toBe(root);
@@ -1680,7 +1781,7 @@ test('a held pull shows the real floor and enables its controls only after relea
   expect(floor()).toBe(held);
   expect(floor().props.active).toBe(false);
   await act(async () => jest.runAllTimers());
-  expect(floor()).not.toBe(held);
+  expect(floor()).toBe(held);
   expect(floor().props.active).toBe(true);
   expect(layer().props.pointerEvents).toBe('auto');
   expect(layer().props.accessibilityElementsHidden).toBe(false);

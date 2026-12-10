@@ -19,6 +19,7 @@ import Animated, {
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -72,7 +73,7 @@ export function StationScreen({
   onOpenAvatar3d,
   onOpenStationContent,
   onOpenOutfit,
-  onCopyAIID,
+  onCopyFriendCode,
   onOpenQRCode,
   onOpenAgentThread,
   onActionMessage,
@@ -91,7 +92,7 @@ export function StationScreen({
   onOpenAvatar3d: (request: StationAvatar3dRequest) => void;
   onOpenStationContent: (entry: StationContentEntry) => void;
   onOpenOutfit: () => void;
-  onCopyAIID: () => void;
+  onCopyFriendCode: () => void;
   onOpenQRCode: (restoreFocus?: () => void) => void;
   onOpenAgentThread: (agentId: string) => void;
   onActionMessage: (message: string) => void;
@@ -177,6 +178,13 @@ export function StationScreen({
   const panelScrollRef = useAnimatedRef<ScrollView>();
   const panelContentHeight = useSharedValue(0);
   const panelViewportHeight = useSharedValue(windowHeight);
+  const postsOffset = useDerivedValue(() =>
+    Math.max(
+      0,
+      panelScrollOffset.value -
+        collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
+    ),
+  );
   const measuredPanelViewportHeight = useRef<number | null>(null);
   const profileHeaderHeight = useRef<number | null>(null);
   const panelGeometryInitialized = useRef(false);
@@ -429,7 +437,7 @@ export function StationScreen({
               palette={palette}
               language={language}
               nickname={displayText(language, session.profile.nickname)}
-              aiId={session.user?.aiId || '--'}
+              friendCode={session.user?.friendCode}
               avatarText={session.profile.avatarText}
               avatarConfig={session.profile.avatarConfig}
               bio={displayText(language, session.profile.bio)}
@@ -439,7 +447,7 @@ export function StationScreen({
               }
               locationLabel={stationDisplayRegionLabel(session.profile)}
               renderUserAvatar={renderUserAvatar}
-              onCopyAIID={onCopyAIID}
+              onCopyFriendCode={onCopyFriendCode}
               onOpenLocation={onOpenLocation}
             />
           </View>
@@ -496,6 +504,7 @@ export function StationScreen({
         >
           <StationPanel
             active={isPanelActive}
+            mediaViewport={{ offset: postsOffset, height: panelViewportHeight }}
             palette={palette}
             language={language}
             selectedTab={selectedStationTab}

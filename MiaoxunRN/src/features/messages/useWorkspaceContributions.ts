@@ -24,7 +24,11 @@ type State = {
 export type WorkspaceContributionsState = Omit<
   State,
   'token' | 'agentId' | 'selectionKey'
-> & { loadMore: () => Promise<void>; retry: () => Promise<void> };
+> & {
+  initialLoading: boolean;
+  loadMore: () => Promise<void>;
+  retry: () => Promise<void>;
+};
 
 export function useWorkspaceContributions(
   token?: string,
@@ -284,14 +288,19 @@ export function useWorkspaceContributions(
     state.selectionKey === selectionKey &&
     foreground
       ? state
-      : {
-          contributions: [],
-          unavailable: 0,
-          unavailableReasons: emptyWorkspaceContributionUnavailableCounts(),
-          hasMore: false,
-          error: '',
-          loading: false,
-          historyLoaded: false,
-        };
-  return { ...visible, loadMore, retry };
+      : undefined;
+  return {
+    ...(visible ?? {
+      contributions: [],
+      unavailable: 0,
+      unavailableReasons: emptyWorkspaceContributionUnavailableCounts(),
+      hasMore: false,
+      error: '',
+      loading: false,
+      historyLoaded: false,
+    }),
+    initialLoading: Boolean(token && agentId && foreground && !visible),
+    loadMore,
+    retry,
+  };
 }

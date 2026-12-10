@@ -37,6 +37,7 @@ type Options = {
   reduceMotion: boolean;
   progress: SharedValue<number>;
   scrollOffset: SharedValue<number>;
+  recyclerOffset: SharedValue<number>;
   scrollGesture: NativeGesture;
   touchObserver: ManualGesture;
   onOpen?: () => void;
@@ -62,7 +63,7 @@ const returnSpring = {
 const offsetLimit = 150;
 const atTop = (offset: number) => {
   'worklet';
-  return offset <= 3;
+  return offset <= 1;
 };
 
 export function useSecondFloorEntranceGesture({
@@ -76,6 +77,7 @@ export function useSecondFloorEntranceGesture({
   reduceMotion,
   progress,
   scrollOffset,
+  recyclerOffset,
   scrollGesture,
   touchObserver,
   onOpen,
@@ -91,6 +93,12 @@ export function useSecondFloorEntranceGesture({
   const motionId = useSharedValue(0);
   const status = useSharedValue<Status>(null);
   const visual = useSharedValue({ extent, direction, reduceMotion });
+  const stillAtTop = () => {
+    'worklet';
+    // The recycler and native view observe the same list through different
+    // event paths. Either can report a pending scroll before the other.
+    return atTop(scrollOffset.value) && atTop(recyclerOffset.value);
+  };
 
   const updateStatus = (next: Status) => {
     if (current() && callbacks.current.enabled) setPullStatus(next);
@@ -201,7 +209,7 @@ export function useSecondFloorEntranceGesture({
         !point ||
         !direction ||
         opening.value ||
-        !atTop(scrollOffset.value)
+        !stillAtTop()
       ) {
         cancelPull();
         GestureStateManager.fail(event.handlerTag);
@@ -226,7 +234,7 @@ export function useSecondFloorEntranceGesture({
       if (
         event.numberOfTouches !== 1 ||
         point?.id !== pull.origin.id ||
-        !atTop(scrollOffset.value)
+        !stillAtTop()
       ) {
         cancelPull();
         GestureStateManager.fail(event.handlerTag);
@@ -288,7 +296,7 @@ export function useSecondFloorEntranceGesture({
         event.numberOfTouches !== 0 ||
         event.changedTouches.length !== 1 ||
         point?.id !== pull.origin.id ||
-        !atTop(scrollOffset.value)
+        !stillAtTop()
       ) {
         retreat(pull);
         GestureStateManager.fail(event.handlerTag);

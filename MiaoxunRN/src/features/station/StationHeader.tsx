@@ -49,7 +49,7 @@ function cardHorizontalPadding(progress: number) {
 
 /**
  * Prototype `.me-profile`: the card holds exactly five items in the right
- * column — kicker, name, ID pill, bio, location — plus the 3D block on the
+ * column — kicker, name, friend code, bio, location — plus the 3D block on the
  * left and the online badge on its corner. QR, profile edit and tags are not
  * part of the card; their entries live in the page-level overflow menu.
  *
@@ -64,7 +64,7 @@ export function StationProfileHeader({
   palette,
   language,
   nickname,
-  aiId,
+  friendCode,
   avatarText,
   avatarConfig,
   bio,
@@ -72,7 +72,7 @@ export function StationProfileHeader({
   presenceStatus,
   locationLabel,
   renderUserAvatar,
-  onCopyAIID,
+  onCopyFriendCode,
   onOpenLocation,
 }: {
   /** `.me-profile.is-collapsed`: 64px card, 46px round avatar, name only. */
@@ -84,7 +84,7 @@ export function StationProfileHeader({
   palette: ThemeColors;
   language: Language;
   nickname: string;
-  aiId: string;
+  friendCode?: string;
   avatarText: string;
   avatarConfig: AvatarConfigDTO;
   bio: string;
@@ -94,7 +94,7 @@ export function StationProfileHeader({
   /** Display region only (city / province); never a full street address. */
   locationLabel: string;
   renderUserAvatar: UserAvatarRenderer;
-  onCopyAIID: () => void;
+  onCopyFriendCode: () => void;
   onOpenLocation?: () => void;
 }) {
   const colors = resolveStationColors(palette);
@@ -102,11 +102,8 @@ export function StationProfileHeader({
   const secondaryTextColor = colors.secondaryText;
   const isOnline = presenceStatus === 'online';
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
-  // Prototype `.me-profile { min-height: 35dvh }` and
-  // `.me-avatar-wrap { height: min(25dvh, 220px) }`.
-  const expandedCardMinHeight = windowHeight * 0.35;
   const expandedStageHeight = Math.min(windowHeight * 0.25, 220);
-  const idLabel = aiIdLabel(aiId);
+  const expandedCardMinHeight = expandedStageHeight + 24;
 
   // Measuring the outer width avoids re-rendering on each change to the
   // row's horizontal padding. The row fills the card's inner width.
@@ -131,7 +128,7 @@ export function StationProfileHeader({
       borderRadius: interpolate(progress, [0, 1], [12, 10]),
       minHeight: interpolate(progress, [0, 1], [expandedCardMinHeight, 64]),
       paddingHorizontal: cardHorizontalPadding(progress),
-      paddingVertical: interpolate(progress, [0, 1], [18, 8]),
+      paddingVertical: interpolate(progress, [0, 1], [12, 8]),
     };
   });
   const stageStyle = useAnimatedStyle(() => {
@@ -286,31 +283,52 @@ export function StationProfileHeader({
             hidden={detailsHidden}
             rootTestID="station-profile-details"
           >
-            {idLabel ? (
+            {friendCode ? (
               <Pressable
                 accessibilityLabel={textFor(
                   language,
-                  '复制 AI ID',
-                  'Copy AI ID',
+                  `复制好友号 ${friendCode}`,
+                  `Copy friend code ${friendCode}`,
                 )}
                 accessibilityRole="button"
-                onPress={onCopyAIID}
+                hitSlop={4}
+                onPress={onCopyFriendCode}
                 style={[
                   styles.stationIdentityIdPill,
                   { backgroundColor: colors.soft },
                 ]}
+                testID="station-friend-code"
               >
                 <Text
-                  numberOfLines={1}
                   style={[
                     styles.stationIdentityId,
                     { color: secondaryTextColor },
                   ]}
                 >
-                  {idLabel}
+                  {textFor(language, '好友号', 'Friend code')}
+                </Text>
+                <Text
+                  style={[
+                    styles.stationIdentityId,
+                    { color: textColor, fontVariant: ['tabular-nums'] },
+                  ]}
+                >
+                  {`${friendCode.slice(0, 4)} ${friendCode.slice(
+                    4,
+                    8,
+                  )} ${friendCode.slice(8, 12)} ${friendCode.slice(12)}`}
                 </Text>
               </Pressable>
-            ) : null}
+            ) : (
+              <Text
+                style={[
+                  styles.stationIdentityId,
+                  { color: secondaryTextColor },
+                ]}
+              >
+                {textFor(language, '好友号暂不可用', 'Friend code unavailable')}
+              </Text>
+            )}
             {bio ? (
               <Text
                 style={[
@@ -517,11 +535,4 @@ export function StationTabs({
       })}
     </View>
   );
-}
-
-/** Prototype shows `ID · MIAO_0001`; use the real account AI ID, never a fake one. */
-export function aiIdLabel(aiId: string) {
-  const value = aiId.trim();
-  if (!value || value === '--') return '';
-  return `ID · ${value}`;
 }

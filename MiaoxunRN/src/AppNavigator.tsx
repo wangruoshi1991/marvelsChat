@@ -58,7 +58,10 @@ import {
 } from './app/AppStackScreens';
 import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
 import { MessageActionsOverlay } from './features/messages/MessageActionSheet';
+import { isGroupJoinNotice } from './features/messages/groupJoinNotice';
+import type { GroupJoinTasks } from './features/messages/GroupJoinTaskNotices';
 import { GroupChatCreateScreen } from './features/messages/GroupChatCreateScreen';
+import { AddFriendScreen } from './features/profile/AddFriendScreen';
 import { SettingsScreen } from './features/settings/SettingsScreen';
 import { DeleteAccountSheet } from './features/settings/DeleteAccountSheet';
 import { StationLocationScreen } from './features/station/StationLocationScreen';
@@ -241,8 +244,14 @@ type RootStackParamList = {
   StationOutfit: { ownerId: string };
   StationPostComposer: { ownerId: string; draft?: ComicPublishDraft };
   CreateGroup: undefined;
+  AddFriend: undefined;
   Search: undefined;
-  GroupJoin: { ownerId: string; requestId: number; code?: string };
+  GroupJoin: {
+    ownerId: string;
+    requestId: number;
+    code?: string;
+    targetRequestId?: string;
+  };
   Scan: undefined;
   PublicProfile: undefined;
   Task: undefined;
@@ -289,6 +298,7 @@ const routeThemes = {
   StationOutfit: 'station',
   StationPostComposer: 'root',
   CreateGroup: 'root',
+  AddFriend: 'search',
   Search: 'search',
   GroupJoin: 'root',
   Scan: 'root',
@@ -354,7 +364,7 @@ type MessageMenuAction =
   | 'scan'
   | 'search'
   | 'create-group'
-  | 'join-requests';
+  | 'add-friend';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 // Module-level ref so RootScreen can call navigate/goBack without useNavigation.
@@ -810,6 +820,10 @@ function SearchNavScreen() {
   const { search } = useRouteElements();
   return <>{search}</>;
 }
+function AddFriendNavScreen() {
+  const { addFriend } = useRouteElements();
+  return <>{addFriend}</>;
+}
 function GroupJoinNavScreen() {
   const { groupJoin } = useRouteElements();
   return <>{groupJoin}</>;
@@ -881,9 +895,8 @@ export function AppNavigator(): React.JSX.Element {
   const secondFloorProgress = useSharedValue(0);
   const openSecondFloor = useCallback(() => {
     secondFloorProgress.value = 1;
-    setSecondFloorPreview(null);
     setSecondFloorOpen(true);
-  }, [secondFloorProgress, setSecondFloorOpen, setSecondFloorPreview]);
+  }, [secondFloorProgress, setSecondFloorOpen]);
   const appearance = session.appearance;
   const conversationPalette = useMemo(
     () => paletteForScheme('xunV3', appearance),
@@ -910,15 +923,8 @@ export function AppNavigator(): React.JSX.Element {
   // the states out in that order.
   const closeSecondFloor = useCallback(() => {
     secondFloorProgress.value = 0;
-    setSecondFloorTool(null);
-    setSecondFloorPreview(null);
     setSecondFloorOpen(false);
-  }, [
-    secondFloorProgress,
-    setSecondFloorOpen,
-    setSecondFloorPreview,
-    setSecondFloorTool,
-  ]);
+  }, [secondFloorProgress, setSecondFloorOpen]);
   const [selectedStationTab, setSelectedStationTab] =
     useState<StationTab>('posts');
   const [stackState, setStackState] = useState<NavigationState>();
@@ -1791,8 +1797,16 @@ export function AppNavigator(): React.JSX.Element {
   }, [activeGroupJoin?.requestId]);
 
   const { chatGroupJoinApprovalEnabled, loadApprovedGroupThread } = session;
+  const groupJoinNotices = useMemo(
+    () => session.notices.filter(isGroupJoinNotice),
+    [session.notices],
+  );
+  const conversationNotices = useMemo(
+    () => session.notices.filter(notice => !isGroupJoinNotice(notice)),
+    [session.notices],
+  );
   const openGroupJoin = useCallback(
-    (code?: string) => {
+    (code?: string, targetRequestId?: string) => {
       if (
         !session.user?.id ||
         !navigationRef.isReady() ||
@@ -1813,6 +1827,7 @@ export function AppNavigator(): React.JSX.Element {
         ownerId: session.user.id,
         requestId: ++groupJoinRequest.current,
         ...(code ? { code } : {}),
+        ...(targetRequestId ? { targetRequestId } : {}),
       };
       const from = navigationRef.getCurrentRoute()?.name;
       if (from === 'Scan') {
@@ -1844,6 +1859,31 @@ export function AppNavigator(): React.JSX.Element {
       ),
     [activeGroupJoin, focusedRoute?.key, workspaceOwner],
   );
+  const groupJoinTasks: GroupJoinTasks | undefined =
+    chatGroupJoinApprovalEnabled
+      ? {
+          notices: groupJoinNotices,
+          onOpen: notice => {
+            if (
+              navigationRef.getCurrentRoute()?.name !== 'Root' ||
+              workspaceOwnerRef.current !== workspaceOwner
+            )
+              return;
+            openGroupJoin(undefined, notice?.targetId ?? undefined);
+            if (!notice || notice.readAt) return;
+            session.markNotificationRead(notice.id).catch(() => {
+              if (workspaceOwnerRef.current !== workspaceOwner) return;
+              showToast(
+                textFor(
+                  language,
+                  '无法将入群消息标为已读，请稍后重试。',
+                  'Could not mark the join result as read. Try again.',
+                ),
+              );
+            });
+          },
+        }
+      : undefined;
   const openApprovedGroupThread = useCallback(
     async (threadId: string) => {
       if (!isGroupJoinCurrent()) return;
@@ -2502,20 +2542,11 @@ export function AppNavigator(): React.JSX.Element {
     workspaceOwner,
   ]);
 
-  const copyAIID = () => {
-    const aiId = session.user?.aiId || '';
-    if (!aiId) {
-      showToast(
-        textFor(
-          session.language,
-          '登录后可复制 AI ID',
-          'Log in to copy the AI ID',
-        ),
-      );
-      return;
-    }
-    Clipboard.setString(aiId);
-    showToast(textFor(session.language, '已复制ID', 'ID copied'));
+  const copyFriendCode = () => {
+    const friendCode = session.user?.friendCode;
+    if (!friendCode) return;
+    Clipboard.setString(friendCode);
+    showToast(textFor(session.language, '已复制好友号', 'Friend code copied'));
   };
 
   const { startQRCodeScan } = profileFlows;
@@ -2582,8 +2613,8 @@ export function AppNavigator(): React.JSX.Element {
       case 'create-group':
         navigationRef.navigate('CreateGroup');
         return;
-      case 'join-requests':
-        openGroupJoin();
+      case 'add-friend':
+        navigationRef.navigate('AddFriend');
         return;
     }
   };
@@ -3343,6 +3374,7 @@ export function AppNavigator(): React.JSX.Element {
                         setSelectedMiaoTask({ owner: workspaceOwner, task })
                       }
                       onOpenAgentParticipant={openAgentWorkspaceParticipant}
+                      groupJoinTasks={groupJoinTasks}
                       uiPreferences={session.uiPreferences}
                     />
                   ) : null}
@@ -3393,7 +3425,8 @@ export function AppNavigator(): React.JSX.Element {
                           language={session.language}
                           threads={session.threads}
                           agents={session.agents}
-                          notices={session.notices}
+                          notices={conversationNotices}
+                          groupJoinTasks={groupJoinTasks}
                           unreadNoticeCount={session.unreadNoticeCount}
                           selectedMessageTab={selectedMessageTab}
                           renderUserAvatar={renderUserAvatar}
@@ -3563,7 +3596,7 @@ export function AppNavigator(): React.JSX.Element {
                               });
                             }
                           }}
-                          onCopyAIID={copyAIID}
+                          onCopyFriendCode={copyFriendCode}
                           onOpenQRCode={profileFlows.openQRCode}
                           onOpenAgentThread={openAgentThread}
                           onActionMessage={showToast}
@@ -3773,6 +3806,13 @@ export function AppNavigator(): React.JSX.Element {
       </View>
     </SafeAreaProvider>
   );
+  const showVoiceCallEntry =
+    !voiceCallOpen &&
+    routeName === 'Chat' &&
+    openedThread?.kind === 'direct' &&
+    Boolean(openedThread.peerUserId) &&
+    !openedThread.agentId &&
+    !openedThread.groupId;
   const chatElement =
     session.token && openedThread ? (
       <ChatScreen
@@ -3854,14 +3894,26 @@ export function AppNavigator(): React.JSX.Element {
           }
         }}
         onStartVoiceCall={
-          callController &&
-          !voiceCallOpen &&
-          routeName === 'Chat' &&
-          openedThread.kind === 'direct' &&
-          openedThread.peerUserId &&
-          !openedThread.agentId &&
-          !openedThread.groupId
+          callController && showVoiceCallEntry
             ? () => callController.start(openedThread.id, openedThread.title)
+            : undefined
+        }
+        onVoiceCallUnavailable={
+          !callController && showVoiceCallEntry
+            ? () =>
+                showToast(
+                  session.chatVoiceCalls?.enabled
+                    ? textFor(
+                        session.language,
+                        '此设备暂时无法发起语音通话。',
+                        'Voice calls are unavailable on this device.',
+                      )
+                    : textFor(
+                        session.language,
+                        '当前服务尚未开放语音通话。',
+                        'Voice calls are currently disabled on the server.',
+                      ),
+                )
             : undefined
         }
         voiceCallOpen={voiceCallOpen}
@@ -4168,10 +4220,30 @@ export function AppNavigator(): React.JSX.Element {
     <GroupJoinStackScreen
       {...stackScreenProps}
       code={activeGroupJoin.code}
+      targetRequestId={activeGroupJoin.targetRequestId}
       voiceCallOverlay={routeName === 'GroupJoin' ? screenCallOverlay : null}
       isGroupJoinCurrent={isGroupJoinCurrent}
       onCloseGroupJoin={closeGroupJoin}
       onOpenApprovedGroupThread={openApprovedGroupThread}
+    />
+  ) : null;
+  const addFriendElement = session.token ? (
+    <AddFriendScreen
+      key={workspaceOwner}
+      active={routeName === 'AddFriend'}
+      token={session.token}
+      palette={resolveMessagePalette(palette)}
+      language={language}
+      onBack={() => goBackFrom('AddFriend')}
+      onOpenProfile={profile => {
+        if (
+          workspaceOwnerRef.current === workspaceOwner &&
+          navigationRef.getCurrentRoute()?.name === 'AddFriend'
+        ) {
+          profileFlows.openResolvedPublicProfile(profile);
+        }
+      }}
+      voiceCallOverlay={routeName === 'AddFriend' ? screenCallOverlay : null}
     />
   ) : null;
   const publicProfileElement = (
@@ -4481,6 +4553,7 @@ export function AppNavigator(): React.JSX.Element {
             ),
         }}
         createGroup={createGroupElement}
+        addFriend={addFriendElement}
         search={searchElement}
         groupJoin={groupJoinElement}
         publicProfile={publicProfileElement}
@@ -4867,6 +4940,11 @@ export function AppNavigator(): React.JSX.Element {
                       options={{ presentation: 'fullScreenModal' }}
                     />
                     <Stack.Screen
+                      name="AddFriend"
+                      component={AddFriendNavScreen}
+                      options={{ presentation: 'fullScreenModal' }}
+                    />
+                    <Stack.Screen
                       name="Search"
                       component={SearchNavScreen}
                       options={{
@@ -4963,14 +5041,9 @@ export function AppNavigator(): React.JSX.Element {
                     onScanQRCode={() =>
                       handleMessageMenuAction(activeMessageMenu, 'scan')
                     }
-                    onOpenGroupJoinRequests={
-                      session.chatGroupJoinApprovalEnabled
-                        ? () =>
-                            handleMessageMenuAction(
-                              activeMessageMenu,
-                              'join-requests',
-                            )
-                        : undefined
+                    groupJoinAvailable={chatGroupJoinApprovalEnabled}
+                    onAddFriend={() =>
+                      handleMessageMenuAction(activeMessageMenu, 'add-friend')
                     }
                   />
                 </ThemeProvider>

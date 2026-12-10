@@ -1,5 +1,5 @@
 import React, { type ReactNode } from 'react';
-import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, {
   interpolate,
   type SharedValue,
@@ -28,7 +28,6 @@ export function SecondFloorEntranceLayer({
   const clipped = Boolean(
     !open && preview && !preview.reduceMotion && extent > 0,
   );
-  const needsTransform = Platform.OS === 'ios' || clipped;
   // The clipping viewport moves while the floor stays in its final position.
   const clip = useAnimatedStyle(() => {
     const slide = clipped
@@ -47,25 +46,19 @@ export function SecondFloorEntranceLayer({
         : 0;
     return {
       opacity,
-      ...(needsTransform && {
-        transform: [horizontal ? { translateX: slide } : { translateY: slide }],
-      }),
+      transform: [horizontal ? { translateX: slide } : { translateY: slide }],
     };
   });
   const content = useAnimatedStyle(() => {
     const rest = clipped
       ? (1 - Math.min(1, Math.max(0, progress.value))) * extent
       : 0;
-    return needsTransform
-      ? {
-          transform: [horizontal ? { translateX: rest } : { translateY: rest }],
-        }
-      : {};
+    return {
+      transform: [horizontal ? { translateX: rest } : { translateY: rest }],
+    };
   });
   return (
     <View
-      // Recreate the hit-test viewport at its final frame after the preview.
-      key={open ? 'active' : 'preview'}
       testID="second-floor-layer"
       pointerEvents={open ? 'auto' : 'none'}
       accessibilityElementsHidden={!open}
@@ -74,7 +67,7 @@ export function SecondFloorEntranceLayer({
     >
       <Animated.View
         testID="second-floor-entrance-clip"
-        style={[styles.content, clipped && styles.clipped, clip]}
+        style={[styles.content, styles.clipped, clip]}
       >
         <Animated.View style={[styles.content, content]}>
           {children}

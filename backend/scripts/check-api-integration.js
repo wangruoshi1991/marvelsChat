@@ -162,6 +162,9 @@ try {
   assert.match(owner.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
   assert.match(peer.user.aiId, /^[A-Za-z][A-Za-z0-9]{11}$/);
   assert.notEqual(owner.user.aiId, peer.user.aiId);
+  assert.match(owner.user.friendCode, /^[0-9]{16}$/);
+  assert.match(peer.user.friendCode, /^[0-9]{16}$/);
+  assert.notEqual(owner.user.friendCode, peer.user.friendCode);
   const [ownerIds] = (await queryTestDatabase("SELECT ai_id, ai_id_random FROM users WHERE id = $1", [owner.user.id])).rows;
   assert.equal(ownerIds.ai_id_random, owner.user.aiId);
   assert.match(ownerIds.ai_id, /^\d{6}000000$/);
@@ -175,6 +178,15 @@ try {
   });
   const ownerToken = owner.session.token;
   const peerToken = peer.session.token;
+  const friendSearchPath = `/api/search/users/by-friend-code?friendCode=${owner.user.friendCode}`;
+  await request(friendSearchPath, { status: 401 });
+  assert.equal((await request(friendSearchPath, { token: peerToken })).user.id, owner.user.id);
+  assert.deepEqual(await request(friendSearchPath, { token: ownerToken }), { data: null });
+  await request(friendSearchPath.slice(0, -1), { status: 400, token: peerToken });
+  await request("/api/me/profile-visibility", { method: "PATCH", token: ownerToken, body: { showAiId: false } });
+  assert.deepEqual(await request(friendSearchPath, { token: peerToken }), { data: null });
+  assert.equal((await request(`/api/profiles/ai/${owner.user.aiId}`, { token: peerToken })).user.friendCode, null);
+  await request("/api/me/profile-visibility", { method: "PATCH", token: ownerToken, body: { showAiId: true } });
   const asset = await request("/api/station/media-assets", {
     method: "POST", token: ownerToken, status: 201,
     body: { kind: "image", originalFilename: "contract.png", mimeType: "image/png" },
@@ -190,6 +202,7 @@ try {
   await request(assetRoute, { token: ownerToken, status: 404 });
   const bootstrap = await request("/api/app/bootstrap", { token: ownerToken });
   assert.equal(bootstrap.user.id, owner.user.id);
+  assert.equal(bootstrap.user.friendCode, owner.user.friendCode);
   assert.equal(bootstrap.user.role, "user");
   assertIdentity(bootstrap.profile, emptyIdentity);
 

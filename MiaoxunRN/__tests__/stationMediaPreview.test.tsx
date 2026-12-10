@@ -31,12 +31,16 @@ test('video uses authenticated media endpoint and seeks to matched time after lo
     );
   });
   const player = renderer.root.findByProps({ testID: 'native-video' });
-  expect(player.props.source).toEqual({
+  const initialSource = player.props.source;
+  expect(initialSource).toEqual({
     uri: 'http://127.0.0.1:4390/api/station/media-assets/asset-1/file',
     headers: { Authorization: 'Bearer private-token' },
   });
   await act(async () => player.props.onLoad({ duration: 30 }));
   expect(player.props.seek).toHaveBeenCalledWith(12.5);
+  expect(
+    renderer.root.findByProps({ testID: 'native-video' }).props.source,
+  ).toBe(initialSource);
   await act(async () => renderer.unmount());
 });
 

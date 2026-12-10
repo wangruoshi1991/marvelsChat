@@ -141,6 +141,16 @@ export function useProfileFlows({
     ],
   );
 
+  const openResolvedPublicProfile = useCallback(
+    (profile: PublicProfileDTO) => {
+      generation.current += 1;
+      setPublicProfile(profile);
+      setLoadingProfile(false);
+      openModal('public-profile');
+    },
+    [openModal],
+  );
+
   const startQRCodeScan = useCallback(async () => {
     if (isScanningRef.current) {
       return;
@@ -232,6 +242,7 @@ export function useProfileFlows({
     closeProfile,
     openQRCode,
     openPublicProfileByAiId,
+    openResolvedPublicProfile,
     startQRCodeScan,
   };
 }

@@ -28,6 +28,7 @@ import {
   messagesInThreadHistory,
 } from "../message-repository.js";
 import { buildPublicStationView } from "../public-station-service.js";
+import { getPublicProfileByFriendCode } from "../station-profile-repository.js";
 import {
   clearSearchHistory,
   deleteSearchHistoryItem,
@@ -43,6 +44,7 @@ import {
 import {
   aiIdSchema,
   agentAccessSchema,
+  friendCodeSearchSchema,
   presenceSchema,
   scanPayloadSchema,
   incrementalSyncSchema,
@@ -556,6 +558,21 @@ export function registerAppRoutes(
           onlineUserIds: getOnlineUserIds(),
         }),
       });
+    }),
+  );
+
+  app.get(
+    "/api/search/users/by-friend-code",
+    authenticate,
+    searchUserLimit,
+    asyncHandler(async (req, res) => {
+      const { friendCode } = friendCodeSearchSchema.parse(req.query);
+      const profile = await getPublicProfileByFriendCode({
+        viewerUserId: req.user.id,
+        friendCode,
+        onlineUserIds: getOnlineUserIds(),
+      });
+      res.set("Cache-Control", "no-store").json({ data: profile });
     }),
   );
 }

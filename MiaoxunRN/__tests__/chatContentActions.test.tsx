@@ -267,6 +267,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: false,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4482,6 +4483,74 @@ describe('Chat content actions', () => {
     });
   });
 
+  it('reveals the Butler timeline once its first contribution response settles', async () => {
+    const props = comicChatProps();
+    const butler = {
+      ...props.thread,
+      agentId: 'miaoxun-butler',
+      messages: [
+        {
+          id: 'butler-message',
+          threadId: thread.id,
+          senderName: '妙讯管家',
+          senderType: 'agent' as const,
+          content: '已有聊天消息',
+          createdAt: '2026-09-16T08:00:00.000Z',
+        },
+      ],
+    };
+    const getContributions = jest.mocked(useWorkspaceContributions);
+    const empty = getContributions('owner', 'miaoxun-butler');
+    getContributions.mockReturnValue({ ...empty, initialLoading: true });
+    const render = () => <ChatScreen {...props} thread={butler} />;
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(render());
+    });
+    expect(renderer.root.findByType(FlatList).props.data).toEqual([]);
+    expect(
+      renderer.root.findAllByProps({ testID: 'butler-timeline-loading' })
+        .length,
+    ).toBeGreaterThan(0);
+
+    const workspace = agentWorkspace({
+      steps: [workspaceStep({ createdAt: '2026-09-16T07:00:00.000Z' })],
+    });
+    getContributions.mockReturnValue({
+      ...empty,
+      contributions: [{ workspace, step: workspace.steps[0] }],
+    });
+    await ReactTestRenderer.act(() => renderer.update(render()));
+    expect(
+      renderer.root
+        .findByType(FlatList)
+        .props.data.map((item: { kind: string }) => item.kind),
+    ).toEqual(['contribution', 'message']);
+    expect(
+      renderer.root.findAllByProps({ testID: 'butler-timeline-loading' }),
+    ).toHaveLength(0);
+  });
+
+  it('offers an explanation instead of starting a call when voice is unavailable', async () => {
+    const unavailable = jest.fn();
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(
+        <ChatScreen
+          {...comicChatProps()}
+          thread={thread}
+          onVoiceCallUnavailable={unavailable}
+        />,
+      );
+    });
+    const entry = renderer.root.findByProps({
+      testID: 'chat-voice-call-unavailable',
+    });
+    ReactTestRenderer.act(() => entry.props.onPress());
+    expect(unavailable).toHaveBeenCalledTimes(1);
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-start-voice-call' }),
+    ).toHaveLength(0);
+  });
+
   it('merges a real contribution into the ordinary chronological chat timeline', async () => {
     const workspace = agentWorkspace({
       steps: [
@@ -4507,6 +4576,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: false,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4570,6 +4640,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: true,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4629,6 +4700,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: false,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4653,6 +4725,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: true,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4711,6 +4784,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: false,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4740,6 +4814,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: true,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });
@@ -4822,6 +4897,7 @@ describe('Chat content actions', () => {
       error: '',
       loading: false,
       historyLoaded: false,
+      initialLoading: false,
       loadMore: async () => {},
       retry: async () => {},
     });

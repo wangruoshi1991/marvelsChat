@@ -5,6 +5,7 @@ import {
   assertGroupManager, getGroupDetails, joinGroup, lockGroupDetails, refreshGroupProjection,
 } from "./group-chat-repository.js";
 import { HttpError } from "./http-error.js";
+import { createNotification, NOTIFICATION_KINDS } from "./notification-service.js";
 
 const maxPendingPerGroup = 50;
 const maxPendingPerAccount = 20;
@@ -180,7 +181,7 @@ export async function decideGroupJoinRequest({ userId, groupId, requestId, decis
     assertGroupManager(group);
     const [row] = await connection.query(`${managerRequestsQuery} AND r.id = ? FOR UPDATE OF r`, [groupId, requestId]);
     if (!row) throw requestNotFound();
-    if (row.status === status) return { request: managerRequest(row), recipients: [] };
+    if (row.status === status) return { request: managerRequest(row), recipients: [], notification: null };
     if (row.status !== 'pending') throw requestResolved();
     let recipients = [];
     if (status === 'approved') {
@@ -194,6 +195,12 @@ export async function decideGroupJoinRequest({ userId, groupId, requestId, decis
       }
     }
     const updated = await changeRequestStatus(connection, requestId, status);
-    return { request: managerRequest({ ...row, ...updated }), recipients };
+    const notification = await createNotification({
+      userId: row.applicant_user_id,
+      kind: status === 'approved' ? NOTIFICATION_KINDS.GROUP_JOIN_APPROVED : NOTIFICATION_KINDS.GROUP_JOIN_REJECTED,
+      targetType: 'group_join_request',
+      targetId: requestId,
+    }, connection.query);
+    return { request: managerRequest({ ...row, ...updated }), recipients, notification };
   });
 }

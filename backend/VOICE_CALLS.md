@@ -12,7 +12,7 @@ Deploying or enabling the service outside the isolated QA environment requires s
 
 ## Client contract
 
-Bootstrap and sync expose `chatVoiceCalls:{enabled:true,iceServers:[{urls:...}]}` only while the configured service is running. No availability field is emitted when disabled. Every operation requires a current authenticated session and returns the normal `{data:...}` envelope:
+Bootstrap and sync expose `chatVoiceCalls:{enabled:true,iceServers:[{urls:...}]}` only while the configured service is running. In a direct conversation the client shows the call entry with an explanation when the server capability is absent or the device cannot start WebRTC. That entry does not submit a call request. Every operation requires a current authenticated session and returns the normal `{data:...}` envelope:
 
 | Method/path | Input | data |
 |---|---|---|

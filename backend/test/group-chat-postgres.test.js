@@ -11,6 +11,7 @@ import { createGroupChat } from "../src/group-chat-repository.js";
 import { ensureFriendThreadForUser } from "../src/message-repository.js";
 import { registerGroupChatRoutes } from "../src/routes/group-chat-routes.js";
 import { registerAppRoutes } from "../src/routes/app-routes.js";
+import { listNotificationsForUser } from "../src/notification-service.js";
 import { registerAccountRoutes } from "../src/routes/account-routes.js";
 import { registerMessageRoutes } from "../src/routes/message-routes.js";
 import { registerChatAttachmentRoutes } from "../src/routes/chat-attachment-routes.js";
@@ -22,6 +23,7 @@ const people = Array.from({ length: 5 }, () => ({ id: crypto.randomUUID(), token
 const [owner, first, second, outsider, otherApplicant] = people;
 let server, origin;
 let realtime = [];
+let noticeEvents = [];
 const logger = { error() {} };
 
 async function request(path, { body, person = owner, method = body === undefined ? "GET" : "POST", headers = {} } = {}) {
@@ -171,7 +173,8 @@ before(async () => {
   app.use(express.json());
   const asyncHandler = handler => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
   const sendRealtimeToUser = (userId, event) => realtime.push({ userId, event });
-  registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser });
+  const sendNotificationChanged = (userId, kind, notice) => noticeEvents.push({ userId, kind, targetId: notice.targetId });
+  registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser, sendNotificationChanged });
   registerAccountRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser });
   registerAppRoutes(app, {
     authenticate, asyncHandler, getOnlineUserIds: () => [],
@@ -193,6 +196,7 @@ beforeEach(async () => {
   await query("UPDATE social_relationships SET status='active' WHERE follower_user_id=? OR followed_user_id=?", [owner.id, owner.id]);
   await query("UPDATE users SET status='active' WHERE id=ANY(?::text[])", [people.map(person => person.id)]);
   realtime = [];
+  noticeEvents = [];
 });
 after(async () => {
   if (!enabled) return;
@@ -896,6 +900,13 @@ integration("group join requests isolate applicants, serialize retries and expos
   const rejected = joinReceipt(await decideJoin(group, fresh.id, "reject"), 200, "rejected");
   assert.equal(rejected.threadId, null);
   assert.deepEqual(joinReceipt(await decideJoin(group, fresh.id, "reject"), 200, "rejected"), rejected);
+  assert.deepEqual(noticeEvents, [{ userId: outsider.id, kind: "group.join.rejected", targetId: fresh.id }]);
+  const notices = (await listNotificationsForUser(outsider.id)).filter(notice => notice.targetId === fresh.id);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0].readAt, null);
+  assert.equal(notices[0].targetType, "group_join_request");
+  assert.equal(notices[0].actorUserId, null);
+  assert.ok(!(await listNotificationsForUser(otherApplicant.id)).some(notice => notice.targetId === fresh.id));
   expectGroupStatus(await cancelJoin(outsider, fresh.id), 409, "GROUP_JOIN_REQUEST_RESOLVED");
   expectGroupStatus(await decideJoin(group, fresh.id, "approve"), 409, "GROUP_JOIN_REQUEST_RESOLVED");
   assert.deepEqual(expectGroupStatus(await listManagerJoins(group), 200).requests, []);
@@ -949,6 +960,8 @@ integration("group join approval rechecks the manager and preserves the applican
     assert.equal(approved.threadId, null);
   }
   assert.deepEqual(concurrent[0].data, concurrent[1].data);
+  assert.deepEqual(noticeEvents, [{ userId: outsider.id, kind: "group.join.approved", targetId: pending.id }]);
+  assert.equal((await listNotificationsForUser(outsider.id)).filter(notice => notice.targetId === pending.id).length, 1);
   expectGroupEvents(owner, first, second, outsider);
   const joined = expectGroupStatus(await listOwnJoins(), 200).requests[0];
   assert.equal(joined.status, "approved");
@@ -996,6 +1009,8 @@ integration("group join approval rolls back request and membership on thread fai
     expectGroupStatus(await decideJoin(group, pending.id, "approve"), 500);
     expectGroupEvents();
     assert.deepEqual(expectGroupStatus(await listOwnJoins(), 200).requests, [pending]);
+    assert.ok(!(await listNotificationsForUser(outsider.id)).some(notice => notice.targetId === pending.id));
+    assert.deepEqual(noticeEvents, []);
     assert.equal(expectGroupStatus(await groupInfo(group), 200).revision, 1);
     assert.deepEqual(await query("SELECT user_id FROM chat_group_members WHERE group_id=? AND user_id=?", [group.groupId, outsider.id]), []);
     assert.equal((await groupWithThreads(group.thread)).threads.has(outsider.id), false);

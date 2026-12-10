@@ -67,14 +67,17 @@ export function StationContentEditorHeader({
 export function StationContentEditorSection({
   title,
   palette,
+  onLayout,
   children,
 }: {
   title: string;
   palette: ThemeColors;
+  onLayout?: React.ComponentProps<typeof View>['onLayout'];
   children: React.ReactNode;
 }) {
   return (
     <View
+      onLayout={onLayout}
       style={[
         styles.stationEditorSection,
         { backgroundColor: palette.surface, borderBottomColor: palette.border },

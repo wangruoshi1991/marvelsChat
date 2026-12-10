@@ -46,7 +46,7 @@ const privateThreadResponse = (_req, res, next) => {
   next();
 };
 
-export function registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser }) {
+export function registerGroupChatRoutes(app, { authenticate, asyncHandler, sendRealtimeToUser, sendNotificationChanged }) {
   const notifyThreadChanges = recipients => {
     for (const userId of recipients) sendRealtimeToUser(userId, { type: 'threads.changed' });
   };
@@ -107,5 +107,5 @@ export function registerGroupChatRoutes(app, { authenticate, asyncHandler, sendR
   }));
   app.put(pinPath, privateThreadResponse, authenticate, withPinUpdate(setPinSchema, setGroupMessagePin));
   app.delete(pinPath, privateThreadResponse, authenticate, withPinUpdate(clearPinSchema, clearGroupMessagePin));
-  registerGroupJoinRoutes(app, { authenticate, asyncHandler, notifyThreadChanges });
+  registerGroupJoinRoutes(app, { authenticate, asyncHandler, notifyThreadChanges, sendNotificationChanged });
 }

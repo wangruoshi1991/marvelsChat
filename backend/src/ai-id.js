@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 
 export const aiIdPattern = /^[A-Za-z0-9]{12}$/;
+export const friendCodePattern = /^[0-9]{16}$/;
 const leadingCharacters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const aiIdCharacters = leadingCharacters + "abcdefghijklmnopqrstuvwxyz0123456789";
 

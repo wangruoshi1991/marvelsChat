@@ -112,6 +112,15 @@ export const socialApi = {
     );
   },
 
+  profileByFriendCode(friendCode: string, token: string, signal?: AbortSignal) {
+    return request<PublicProfileDTO | null>(
+      `/api/search/users/by-friend-code?friendCode=${encodeURIComponent(
+        friendCode,
+      )}`,
+      { token, signal },
+    );
+  },
+
   profileByAiId(aiId: string, token: string) {
     return request<PublicProfileDTO>(
       `/api/profiles/ai/${encodeURIComponent(aiId)}`,

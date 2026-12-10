@@ -35,7 +35,11 @@ function createSecondFloorStore() {
     store,
     actions: {
       setSecondFloorOpen: (secondFloorOpen: boolean) =>
-        store.setState({ secondFloorOpen }),
+        store.setState({
+          secondFloorOpen,
+          secondFloorPreview: null,
+          secondFloorTool: null,
+        }),
       setSecondFloorPreview: (
         secondFloorPreview: SecondFloorPullPreview | null,
       ) => store.setState({ secondFloorPreview }),

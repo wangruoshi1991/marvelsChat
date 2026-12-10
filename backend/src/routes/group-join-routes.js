@@ -18,7 +18,7 @@ const issueLimit = createRateLimitMiddleware({
   action: 'chat.group.join.issue', limit: 30, windowMs: 60_000, message: '更新群二维码过于频繁，请稍后重试。',
 });
 
-export function registerGroupJoinRoutes(app, { authenticate, asyncHandler, notifyThreadChanges }) {
+export function registerGroupJoinRoutes(app, { authenticate, asyncHandler, notifyThreadChanges, sendNotificationChanged }) {
   const groupScope = req => ({ userId: req.user.id, groupId: id.parse(req.params.groupId) });
   const send = (res, data, status = 200) => res.set('Cache-Control', 'no-store').status(status).json({ data });
 
@@ -51,12 +51,13 @@ export function registerGroupJoinRoutes(app, { authenticate, asyncHandler, notif
     send(res, { requests });
   }));
   app.post(`${groupPath}/join-requests/:requestId/decision`, authenticate, asyncHandler(async (req, res) => {
-    const { request, recipients } = await decideGroupJoinRequest({
+    const { request, recipients, notification } = await decideGroupJoinRequest({
       ...groupScope(req),
       requestId: id.parse(req.params.requestId),
       ...decisionInput.parse(req.body),
     });
     notifyThreadChanges(recipients);
+    if (notification) sendNotificationChanged(notification.userId, notification.kind, notification);
     send(res, { request });
   }));
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Image,
   Keyboard,
   Modal,
   Platform,
@@ -1784,7 +1785,7 @@ describe('chat attachment drafts', () => {
   });
 
   it('keeps a large photo preview in the same sequence when tapping, swiping or removing a photo', () => {
-    const photos = ['first', 'second', 'third'].map(
+    const photos = ['first', 'second', 'third', 'fourth', 'fifth'].map(
       (key): ChatAttachmentDraft => ({
         clientKey: key,
         idempotencyKey: key,
@@ -1830,6 +1831,22 @@ describe('chat attachment drafts', () => {
       }),
     );
     expect(remove('first')).toBeDefined();
+    const previews = () =>
+      renderer.root
+        .findAllByType(Image)
+        .filter(node => node.props.testID === 'chat-photo-preview')
+        .map(node => node.props.source.uri);
+    expect(previews()).toEqual(['file:///first.jpg', 'file:///second.jpg']);
+    act(() =>
+      control('chat-photo-carousel', 'onScroll').props.onScroll({
+        nativeEvent: { contentOffset: { x: 290 } },
+      }),
+    );
+    expect(previews()).toEqual([
+      'file:///first.jpg',
+      'file:///second.jpg',
+      'file:///third.jpg',
+    ]);
     act(() =>
       control(
         'chat-photo-carousel',
@@ -1839,6 +1856,7 @@ describe('chat attachment drafts', () => {
       }),
     );
     expect(remove('second')).toBeDefined();
+    expect(previews()).toHaveLength(3);
     act(() => remove('second').props.onPress());
     expect(onRemove).toHaveBeenLastCalledWith('second');
     act(() => renderer.update(view([photos[0], photos[2]])));
