@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
-import { ensureFriendThreadPair, getThreadForUser } from "./message-repository.js";
+import { ensureFriendThreadPair, getThreadForUser, lockDirectConversation } from "./message-repository.js";
 import {
   NOTIFICATION_KINDS,
   createNotification,
@@ -143,6 +143,34 @@ export async function unfollowUser({ followerUserId, followedUserId }) {
   });
 
   return { ok: true };
+}
+
+export function removeFriend({ userId, friendUserId }) {
+  if (userId === friendUserId) throw new HttpError(400, "不能删除自己。");
+
+  return withTransaction(async (connection) => {
+    await lockFriendPair(connection, userId, friendUserId);
+    await lockDirectConversation(connection, userId, friendUserId);
+    const removed = await connection.query(
+      `DELETE FROM social_relationships
+       WHERE relation_type = 'friend' AND
+         ((follower_user_id = ? AND followed_user_id = ?) OR
+          (follower_user_id = ? AND followed_user_id = ?))
+       RETURNING id`,
+      [userId, friendUserId, friendUserId, userId],
+    );
+    if (!removed.length) return null;
+
+    const [actor] = await connection.query("SELECT display_name FROM users WHERE id = ?", [userId]);
+    return createNotification({
+      userId: friendUserId,
+      actorUserId: userId,
+      actorName: actor?.display_name || "",
+      kind: NOTIFICATION_KINDS.FRIEND_REMOVED,
+      targetType: "user",
+      targetId: userId,
+    }, connection.query);
+  });
 }
 
 export async function createFriendRequest({ requesterUserId, targetUserId, message = "" }) {

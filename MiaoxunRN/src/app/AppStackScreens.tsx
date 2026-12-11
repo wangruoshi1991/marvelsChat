@@ -16,11 +16,14 @@ import {
   PublicProfileScreen,
 } from '../features/profile/PublicProfileScreen';
 import { PublicProfilePage } from '../features/profile/PublicProfilePage';
+import { ProfileMoreAction } from '../features/profile/ProfileMoreAction';
 import { useReduceMotion } from '../shared/useReduceMotion';
 import { useProfileFlows } from '../features/profile/useProfileFlows';
 import { SearchScreen } from '../features/search/SearchScreen';
 import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
-import { textFor } from '../shared/i18n';
+import { appErrorText, textFor } from '../shared/i18n';
+import { confirm } from '../shared/dialog';
+import { socialApi } from '../services/api/socialApi';
 import { styles } from '../shared/styles';
 import { ThemeColors } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
@@ -255,6 +258,63 @@ export function PublicProfileStackScreen({
       palette={palette}
       reduceMotion={reduceMotion}
       title={textFor(session.language, '用户主页', 'Profile')}
+      moreAction={
+        profile?.relation.isFriend && !profile.relation.isSelf ? (
+          <ProfileMoreAction
+            key={profile.user.id}
+            language={session.language}
+            palette={palette}
+            items={[
+              {
+                label: textFor(session.language, '删除好友', 'Remove friend'),
+                destructive: true,
+                onPress: async () => {
+                  const token = session.token;
+                  if (!token) return;
+                  const remove = await confirm({
+                    title: textFor(
+                      session.language,
+                      '删除好友',
+                      'Remove friend',
+                    ),
+                    message: textFor(
+                      session.language,
+                      '确认解除你们的好友关系？',
+                      'Remove this friendship?',
+                    ),
+                    destructive: true,
+                    cancel: {
+                      text: textFor(session.language, '取消', 'Cancel'),
+                    },
+                    accept: {
+                      text: textFor(session.language, '删除', 'Remove'),
+                    },
+                  });
+                  if (!remove || !profileFlows.isCurrentProfile()) return;
+                  try {
+                    await socialApi.removeFriend(profile.user.id, token);
+                    await finishRelationChange(
+                      { isFriend: false },
+                      textFor(session.language, '已删除好友', 'Friend removed'),
+                    );
+                  } catch (error) {
+                    if (profileFlows.isCurrentProfile()) {
+                      onToast(
+                        appErrorText(
+                          session.language,
+                          error,
+                          '删除好友失败',
+                          'Could not remove friend',
+                        ),
+                      );
+                    }
+                  }
+                },
+              },
+            ]}
+          />
+        ) : null
+      }
     >
       {profile ? (
         <PublicProfileScreen

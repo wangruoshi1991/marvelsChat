@@ -1,10 +1,49 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { acceptFriendRequest, cancelFriendRequest, createFriendRequest, rejectFriendRequest } from "../src/social-repository.js";
+import { acceptFriendRequest, cancelFriendRequest, createFriendRequest, rejectFriendRequest, removeFriend } from "../src/social-repository.js";
 import { closeDatabase, query } from "../src/db.js";
+import { addMessageToThreadOnce } from "../src/message-repository.js";
 
 const enabled = process.env.RUN_SOCIAL_FRIEND_REQUEST_POSTGRES === "1";
+
+test("removing a friend is idempotent, preserves follows and blocks new messages in the old thread", {
+  skip: !enabled && "RUN_SOCIAL_FRIEND_REQUEST_POSTGRES=1 requires a loopback *_migration_test database",
+}, async t => {
+  const database = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1"].includes(database.hostname));
+  assert.match(database.pathname, /_migration_test$/);
+  const ids = Array.from({ length: 2 }, () => randomUUID());
+  const [userId, friendUserId] = ids;
+  t.after(async () => {
+    await query("DELETE FROM users WHERE id = ANY(?::bpchar[])", [ids]);
+    await closeDatabase();
+  });
+  for (const [index, id] of ids.entries()) {
+    await query("INSERT INTO users (id,email,password_hash,display_name,ai_id) VALUES (?,?,'test',?,?)",
+      [id, `${id}@social.example.invalid`, `Remove Friend ${index}`, String(932000000000 + index)]);
+    await query("INSERT INTO user_profiles (user_id,nickname,avatar_text) VALUES (?,?,'妙')", [id, `Remove Friend ${index}`]);
+  }
+  const request = await createFriendRequest({ requesterUserId: userId, targetUserId: friendUserId });
+  const { thread } = await acceptFriendRequest({ requestId: request.id, targetUserId: friendUserId });
+  await query(`INSERT INTO social_relationships (id,follower_user_id,followed_user_id,relation_type)
+      VALUES (?,?,?,'follow')`, [randomUUID(), userId, friendUserId]);
+
+  const results = await Promise.all([
+    removeFriend({ userId, friendUserId }),
+    removeFriend({ userId, friendUserId }),
+  ]);
+  assert.equal(results.find(Boolean).kind, "friend.removed");
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.deepEqual(await query(`SELECT relation_type FROM social_relationships
+    WHERE follower_user_id = ANY(?::bpchar[]) AND followed_user_id = ANY(?::bpchar[])`, [ids, ids]),
+  [{ relation_type: "follow" }]);
+  await assert.rejects(addMessageToThreadOnce({
+    userId: friendUserId, threadId: thread.id, senderName: "Friend",
+    senderType: "user", metadata: { source: "app" }, content: "After removal", admitNewMessage: () => {},
+  }), { status: 403 });
+  assert.deepEqual(await query("SELECT id FROM chat_messages WHERE thread_id = ?", [thread.id]), []);
+});
 
 test("friend request transitions and relationships serialize in PostgreSQL", {
   skip: !enabled && "RUN_SOCIAL_FRIEND_REQUEST_POSTGRES=1 requires a loopback *_migration_test database",

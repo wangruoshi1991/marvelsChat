@@ -6,6 +6,7 @@ export const NOTIFICATION_KINDS = Object.freeze({
   FOLLOW_CREATED: "follow.created",
   FRIEND_REQUEST: "friend.request",
   FRIEND_ACCEPTED: "friend.accepted",
+  FRIEND_REMOVED: "friend.removed",
   GROUP_JOIN_APPROVED: "group.join.approved",
   GROUP_JOIN_REJECTED: "group.join.rejected",
 });
@@ -22,6 +23,10 @@ const notificationTemplates = Object.freeze({
   [NOTIFICATION_KINDS.FRIEND_ACCEPTED]: ({ actorName }) => ({
     title: "好友申请已通过",
     body: `${actorName || "对方"} 已通过你的好友申请。`,
+  }),
+  [NOTIFICATION_KINDS.FRIEND_REMOVED]: ({ actorName }) => ({
+    title: "好友关系已解除",
+    body: `${actorName || "对方"} 已解除与你的好友关系。`,
   }),
   [NOTIFICATION_KINDS.GROUP_JOIN_APPROVED]: () => ({
     title: "入群申请已通过",

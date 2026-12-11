@@ -14,6 +14,7 @@ import {
   followUser,
   listRelationshipProfiles,
   rejectFriendRequest,
+  removeFriend,
   unfollowUser,
 } from "../social-repository.js";
 import { friendRequestSchema, relationshipPageSchema, relationshipTypeSchema } from "../schemas.js";
@@ -205,6 +206,23 @@ export function registerSocialRoutes(
       const { limit, beforeCreatedAt, beforeRelationId } = relationshipPageSchema.parse(req.query);
       res.json({ data: await listRelationshipProfiles(req.user.id, type, limit, getOnlineUserIds(),
         beforeCreatedAt ? { createdAt: beforeCreatedAt, relationId: beforeRelationId } : null) });
+    }),
+  );
+
+  app.delete(
+    "/api/social/friends/:friendUserId",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { friendUserId } = req.params;
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(friendUserId))
+        throw new HttpError(400, "用户编号无效。");
+      const notification = await removeFriend({ userId: req.user.id, friendUserId });
+      if (notification) {
+        sendNotificationChanged(friendUserId, "friend.removed", notification);
+        sendRelationshipsChanged(req.user.id, "friend.removed");
+        sendRelationshipsChanged(friendUserId, "friend.removed");
+      }
+      res.json({ data: { ok: true } });
     }),
   );
 

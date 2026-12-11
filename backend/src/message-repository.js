@@ -725,6 +725,8 @@ async function addMessageToThread({
         connection.query,
       );
       if (existing) return { message: existing, created: false };
+      if (threads[0].peer_user_id)
+        await assertActiveFriendship(connection, userId, threads[0].peer_user_id);
       admitNewMessage();
     }
     let resolvedMetadata =

@@ -105,6 +105,13 @@ export const socialApi = {
     );
   },
 
+  removeFriend(friendUserId: string, token: string) {
+    return request<{ ok: boolean }>(
+      `/api/social/friends/${encodeURIComponent(friendUserId)}`,
+      { method: 'DELETE', token },
+    );
+  },
+
   searchUsers(query: string, token: string) {
     return request<PublicProfileDTO[]>(
       `/api/search/users?query=${encodeURIComponent(query)}`,
