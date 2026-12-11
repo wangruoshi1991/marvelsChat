@@ -125,10 +125,13 @@ UI Agent 代码注册不等于可用。迁移055、Agent release、产品版本�
 | `GET /api/tasks/:id` | — | 当前任务；私有执行输入、claim token、供应商原始日志不返回 |
 | `GET /api/tasks/:id/events` | afterSequence>=0、limit 1–100 | `{data:{task,events,nextSequence,hasMore}}`；单调sequence，有限status/phase/errorCode，不包含模型推理 |
 | `POST /api/tasks/:id/decision` | revision、operation（cancel/confirm/reject）、确认时approvalId | 服务端当前Task；过期/变更409，撤权403；同一审批+revision精确重放 |
+| `POST /api/ai-tasks/:id/retry` | `revision` 为本人失败任务的当前版本，需要 AI 任务合同版本 1 | `{data:Task}`；符合条件的任务原位回到 `queued`，同一失败版本重放只返回当前状态。非本人及不存在均返回 404，状态改变或无法重试返回 409 |
 | `GET /api/station/site-drafts` | 原limit | 已保存草稿元信息；旧 `POST /:id/apply` 明确返回426且不应用 |
 | `GET /api/station/site-drafts/:draftId/document` | 页面能力2声明 | `{data:{document,documentHash,resourcesHash,mediaAssets,diaryEntries}}`；本人精确资源集合，缺失/删除/不可用引用409，旧文档格式409 `SITE_DOCUMENT_UNSUPPORTED` |
 
 `ai_tasks`的Task包含：id、contractVersion=1、kind、agentId/version、goal、threadId/inputMessageId、status、revision、phase、contextRefs、artifacts、approval、error、createdAt/updatedAt、allowedActions。goal来自用户原始目标；旧相册消息撤回/删除后不从该Task保留另一份目标正文。Artifact仅允许消息与建站草稿引用，不执行模型产生的UI或代码。`direct`使用工作空间DTO及其来源/历史保留规则，不冒充旧Task。
+
+普通建站草稿和旧相册消息任务可选回传 `canRetry: true`。客户端据此提供失败卡片的「重试」。服务端只允许一轮自助重排，限确知尚未调用模型的失败及仍有效的原始任务来源，并复用任务操作按账号限流。已重排、存在成果或审批、明确权限或输入错误、已发起模型调用以及结果不明的任务不开放重试。建站服务配置缺失会记录明确的未派发诊断，通用故障码需有数据库中的验证阶段事件佐证。重试保留原提交标识、输入及事件，清空当前错误，原位追加新版本；Worker 领取时获得新租约，并重验原任务权限、来源及版本。协作工作空间与漫画任务继续使用各自的恢复流程。接口和字段均为增量变更，无需数据库迁移。
 
 消息读取、bootstrap、sync、发送/重放、撤回和实时事件共用`publicMessage`出口。消息只含id、threadId、senderType/name、content、metadata、clientMessageId、删除/撤回/创建时间；不返回owner、模型供应商、token用量、请求指纹、内部任务/检索运行关联。metadata仅保留好友senderUserId、回复引用、所选资源、重试来源/重置、管家及专业澄清快照、agentDispatch、任务入口及受限任务讨论上下文和相册命中标记。任务讨论metadata不包含成果正文、私聊或授权范围。管家与专业澄清快照的完整需求输入ID链只留在数据库，客户端按有效服务端快照恢复非临时消息。公开Task的inputMessageId、message artifact及直接工作空间origin用于各自真实来源与导航，不得混成另一种授权合同。
 
@@ -146,6 +149,7 @@ stateDiagram-v2
   running --> succeeded: 回复及成果原子提交
   running --> awaiting_confirmation: 建站私有草稿
   running --> failed: 明确失败
+  failed --> queued: 本人重试一次未派发的任务
   running --> interrupted: 租约过期或供应商响应不明
   awaiting_confirmation --> succeeded: 版本校验与确认应用
   awaiting_confirmation --> cancelled: 取消或拒绝

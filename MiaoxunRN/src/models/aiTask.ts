@@ -57,7 +57,11 @@ export type AITaskDTO = {
   createdAt: string;
   updatedAt: string;
   allowedActions: AITaskOperation[];
+  canRetry?: boolean;
 };
+
+export const canRetryAITask = (task: AITaskDTO) =>
+  task.status === 'failed' && task.canRetry === true;
 
 export const isTaskTerminal = (task: AITaskDTO) =>
   ['succeeded', 'failed', 'cancelled', 'interrupted'].includes(task.status);
@@ -122,6 +126,7 @@ export function assertAITask(value: unknown): asserts value is AITaskDTO {
     !task.allowedActions.every(action =>
       ['cancel', 'confirm', 'reject'].includes(action),
     ) ||
+    (task.canRetry !== undefined && typeof task.canRetry !== 'boolean') ||
     typeof task.createdAt !== 'string' ||
     typeof task.updatedAt !== 'string' ||
     (task.approval !== null &&

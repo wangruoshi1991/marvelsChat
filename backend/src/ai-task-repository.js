@@ -79,8 +79,22 @@ export const aiTaskDisplayGoalSql = `CASE WHEN kind = 'agent_message' THEN
     (SELECT m.content FROM chat_messages m WHERE m.id = ai_tasks.input_message_id
       AND m.user_id = ai_tasks.user_id AND m.deleted_at IS NULL AND m.recalled_at IS NULL)
     ELSE input ->> 'prompt' END`;
+// One self-service requeue per task, including tasks already requeued by an
+// operator. A generic failure cannot prove an attempt ended before dispatch
+// unless its preceding event is still in validation.
+const canRetrySql = `CASE WHEN contract_version = 1 AND status = 'failed' AND phase = 'failed'
+  AND approval IS NULL AND artifacts = '[]'::jsonb
+  AND ((kind = 'site_draft' AND agent_id = 'site-builder' AND length(btrim(input ->> 'prompt')) > 0)
+    OR (kind = 'agent_message' AND agent_id = 'album-manager' AND (${aiTaskDisplayGoalSql}) IS NOT NULL))
+  THEN ((kind = 'site_draft' AND error ->> 'code' = 'SITE_BUILDER_UNAVAILABLE')
+    OR (error ->> 'code' IN ('AI_SERVICE_UNAVAILABLE', 'AI_EXECUTION_FAILED', 'ALBUM_MODEL_NOT_CONFIGURED')
+      AND EXISTS (SELECT 1 FROM ai_task_events previous WHERE previous.task_id = ai_tasks.id
+        AND previous.sequence = ai_tasks.revision - 1 AND previous.payload ->> 'phase' = 'validating')))
+    AND NOT EXISTS (SELECT 1 FROM ai_task_events prior WHERE prior.task_id = ai_tasks.id
+      AND prior.sequence > 1 AND prior.payload ->> 'status' = 'queued')
+  ELSE FALSE END`;
 const readFields = `*, clock_timestamp() AS database_now,
-  ${aiTaskDisplayGoalSql} AS display_goal`;
+  ${aiTaskDisplayGoalSql} AS display_goal, ${canRetrySql} AS can_retry`;
 
 function toDTO(row) {
   const diagnostic = errorSchema.nullable().safeParse(row.error);
@@ -107,6 +121,7 @@ function toDTO(row) {
     updatedAt: iso(row.updated_at),
     allowedActions: !diagnostic.success ? [] : row.status === "queued" ? ["cancel"]
       : row.status === "awaiting_confirmation" ? ["cancel", ...(canConfirm ? ["confirm"] : []), "reject"] : [],
+    ...(row.can_retry === true && diagnostic.success ? { canRetry: true } : {}),
   };
 }
 
@@ -138,6 +153,17 @@ async function appendEvent(connection, row) {
     status: row.status, phase: row.phase, ...counters,
     ...(row.error ? { errorCode: row.error.code } : {}),
   })]);
+}
+
+// Callers lock the row and enforce their own retry admission before requeueing.
+export async function requeueFailedAITaskInTransaction(connection, taskId) {
+  const [updated] = await connection.query(`UPDATE ai_tasks SET status = 'queued', phase = 'queued',
+    error = NULL, approval = NULL, claim_token = NULL, lease_until = NULL, revision = revision + 1,
+    last_operation = NULL, last_operation_revision = NULL, last_approval_id = NULL, updated_at = clock_timestamp()
+    WHERE id = ? AND status = 'failed' RETURNING ${readFields}`, [taskId]);
+  if (!updated) throw conflict("AI_TASK_STATE_CHANGED", "AI task state changed");
+  await appendEvent(connection, updated);
+  return updated;
 }
 
 // The caller owns this transaction so the input message and queued task can
@@ -336,6 +362,28 @@ export function createAITaskRepository({
       return toDTO(updated[0]);
     });
   };
+  const retryAITask = async ({ userId, taskId, revision }) => {
+    idSchema.parse(taskId);
+    z.number().int().min(1).max(2147483646).parse(revision);
+    return transaction(async connection => {
+      const [row] = await connection.query(`SELECT ${readFields} FROM ai_tasks
+        WHERE id = ? AND user_id = ? AND ${legacyPredicate} FOR UPDATE`, [taskId, userId]);
+      if (!row) throw missing();
+      if (!validWorkerMetadata(row)) throw conflict(invalidMetadataError.code, invalidMetadataError.message);
+      if (row.revision !== revision) {
+        // The preceding failed → queued transition is a durable receipt even
+        // if the worker has already claimed, completed, or failed this retry.
+        const [replayed] = await connection.query(`SELECT 1 FROM ai_task_events queued
+          JOIN ai_task_events failed ON failed.task_id = queued.task_id AND failed.sequence = queued.sequence - 1
+          WHERE queued.task_id = ? AND queued.sequence = ? AND queued.payload ->> 'status' = 'queued'
+            AND failed.payload ->> 'status' = 'failed'`, [taskId, revision + 1]);
+        if (replayed) return toDTO(row);
+        throw conflict("AI_TASK_REVISION_CONFLICT", "任务已变化，请刷新后再试。");
+      }
+      if (row.can_retry !== true) throw conflict("AI_TASK_RETRY_UNAVAILABLE", "此任务无法重试，请查看任务状态。");
+      return toDTO(await requeueFailedAITaskInTransaction(connection, taskId));
+    });
+  };
   const recoverInterruptedAITasks = async () => transaction(async connection => {
     const rows = await connection.query(`SELECT id FROM ai_tasks WHERE status = 'running' AND lease_until <= clock_timestamp()
       ORDER BY lease_until, id LIMIT 100 FOR UPDATE SKIP LOCKED`);
@@ -365,10 +413,10 @@ export function createAITaskRepository({
       return { task: toDTO(tasks[0]), events, hasMore: rows.length > limit, nextSequence: events.at(-1)?.sequence ?? afterSequence };
     });
   };
-  return { getAITask, getAITaskByKey, listAITasks, claimAITask, heartbeatAITask, advanceAITask, finishAITask, mutateAITask, recoverInterruptedAITasks, listAITaskEvents };
+  return { getAITask, getAITaskByKey, listAITasks, claimAITask, heartbeatAITask, advanceAITask, finishAITask, mutateAITask, retryAITask, recoverInterruptedAITasks, listAITaskEvents };
 }
 
 export const {
   getAITask, getAITaskByKey, listAITasks, claimAITask, heartbeatAITask, advanceAITask,
-  finishAITask, mutateAITask, recoverInterruptedAITasks, listAITaskEvents,
+  finishAITask, mutateAITask, retryAITask, recoverInterruptedAITasks, listAITaskEvents,
 } = createAITaskRepository();

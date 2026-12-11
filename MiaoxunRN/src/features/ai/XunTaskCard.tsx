@@ -29,6 +29,7 @@ export function XunTaskCard({
   actionVariant = 'secondary',
   context,
   children,
+  footer,
 }: {
   testID: string;
   palette: ThemeColors;
@@ -45,6 +46,7 @@ export function XunTaskCard({
   actionVariant?: 'primary' | 'secondary';
   context?: { object: AIAssistObjectReference; language: Language };
   children?: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
   const detail = description?.trim();
   const statusStyle = {
@@ -142,6 +144,7 @@ export function XunTaskCard({
       >
         <Text style={[s.actionText, { color: palette.text }]}>{openLabel}</Text>
       </Pressable>
+      {footer ? <View style={s.footer}>{footer}</View> : null}
     </>
   );
 
@@ -162,6 +165,7 @@ export function XunTaskCard({
   ) : (
     <Pressable
       testID={testID}
+      accessible={!footer}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
@@ -230,4 +234,5 @@ const s = StyleSheet.create({
   },
   actionSecondary: { borderWidth: 1 },
   actionText: { fontSize: 14, fontWeight: '600', lineHeight: 20 },
+  footer: { marginTop: 8 },
 });

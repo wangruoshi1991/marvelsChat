@@ -148,6 +148,7 @@ const state = (
   hasLoaded: true,
   error: '',
   decisionError: '',
+  decisionErrorTaskId: null,
   pendingTaskId: null,
   refresh,
   track: jest.fn(),
@@ -203,6 +204,29 @@ afterEach(() => {
   if (renderer) act(() => renderer!.unmount());
   renderer = undefined;
   jest.restoreAllMocks();
+});
+
+test('only failed tasks with a server retry offer expose a card action', () => {
+  const failed = task({ status: 'failed', phase: 'failed', canRetry: true });
+  const denied = task({ id: 'denied', status: 'failed', phase: 'failed' });
+  const running = task({ id: 'running', canRetry: true });
+  const decide = jest.fn();
+  const open = jest.fn();
+  useTasks.mockReturnValue(state({ tasks: [failed, denied, running], decide }));
+  act(() => {
+    renderer = TestRenderer.create(feed({ onOpenTask: open }));
+  });
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-denied' }),
+  ).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-running' }),
+  ).toHaveLength(0);
+  const stopPropagation = jest.fn();
+  act(() => button('重试').props.onPress({ stopPropagation }));
+  expect(stopPropagation).toHaveBeenCalledTimes(1);
+  expect(decide).toHaveBeenCalledWith(failed, 'retry');
+  expect(open).not.toHaveBeenCalled();
 });
 
 test('task cards show only their recorded executor and open the original task without Agent management', () => {

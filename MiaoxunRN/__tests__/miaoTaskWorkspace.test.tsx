@@ -19,11 +19,17 @@ jest.mock('react-native-safe-area-context', () => {
   return { SafeAreaProvider: View, SafeAreaView: View };
 });
 jest.mock('../src/services/api/aiTaskApi', () => ({
-  aiTaskApi: { get: jest.fn(), events: jest.fn(), decide: jest.fn() },
+  aiTaskApi: {
+    get: jest.fn(),
+    events: jest.fn(),
+    decide: jest.fn(),
+    retry: jest.fn(),
+  },
 }));
 const get = jest.mocked(aiTaskApi.get);
 const events = jest.mocked(aiTaskApi.events);
 const decide = jest.mocked(aiTaskApi.decide);
+const retry = jest.mocked(aiTaskApi.retry);
 const task = (changes: Partial<AITaskDTO> = {}): AITaskDTO => ({
   id: 'task-1',
   contractVersion: 1,
@@ -147,6 +153,31 @@ afterEach(() => {
   renderer = undefined;
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test('the task detail retries the persisted failed revision and accepts a queued receipt', async () => {
+  const failed = task({
+    status: 'failed',
+    phase: 'failed',
+    revision: 2,
+    allowedActions: [],
+    canRetry: true,
+  });
+  const queued = task({ revision: 3 });
+  get.mockResolvedValue(failed);
+  events.mockResolvedValue(page(failed));
+  retry.mockResolvedValueOnce(queued);
+  await act(async () => {
+    renderer = TestRenderer.create(view());
+  });
+  get.mockResolvedValue(queued);
+  events.mockResolvedValue(page(queued));
+  await act(async () => press('ai-task-retry-task-1'));
+  expect(retry).toHaveBeenCalledWith('owner-a', failed);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-task-1' }),
+  ).toHaveLength(0);
+  expect(text()).toContain('已排队');
 });
 
 test('shows only the actual agent and persisted task history, and opens its source without model calls', async () => {

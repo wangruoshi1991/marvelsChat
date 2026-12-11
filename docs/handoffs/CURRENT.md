@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-11 Agent 规划确认与失败任务重试补全
+
+- 协作详情原有规划确认。「妙」页多步骤规划卡新增「开始执行」，详情改为共用同一摘要和入口。两处都提交当前版本的 `approve_plan`。卡片应用服务端回执，单步任务直接执行。
+- 「妙」页卡片、「讯 → 任务」及任务详情显示服务端允许的失败重试。服务端能确认普通建站或旧相册任务尚未调用模型时，任务所有者可以原位重排一次，保留任务标识和事件，清除当前错误。同一失败版本重复请求返回当前状态，Worker 以新租约领取并重新验证来源与权限。复用现有迁移及实时事件。 [任务 API](../ai-interaction-system.md#任务1页面2与协作6合同)
+- 隔离 PostgreSQL 的任务与撤回 HTTP 集成 27 项、仓储集成 12 项通过，覆盖本人权限、版本冲突、并发重试、租约换新及模型结果不确定的任务。 [HTTP 集成](/tmp/miaoxun-user-task-retry-pg.3eziiY/http.log) · [仓储集成](/tmp/miaoxun-user-task-retry-pg.3eziiY/repository.log)
+- iPhone 17（iOS 26.5）连接隔离 API 验证 3 项，通过「妙」页卡片确认规划、从「妙」重试及从「讯 → 任务」重试。三项均取得服务端排队回执，结果不确定的测试任务保持中断。 [模拟器验收](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-agent-verified.xcresult) · [数据库回执](/tmp/miaoxun-app-completeness-ios.0sCMnc/agent-followup-receipt.json)
+- 本轮保留在 `codex/app-completeness`，推送和 PR 等待确认。真机待验。
+
 #### 2026-12-11 全模块体验完善候选
 
 - 工作树 `app-completeness` 从 `main` 的 `e8871fb` 建立。建群拆成选好友和填写群名两步，返回保留选择。群主可独立解散群聊，成员收到站内通知，历史记录保留，二维码失效。群公告新增长度提示，失去管理权限后草稿转为只读。转让、管理角色和禁言界面原有。多人群退出沿用先手动转让的规则。

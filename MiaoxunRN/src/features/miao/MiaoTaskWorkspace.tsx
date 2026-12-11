@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { ArrowLeft, ArrowUpRight, RefreshCw } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
-import { AITaskDTO } from '../../models/aiTask';
+import { AITaskDTO, canRetryAITask } from '../../models/aiTask';
 import { aiTaskApi, AITaskEvent } from '../../services/api/aiTaskApi';
 import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../shared/query/useMobilePolling';
@@ -30,6 +30,7 @@ import {
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import { ContextReference, TaskStatus } from '../ai/AIInteraction';
+import { AITaskRetryAction } from '../ai/AITaskRetryAction';
 import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { Language } from '../session/sessionTypes';
 import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
@@ -223,13 +224,19 @@ function TaskWorkspaceContent({
   });
   const refresh = () => polling.refresh({ cancelInFlight: true });
 
-  const cancel = async () => {
+  const changeTask = async (operation: 'cancel' | 'retry') => {
+    const selected = current.current;
+    const canChange = (candidate: AITaskDTO) =>
+      operation === 'retry'
+        ? canRetryAITask(candidate)
+        : candidate.allowedActions.includes('cancel');
     if (
       !token ||
       !alive.current ||
       !isForeground.current ||
       pendingDecision.current ||
-      !current.current?.allowedActions.includes('cancel')
+      !selected ||
+      !canChange(selected)
     )
       return;
     pendingDecision.current = true;
@@ -240,23 +247,29 @@ function TaskWorkspaceContent({
     setDecisionError('');
     try {
       // Cancellation uses a fresh revision. A queued task may already be running.
-      const latest = await aiTaskApi.get(token, initialTask.id);
+      const latest =
+        operation === 'cancel'
+          ? await aiTaskApi.get(token, initialTask.id)
+          : selected;
       if (!active() || !isForeground.current) return;
       const accepted = acceptTask(latest);
-      if (
-        accepted.revision !== latest.revision ||
-        !latest.allowedActions.includes('cancel')
-      ) {
+      if (accepted.revision !== latest.revision || !canChange(latest)) {
         setDecisionError(
           textFor(
             language,
-            '任务状态已更新，当前不能取消。',
-            'The task changed and can no longer be cancelled.',
+            operation === 'cancel'
+              ? '任务状态已更新，当前不能取消。'
+              : '任务状态已更新，当前不能重试。',
+            operation === 'cancel'
+              ? 'The task changed and can no longer be cancelled.'
+              : 'The task changed and can no longer be retried.',
           ),
         );
         return;
       }
-      const updated = await aiTaskApi.decide(token, latest, 'cancel');
+      const updated = await (operation === 'cancel'
+        ? aiTaskApi.decide(token, latest, 'cancel')
+        : aiTaskApi.retry(token, latest));
       if (!active()) return;
       acceptTask(updated);
       setError('');
@@ -267,8 +280,12 @@ function TaskWorkspaceContent({
           ? issue.message
           : textFor(
               language,
-              '取消失败，请刷新查看当前状态。',
-              'Cancellation failed. Refresh to check the current state.',
+              operation === 'cancel'
+                ? '取消失败，请刷新查看当前状态。'
+                : '重试失败，请刷新查看当前状态。',
+              operation === 'cancel'
+                ? 'Cancellation failed. Refresh to check the current state.'
+                : 'Retry failed. Refresh to check the current state.',
             ),
       );
     } finally {
@@ -535,12 +552,22 @@ function TaskWorkspaceContent({
                 variant="secondary"
                 disabled={busy || !foreground}
                 busy={busy}
-                onPress={cancel}
+                onPress={() => changeTask('cancel')}
                 label={textFor(
                   language,
                   busy ? '正在取消…' : '取消任务',
                   busy ? 'Cancelling…' : 'Cancel task',
                 )}
+              />
+            ) : null}
+            {canRetryAITask(task) ? (
+              <AITaskRetryAction
+                taskId={task.id}
+                palette={colors}
+                language={language}
+                disabled={busy}
+                busy={busy}
+                onRetry={() => changeTask('retry')}
               />
             ) : null}
           </>

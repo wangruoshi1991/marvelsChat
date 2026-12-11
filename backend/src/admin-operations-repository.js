@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { requeueFailedAITaskInTransaction } from "./ai-task-repository.js";
 import { createUsageEvent } from "./repositories.js";
 import { defaultComicRenderRepository } from "./comic-render-repository.js";
 import { publishAlbumChatReply } from "./agent-workspace-repository.js";
@@ -267,8 +268,7 @@ export function createAdminOperationsRepository({ runQuery = query, transaction 
         return result;
       }
       if (row.status !== 'failed') throw error(409, 'ADMIN_TASK_RETRY_UNAVAILABLE', 'Only a failed task with a known terminal result can be retried');
-      const updated = (await connection.query(`UPDATE ai_tasks SET status = 'queued', phase = 'queued', error = NULL, approval = NULL, claim_token = NULL, lease_until = NULL, revision = revision + 1, last_operation = NULL, last_operation_revision = NULL, last_approval_id = NULL, updated_at = clock_timestamp() WHERE id = ? RETURNING id,status,revision,updated_at`, [taskId]))[0];
-      await connection.query(`INSERT INTO ai_task_events (task_id,user_id,sequence,payload) VALUES (?,?,?,?::jsonb)`, [updated.id, row.user_id, updated.revision, json({ status: updated.status, phase: 'queued' })]);
+      const updated = await requeueFailedAITaskInTransaction(connection, taskId);
       const result = { id: updated.id, type: 'ai_task', status: updated.status, revision: Number(updated.revision), operation, replayed: false };
       await createUsageEvent({ userId: actor, eventType: `admin.task.${operation}`, targetType: "task", targetId: taskId,
         payload: { idempotencyKey, requestId, result }, ipHash, userAgent }, connection.query);

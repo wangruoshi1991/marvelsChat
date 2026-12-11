@@ -155,4 +155,20 @@ export const aiTaskApi = {
     assertAITask(result);
     return result;
   },
+  async retry(token: string, task: AITaskDTO) {
+    assertAIContract(token);
+    const result = await request<unknown>(
+      `/api/ai-tasks/${encodeURIComponent(task.id)}/retry`,
+      {
+        token,
+        method: 'POST',
+        headers: aiContractHeaders,
+        body: { revision: task.revision },
+      },
+    );
+    assertAITask(result);
+    if (result.id !== task.id || result.revision <= task.revision)
+      throw new Error('任务重试回执无效，请刷新任务状态。');
+    return result;
+  },
 };

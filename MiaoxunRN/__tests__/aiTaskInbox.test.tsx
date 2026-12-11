@@ -16,12 +16,13 @@ import { xunV3Palette } from '../src/shared/xunPalette';
 import { WorkspaceStatus } from '../src/models/agentWorkspace';
 
 jest.mock('../src/services/api/aiTaskApi', () => ({
-  aiTaskApi: { list: jest.fn(), decide: jest.fn() },
+  aiTaskApi: { list: jest.fn(), decide: jest.fn(), retry: jest.fn() },
 }));
 jest.mock('../src/services/api/agentWorkspaceApi', () => ({
   agentWorkspaceApi: { list: jest.fn() },
 }));
 const list = jest.mocked(aiTaskApi.list);
+const retry = jest.mocked(aiTaskApi.retry);
 const task = (changes: Partial<AITaskDTO> = {}): AITaskDTO => ({
   id: 'album-task',
   contractVersion: 1,
@@ -136,7 +137,76 @@ beforeEach(() => {
   jest.useFakeTimers();
   jest.clearAllMocks();
   list.mockResolvedValue([]);
+  retry.mockReset();
   jest.mocked(agentWorkspaceApi.list).mockResolvedValue([]);
+});
+
+test('Xun retries an eligible failed task once and displays the queue receipt', async () => {
+  const failed = task({
+    status: 'failed',
+    phase: 'failed',
+    revision: 2,
+    allowedActions: [],
+    canRetry: true,
+    error: { code: 'FAILED', message: '处理失败' },
+  });
+  const waiting = deferred<AITaskDTO>();
+  retry.mockReturnValueOnce(waiting.promise);
+  list.mockResolvedValue([
+    failed,
+    task({ id: 'unavailable', status: 'failed', phase: 'failed' }),
+    task({ id: 'other', status: 'running', phase: 'validating' }),
+  ]);
+  const open = jest.fn();
+  await act(async () => {
+    renderer = TestRenderer.create(
+      inbox({ palette: xunV3Palette(palettes.light), onOpenTask: open }),
+    );
+  });
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-unavailable' }),
+  ).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-other' }),
+  ).toHaveLength(0);
+  const press = button('重试').props.onPress;
+  const event = { stopPropagation: jest.fn() };
+  act(() => {
+    press(event);
+    press(event);
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+  expect(retry).toHaveBeenCalledWith('owner-a', failed);
+  expect(button('正在重试…').props.accessibilityState).toMatchObject({
+    disabled: true,
+    busy: true,
+  });
+  expect(open).not.toHaveBeenCalled();
+  await act(async () => waiting.resolve(task({ revision: 3 })));
+  expect(button('重试')).toBeUndefined();
+  expect(text()).toContain('已排队');
+});
+
+test('a rejected retry remains on that failed card with the server error', async () => {
+  const failed = task({
+    status: 'failed',
+    phase: 'failed',
+    revision: 2,
+    allowedActions: [],
+    canRetry: true,
+  });
+  retry.mockRejectedValueOnce(new Error('服务器暂时无法重试'));
+  list.mockResolvedValue([failed]);
+  await act(async () => {
+    renderer = TestRenderer.create(inbox());
+  });
+  await act(async () => button('重试').props.onPress());
+  expect(retry).toHaveBeenCalledWith('owner-a', failed);
+  expect(text()).toContain('服务器暂时无法重试');
+  expect(button('重试').props.accessibilityState).toMatchObject({
+    disabled: false,
+    busy: false,
+  });
 });
 afterEach(() => {
   if (renderer) act(() => renderer!.unmount());

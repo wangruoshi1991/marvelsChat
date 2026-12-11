@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { ChevronRight, RefreshCw } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
-import { AITaskDTO } from '../../models/aiTask';
+import { AITaskDTO, canRetryAITask } from '../../models/aiTask';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { useAgentWorkspaces } from '../workspaces/useAgentWorkspaces';
 import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
@@ -25,6 +25,7 @@ import { AgentIconAvatar } from '../messages/AgentIconAvatar';
 import { Language } from '../session/sessionTypes';
 import { taskAgentDisplayName } from '../miao/MiaoTaskAgent';
 import { TaskStatus } from './AIInteraction';
+import { AITaskRetryAction } from './AITaskRetryAction';
 import { taskPhaseLabel, taskStatusLabel } from './taskPresentation';
 import { useAITasks } from './useAITasks';
 import { XunTaskCard } from './XunTaskCard';
@@ -382,6 +383,22 @@ export function AITaskInbox({
           );
         }
         const task = item.task;
+        const retryAction =
+          token && canRetryAITask(task) ? (
+            <AITaskRetryAction
+              taskId={task.id}
+              language={language}
+              palette={palette}
+              busy={legacy.pendingTaskId === task.id}
+              disabled={!active || Boolean(legacy.pendingTaskId)}
+              error={
+                legacy.decisionErrorTaskId === task.id
+                  ? legacy.decisionError
+                  : undefined
+              }
+              onRetry={() => legacy.decide(task, 'retry')}
+            />
+          ) : null;
         const agent = agents.find(entry => entry.key === task.agentId);
         const agentName =
           agent?.name ||
@@ -467,10 +484,11 @@ export function AITaskInbox({
                   : 'secondary'
               }
               onOpen={() => onOpenTask(task)}
+              footer={retryAction}
             />
           );
         }
-        return (
+        const card = (
           <Pressable
             testID={`ai-task-inbox-${task.id}`}
             accessibilityRole="button"
@@ -485,7 +503,7 @@ export function AITaskInbox({
             )}
             onPress={() => onOpenTask(task)}
             style={({ pressed }) => [
-              s.card,
+              retryAction ? s.cardContent : s.card,
               {
                 backgroundColor: pressed ? palette.soft : palette.surface,
                 borderColor: palette.border,
@@ -531,6 +549,19 @@ export function AITaskInbox({
             </View>
           </Pressable>
         );
+        return retryAction ? (
+          <View
+            style={[
+              s.card,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+            ]}
+          >
+            {card}
+            {retryAction}
+          </View>
+        ) : (
+          card
+        );
       }}
     />
   );
@@ -560,6 +591,7 @@ const s = StyleSheet.create({
   caption: { fontSize: 12, lineHeight: 18 },
   error: { fontSize: 13, lineHeight: 19, paddingBottom: 5 },
   card: { padding: 12, borderWidth: 1, borderRadius: 7, gap: 9 },
+  cardContent: { gap: 9 },
   metadata: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   agentName: { flex: 1, fontSize: 12, lineHeight: 18 },
   time: { fontSize: 11, lineHeight: 17, flexShrink: 1, textAlign: 'right' },

@@ -49,6 +49,7 @@ export function MiaoTaskCard({
   failed,
   renderState,
   children,
+  footerAction,
   uiPreferences,
   active = true,
   viewState: controlledViewState,
@@ -71,6 +72,7 @@ export function MiaoTaskCard({
   /** Content for the PDF's S1/S2 states. Summary children stay in S0. */
   renderState?: (state: MiaoCardViewState) => React.ReactNode;
   children?: React.ReactNode;
+  footerAction?: React.ReactNode;
   uiPreferences?: UIPreferences;
   active?: boolean;
   viewState?: MiaoCardViewState;
@@ -365,7 +367,7 @@ export function MiaoTaskCard({
       <AIContextActions
         {...assistActions}
         ref={assistSurface}
-        accessible={!inlineStatesAvailable}
+        accessible={!inlineStatesAvailable && !footerAction}
         object={object}
         palette={palette}
         language={language}
@@ -442,6 +444,20 @@ export function MiaoTaskCard({
               >
                 {title}
               </Pressable>
+            ) : footerAction ? (
+              <Pressable
+                accessible
+                accessibilityRole="button"
+                accessibilityLabel={actions.accessibilityLabel ?? goal}
+                accessibilityHint={openLabel}
+                onPress={event => {
+                  event?.stopPropagation();
+                  pressCard();
+                }}
+                style={s.titleAction}
+              >
+                {title}
+              </Pressable>
             ) : (
               title
             )
@@ -481,6 +497,7 @@ export function MiaoTaskCard({
             )}
           </View>
         </View>
+        {footerAction}
       </AIContextActions>
     </View>
   );
