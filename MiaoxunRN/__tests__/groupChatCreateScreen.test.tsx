@@ -71,9 +71,16 @@ describe('GroupChatCreateScreen', () => {
     });
 
     expect(social.relationships).toHaveBeenCalledWith('friends', 'token');
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
+    expect(button(tree, '下一步')?.props.disabled).toBe(true);
     await act(async () => button(tree, '小林')?.props.onPress());
+    expect(button(tree, '下一步')?.props.disabled).toBe(true);
     await act(async () => button(tree, '阿敏')?.props.onPress());
+    expect(button(tree, '下一步')?.props.disabled).toBe(false);
+    await act(async () => button(tree, '下一步')?.props.onPress());
+    expect(groups.create).not.toHaveBeenCalled();
     const input = tree.root.findByType(TextInput);
+    expect(input.props.value).toBe('群聊');
     await act(async () => input.props.onChangeText('周末计划'));
     await act(async () => button(tree, '创建群聊')?.props.onPress());
 
@@ -90,6 +97,29 @@ describe('GroupChatCreateScreen', () => {
         thread: expect.objectContaining({ groupId: 'group-id' }),
       }),
     );
+  });
+
+  test('preserves the chosen friends and name when returning to selection', async () => {
+    social.relationships.mockResolvedValue([
+      friend('friend-1', '小林'),
+      friend('friend-2', '阿敏'),
+    ] as never);
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<GroupChatCreateScreen {...props} />);
+    });
+    await act(async () => button(tree, '小林')?.props.onPress());
+    await act(async () => button(tree, '阿敏')?.props.onPress());
+    await act(async () => button(tree, '下一步')?.props.onPress());
+    await act(async () =>
+      tree.root.findByType(TextInput).props.onChangeText('计划'),
+    );
+    await act(async () => button(tree, '返回')?.props.onPress());
+    expect(props.onBack).not.toHaveBeenCalled();
+    expect(button(tree, '小林')?.props.accessibilityState.selected).toBe(true);
+    expect(button(tree, '阿敏')?.props.accessibilityState.selected).toBe(true);
+    await act(async () => button(tree, '下一步')?.props.onPress());
+    expect(tree.root.findByType(TextInput).props.value).toBe('计划');
   });
 
   test('keeps an empty state when the real friends list is empty', async () => {
@@ -228,6 +258,7 @@ describe('GroupChatCreateScreen', () => {
     });
     await act(async () => button(tree, '小林')?.props.onPress());
     await act(async () => button(tree, '阿敏')?.props.onPress());
+    await act(async () => button(tree, '下一步')?.props.onPress());
     await act(async () =>
       tree.root.findByType(TextInput).props.onChangeText('旧账号群聊名称'),
     );
@@ -237,10 +268,10 @@ describe('GroupChatCreateScreen', () => {
       tree.update(<GroupChatCreateScreen {...props} token="new-account" />);
     });
 
-    expect(tree.root.findByType(TextInput).props.value).toBe('');
+    expect(tree.root.findAllByType(TextInput)).toHaveLength(0);
     expect(button(tree, '小林')?.props.accessibilityState.selected).toBe(false);
     expect(button(tree, '阿敏')?.props.accessibilityState.selected).toBe(false);
-    expect(button(tree, '创建群聊')?.props.disabled).toBe(true);
+    expect(button(tree, '下一步')?.props.disabled).toBe(true);
     expect(groups.create).not.toHaveBeenCalled();
     act(() => tree.unmount());
   });
@@ -263,6 +294,7 @@ describe('GroupChatCreateScreen', () => {
     });
     await act(async () => button(tree, '小林')?.props.onPress());
     await act(async () => button(tree, '阿敏')?.props.onPress());
+    await act(async () => button(tree, '下一步')?.props.onPress());
     await act(async () =>
       tree.root.findByType(TextInput).props.onChangeText('周末计划'),
     );

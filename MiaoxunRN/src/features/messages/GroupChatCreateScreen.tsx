@@ -1,6 +1,18 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import {
+  NavigationContext,
+  useNavigation,
+  usePreventRemove,
+} from '@react-navigation/native';
 import {
   ActivityIndicator,
+  Keyboard,
   Pressable,
   ScrollView,
   Text,
@@ -42,15 +54,17 @@ export function GroupChatCreateScreen({
     'loading',
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [title, setTitle] = useState('');
+  const [step, setStep] = useState<'friends' | 'name'>('friends');
+  const [draftTitle, setDraftTitle] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [friendsScope, setFriendsScope] = useState(token);
-  const submittingRef = useRef(false);
+  const submittingRef = useRef<object | null>(null);
   const attempt = useRef<{ fingerprint: string; key: string } | null>(null);
   const currentScope = useRef(token);
   currentScope.current = token;
   const active = useRef(false);
   const requestEpoch = useRef(0);
+  const navigation = useContext(NavigationContext);
   const loadFeedback = useRef({ language, onActionError });
   loadFeedback.current = { language, onActionError };
 
@@ -89,7 +103,10 @@ export function GroupChatCreateScreen({
     setFriendsScope(token);
     setFriends([]);
     setSelectedIds([]);
-    setTitle('');
+    setStep('friends');
+    setDraftTitle(undefined);
+    setSubmitting(false);
+    submittingRef.current = null;
     attempt.current = null;
     loadFriends();
     return () => {
@@ -100,6 +117,16 @@ export function GroupChatCreateScreen({
 
   const ownsFriends = friendsScope === token;
   const visibleLoadState = ownsFriends ? loadState : 'loading';
+  const naming = ownsFriends && step === 'name';
+  const title = draftTitle ?? textFor(language, '群聊', 'Group chat');
+  const canContinue = visibleLoadState === 'loaded' && selectedIds.length >= 2;
+  const canSubmit = canContinue && Boolean(title.trim()) && !submitting;
+  const goBack = () => {
+    if (submittingRef.current) return;
+    if (!naming) return onBack();
+    Keyboard.dismiss();
+    setStep('friends');
+  };
 
   const toggleFriend = (userId: string) => {
     setSelectedIds(current =>
@@ -110,8 +137,7 @@ export function GroupChatCreateScreen({
   };
 
   const submit = async () => {
-    if (submittingRef.current || selectedIds.length < 2 || !title.trim())
-      return;
+    if (submittingRef.current || !naming || !canSubmit) return;
     const payload = {
       title: title.trim(),
       memberUserIds: [...selectedIds].sort(),
@@ -120,54 +146,65 @@ export function GroupChatCreateScreen({
     if (attempt.current?.fingerprint !== fingerprint) {
       attempt.current = { fingerprint, key: createIdempotencyKey() };
     }
-    submittingRef.current = true;
+    const request = {};
+    submittingRef.current = request;
+    const isCurrent = () =>
+      active.current &&
+      currentScope.current === token &&
+      submittingRef.current === request;
     setSubmitting(true);
     try {
       const result = await groupChatApi.create(
         { ...payload, idempotencyKey: attempt.current.key },
         token,
       );
-      onCreated(result);
+      if (isCurrent()) onCreated(result);
     } catch (error) {
-      onActionError(
-        error instanceof Error
-          ? error.message
-          : textFor(language, '创建群聊失败', 'Could not create group'),
-      );
+      if (isCurrent()) {
+        onActionError(
+          error instanceof Error
+            ? error.message
+            : textFor(language, '创建群聊失败', 'Could not create group'),
+        );
+      }
     } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      if (isCurrent()) {
+        submittingRef.current = null;
+        setSubmitting(false);
+      }
     }
   };
 
-  const canSubmit =
-    visibleLoadState === 'loaded' &&
-    selectedIds.length >= 2 &&
-    Boolean(title.trim()) &&
-    !submitting;
+  const actionLabel = naming
+    ? textFor(language, '创建群聊', 'Create group')
+    : textFor(language, '下一步', 'Next');
+  const actionEnabled = naming ? canSubmit : canContinue;
 
   return (
     <View style={[styles.safeArea, backgroundStyle(palette.background)]}>
+      {navigation && naming ? <CreateGroupBackGuard onBack={goBack} /> : null}
       <ChatHeader
         language={language}
         title={textFor(language, '创建群聊', 'Create group')}
         palette={palette}
-        onBack={onBack}
+        onBack={goBack}
       />
-      <TextInput
-        accessibilityLabel={textFor(language, '群聊名称', 'Group name')}
-        maxLength={80}
-        onChangeText={setTitle}
-        placeholder={textFor(language, '群聊名称', 'Group name')}
-        placeholderTextColor={palette.secondaryText}
-        style={[
-          s.titleInput,
-          colorStyle(palette.text),
-          backgroundStyle(palette.surface),
-        ]}
-        value={ownsFriends ? title : ''}
-      />
-      {visibleLoadState === 'loading' ? (
+      {naming ? (
+        <TextInput
+          accessibilityLabel={textFor(language, '群聊名称', 'Group name')}
+          editable={!submitting}
+          maxLength={80}
+          onChangeText={setDraftTitle}
+          placeholder={textFor(language, '群聊名称', 'Group name')}
+          placeholderTextColor={palette.secondaryText}
+          style={[
+            s.titleInput,
+            colorStyle(palette.text),
+            backgroundStyle(palette.surface),
+          ]}
+          value={title}
+        />
+      ) : visibleLoadState === 'loading' ? (
         <View testID="group-create-loading" style={s.loading}>
           <ActivityIndicator color={palette.mint} />
         </View>
@@ -242,25 +279,40 @@ export function GroupChatCreateScreen({
       )}
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={textFor(language, '创建群聊', 'Create group')}
-        accessibilityState={{ disabled: !canSubmit }}
-        disabled={!canSubmit}
-        onPress={submit}
+        accessibilityLabel={actionLabel}
+        accessibilityState={{ disabled: !actionEnabled }}
+        disabled={!actionEnabled}
+        onPress={
+          naming
+            ? submit
+            : () => {
+                if (canContinue) setStep('name');
+              }
+        }
         style={[
           s.submitButton,
-          backgroundStyle(canSubmit ? palette.mint : palette.soft),
+          backgroundStyle(actionEnabled ? palette.mint : palette.soft),
         ]}
       >
         {submitting ? (
           <ActivityIndicator color={palette.text} />
         ) : (
           <Text style={[s.submitLabel, colorStyle(palette.text)]}>
-            {textFor(language, '创建群聊', 'Create group')}
+            {actionLabel}
           </Text>
         )}
       </Pressable>
     </View>
   );
+}
+
+function CreateGroupBackGuard({ onBack }: { onBack: () => void }) {
+  const navigation = useNavigation();
+  usePreventRemove(true, ({ data: { action } }) => {
+    if (action.type === 'GO_BACK' || action.type === 'POP') onBack();
+    else navigation.dispatch(action);
+  });
+  return null;
 }
 
 const colorStyle = (color: string) => ({ color });
