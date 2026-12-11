@@ -69,6 +69,11 @@ test("station direct media and interactions follow live public authorization in 
       assert.ok(await readAs(VIEWER));
       assert.equal((await likeAs(VIEWER)).likedByMe, true);
 
+      await client.query("INSERT INTO user_blocks (blocker_user_id, blocked_user_id) VALUES ($1, $2)", [OWNER, VIEWER]);
+      await denied();
+      await client.query("DELETE FROM user_blocks WHERE blocker_user_id = $1", [OWNER]);
+      assert.ok(await readAs(VIEWER));
+
       await client.query("UPDATE profile_visibility SET show_posts = FALSE, show_album = FALSE WHERE user_id = $1", [OWNER]);
       await denied();
       await client.query("UPDATE profile_visibility SET show_posts = TRUE, show_album = TRUE WHERE user_id = $1", [OWNER]);

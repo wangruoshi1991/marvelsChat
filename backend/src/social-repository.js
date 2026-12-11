@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { assertNoBlockBetween, noBlockBetweenSql } from "./social-block-access.js";
 import { ensureFriendThreadPair, getThreadForUser, lockDirectConversation } from "./message-repository.js";
 import {
   NOTIFICATION_KINDS,
@@ -18,7 +19,7 @@ async function getRawUserById(userId) {
   return rows[0] || null;
 }
 
-function lockFriendPair(connection, userId, otherUserId) {
+export function lockFriendPair(connection, userId, otherUserId) {
   const pair = [userId, otherUserId].sort().join(":");
   return connection.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [`friend-request:${pair}`]);
 }
@@ -97,6 +98,8 @@ export async function followUser({ followerUserId, followedUserId }) {
   const wasAlreadyActive = existingRows[0]?.status === "active";
 
   await withTransaction(async (connection) => {
+    await lockFriendPair(connection, followerUserId, followedUserId);
+    await assertNoBlockBetween(connection.query, followerUserId, followedUserId);
     const relationshipId = crypto.randomUUID();
     await connection.execute(
       `INSERT INTO social_relationships
@@ -182,6 +185,7 @@ export async function createFriendRequest({ requesterUserId, targetUserId, messa
   return withTransaction(async connection => {
     await connection.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", [`friend-request-sender:${requesterUserId}`]);
     await lockFriendPair(connection, requesterUserId, targetUserId);
+    await assertNoBlockBetween(connection.query, requesterUserId, targetUserId);
     const [friend] = await connection.query(`SELECT id FROM social_relationships
       WHERE follower_user_id=? AND followed_user_id=? AND relation_type='friend' AND status='active' LIMIT 1`,
     [requesterUserId,targetUserId]);
@@ -220,6 +224,7 @@ export async function acceptFriendRequest({ requestId, targetUserId }) {
       WHERE id=? AND target_user_id=? AND request_type='friend' AND status='pending'`, [requestId, targetUserId]);
     if (!pending) throw new HttpError(409, "Friend request has already changed", { code: "FRIEND_REQUEST_STATE_CHANGED" });
     await lockFriendPair(connection, pending.requester_user_id, targetUserId);
+    await assertNoBlockBetween(connection.query, pending.requester_user_id, targetUserId);
     const [request] = await connection.query(`UPDATE social_requests SET status='accepted',responded_at=CURRENT_TIMESTAMP
       WHERE id=? AND target_user_id=? AND request_type='friend' AND status='pending' RETURNING *`,
     [requestId,targetUserId]);
@@ -352,6 +357,7 @@ export async function listRelationshipProfiles(userId, type = "friends", limit =
     LEFT JOIN chat_threads t
       ON t.user_id = ? AND t.peer_user_id = u.id
     WHERE r.${direction} = ? AND r.relation_type = ? AND r.status = 'active' AND u.status = 'active'
+      AND ${noBlockBetweenSql(`r.${direction}`, "u.id")}
       ${before ? "AND (r.created_at, r.id) < (?::timestamptz, ?::char(36))" : ""}
     ORDER BY r.created_at DESC, r.id DESC
     LIMIT ${safeLimit}`,
@@ -382,7 +388,9 @@ export async function listPresenceAudienceUserIds(userId) {
       FROM chat_threads
       WHERE user_id = ? AND peer_user_id IS NOT NULL
     ) audience
-    WHERE audience_user_id IS NOT NULL AND audience_user_id <> ?`,
+    CROSS JOIN (SELECT ?::bpchar AS id) subject
+    WHERE audience_user_id IS NOT NULL AND audience_user_id <> subject.id
+      AND ${noBlockBetweenSql("subject.id", "audience_user_id")}`,
     [userId, userId, userId, userId, userId, userId],
   );
   return rows.map((row) => row.audience_user_id).filter(Boolean);

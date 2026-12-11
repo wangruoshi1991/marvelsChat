@@ -4,6 +4,19 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-11 全模块体验完善候选
+
+- 工作树 `app-completeness` 从 `main` 的 `e8871fb` 建立。建群拆成选好友和填写群名两步，返回保留选择。群主可独立解散群聊，成员收到站内通知，历史记录保留，二维码失效。群公告新增长度提示，失去管理权限后草稿转为只读。转让、管理角色和禁言界面原有。多人群退出沿用先手动转让的规则。
+- 删除好友撤销双方好友关系并通知对方。屏蔽在服务端过滤双方的主页、公开内容和会话，群聊隐藏双方消息并保留真实未读位置。已有私聊和主页在重新同步时核验失效。好友申请有待处理及结果状态，用户主页和他人长按消息可分类举报，举报仅入库。转发、删除、选图和录音发送沿用现有单页确认或直接发送流程。 [社交接口](../api/social-relationships.md) · [举报接口](../api/reports.md)
+- 设置新增系统通知权限引导、可独立关闭的搜索可见性及密码修改。保持现有动态权限、好友私聊和站内通知规则。手机号修改待新号码归属验证合同。密码变更验证原密码并撤销其他会话。 [隐私规则](../social-graph.md#隐私设置) · [密码接口](../api/account-password.md)
+- 多步骤 Agent 规划完成后显示步骤数和各步 Agent，任务所有者确认后 Worker 才能领取后续步骤。单步任务直接执行。普通用户任务接口尚无失败重试操作，现有重新加载入口保留。 [协作规划](../agent-workspace-architecture.md)
+- 隔离 PostgreSQL 18 从 098 的 97 份迁移升级至 103 的 101 份，重跑新增 0，存量隐私选择保持。新增迁移 100 至 103，包括用户屏蔽、举报、协作规划确认和搜索可见性。通话草稿的迁移 099 继续留在原工作树。 [迁移验证](/tmp/miaoxun-settings-pg.9tRg89/upgrade.log)
+- 隔离 PostgreSQL 的群聊、消息搜索、隐私、账号和社交集成共 90 项通过。屏蔽与相关群聊回归矩阵 100 项通过，站点媒体与互动授权专项通过。 [整合回归](/tmp/miaoxun-settings-pg.9tRg89/integrated-final-pg.log) · [屏蔽回归](/tmp/miaoxun-social-completeness.XxVDB0/F2-final-utf8-pg.log)
+- iOS 26.5 模拟器连接隔离 API，验证两步建群、群公告计数、通知跳系统设置，以及从妙页查看两步规划并确认进入执行队列。 [建群与设置](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-v2.xcresult) · [规划确认](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-plan.xcresult)
+- 修改密码表单可通过键盘「下一项」依次聚焦输入框，并在「完成」时提交。模拟器提交返回 200，旧测试密码登录返回 401，新密码登录返回 200。 [密码验收](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-password-return.xcresult) · [接口回执](/tmp/miaoxun-app-completeness-ios.0sCMnc/password-receipt.log)
+- 屏蔽模拟器验收从真实隔离私聊进入对方主页，屏蔽后该会话退出并从列表消失，设置的已屏蔽列表显示该用户，解除屏蔽后列表恢复为空。 [屏蔽验收](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-block.xcresult)
+- 本轮在本地按功能独立提交，推送待确认。生产发布、真实模型供应商调用、真机与 TestFlight 继续按各自范围验收。部署后端时应先应用 100 至 103，再分发客户端。
+
 #### 2026-12-11 入群审批结果卡片修复候选
 
 - 基于 `main` 的 `8442b50` 新建独立工作树及分支 `codex/group-join-result-status`。上次 Build 76 验收因同意后卡片消失而暂停。此次服务端一次查询返回待审批和最近 100 条已通过、已拒绝记录，仍只允许当前群主或管理员读取。客户端使用真实审批回执原地更新卡片、保持提交时间顺序，并取消处理后的操作按钮。任务角标仅统计待处理申请和本人未读结果。

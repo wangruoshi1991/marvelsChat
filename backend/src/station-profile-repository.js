@@ -1,4 +1,5 @@
 import { aiIdPattern, friendCodePattern } from "./ai-id.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 import { normalizeAvatarConfig } from "./avatar-service.js";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
@@ -151,11 +152,13 @@ async function readPublicProfile({ viewerUserId, onlineUserIds, aiId, friendCode
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN profile_visibility v ON v.user_id = u.id
+    CROSS JOIN (SELECT ?::bpchar AS id) viewer
     WHERE u.status = 'active'
-      ${friendCode ? "AND u.friend_code = ? AND u.id <> ?" : "AND u.ai_id_random = ?"}
+      AND ${noBlockBetweenSql("viewer.id", "u.id")}
+      ${friendCode ? "AND u.friend_code = ? AND u.id <> viewer.id" : "AND u.ai_id_random = ?"}
       ${fromSearch ? "AND v.discoverable = TRUE AND v.show_ai_id = TRUE" : ""}
     LIMIT 1`,
-    friendCode ? [onlineIds, friendCode, viewerUserId] : [onlineIds, aiId],
+    [onlineIds, viewerUserId, friendCode ?? aiId],
   );
   if (!rows.length) return null;
 

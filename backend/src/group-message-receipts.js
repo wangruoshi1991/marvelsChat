@@ -1,5 +1,6 @@
 import { withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { visibleChatMessageSql } from "./social-block-access.js";
 
 const unavailable = () => new HttpError(404, "群聊回执不可用。", {
   code: "GROUP_MESSAGE_RECEIPTS_UNAVAILABLE",
@@ -86,6 +87,7 @@ export function acknowledgeGroupMessageReceipts(input) {
       WHERE received.id = ANY(?::bpchar[]) AND received.thread_id = ? AND received.user_id = ?
         AND received.sender_type = 'user' AND received.metadata ->> 'source' = 'group'
         AND received.metadata ->> 'groupId' = ? AND received.deleted_at IS NULL AND received.recalled_at IS NULL
+        AND ${visibleChatMessageSql("received")}
         AND author_membership.user_id <> received.user_id
       ORDER BY received.id FOR NO KEY UPDATE OF received
     ), write_receipts AS (

@@ -18,6 +18,17 @@ import {
   unfollowUser,
 } from "../social-repository.js";
 import { friendRequestSchema, relationshipPageSchema, relationshipTypeSchema } from "../schemas.js";
+import { z } from "zod";
+import { listBlockedUsers, setUserBlock } from "../social-block-repository.js";
+import { createRateLimitMiddleware } from "../rate-limit-service.js";
+
+const blockedUserId = z.uuid().transform(id => id.toLowerCase());
+const blockChangeLimit = createRateLimitMiddleware({
+  action: "social.block.change",
+  limit: 20,
+  windowMs: 60 * 1000,
+  message: "屏蔽操作过于频繁，请稍后重试。",
+});
 
 export function registerSocialRoutes(
   app,
@@ -31,6 +42,31 @@ export function registerSocialRoutes(
     recordFriendThreadOpen = createUsageEvent,
   },
 ) {
+  app.get(
+    "/api/social/blocks",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const beforeUserId = blockedUserId.optional().parse(req.query.before);
+      res.json({ data: await listBlockedUsers(req.user.id, beforeUserId) });
+    }),
+  );
+  for (const [method, active] of [["post", true], ["delete", false]]) {
+    app[method](
+      "/api/social/blocks/:targetUserId",
+      authenticate,
+      blockChangeLimit,
+      asyncHandler(async (req, res) => {
+        const targetUserId = blockedUserId.parse(req.params.targetUserId);
+        const { changed } = await setUserBlock({ userId: req.user.id, targetUserId, active });
+        if (changed) {
+          sendRelationshipsChanged(req.user.id, "social.visibility.changed");
+          sendRelationshipsChanged(targetUserId, "social.visibility.changed");
+        }
+        res.json({ data: { ok: true } });
+      }),
+    );
+  }
+
   app.post(
     "/api/social/follows/:targetUserId",
     authenticate,

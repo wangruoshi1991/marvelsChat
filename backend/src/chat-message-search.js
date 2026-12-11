@@ -5,6 +5,7 @@ import { withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { publicMessage } from "./public-message.js";
 import { mapMessage } from "./repository-mappers.js";
+import { blockedChatReplySql, visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 
 const cursorDate = z.iso.datetime({ precision: 6 }).refine((date) => !date.startsWith("0000-"));
 const cursorRevision = z.int().nonnegative();
@@ -15,6 +16,7 @@ const uuidPattern = "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 
 const visibleMessages = `m.thread_id = ? AND m.history_revision = ? AND m.user_id = ?
   AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+  AND ${visibleChatMessageSql("m")}
   AND m.sender_type <> 'agent'
   AND m.metadata -> 'workspaceContext' ->> 'nodeId' IS NULL
   AND m.metadata -> 'agentWorkspace' ->> 'id' IS NULL`;
@@ -54,7 +56,8 @@ function withSearchSnapshot(userId, threadId, read) {
     await connection.query("SET LOCAL statement_timeout = '1500ms'");
     const [thread] = await connection.query(
       `SELECT t.id, t.kind, t.history_revision FROM chat_threads t
-      WHERE t.user_id = ? AND t.id = ? AND ${ordinaryHistoryThreadSql}`,
+      WHERE t.user_id = ? AND t.id = ? AND ${ordinaryHistoryThreadSql}
+        AND ${visibleChatThreadSql("t")}`,
       [userId, threadId],
     );
     if (!thread) throw new HttpError(404, "Thread not found");
@@ -81,7 +84,7 @@ export function searchChatMessages({
     const before = decode(cursor, messageCursor, scope, legacyScope);
     validateGeneration(before, revision);
     const rows = await connection.query(
-      `SELECT m.*, ${historyTimestampSql("m.created_at")} AS cursor_created_at
+      `SELECT m.*, ${blockedChatReplySql("m")}, ${historyTimestampSql("m.created_at")} AS cursor_created_at
       FROM chat_messages m WHERE ${visibleMessages}
       ${q ? "AND strpos(lower(m.content), lower(?::text)) > 0" : ""}
       ${startAt ? "AND m.created_at >= ?::timestamptz" : ""}

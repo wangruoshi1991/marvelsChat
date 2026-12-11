@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 
 export const NOTIFICATION_KINDS = Object.freeze({
   FOLLOW_CREATED: "follow.created",
@@ -49,6 +50,8 @@ const notificationTemplates = Object.freeze({
 });
 
 const toIso = (value) => (value instanceof Date ? value.toISOString() : value || null);
+const visibleNotification = `((n.kind NOT LIKE 'friend.%' AND n.kind NOT LIKE 'follow.%')
+  OR ${noBlockBetweenSql("n.user_id", "n.actor_user_id")})`;
 
 const parseJson = (value, fallback = null) => {
   if (value === null || value === undefined) return fallback;
@@ -137,7 +140,7 @@ export async function listNotificationsForUser(userId, limit = 40) {
       LEFT JOIN users actor ON actor.id = n.actor_user_id
       LEFT JOIN social_requests request
         ON n.target_type = 'friend_request' AND request.id = n.target_id
-      WHERE n.user_id = ?
+      WHERE n.user_id = ? AND ${visibleNotification}
       UNION ALL
       SELECT request.id, 'friend.request.sent', '已发送好友申请',
         '已向 ' || target.display_name || ' 发送好友申请。',
@@ -147,6 +150,7 @@ export async function listNotificationsForUser(userId, limit = 40) {
       JOIN users target ON target.id = request.target_user_id
       WHERE request.requester_user_id = ? AND request.request_type = 'friend'
         AND request.status = 'pending'
+        AND ${noBlockBetweenSql("request.requester_user_id", "request.target_user_id")}
     ) notices
     ORDER BY created_at DESC, id DESC
     LIMIT ${safeLimit}`,
@@ -157,7 +161,8 @@ export async function listNotificationsForUser(userId, limit = 40) {
 
 export async function unreadNotificationCount(userId) {
   const rows = await query(
-    "SELECT COUNT(*) AS total FROM notifications WHERE user_id = ? AND read_at IS NULL",
+    `SELECT COUNT(*) AS total FROM notifications n WHERE n.user_id = ? AND n.read_at IS NULL
+      AND ${visibleNotification}`,
     [userId],
   );
   return Number(rows[0]?.total || 0);

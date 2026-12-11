@@ -27,9 +27,10 @@ test("station media viewer authorization covers owner and visible post or album 
   const asset = await readAsset({ viewerUserId: "viewer-1", mediaAssetId: "asset-1" });
   assert.equal(asset.id, "asset-1");
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0].params, ["asset-1", "viewer-1", "viewer-1", "viewer-1"]);
+  assert.deepEqual(calls[0].params, ["viewer-1", "asset-1"]);
   assert.match(calls[0].sql, /JOIN users owner ON owner\.id = asset\.user_id/);
-  assert.match(calls[0].sql, /asset\.user_id = \?/);
+  assert.match(calls[0].sql, /asset\.user_id = viewer\.id/);
+  assert.match(calls[0].sql, /FROM user_blocks blocker/);
   assert.match(calls[0].sql, /owner\.status = 'active'/);
   assert.match(calls[0].sql, /asset\.status = 'uploaded'/);
   assert.match(calls[0].sql, /asset\.storage_key IS NOT NULL/);

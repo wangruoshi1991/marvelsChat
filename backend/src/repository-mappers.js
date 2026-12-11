@@ -364,7 +364,8 @@ export const mapThread = (row) => ({
   historyRevision: Number(row.history_revision || 0),
   lastContent: row.last_content || "",
   lastMessageAt: toIso(row.last_message_at),
-  unreadCount: Number(row.unread_count || 0),
+  unreadCount: Math.max(0, Number(row.unread_count || 0) - Number(row.blocked_unread_count || 0)),
+  ...(Number(row.blocked_unread_count) > 0 ? { blockedUnreadCount: Number(row.blocked_unread_count) } : {}),
   ...(row.unread_mention_count != null ? {
     unreadMentionCount: Number(row.unread_mention_count),
     unreadMentionsUpdatedAt: row.unread_mentions_updated_at,
@@ -383,7 +384,9 @@ export const mapMessage = (row) => ({
   senderType: row.sender_type,
   senderName: row.sender_name,
   content: row.content,
-  metadata: parseJson(row.metadata, {}),
+  metadata: row.blocked_reply
+    ? { ...parseJson(row.metadata, {}), replyTo: { unavailable: true } }
+    : parseJson(row.metadata, {}),
   ...(row.unread_sequence !== null && row.unread_sequence !== undefined
     ? { unreadSequence: Number(row.unread_sequence) }
     : {}),

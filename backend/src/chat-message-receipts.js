@@ -1,6 +1,7 @@
 import { withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
 import { lockDirectConversation } from "./message-repository.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 
 const unavailable = () => new HttpError(404, "私聊回执不可用。", { code: "CHAT_RECEIPTS_UNAVAILABLE" });
 
@@ -16,6 +17,7 @@ async function withDirectThread({ userId, threadId }, work) {
       JOIN users owner ON owner.id = ? AND owner.status = 'active'
       JOIN users peer ON peer.id = ? AND peer.status = 'active'
       WHERE r.relation_type = 'friend' AND r.status = 'active'
+        AND ${noBlockBetweenSql("owner.id", "peer.id")}
         AND ((r.follower_user_id = ? AND r.followed_user_id = ?)
           OR (r.follower_user_id = ? AND r.followed_user_id = ?))
       ORDER BY r.id FOR SHARE OF r, owner, peer`,

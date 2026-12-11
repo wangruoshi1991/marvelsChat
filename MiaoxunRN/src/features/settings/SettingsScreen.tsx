@@ -26,6 +26,7 @@ import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 import { AccountPasswordForm } from './AccountPasswordForm';
+import { BlockedUsersList } from '../profile/BlockedUsersList';
 import type {
   UIPreferencePreviewDTO,
   UIPreferences,
@@ -70,6 +71,7 @@ export function SettingsScreen({
   onSignOut,
   onDeleteAccount,
   onChangePassword,
+  blockedUsersToken,
   active = true,
   embedded = false,
   header,
@@ -105,6 +107,7 @@ export function SettingsScreen({
     currentPassword: string,
     newPassword: string,
   ) => Promise<void>;
+  blockedUsersToken?: string;
   active?: boolean;
   /**
    * Renders inside the second floor's `.xun-floor-panel` body: no large title,
@@ -129,6 +132,7 @@ export function SettingsScreen({
   );
   const isCurrentVisibilityScreen = useCurrentScope(visibilityScope);
   const [visibilityExpanded, setVisibilityExpanded] = React.useState(false);
+  const [blockedUsersExpanded, setBlockedUsersExpanded] = React.useState(false);
   const [accountSecurityExpanded, setAccountSecurityExpanded] =
     React.useState(false);
   const [uiExpanded, setUIExpanded] = React.useState(false);
@@ -277,6 +281,28 @@ export function SettingsScreen({
               'Only friends can start a direct chat.',
             )}
           </Text>
+        ) : null}
+        {visibilityExpanded && blockedUsersToken ? (
+          <SettingsLinkRow
+            title={textFor(language, '已屏蔽列表', 'Blocked users')}
+            palette={palette}
+            expanded={blockedUsersExpanded}
+            trailing={expansionIcon(blockedUsersExpanded, palette)}
+            onPress={() => setBlockedUsersExpanded(current => !current)}
+          />
+        ) : null}
+        {active &&
+        visibilityExpanded &&
+        blockedUsersExpanded &&
+        blockedUsersToken ? (
+          <View style={s.uiEditor}>
+            <BlockedUsersList
+              key={blockedUsersToken}
+              language={language}
+              palette={palette}
+              token={blockedUsersToken}
+            />
+          </View>
         ) : null}
       </SettingsSection>
 

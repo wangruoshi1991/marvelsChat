@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { assertNoBlockBetween, blockedChatReplySql, visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 import { activeGroupMemberMute } from "./group-member-mute.js";
 import { historyCreatedAtColumn, historyTimestampSql, listWindowedMessagesForThreads, ordinaryHistoryThreadSql } from "./chat-message-history.js";
 import {
@@ -80,6 +81,7 @@ const workspaceThreadActivityJoin = `LEFT JOIN LATERAL (
 const lastThreadMessageJoin = `LEFT JOIN chat_messages last_message ON last_message.id = (
   SELECT message.id FROM chat_messages message
   WHERE message.thread_id = t.id AND message.deleted_at IS NULL
+    AND ${visibleChatMessageSql("message")}
   ORDER BY message.created_at DESC, message.id DESC LIMIT 1
 )`;
 
@@ -118,6 +120,7 @@ const unreadGroupMention = `mention.thread_id = t.id AND mention.user_id = t.use
         AND mention.unread_sequence IS NOT NULL
         AND mention.unread_sequence > t.unread_delivered - t.unread_count
         AND mention.deleted_at IS NULL AND mention.recalled_at IS NULL
+        AND ${visibleChatMessageSql("mention")}
         AND mention.metadata @> '{"mentionedCurrentUser":true}'::jsonb`;
 const groupMentionProjection = `CASE WHEN t.kind = 'group' AND t.group_id IS NOT NULL THEN
     CASE WHEN t.hidden_at IS NOT NULL OR t.unread_count = 0 THEN 0 ELSE (
@@ -126,8 +129,16 @@ const groupMentionProjection = `CASE WHEN t.kind = 'group' AND t.group_id IS NOT
   END AS unread_mention_count,
   CASE WHEN t.kind = 'group' AND t.group_id IS NOT NULL
     THEN ${historyTimestampSql("COALESCE(t.management_updated_at, t.updated_at)")} END AS unread_mentions_updated_at`;
+const groupBlockedUnreadProjection = `CASE WHEN t.kind = 'group' THEN
+  CASE WHEN t.unread_count = 0 THEN 0 ELSE (
+    SELECT count(*) FROM chat_messages unread
+    WHERE unread.thread_id = t.id AND unread.user_id = t.user_id
+      AND unread.history_revision = t.history_revision
+      AND unread.unread_sequence > t.unread_delivered - t.unread_count
+      AND NOT (${visibleChatMessageSql("unread")})
+  ) END END AS blocked_unread_count`;
 const threadStateColumns = `t.unread_delivered, t.unread_count, t.pinned, t.muted, t.manual_unread, t.hidden_at,
-  t.history_revision, t.preferences_revision, ${groupMentionProjection}`;
+  t.history_revision, t.preferences_revision, ${groupMentionProjection}, ${groupBlockedUnreadProjection}`;
 
 async function getUserProfileSummary(connection, userId) {
   const [rows] = await connection.execute(
@@ -221,6 +232,8 @@ export async function ensureFriendThreadPair(connection, userId, friendUserId) {
 
 async function ensureAuthorizedFriendThread(userId, friendUserId) {
   return withTransaction(async (connection) => {
+    await lockDirectConversation(connection, userId, friendUserId);
+    await assertNoBlockBetween(connection.query, userId, friendUserId);
     await assertActiveFriendship(connection, userId, friendUserId);
     return ensureFriendThreadPair(connection, userId, friendUserId);
   });
@@ -432,6 +445,7 @@ export async function listThreadsForUser(userId, onlineUserIds = [], threadIds =
       peer_profile.avatar_config AS peer_avatar_config,
       ${threadGroupMembershipColumn},
       ${groupMentionProjection},
+      ${groupBlockedUnreadProjection},
       ${threadActivityColumns}
     FROM chat_threads t
     LEFT JOIN users peer_user
@@ -441,7 +455,8 @@ export async function listThreadsForUser(userId, onlineUserIds = [], threadIds =
     ${threadGroupMembershipJoin}
     ${lastThreadMessageJoin}
     ${workspaceThreadActivityJoin}
-    WHERE t.user_id = ? ${threadIds ? "AND t.id = ANY(?::bpchar[])" : ""}
+    WHERE t.user_id = ? AND ${visibleChatThreadSql("t")}
+      ${threadIds ? "AND t.id = ANY(?::bpchar[])" : ""}
     ORDER BY t.pinned DESC,
       COALESCE(GREATEST(last_message.created_at, workspace_activity.updated_at), t.updated_at) DESC, t.id DESC`,
     [onlineIds, userId, ...(threadIds ? [threadIds] : [])],
@@ -477,10 +492,11 @@ export async function listMessagesForThreads(userId, threadIds = null) {
   if (threadIds?.length === 0) return {};
 
   const rows = await query(
-    `SELECT m.*
+    `SELECT m.*, ${blockedChatReplySql("m")}
     FROM chat_messages m
     JOIN chat_threads t ON t.id = m.thread_id
     WHERE t.user_id = ? AND m.deleted_at IS NULL
+      AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
       ${threadIds ? "AND m.thread_id = ANY(?::bpchar[])" : ""}
     ORDER BY m.created_at ASC, m.id ASC`,
     threadIds ? [userId, threadIds] : [userId],
@@ -581,18 +597,20 @@ export async function listAgentHistoryBeforeInput(userId, threadId, inputMessage
 export async function listMessagesForThreadSince(userId, threadId, createdAfter = null) {
   const rows = createdAfter
     ? await query(
-        `SELECT m.*
+        `SELECT m.*, ${blockedChatReplySql("m")}
         FROM chat_messages m
         JOIN chat_threads t ON t.id = m.thread_id
         WHERE t.user_id = ? AND m.thread_id = ? AND m.created_at >= ? AND m.deleted_at IS NULL
+          AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
         ORDER BY m.created_at ASC, m.id ASC`,
         [userId, threadId, createdAfter],
       )
     : await query(
-        `SELECT m.*
+        `SELECT m.*, ${blockedChatReplySql("m")}
         FROM chat_messages m
         JOIN chat_threads t ON t.id = m.thread_id
         WHERE t.user_id = ? AND m.thread_id = ? AND m.deleted_at IS NULL
+          AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
         ORDER BY m.created_at ASC, m.id ASC`,
         [userId, threadId],
       );
@@ -612,6 +630,7 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
       peer_profile.avatar_config AS peer_avatar_config,
       ${threadGroupMembershipColumn},
       ${groupMentionProjection},
+      ${groupBlockedUnreadProjection},
       ${threadActivityColumns}
     FROM chat_threads t
     LEFT JOIN users peer_user
@@ -621,7 +640,7 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
     ${threadGroupMembershipJoin}
     ${lastThreadMessageJoin}
     ${workspaceThreadActivityJoin}
-    WHERE t.user_id = ? AND t.id = ?
+    WHERE t.user_id = ? AND t.id = ? AND ${visibleChatThreadSql("t")}
     LIMIT 1`,
     [onlineIds, userId, threadId],
   );
@@ -630,10 +649,11 @@ export async function getThreadForUser(userId, threadId, onlineUserIds = []) {
 
 export async function getMessageForUser({ userId, threadId, messageId }) {
   const rows = await query(
-    `SELECT m.*
+    `SELECT m.*, ${blockedChatReplySql("m")}
     FROM chat_messages m
     JOIN chat_threads t ON t.id = m.thread_id
     WHERE t.user_id = ? AND t.id = ? AND m.id = ? AND m.deleted_at IS NULL
+      AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
     LIMIT 1`,
     [userId, threadId, messageId],
   );
@@ -721,6 +741,8 @@ async function addMessageToThread({
     );
     if (!threads.length) throw new HttpError(404, "Thread not found");
     await lockDirectConversation(connection, userId, threads[0].peer_user_id);
+    if (threads[0].peer_user_id)
+      await assertNoBlockBetween(connection.query, userId, threads[0].peer_user_id);
     if (admitNewMessage) {
       const existing = await getMessageByClientId(
         { userId, threadId, clientMessageId, source: metadata.source },
@@ -907,7 +929,8 @@ async function withdrawQuotedSnapshots(connection, recalledCopies, recalledAt, g
         ))
       AND (m.metadata -> 'replyTo' ->> 'content' IS DISTINCT FROM ''
         OR m.metadata -> 'replyTo' ->> 'recalledAt' IS DISTINCT FROM ?::text)
-    RETURNING m.*`, [groupId, copyThreadIds, copyIds, recalledAt, copyIds, recalledAt]);
+    RETURNING m.*, ${blockedChatReplySql("m")}, NOT (${visibleChatMessageSql("m")}) AS block_hidden`,
+  [groupId, copyThreadIds, copyIds, recalledAt, copyIds, recalledAt]);
 }
 
 export async function recallMessageForUser({ userId, threadId, messageId, mode }) {
@@ -1001,9 +1024,10 @@ export async function recallMessageForUser({ userId, threadId, messageId, mode }
       const changedCopies = pendingIds.length ? await connection.query(`UPDATE chat_messages m
         SET recalled_at = ?::timestamptz, content = '',
           metadata = (COALESCE(m.metadata, '{}'::jsonb) - 'mergedForward' - 'groupMentions' - 'mentionedCurrentUser') || ?::jsonb
-        WHERE m.id = ANY(?::bpchar[]) AND m.recalled_at IS NULL RETURNING m.*`,
+        WHERE m.id = ANY(?::bpchar[]) AND m.recalled_at IS NULL
+        RETURNING m.*, NOT (${visibleChatMessageSql("m")}) AS block_hidden`,
       [ownRow.recalled_at, recallMetadata, pendingIds]) : [];
-      groupDeliveries = changedCopies.filter(copy => !copy.deleted_at)
+      groupDeliveries = changedCopies.filter(copy => !copy.deleted_at && !copy.block_hidden)
         .map(copy => ({ userId: copy.user_id, message: mapMessage(copy) }));
       recalledCopies.push(...copies);
       // The group lock serializes this invalidation with pin writes and expiry
@@ -1036,11 +1060,11 @@ export async function recallMessageForUser({ userId, threadId, messageId, mode }
       if (mirror) recalledCopies.push(mirror);
       if (mirror && !mirror.recalled_at) {
         [peerRow] = await connection.query(
-          `UPDATE chat_messages SET recalled_at = ?::timestamptz, content = '',
+          `UPDATE chat_messages m SET recalled_at = ?::timestamptz, content = '',
              metadata = (COALESCE(metadata, '{}'::jsonb) - 'mergedForward') || jsonb_build_object('recalledByUserId', ?::text)
            WHERE id = ? AND user_id = ? AND client_message_id = ?
              AND metadata ->> 'senderUserId' = ? AND recalled_at IS NULL
-           RETURNING *`,
+           RETURNING m.*, NOT (${visibleChatMessageSql("m")}) AS block_hidden`,
           [ownRow.recalled_at, userId, mirror.id, row.peer_user_id, row.client_message_id, userId],
         );
       }
@@ -1060,10 +1084,10 @@ export async function recallMessageForUser({ userId, threadId, messageId, mode }
       mentionedUserIds: [...new Set(recalledCopies
         .filter(copy => !copy.recalled_at && !copy.deleted_at && (copy.was_mention || copy.metadata?.mentionedCurrentUser === true))
         .map(copy => copy.user_id))],
-      peerUserId: peerRow ? row.peer_user_id : null,
-      peerMessage: peerRow ? mapMessage(peerRow) : null,
+      peerUserId: peerRow && !peerRow.block_hidden ? row.peer_user_id : null,
+      peerMessage: peerRow && !peerRow.block_hidden ? mapMessage(peerRow) : null,
       groupDeliveries,
-      quoteDeliveries: quotedRows.filter(quoted => !quoted.deleted_at)
+      quoteDeliveries: quotedRows.filter(quoted => !quoted.deleted_at && !quoted.block_hidden)
         .map(quoted => ({ userId: quoted.user_id, message: mapMessage(quoted) })),
     };
   });
@@ -1083,6 +1107,7 @@ function mapThreadState(row) {
       unreadMentionCount: Number(row.unread_mention_count),
       unreadMentionsUpdatedAt: row.unread_mentions_updated_at,
     } : {}),
+    ...(Number(row.blocked_unread_count) > 0 ? { blockedUnreadCount: Number(row.blocked_unread_count) } : {}),
   };
 }
 

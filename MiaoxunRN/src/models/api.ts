@@ -189,6 +189,7 @@ export type LocationCandidateDTO = {
 export type ThreadStateDTO = {
   unreadSequence: number;
   readSequence: number;
+  blockedUnreadCount?: number;
   unreadMentionCount?: number;
   unreadMentionsUpdatedAt?: string;
   muted: boolean;
@@ -241,6 +242,7 @@ export type ThreadDTO = {
   lastContent: string;
   lastMessageAt?: string | null;
   unreadCount: number;
+  blockedUnreadCount?: number;
   unreadMentionCount?: number;
   unreadMentionsUpdatedAt?: string;
   unreadSequence?: number;

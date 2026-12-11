@@ -1,6 +1,7 @@
 import { activeSessionFilter } from "./auth.js";
 import { query } from "./db.js";
 import { activeGroupMemberMute } from "./group-member-mute.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 
 export async function loadChatTypingAudience(userId, threadId, { sourceSessionId, clearing = false }) {
   // Authorize the conversation and login sessions in the same PostgreSQL snapshot.
@@ -38,7 +39,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
       JOIN social_relationships incoming ON incoming.follower_user_id = t.user_id
         AND incoming.followed_user_id = sender.user_id AND incoming.relation_type = 'friend'
         AND incoming.status = 'active'
-      WHERE sender.kind = 'direct'
+      WHERE sender.kind = 'direct' AND ${noBlockBetweenSql("sender.user_id", "t.user_id")}
       UNION ALL
       SELECT t.id AS thread_id, t.user_id, COALESCE(own.group_nickname, sender.display_name) AS display_name
       FROM sender
@@ -50,6 +51,7 @@ export async function loadChatTypingAudience(userId, threadId, { sourceSessionId
       JOIN chat_threads t ON t.group_id = sender.group_id AND t.user_id = peer.user_id
         AND t.kind = 'group' AND t.agent_id IS NULL
       WHERE sender.kind = 'group'
+        AND ${noBlockBetweenSql("sender.user_id", "t.user_id")}
         AND (sender.clearing OR (${activeGroupMemberMute("own.muted_until")}) IS NULL)
     )
     SELECT source.active AS source_active, audience.*,

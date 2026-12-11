@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 
 const TYPES = new Set(["like", "favorite"]);
 
@@ -21,9 +22,11 @@ export function createStationPostInteractionSetter({ transaction, createId }) {
         FROM station_posts post
         JOIN users owner ON owner.id = post.user_id
         JOIN profile_visibility visibility ON visibility.user_id = post.user_id
+        CROSS JOIN (SELECT ?::bpchar AS id) viewer
         WHERE post.id = ? AND post.deleted_at IS NULL
+          AND ${noBlockBetweenSql("viewer.id", "post.user_id")}
         FOR UPDATE OF post, owner, visibility`,
-        [postId],
+        [userId, postId],
       );
       if (!postRows.length) throw new HttpError(404, "Post not found");
       const post = postRows[0];

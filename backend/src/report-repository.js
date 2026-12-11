@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 
 export function submitReport({ reporterUserId, targetType, targetId, reason }) {
   return withTransaction(async (connection) => {
@@ -23,6 +24,7 @@ export function submitReport({ reporterUserId, targetType, targetId, reason }) {
          WHERE message.id = ? AND message.user_id = ?
            AND message.sender_type = 'user' AND author.id <> message.user_id
            AND thread.kind IN ('direct', 'group') AND thread.agent_id IS NULL
+           AND ${visibleChatThreadSql("thread")} AND ${visibleChatMessageSql("message")}
            AND message.deleted_at IS NULL AND message.recalled_at IS NULL`,
         [targetId, reporterUserId],
       );

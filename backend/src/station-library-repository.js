@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { normalizeAvatarConfig } from "./avatar-service.js";
 import { query, withTransaction } from "./db.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 import { HttpError } from "./http-error.js";
 import { enqueueStorageCleanup, getStorageCleanup, storageCleanupGraceMs } from "./storage-cleanup-repository.js";
 import { createUsageEvent } from "./repositories.js";
@@ -384,12 +385,14 @@ export function createStationMediaAssetViewerReader({ runQuery }) {
       FROM station_media_assets asset
       JOIN users owner ON owner.id = asset.user_id
       LEFT JOIN profile_visibility visibility ON visibility.user_id = asset.user_id
+      CROSS JOIN (SELECT ?::bpchar AS id) viewer
       WHERE asset.id = ?
         AND asset.deleted_at IS NULL
         AND (
-          asset.user_id = ?
+          asset.user_id = viewer.id
           OR (
             owner.status = 'active'
+            AND ${noBlockBetweenSql("viewer.id", "asset.user_id")}
             AND asset.status = 'uploaded'
             AND asset.storage_key IS NOT NULL
             AND (
@@ -409,7 +412,7 @@ export function createStationMediaAssetViewerReader({ runQuery }) {
                         AND EXISTS (
                           SELECT 1
                           FROM social_relationships relationship
-                          WHERE relationship.follower_user_id = ?
+                          WHERE relationship.follower_user_id = viewer.id
                             AND relationship.followed_user_id = asset.user_id
                             AND relationship.relation_type = 'friend'
                             AND relationship.status = 'active'
@@ -433,7 +436,7 @@ export function createStationMediaAssetViewerReader({ runQuery }) {
                         AND EXISTS (
                           SELECT 1
                           FROM social_relationships relationship
-                          WHERE relationship.follower_user_id = ?
+                          WHERE relationship.follower_user_id = viewer.id
                             AND relationship.followed_user_id = asset.user_id
                             AND relationship.relation_type = 'friend'
                             AND relationship.status = 'active'
@@ -446,7 +449,7 @@ export function createStationMediaAssetViewerReader({ runQuery }) {
           )
         )
       LIMIT 1`,
-      [mediaAssetId, viewerUserId, viewerUserId, viewerUserId],
+      [viewerUserId, mediaAssetId],
     );
     return rows[0] ? mapStationMediaAsset(rows[0]) : null;
   };

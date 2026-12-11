@@ -510,6 +510,23 @@ export function mergeThreadState(
       : useIncomingMentionCount
       ? incoming.unreadMentionCount
       : current.unreadMentionCount;
+  const hasIncomingBlockedUnreadCount =
+    typeof incoming.blockedUnreadCount === 'number' &&
+    Number.isSafeInteger(incoming.blockedUnreadCount) &&
+    incoming.blockedUnreadCount >= 0;
+  const useIncomingBlockedUnreadCount =
+    (hasIncomingBlockedUnreadCount || typeof incoming.hidden === 'boolean') &&
+    unreadSequence === latestUnread &&
+    readSequence === latestRead &&
+    (incoming.historyRevision ?? 0) >= (current.historyRevision ?? 0);
+  const blockedUnreadCount =
+    latestRead >= latestUnread
+      ? 0
+      : useIncomingBlockedUnreadCount
+      ? hasIncomingBlockedUnreadCount
+        ? incoming.blockedUnreadCount
+        : 0
+      : current.blockedUnreadCount;
   const hasLaterGroupManagement =
     (current.groupManagementRevision ?? -1) >
     (incoming.groupManagementRevision ?? -1);
@@ -546,6 +563,7 @@ export function mergeThreadState(
             ? incoming.groupAnnouncementUnread
             : current.groupAnnouncementUnread,
           unreadMentionCount,
+          ...(blockedUnreadCount !== undefined && { blockedUnreadCount }),
           unreadMentionsUpdatedAt: useIncomingMentionCount
             ? incoming.unreadMentionsUpdatedAt
             : current.unreadMentionsUpdatedAt,
@@ -570,7 +588,10 @@ export function mergeThreadState(
       ? {
           unreadSequence: latestUnread,
           readSequence: latestRead,
-          unreadCount: latestUnread - latestRead,
+          unreadCount: Math.max(
+            0,
+            latestUnread - latestRead - (blockedUnreadCount ?? 0),
+          ),
         }
       : { unreadCount: incoming.unreadCount ?? current.unreadCount }),
     muted: hasLaterPreferences
