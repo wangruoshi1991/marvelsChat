@@ -110,7 +110,10 @@ import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useAIAssist } from '../assist/AIAssistProvider';
-import { groupMembershipForThread } from '../session/sessionMappers';
+import {
+  groupMembershipForThread,
+  isDisbandedGroupThread,
+} from '../session/sessionMappers';
 import {
   AIAssistObjectReference,
   AIAssistPoint,
@@ -721,7 +724,7 @@ export function ChatScreen({
       : groupMembershipForThread(thread);
   const hasLeftGroup =
     groupMembership === 'left' || groupMembership === 'removed';
-  const groupDisbanded = hasLeftGroup && thread.status === '群聊已解散';
+  const groupDisbanded = hasLeftGroup && isDisbandedGroupThread(thread);
   const mutedUntil = useActiveGroupMute(
     groupMembership === 'active' ? thread.groupMutedUntil : undefined,
   );

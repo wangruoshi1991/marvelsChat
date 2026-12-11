@@ -63,6 +63,7 @@ import { AITaskDTO } from '../../models/aiTask';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
+import { isDisbandedGroupThread } from '../session/sessionMappers';
 import {
   ChatThread,
   Language,
@@ -963,7 +964,10 @@ export function ThreadListScreen({
   const visibleThreads = useMemo(
     () =>
       threads.filter(
-        thread => thread.agentId !== 'media-retrieval' && !thread.hidden,
+        thread =>
+          thread.agentId !== 'media-retrieval' &&
+          !thread.hidden &&
+          !isDisbandedGroupThread(thread),
       ),
     [threads],
   );

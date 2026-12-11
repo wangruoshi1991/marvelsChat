@@ -331,12 +331,19 @@ export function isOrdinaryConversation(thread: ThreadDTO) {
   );
 }
 
+export function isDisbandedGroupThread(
+  thread: Pick<ThreadDTO, 'kind' | 'status'>,
+): boolean {
+  return thread.kind === 'group' && thread.status === '群聊已解散';
+}
+
 export function groupMembershipForThread(
   thread: Pick<ThreadDTO, 'kind' | 'status' | 'groupMembershipStatus'>,
 ): GroupMembershipStatus | undefined {
   if (thread.kind !== 'group') return undefined;
   if (thread.groupMembershipStatus) return thread.groupMembershipStatus;
-  if (thread.status === '已退出群聊') return 'left';
+  if (thread.status === '已退出群聊' || isDisbandedGroupThread(thread))
+    return 'left';
   if (thread.status === '已被移出群聊') return 'removed';
   return 'active';
 }

@@ -664,6 +664,41 @@ test('shows a manual unread dot and never invokes hide or clear when confirmatio
   expect(button('conversation-row-first')).toBeUndefined();
 });
 
+test('removes a disbanded group from the list while keeping other departed groups', async () => {
+  const left: ChatThread = {
+    ...second,
+    id: 'left',
+    groupMembershipStatus: 'left',
+    status: '已退出群聊',
+  };
+  const removed: ChatThread = {
+    ...second,
+    id: 'removed',
+    groupMembershipStatus: 'removed',
+    status: '已被移出群聊',
+  };
+
+  await act(async () =>
+    renderer.update(
+      screen([
+        { ...second, groupMembershipStatus: 'active', unreadCount: 2 },
+        left,
+        removed,
+      ]),
+    ),
+  );
+  expect(button('conversation-row-second')).toBeDefined();
+
+  await act(async () =>
+    renderer.update(
+      screen([{ ...left, id: 'second', status: '群聊已解散' }, left, removed]),
+    ),
+  );
+  expect(button('conversation-row-second')).toBeUndefined();
+  expect(button('conversation-row-left')).toBeDefined();
+  expect(button('conversation-row-removed')).toBeDefined();
+});
+
 test('Android Back leaves confirmation for the menu, then closes the root sheet', async () => {
   const back = androidBack();
   await longPressConversation();
