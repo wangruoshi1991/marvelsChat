@@ -46,6 +46,22 @@ describe('group chat API contract', () => {
     );
   });
 
+  test('disbands a group with the revision shown to the owner', async () => {
+    const result = { ok: true, groupManagementRevision: 8 };
+    requestMock.mockResolvedValue(result);
+    await expect(
+      groupChatApi.disband('group/1', { baseRevision: 7 }, 'token'),
+    ).resolves.toBe(result);
+    expect(requestMock).toHaveBeenCalledWith(
+      '/api/chat-groups/group%2F1/disband',
+      {
+        method: 'DELETE',
+        token: 'token',
+        body: { baseRevision: 7 },
+      },
+    );
+  });
+
   test('reads and updates the canonical group profile with revisioned actions', async () => {
     const details = {
       id: 'group/1',

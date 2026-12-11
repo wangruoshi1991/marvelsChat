@@ -66,6 +66,7 @@ export type ThreadSettingsProps = {
   groupAnnouncementSyncVersion?: number;
   groupManagementRevision?: number;
   groupMembershipStatus?: 'active' | 'left' | 'removed';
+  groupDisbanded?: boolean;
   currentUserId?: string;
   onGroupChanged?: (details?: GroupChatDetailsDTO) => void | Promise<void>;
   onGroupAnnouncementChanged?: (state: GroupAnnouncementState) => void;
@@ -155,6 +156,7 @@ export function ThreadSettingsSheet({
   groupAnnouncementSyncVersion,
   groupManagementRevision,
   groupMembershipStatus,
+  groupDisbanded,
   currentUserId,
   onGroupChanged,
   onGroupAnnouncementChanged,
@@ -409,7 +411,13 @@ export function ThreadSettingsSheet({
                     testID="group-history-retained"
                     style={[s.retainedNotice, { color: palette.secondaryText }]}
                   >
-                    {groupMembershipStatus === 'removed'
+                    {groupDisbanded
+                      ? textFor(
+                          language,
+                          '群聊已解散。仍可查看自己的旧记录。',
+                          'The group was disbanded. Your existing history is available.',
+                        )
+                      : groupMembershipStatus === 'removed'
                       ? textFor(
                           language,
                           '你已被移出群聊。仍可查看自己的旧记录。',

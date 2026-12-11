@@ -165,6 +165,12 @@ export function GroupJoinTaskNotices({
                   '入群申请已通过',
                   'Group join request approved',
                 )
+              : notice.payload?.groupDisbanded === true
+              ? textFor(
+                  language,
+                  '群聊已解散，入群申请未通过',
+                  'Group disbanded, join request declined',
+                )
               : textFor(
                   language,
                   '入群申请未通过',

@@ -22,6 +22,7 @@ export type GroupChatDetailsDTO = {
   announcementUnread?: boolean;
   revision: number;
   role: GroupChatRole;
+  canDisband?: boolean;
   members: (GroupChatMemberDTO & { role: GroupChatRole })[];
   maxMembers: number;
 };
@@ -89,6 +90,14 @@ export const groupChatApi = {
     return request<GroupChatLeaveResult>(`${groupPath(groupId)}/membership`, {
       method: 'DELETE',
       token,
+    });
+  },
+
+  disband(groupId: string, input: GroupChatChange, token: string) {
+    return request<GroupChatLeaveResult>(`${groupPath(groupId)}/disband`, {
+      method: 'DELETE',
+      token,
+      body: input,
     });
   },
 

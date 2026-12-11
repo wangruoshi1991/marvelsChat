@@ -10,6 +10,7 @@ export const NOTIFICATION_KINDS = Object.freeze({
   FRIEND_REMOVED: "friend.removed",
   GROUP_JOIN_APPROVED: "group.join.approved",
   GROUP_JOIN_REJECTED: "group.join.rejected",
+  GROUP_DISBANDED: "group.disbanded",
 });
 
 const notificationTemplates = Object.freeze({
@@ -40,6 +41,10 @@ const notificationTemplates = Object.freeze({
   [NOTIFICATION_KINDS.GROUP_JOIN_REJECTED]: () => ({
     title: "入群申请未通过",
     body: "在讯页的任务中查看结果。",
+  }),
+  [NOTIFICATION_KINDS.GROUP_DISBANDED]: ({ payload }) => ({
+    title: "群聊已解散",
+    body: `${payload.groupTitle} 已解散，已有聊天记录仍可查看。`,
   }),
 });
 
@@ -88,7 +93,7 @@ export async function createNotification({
   }
 
   const id = crypto.randomUUID();
-  const content = template({ actorName });
+  const content = template({ actorName, payload });
   await queryFn(
     `INSERT INTO notifications
       (id, user_id, actor_user_id, kind, title, body, target_type, target_id, payload)

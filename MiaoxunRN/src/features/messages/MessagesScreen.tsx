@@ -719,6 +719,7 @@ export function ChatScreen({
       : groupMembershipForThread(thread);
   const hasLeftGroup =
     groupMembership === 'left' || groupMembership === 'removed';
+  const groupDisbanded = hasLeftGroup && thread.status === '群聊已解散';
   const mutedUntil = useActiveGroupMute(
     groupMembership === 'active' ? thread.groupMutedUntil : undefined,
   );
@@ -734,10 +735,11 @@ export function ChatScreen({
     !thread.agentId
       ? thread.groupId
       : undefined;
-  const groupDepartureLabel =
-    groupMembership === 'removed'
-      ? textFor(language, '你已被移出群聊', 'You were removed from this group')
-      : textFor(language, '你已退出群聊', 'You left this group');
+  const groupDepartureLabel = groupDisbanded
+    ? textFor(language, '群聊已解散', 'This group was disbanded')
+    : groupMembership === 'removed'
+    ? textFor(language, '你已被移出群聊', 'You were removed from this group')
+    : textFor(language, '你已退出群聊', 'You left this group');
   const groupCannotSend = textFor(
     language,
     `${groupDepartureLabel}，不能发送新消息。`,
@@ -5206,6 +5208,7 @@ export function ChatScreen({
           onGroupAnnouncementChanged,
           groupManagementRevision: thread.groupManagementRevision,
           groupMembershipStatus: groupMembership,
+          groupDisbanded,
           searchFiltersEnabled: chatHistoryFiltersEnabled,
           historyRevision,
           deletedMessageIds: getDeletedMessageIds?.(thread.id),

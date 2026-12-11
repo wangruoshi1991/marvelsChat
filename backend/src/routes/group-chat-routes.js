@@ -2,7 +2,7 @@ import { z } from "zod";
 import { chatHistoryMode } from "../chat-message-history.js";
 import { acknowledgeGroupAnnouncement, getGroupAnnouncement } from "../group-announcement-repository.js";
 import {
-  createGroupChat, getGroupDetails, getGroupMembers, inviteGroupMembers, leaveGroupChat, removeGroupMember,
+  createGroupChat, disbandGroupChat, getGroupDetails, getGroupMembers, inviteGroupMembers, leaveGroupChat, removeGroupMember,
   transferGroupOwnership, updateGroupDetails, updateGroupMemberMute, updateGroupMemberRole, updateOwnGroupNickname,
 } from "../group-chat-repository.js";
 import { clearGroupMessagePin, getGroupMessagePin, setGroupMessagePin } from "../group-message-pin-repository.js";
@@ -97,6 +97,15 @@ export function registerGroupChatRoutes(app, { authenticate, asyncHandler, sendR
   app.delete(`${groupPath}/membership`, authenticate, asyncHandler(async (req, res) => {
     const { recipients, ...result } = await leaveGroupChat(groupScope(req));
     notifyThreadChanges(recipients);
+    res.set('Cache-Control', 'no-store').json({ data: result });
+  }));
+  app.delete(`${groupPath}/disband`, authenticate, asyncHandler(async (req, res) => {
+    const { recipients, notifications, managerIds, ...result } = await disbandGroupChat({
+      ...groupScope(req), ...removeSchema.parse(req.body),
+    });
+    notifyThreadChanges(recipients);
+    for (const notice of notifications) sendNotificationChanged(notice.userId, notice.kind, notice);
+    for (const managerId of managerIds) sendNotificationChanged(managerId, 'group.join.queue.changed');
     res.set('Cache-Control', 'no-store').json({ data: result });
   }));
   app.get('/api/threads/:threadId/unread-mentions/first', privateThreadResponse, authenticate, asyncHandler(async (req, res) => {
