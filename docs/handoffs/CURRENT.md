@@ -4,13 +4,20 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-11 群解散会话列表修复与 Build 77 复验
+
+- PR #30 已合并，本地 `main` 与当次 `origin/main` 同步至 `a118b44cbd2ddacabfcb3206cb5d1400ca56f1ba`。该版本模拟器首轮因解散群仍留在「讯 → 对话」而暂停发布。 [PR #30](https://github.com/wangruoshi1991/marvelsChat/pull/30) · [首轮证据](/tmp/miaoxun-tf77-smoke.BcbzNy/smoke-02.xcresult)
+- 客户端修复从「讯 → 对话」排除已解散群及其未读数。按群名搜索仍能打开原会话和只读历史。主动退出和被移出群的会话仍在对话列表。沿用现有群会话状态和历史接口。
+- 整仓检查全绿，RN Jest 171 套、2,261 项。iPhone 17（iOS 26.5）连接隔离 PostgreSQL 和回环 API 重跑三项冒烟，屏蔽后旧会话消息消失且接口返回 404，群解散后会话行消失且搜索可打开只读历史，多步骤 Agent 规划确认后两步均进入队列。 [整仓检查](/tmp/miaoxun-tf77-disband-repository.log) · [屏蔽](/tmp/miaoxun-tf77-disband-smoke.FEHuNZ/smoke-01.xcresult) · [群解散](/tmp/miaoxun-tf77-disband-smoke.FEHuNZ/smoke-02.xcresult) · [规划确认](/tmp/miaoxun-tf77-disband-smoke.FEHuNZ/smoke-03.xcresult) · [排队回执](/tmp/miaoxun-tf77-disband-smoke.FEHuNZ/workspace-receipt.json)
+- 本条随群解散修复提交。Build 77 待从包含此修复的 main 基线复验并归档。迁移 100–103 及语音通话草稿迁移 099 待另行授权。
+
 #### 2026-12-11 Agent 规划确认与失败任务重试补全
 
 - 协作详情原有规划确认。「妙」页多步骤规划卡新增「开始执行」，详情改为共用同一摘要和入口。两处都提交当前版本的 `approve_plan`。卡片应用服务端回执，单步任务直接执行。
 - 「妙」页卡片、「讯 → 任务」及任务详情显示服务端允许的失败重试。服务端能确认普通建站或旧相册任务尚未调用模型时，任务所有者可以原位重排一次，保留任务标识和事件，清除当前错误。同一失败版本重复请求返回当前状态，Worker 以新租约领取并重新验证来源与权限。复用现有迁移及实时事件。 [任务 API](../ai-interaction-system.md#任务1页面2与协作6合同)
 - 隔离 PostgreSQL 的任务与撤回 HTTP 集成 27 项、仓储集成 12 项通过，覆盖本人权限、版本冲突、并发重试、租约换新及模型结果不确定的任务。 [HTTP 集成](/tmp/miaoxun-user-task-retry-pg.3eziiY/http.log) · [仓储集成](/tmp/miaoxun-user-task-retry-pg.3eziiY/repository.log)
 - iPhone 17（iOS 26.5）连接隔离 API 验证 3 项，通过「妙」页卡片确认规划、从「妙」重试及从「讯 → 任务」重试。三项均取得服务端排队回执，结果不确定的测试任务保持中断。 [模拟器验收](/tmp/miaoxun-app-completeness-ios.0sCMnc/smoke-agent-verified.xcresult) · [数据库回执](/tmp/miaoxun-app-completeness-ios.0sCMnc/agent-followup-receipt.json)
-- 本轮保留在 `codex/app-completeness`，推送和 PR 等待确认。真机待验。
+- `codex/app-completeness` 已推送，PR #30 目标为 `main`，基线 `e8871fb`，候选提交 `ad720acff373c6f3ed17468c10ddf8b8b8e61725`。推送和 PR 两轮各通过 19 项，GitHub 合计 38 项通过。PR 已合并，真机待验。 [PR #30](https://github.com/wangruoshi1991/marvelsChat/pull/30) · [PR CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/48720389489) · [推送 CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/48720268037)
 
 #### 2026-12-11 全模块体验完善候选
 
