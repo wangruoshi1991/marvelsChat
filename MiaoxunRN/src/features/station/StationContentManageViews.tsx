@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -122,52 +123,12 @@ export function StationContentDetailView({
           </StationContentEditorSection>
         ) : (
           <>
-            <View
-              style={[
-                styles.stationContentDetailHero,
-                {
-                  backgroundColor: palette.surface,
-                  borderBottomColor: palette.border,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.stationContentDetailTitle,
-                  { color: palette.text },
-                ]}
-              >
-                {item.title}
-              </Text>
-              <Text
-                style={[
-                  styles.stationContentDetailMeta,
-                  { color: palette.secondaryText },
-                ]}
-              >
-                {formatDetailDate(item.createdAt, language)} ·{' '}
-                {visibilityLabel(item.visibility, language)}
-              </Text>
-              {diary ? (
-                <Text
-                  style={[
-                    styles.stationContentDetailBody,
-                    { color: palette.text },
-                  ]}
-                >
-                  {diary.body}
-                </Text>
-              ) : album?.description ? (
-                <Text
-                  style={[
-                    styles.stationContentDetailBody,
-                    { color: palette.text },
-                  ]}
-                >
-                  {album.description}
-                </Text>
-              ) : null}
-            </View>
+            <StationContentDetailHero
+              item={item}
+              body={diary ? diary.body : album?.description}
+              language={language}
+              palette={palette}
+            />
 
             {album ? (
               <StationContentEditorSection
@@ -211,11 +172,60 @@ export function StationContentDetailView({
   );
 }
 
+export function StationContentDetailHero({
+  item,
+  body,
+  title,
+  language,
+  palette,
+}: {
+  item: Pick<StationAlbumDTO, 'title' | 'createdAt' | 'visibility'>;
+  body?: string;
+  title?: React.ReactNode;
+  language: Language;
+  palette: ThemeColors;
+}) {
+  return (
+    <View
+      style={[
+        styles.stationContentDetailHero,
+        { backgroundColor: palette.surface, borderBottomColor: palette.border },
+      ]}
+    >
+      {title ?? (
+        <Text
+          style={[styles.stationContentDetailTitle, { color: palette.text }]}
+        >
+          {item.title}
+        </Text>
+      )}
+      <Text
+        style={[
+          styles.stationContentDetailMeta,
+          { color: palette.secondaryText },
+        ]}
+      >
+        {formatDetailDate(item.createdAt, language)} ·{' '}
+        {visibilityLabel(item.visibility, language)}
+      </Text>
+      {body ? (
+        <Text
+          style={[styles.stationContentDetailBody, { color: palette.text }]}
+        >
+          {body}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 export function StationContentEditView({
   target,
   diary,
   album,
   albumMedia,
+  albumMediaLoading,
+  onRetryAlbumMedia,
   comicDiaries,
   missing,
   palette,
@@ -240,6 +250,8 @@ export function StationContentEditView({
   onActionMessage,
   onActionError,
 }: ContentViewProps & {
+  albumMediaLoading?: boolean;
+  onRetryAlbumMedia?: () => void;
   title: string;
   body: string;
   visibility: StationVisibility;
@@ -447,17 +459,48 @@ export function StationContentEditView({
                     </Text>
                   </Pressable>
                 </View>
-                <AlbumMediaGrid
-                  albumMedia={albumMedia}
-                  sectionTop={albumTop}
-                  viewport={viewport}
-                  deletingAssetId={deletingAssetId}
-                  emptyText={textFor(language, '暂无照片', 'No photos yet')}
-                  language={language}
-                  onDeleteMediaAsset={onDeleteMediaAsset}
-                  palette={palette}
-                  token={token}
-                />
+                {albumMediaLoading ? (
+                  <ActivityIndicator
+                    color={palette.secondaryText}
+                    accessibilityLabel={textFor(
+                      language,
+                      '正在加载照片',
+                      'Loading photos',
+                    )}
+                  />
+                ) : onRetryAlbumMedia ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={onRetryAlbumMedia}
+                  >
+                    <Text
+                      style={[
+                        styles.relationshipEmpty,
+                        { color: palette.rose },
+                      ]}
+                    >
+                      {textFor(
+                        language,
+                        '照片加载失败，点按重试',
+                        'Could not load photos. Tap to retry.',
+                      )}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {!albumMedia.length &&
+                (albumMediaLoading || onRetryAlbumMedia) ? null : (
+                  <AlbumMediaGrid
+                    albumMedia={albumMedia}
+                    sectionTop={albumTop}
+                    viewport={viewport}
+                    deletingAssetId={deletingAssetId}
+                    emptyText={textFor(language, '暂无照片', 'No photos yet')}
+                    language={language}
+                    onDeleteMediaAsset={onDeleteMediaAsset}
+                    palette={palette}
+                    token={token}
+                  />
+                )}
               </StationContentEditorSection>
             ) : null}
 

@@ -102,6 +102,38 @@ function parseOwnedAlbumPage(value: unknown, userId: string): OwnedAlbumPage {
 }
 
 export const stationContentApi = {
+  async listOwnedAlbumPhotos(
+    token: string,
+    userId: string,
+    albumId: string,
+    signal?: AbortSignal,
+  ): Promise<StationMediaAssetDTO[]> {
+    const items = await request<StationMediaAssetDTO[]>(
+      `/api/station/albums/${encodeURIComponent(albumId)}/photos`,
+      { token, signal },
+    );
+    if (
+      !Array.isArray(items) ||
+      items.some(
+        item =>
+          !item ||
+          typeof item.id !== 'string' ||
+          !stationIdPattern.test(item.id) ||
+          item.userId !== userId ||
+          item.albumId !== albumId ||
+          item.kind !== 'image' ||
+          !['pending_upload', 'uploaded', 'rejected'].includes(item.status) ||
+          typeof item.originalFilename !== 'string',
+      ) ||
+      new Set(items.map(item => item.id)).size !== items.length
+    ) {
+      throw new MiaoxunApiError('相册照片列表与当前会话不一致，请重试。', {
+        code: 'STATION_ALBUM_PHOTOS_CONTRACT_MISMATCH',
+      });
+    }
+    return items;
+  },
+
   async listRecentOwnedPhotos(
     token: string,
     userId: string,

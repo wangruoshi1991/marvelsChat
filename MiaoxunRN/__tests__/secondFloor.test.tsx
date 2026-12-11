@@ -8,7 +8,9 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 62, bottom: 34, left: 0, right: 0 }),
 }));
 import React from 'react';
+import { FlashList } from '@shopify/flash-list';
 import {
+  Alert,
   AppState,
   BackHandler,
   Dimensions,
@@ -48,6 +50,8 @@ import { useMiaoxunSession } from '../src/features/session/useMiaoxunSession';
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+import { stationContentApi } from '../src/services/api/stationContentApi';
+import type { StationMediaAssetDTO } from '../src/models/api';
 
 // The files panel lists app-generated outcomes; keep these tests off the network.
 jest.mock('../src/services/api/agentWorkspaceApi', () => ({
@@ -1086,6 +1090,7 @@ test('return gesture consumes configured direction and distance', async () => {
 });
 
 test('album creation blocks internal back until finished; details and editing return to their real parent', async () => {
+  jest.spyOn(stationContentApi, 'listOwnedAlbumPhotos').mockResolvedValue([]);
   const work = deferred<{ id: string }>();
   const busy = jest.fn();
   const session = sessionForFloor({
@@ -1127,16 +1132,218 @@ test('album creation blocks internal back until finished; details and editing re
   expect(
     renderer.root.findByType(StationContentManageSheet).props.target.id,
   ).toBe(album.id);
-  act(() => renderer.root.findByType(StationContentManageSheet).props.onEdit());
+  await act(async () => button('编辑').props.onPress());
   expect(renderer.root.findByType(StationContentManageSheet).props.mode).toBe(
     'edit',
   );
-  act(() => renderer.root.findByType(StationContentManageSheet).props.onBack());
+  await act(async () => button('返回').props.onPress());
   expect(renderer.root.findByType(StationContentManageSheet).props.mode).toBe(
     'detail',
   );
-  act(() => renderer.root.findByType(StationContentManageSheet).props.onBack());
+  await act(async () => button('返回').props.onPress());
   expect(renderer.root.findByType(SecondFloorAlbumList)).toBeTruthy();
+});
+
+function albumPhoto(id: string): StationMediaAssetDTO {
+  return {
+    id,
+    albumId: album.id,
+    userId: album.userId,
+    kind: 'image',
+    storageProvider: 'local',
+    storageKey: `photos/${id}`,
+    originalFilename: `${id}.jpg`,
+    mimeType: 'image/jpeg',
+    caption: '',
+    status: 'uploaded',
+  };
+}
+
+async function openAlbum(
+  session: ReturnType<typeof useMiaoxunSession> = sessionForFloor({
+    stationContent: { ...emptyStationContent, albums: [album] },
+  }),
+) {
+  await act(async () => {
+    renderer = TestRenderer.create(
+      <SecondFloorAlbums
+        theme={secondFloorTheme('auth', 'light')}
+        language="zh"
+        session={session}
+      />,
+    );
+  });
+  await act(async () => {
+    renderer.root.findByType(SecondFloorAlbumList).props.onOpen(album.id);
+  });
+}
+
+const albumTile = (id: string) =>
+  renderer.root
+    .findAllByProps({ accessibilityLabel: `${id}.jpg` })
+    .find(node => typeof node.props.onLongPress === 'function')!;
+
+test('album details show an empty message only after authenticated loading succeeds', async () => {
+  const pending = deferred<StationMediaAssetDTO[]>();
+  const read = jest
+    .spyOn(stationContentApi, 'listOwnedAlbumPhotos')
+    .mockReturnValue(pending.promise);
+  await openAlbum();
+  expect(read).toHaveBeenCalledWith(
+    'unit-test',
+    album.userId,
+    album.id,
+    expect.anything(),
+  );
+  expect(text()).not.toContain('暂无照片');
+  await act(async () => pending.resolve([]));
+  expect(text()).toContain('暂无照片');
+});
+
+test('long pressing photos selects them and a blank tap or scroll cancels selection', async () => {
+  jest
+    .spyOn(stationContentApi, 'listOwnedAlbumPhotos')
+    .mockResolvedValue([albumPhoto('first'), albumPhoto('second')]);
+  await openAlbum();
+  act(() => albumTile('first').props.onLongPress());
+  expect(albumTile('first').props.accessibilityState.selected).toBe(true);
+  expect(button('删除（1）')).toBeTruthy();
+  act(() => albumTile('second').props.onPress());
+  expect(albumTile('second').props.accessibilityState.selected).toBe(true);
+  expect(button('删除（2）')).toBeTruthy();
+  act(() =>
+    renderer.root
+      .findByProps({ testID: 'album-photo-grid-blank' })
+      .props.onPress(),
+  );
+  expect(button('删除（2）')).toBeUndefined();
+  act(() => albumTile('first').props.onLongPress());
+  act(() => renderer.root.findByType(FlashList).props.onScrollBeginDrag());
+  expect(albumTile('first').props.accessibilityState.selected).toBe(false);
+  expect(button('删除（1）')).toBeUndefined();
+});
+
+test('thumbnail errors retain authenticated retry and give selection priority during multi-select', async () => {
+  jest
+    .spyOn(stationContentApi, 'listOwnedAlbumPhotos')
+    .mockResolvedValue([albumPhoto('first')]);
+  await openAlbum();
+  const photoImage = () => albumTile('first').findByType(Image);
+  expect(photoImage().props.source.headers.Authorization).toBe(
+    'Bearer unit-test',
+  );
+  act(() => photoImage().props.onError());
+  const retry = () => button('照片加载失败，点按重试');
+  expect(retry().props.disabled).toBe(false);
+  act(() => retry().props.onLongPress());
+  expect(albumTile('first').props.accessibilityState.selected).toBe(true);
+  expect(retry().props.disabled).toBe(true);
+  act(() => renderer.root.findByType(FlashList).props.onScrollBeginDrag());
+  act(() => retry().props.onPress());
+  expect(photoImage().props.source.cache).toBe('reload');
+});
+
+test('album deletion waits for destructive confirmation and refreshes the photos', async () => {
+  const photos = [albumPhoto('first'), albumPhoto('second')];
+  const load = jest
+    .spyOn(stationContentApi, 'listOwnedAlbumPhotos')
+    .mockResolvedValueOnce(photos)
+    .mockResolvedValue([]);
+  const alert = jest.spyOn(Alert, 'alert');
+  const remove = jest.fn(async () => undefined);
+  await openAlbum(
+    sessionForFloor({
+      stationContent: { ...emptyStationContent, albums: [album] },
+      deleteStationMediaAsset: remove,
+      refreshStationContent: jest.fn(async () => emptyStationContent),
+    }),
+  );
+  act(() => albumTile('first').props.onLongPress());
+  act(() => albumTile('second').props.onPress());
+  act(() => {
+    button('删除（2）').props.onPress();
+  });
+  expect(alert.mock.lastCall?.[1]).toBe('删除 2 张照片？此操作不可撤销');
+  const cancel = alert.mock.lastCall?.[2]?.find(
+    option => option.style === 'cancel',
+  );
+  await act(async () => cancel?.onPress?.());
+  expect(remove).not.toHaveBeenCalled();
+  act(() => {
+    button('删除（2）').props.onPress();
+  });
+  const accept = alert.mock.lastCall?.[2]?.find(
+    option => option.style === 'destructive',
+  );
+  await act(async () => accept?.onPress?.());
+  expect(remove.mock.calls).toEqual([['first'], ['second']]);
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(text()).toContain('暂无照片');
+});
+
+test('inline album rename saves once on submit or blur and restores the original for blank or cancelled edits', async () => {
+  jest.spyOn(stationContentApi, 'listOwnedAlbumPhotos').mockResolvedValue([]);
+  const rename = jest.fn(async () => album);
+  await openAlbum(
+    sessionForFloor({
+      stationContent: { ...emptyStationContent, albums: [album] },
+      updateStationAlbum: rename,
+    }),
+  );
+  const editName = () => {
+    act(() => button('编辑相册名称').props.onPress());
+    return renderer.root.findByType(TextInput).props;
+  };
+  let input = editName();
+  act(() => input.onChangeText(' 更名 '));
+  expect(text()).toContain('4 / 120');
+  await act(async () => {
+    input.onSubmitEditing();
+    input.onBlur();
+  });
+  expect(rename.mock.calls).toEqual([[album.id, { title: '更名' }]]);
+  input = editName();
+  act(() => input.onChangeText('  '));
+  await act(async () => input.onBlur());
+  expect(text()).toContain(album.title);
+  input = editName();
+  act(() => input.onChangeText('舍弃'));
+  await act(async () => {
+    button('取消改名').props.onPress();
+    input.onBlur();
+  });
+  expect(text()).toContain(album.title);
+  expect(rename).toHaveBeenCalledTimes(1);
+  input = editName();
+  act(() => input.onChangeText('失焦保存'));
+  await act(async () => input.onBlur());
+  expect(rename).toHaveBeenLastCalledWith(album.id, { title: '失焦保存' });
+});
+
+test('refreshing album media counts preserves unsaved edits to album metadata', async () => {
+  jest.spyOn(stationContentApi, 'listOwnedAlbumPhotos').mockResolvedValue([]);
+  const withAlbum = (mediaCount: number) => (
+    <SecondFloorAlbums
+      theme={secondFloorTheme('auth', 'light')}
+      language="zh"
+      session={sessionForFloor({
+        stationContent: {
+          ...emptyStationContent,
+          albums: [{ ...album, mediaCount }],
+        },
+      })}
+    />
+  );
+  await act(async () => {
+    renderer = TestRenderer.create(withAlbum(2));
+  });
+  await act(async () => {
+    renderer.root.findByType(SecondFloorAlbumList).props.onEdit(album.id);
+  });
+  const title = () => renderer.root.findAllByType(TextInput)[0];
+  act(() => title().props.onChangeText('未保存的名称'));
+  await act(async () => renderer.update(withAlbum(1)));
+  expect(title().props.value).toBe('未保存的名称');
 });
 
 test('album landing keeps one upload entry and opens the real creation flow', () => {

@@ -124,7 +124,7 @@ POSTGRES_CONNECTION_LIMIT=10
 - `station_diary_entries`：个人日记正文、心情、可见范围和来源。
 - `station_albums`：个人相册元数据、描述和可见范围。
 - `station_album_submissions`（本地候选迁移 071）：`POST /api/station/albums` 按账号和 `Idempotency-Key` UUID 保存规范化正文摘要。相册、创建回执和使用事件在同一事务写入。首次提交返回 201，同键同正文返回 200 和原回执，同键不同正文返回 409。相册删除时清除回执，同键同正文的重试返回 410。App 在同一创建表单内保留保存键，重新打开创建表单时分配新键，允许创建同名相册。早期客户端省略请求头时沿用原有 201 创建语义。升级先应用 071，再启动读取回执的 API。
-- `station_media_assets`：相册图片/视频素材登记、上传状态、标签和素材元数据。
+- `station_media_assets`：相册图片/视频素材登记、上传状态、标签和素材元数据。`GET /api/station/albums/:albumId/photos` 需登录，只读取本人未删除相册下未删除的图片素材，按创建时间和 ID 升序返回 `{ data: StationMediaAssetDTO[] }`。相册可见范围不改变此接口的归属要求。空相册返回 `200` 和空数组，无效、不存在、已删除或非本人相册返回 `404`。复用现有表和索引，无需迁移。
 - `storage_cleanup_operations`、`storage_cleanup_objects`：注销、小站相册和单素材删除在撤销访问的同一事务登记对象清单。受理后账号凭据立即失效，注销回执的 `cleanupStatus` 区分 `pending` 和 `completed`。小站仍返回原有 204，重复删除读取同一受理记录。挂接对象至少等待 15 分钟，以覆盖已有上传签名期限，再由 AI Worker 处理，按对象租约恢复并退避重试。已有动态保留，已删素材不再出现在其可读素材列表。其他可见素材或文件仍引用同一个存储键时保留对象。
 - `station_outfits`：今日穿搭记录，关联头像配置和可选媒体素材。
 - `station_site_drafts`：自然语言建站 Agent 的真实模型草稿，支持草稿应用状态；迁移 `023_require_model_site_drafts.sql` 会删除历史规则草稿并强制 `source = 'model'`。最新本地结构页面候选复用draft JSONB，schemaVersion=2含稳定documentId/section.id、不可变revision=1与private范围；确认保存到user_profiles.station_config.siteLayout/siteDraftId。旧version=1记录保留但新预览/确认明确拒绝，不自动转换。资源按当前owner精确读取及双hash校验；没有新表、迁移或生产数据修改，详见[结构页面记录](reviews/2026-10-12-structured-pages.md)。

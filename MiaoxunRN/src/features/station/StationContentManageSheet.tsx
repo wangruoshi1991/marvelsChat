@@ -1,7 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { choose, confirm } from '../../shared/dialog';
 
-import { StationContentDTO, StationVisibility } from '../../models/api';
+import {
+  StationAlbumDTO,
+  StationContentDTO,
+  StationMediaAssetDTO,
+  StationVisibility,
+} from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -22,6 +27,13 @@ type StationContentManageSheetProps = {
   onAddAlbumMedia: (albumId: string) => void;
   mode: 'detail' | 'edit';
   onEdit?: () => void;
+  renderAlbumDetail?: (album: StationAlbumDTO) => React.ReactNode;
+  albumMediaOverride?: {
+    items: StationMediaAssetDTO[];
+    loading: boolean;
+    error: boolean;
+    onRetry: () => void;
+  };
   onBack: () => void;
   onDeleted: () => void;
   onActionMessage: (message: string) => void;
@@ -38,6 +50,8 @@ export function StationContentManageSheet({
   onAddAlbumMedia,
   mode,
   onEdit,
+  renderAlbumDetail,
+  albumMediaOverride,
   onBack,
   onDeleted,
   onActionMessage,
@@ -78,19 +92,14 @@ export function StationContentManageSheet({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deletingAssetId, setDeletingAssetId] = useState<string | null>(null);
 
+  const savedTitle = (diary ?? album)?.title ?? '';
+  const savedBody = diary?.body ?? album?.description ?? '';
+  const savedVisibility = (diary ?? album)?.visibility ?? 'private';
   useEffect(() => {
-    if (diary) {
-      setTitle(diary.title);
-      setBody(diary.body);
-      setVisibility(diary.visibility);
-      return;
-    }
-    if (album) {
-      setTitle(album.title);
-      setBody(album.description);
-      setVisibility(album.visibility);
-    }
-  }, [album, diary]);
+    setTitle(savedTitle);
+    setBody(savedBody);
+    setVisibility(savedVisibility);
+  }, [savedTitle, savedBody, savedVisibility, target.id, target.kind, token]);
 
   const missing = target.kind === 'diary' ? !diary : !album;
   const canSave =
@@ -230,6 +239,7 @@ export function StationContentManageSheet({
   };
 
   if (mode === 'detail') {
+    if (album && renderAlbumDetail) return renderAlbumDetail(album);
     return (
       <StationContentDetailView
         album={album}
@@ -253,7 +263,11 @@ export function StationContentManageSheet({
   return (
     <StationContentEditView
       album={album}
-      albumMedia={albumMedia}
+      albumMedia={albumMediaOverride?.items ?? albumMedia}
+      albumMediaLoading={albumMediaOverride?.loading}
+      onRetryAlbumMedia={
+        albumMediaOverride?.error ? albumMediaOverride.onRetry : undefined
+      }
       body={body}
       canSave={canSave}
       comicDiaries={stationContent.comicDiaries}

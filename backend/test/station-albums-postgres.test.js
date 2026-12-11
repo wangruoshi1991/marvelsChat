@@ -56,6 +56,7 @@ async function albumApi(t) {
     userId,
     otherUserId,
     list: (params = '', moreHeaders = {}) => fetch(`${url}${params}`, { headers: moreHeaders }),
+    photos: (albumId, headers = {}) => fetch(`${url}/${albumId}/photos`, { headers }),
     create: (key, body, moreHeaders = {}) => fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": key, ...moreHeaders },
@@ -104,6 +105,47 @@ test("owned album pages are stable, exclude deleted and other owners, and reject
   assert.equal((await list(`?after=${own[0].id}`, { "X-Other-Owner": "yes" })).status, 404);
   assert.equal((await list("?after=invalid")).status, 400);
   assert.equal((await list("?limit=51")).status, 400);
+});
+
+test("album photo reads return an ordered owner-only snapshot with explicit empty and missing states", { skip }, async t => {
+  const { userId, otherUserId, photos } = await albumApi(t);
+  const album = await createStationAlbum({ userId, title: "Owner's photo album", visibility: "public" });
+  const emptyAlbum = await createStationAlbum({ userId, title: "Empty album" });
+  const deletedAlbum = await createStationAlbum({ userId, title: "Deleted album" });
+  const unrelatedAlbum = await createStationAlbum({ userId, title: "Other album" });
+  const foreignAlbum = await createStationAlbum({ userId: otherUserId, title: "Other owner's album" });
+  const earlier = await createStationMediaAsset({ userId, albumId: album.id });
+  const tied = await createStationMediaAsset({ userId, albumId: album.id });
+  const later = await createStationMediaAsset({ userId, albumId: album.id });
+  const deleted = await createStationMediaAsset({ userId, albumId: album.id });
+  await createStationMediaAsset({ userId, albumId: album.id, kind: "video" });
+  await createStationMediaAsset({ userId, albumId: unrelatedAlbum.id });
+  await createStationMediaAsset({ userId: otherUserId, albumId: foreignAlbum.id });
+  await query(
+    "UPDATE station_media_assets SET created_at = '2026-01-01T00:00:00.123456Z' WHERE id IN (?, ?)",
+    [earlier.id, tied.id],
+  );
+  await query(
+    "UPDATE station_media_assets SET created_at = '2026-01-01T00:00:00.123457Z' WHERE id = ?",
+    [later.id],
+  );
+  await query("UPDATE station_media_assets SET status = 'deleted', deleted_at = CURRENT_TIMESTAMP WHERE id = ?", [deleted.id]);
+  await query("UPDATE station_albums SET deleted_at = CURRENT_TIMESTAMP WHERE id = ?", [deletedAlbum.id]);
+
+  const response = await photos(album.id.toUpperCase());
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const { data } = await response.json();
+  assert.deepEqual(data.map(photo => photo.id), [...[earlier.id, tied.id].sort(), later.id]);
+  assert.ok(data.every(photo => photo.userId === userId && photo.albumId === album.id && photo.kind === "image"));
+  const empty = await photos(emptyAlbum.id);
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { data: [] });
+
+  for (const id of ["invalid", randomUUID(), deletedAlbum.id, foreignAlbum.id]) {
+    assert.equal((await photos(id)).status, 404);
+  }
+  assert.equal((await photos(album.id, { "X-Other-Owner": "yes" })).status, 404);
 });
 
 test("concurrent same-key album POSTs return one receipt and write one usage event", { skip }, async t => {
