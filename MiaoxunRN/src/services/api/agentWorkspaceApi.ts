@@ -19,6 +19,7 @@ import {
   assertAgentWorkspaceContract,
   assertSiteDocumentContract,
   siteDocumentHeaders,
+  workspacePlanHeaders,
 } from '../aiContract';
 import { request } from './http';
 const path = '/api/agent-workspaces';
@@ -40,7 +41,7 @@ async function continueWorkspace(
       {
         token,
         method: 'POST',
-        headers: agentWorkspaceHeaders,
+        headers: { ...agentWorkspaceHeaders, ...workspacePlanHeaders(token) },
         body: {
           revision: attempt.revision,
           operation: 'continue',
@@ -178,7 +179,7 @@ export const agentWorkspaceApi = {
     assertAgentWorkspaceContract(token);
     const result = await request<unknown>(`${path}?limit=30`, {
       token,
-      headers: agentWorkspaceHeaders,
+      headers: { ...agentWorkspaceHeaders, ...workspacePlanHeaders(token) },
       signal,
     });
     if (!Array.isArray(result) || result.length > 30)
@@ -193,7 +194,7 @@ export const agentWorkspaceApi = {
     return accept(
       await request<unknown>(`${path}/${encodeURIComponent(id)}`, {
         token,
-        headers: agentWorkspaceHeaders,
+        headers: { ...agentWorkspaceHeaders, ...workspacePlanHeaders(token) },
         signal,
       }),
       id,
@@ -209,7 +210,7 @@ export const agentWorkspaceApi = {
     return accept(
       await request<unknown>(path, {
         token,
-        headers: agentWorkspaceHeaders,
+        headers: { ...agentWorkspaceHeaders, ...workspacePlanHeaders(token) },
         method: 'POST',
         body: input,
       }),
@@ -240,10 +241,11 @@ export const agentWorkspaceApi = {
         {
           token,
           method: 'POST',
-          headers:
-            operation === 'confirm'
-              ? { ...agentWorkspaceHeaders, ...siteDocumentHeaders }
-              : agentWorkspaceHeaders,
+          headers: {
+            ...agentWorkspaceHeaders,
+            ...workspacePlanHeaders(token),
+            ...(operation === 'confirm' ? siteDocumentHeaders : {}),
+          },
           body: {
             revision: workspace.revision,
             operation,

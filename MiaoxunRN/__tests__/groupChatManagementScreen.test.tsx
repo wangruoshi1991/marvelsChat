@@ -26,6 +26,7 @@ jest.mock('../src/services/api/groupChatApi', () => ({
     setMemberMute: jest.fn(),
     transferOwnership: jest.fn(),
     leave: jest.fn(),
+    disband: jest.fn(),
   },
 }));
 jest.mock('../src/services/api/groupAnnouncementApi', () => ({
@@ -38,6 +39,7 @@ jest.mock('../src/services/api/socialApi', () => ({
 const api = jest.mocked(groupChatApi);
 const relationships = jest.mocked(socialApi.relationships);
 const onGroupChanged = jest.fn();
+const onGroupLeft = jest.fn();
 const group: GroupChatDetailsDTO = {
   id: 'group',
   title: '原群名称',
@@ -92,7 +94,7 @@ async function mount(
         onBack={jest.fn()}
         onNestedBackChange={jest.fn()}
         onGroupChanged={onGroupChanged}
-        onGroupLeft={jest.fn()}
+        onGroupLeft={onGroupLeft}
       />,
     );
   });
@@ -107,6 +109,30 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => tree.unmount());
+});
+
+test('only offers disbanding to the owner when the API supports it', async () => {
+  await mount({ ...group, role: 'admin', canDisband: true });
+  expect(button('group-management-disband')).toBeUndefined();
+  expect(api.disband).not.toHaveBeenCalled();
+});
+
+test('requires confirmation and passes the displayed revision when disbanding', async () => {
+  api.disband.mockResolvedValue({ ok: true, groupManagementRevision: 2 });
+  await mount({ ...group, canDisband: true });
+  await press('group-management-disband');
+  await press('group-management-cancel');
+  expect(api.disband).not.toHaveBeenCalled();
+
+  await press('group-management-disband');
+  await press('group-management-confirm');
+  expect(api.disband).toHaveBeenCalledWith(
+    'group',
+    { baseRevision: 1 },
+    'account',
+  );
+  expect(api.leave).not.toHaveBeenCalled();
+  expect(onGroupLeft).toHaveBeenCalledWith(2);
 });
 
 test('invite keeps the earlier selection through a page retry and submits unique friends in selection order', async () => {
@@ -324,6 +350,41 @@ test('ordinary members can view the announcement inline without marking it read'
     'account',
   );
   expect(jest.mocked(groupAnnouncementApi.confirmRead)).not.toHaveBeenCalled();
+});
+
+test('counts the same announcement input units as the 500-character limit', async () => {
+  await mount(group);
+  await press('group-management-edit');
+  const input = tree.root
+    .findAllByType(TextInput)
+    .find(node => node.props.testID === 'group-management-announcement')!;
+  const count = () =>
+    search('group-management-announcement-length')[0].props.children;
+  expect(input.props.maxLength).toBe(500);
+  expect(count()).toBe('0 / 500');
+  await act(async () => input.props.onChangeText('群🙂'));
+  expect(count()).toBe('3 / 500');
+});
+
+test('makes a draft read-only if a refresh shows the manager role was removed', async () => {
+  await mount(group);
+  await press('group-management-edit');
+  const input = () =>
+    tree.root
+      .findAllByType(TextInput)
+      .find(node => node.props.testID === 'group-management-announcement')!;
+  await act(async () => input().props.onChangeText('草稿'));
+  api.updateDetails.mockRejectedValueOnce(
+    new MiaoxunApiError('permission changed', {
+      status: 403,
+      code: 'GROUP_PERMISSION_REQUIRED',
+    }),
+  );
+  api.details.mockResolvedValueOnce({ ...group, role: 'member', revision: 2 });
+  await press('group-management-save');
+  expect(input().props.value).toBe('草稿');
+  expect(input().props.editable).toBe(false);
+  expect(button('group-management-save')?.props.disabled).toBe(true);
 });
 
 test('a stale announcement preview returns to the preserved draft and rebases only changed fields', async () => {

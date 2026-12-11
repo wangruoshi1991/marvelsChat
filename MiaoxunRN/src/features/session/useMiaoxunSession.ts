@@ -1779,6 +1779,7 @@ export function useMiaoxunSession() {
     chatHistoryPaginationEnabled,
     chatHistoryFiltersEnabled,
     chatImageHistoryEnabled,
+    chatHistoryRecoveryGeneration: historyRecoveryGenerationRef.current,
     chatSyncFailed,
     chatTypingEnabled,
     canPublishTyping,

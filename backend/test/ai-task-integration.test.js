@@ -197,6 +197,82 @@ const admitAndReplayLegacyAlbum = async (extra = {}) => {
   return { ...await request(`/api/threads/${threadId}/messages`, body), legacyAdmissionCreated: !accepted.reused };
 };
 
+integration("owner retries one established pre-dispatch failure without duplicating the queued attempt", async () => {
+  const { data: { task } } = await request("/api/station/site-drafts", {
+    prompt: "Build a site for this isolated fixture", idempotencyKey: crypto.randomUUID(),
+  });
+  const claim = await repository.claimAITask({ kinds: ["site_draft"] });
+  const retryPath = `/api/ai-tasks/${task.id}/retry`;
+  assert.equal((await request(retryPath, { revision: claim.revision })).status, 409);
+  const failure = { code: "AI_SERVICE_UNAVAILABLE", message: "Fixture service unavailable" };
+  const failed = await repository.finishAITask({ taskId: task.id, claimToken: claim.claimToken,
+    status: "failed", phase: "failed", error: failure });
+  assert.equal(failed.canRetry, true);
+  assert.equal((await request(`/api/tasks/${task.id}`)).data.canRetry, true);
+  assert.equal((await request("/api/tasks")).data.find(item => item.id === task.id).canRetry, true);
+  assert.equal((await request(`/api/tasks/${task.id}/events`)).data.task.canRetry, true);
+  const body = { revision: failed.revision };
+  assert.equal((await request(retryPath, body, "")).status, 401);
+  assert.equal((await request(retryPath, body, otherToken)).status, 404);
+  assert.equal((await request(retryPath, body, token, null)).status, 426);
+  assert.equal((await request(retryPath, { revision: 2147483647 })).status, 400);
+  assert.equal((await request(retryPath, { ...body, userId: outsider })).status, 400);
+  assert.equal((await request(retryPath, { revision: task.revision })).status, 409);
+
+  const receipts = await Promise.all(Array.from({ length: 4 }, () => request(retryPath, body)));
+  for (const { status, data } of receipts) {
+    assert.equal(status, 200);
+    assert.equal(data.id, task.id);
+    assert.equal(data.revision, failed.revision + 1);
+    assert.equal(data.status, "queued");
+    assert.equal(data.phase, "queued");
+    assert.equal(data.error, null);
+    assert.equal(data.canRetry, undefined);
+  }
+  const reclaimed = await repository.claimAITask({ kinds: ["site_draft"] });
+  assert.equal(reclaimed.id, task.id);
+  assert.notEqual(reclaimed.claimToken, claim.claimToken);
+  assert.equal(reclaimed.input.prompt, "Build a site for this isolated fixture");
+  assert.equal((await request(retryPath, body)).data.status, "running");
+  await assert.rejects(repository.finishAITask({ taskId: task.id, claimToken: claim.claimToken,
+    status: "failed", phase: "failed", error: failure }), { code: "AI_TASK_LEASE_LOST" });
+  const failedAgain = await repository.finishAITask({ taskId: task.id, claimToken: reclaimed.claimToken,
+    status: "failed", phase: "failed", error: failure });
+  assert.equal(failedAgain.canRetry, undefined);
+  assert.equal((await request(retryPath, { revision: failedAgain.revision })).status, 409);
+  assert.equal((await request(retryPath, body)).data.revision, failedAgain.revision);
+  assert.equal(await repository.claimAITask({ kinds: ["site_draft"] }), null);
+  const events = (await request(`/api/tasks/${task.id}/events`)).data.events;
+  assert.deepEqual(events.map(event => event.status), ["queued", "running", "failed", "queued", "running", "failed"]);
+  assert.deepEqual(events.map(event => event.sequence), [1, 2, 3, 4, 5, 6]);
+});
+
+integration("retry excludes paid or uncertain outcomes and recognizes proven no-dispatch site failures", async () => {
+  const createSiteTask = async () => {
+    const { data: { task } } = await request("/api/station/site-drafts", {
+      prompt: "Try a locally seeded preview", idempotencyKey: crypto.randomUUID(),
+    });
+    assert.equal((await repository.claimAITask({ kinds: ["site_draft"] })).id, task.id);
+    const [row] = await query("SELECT claim_token FROM ai_tasks WHERE id = ?", [task.id]);
+    return { taskId: task.id, claimToken: row.claim_token };
+  };
+  const retry = task => request(`/api/ai-tasks/${task.id}/retry`, { revision: task.revision });
+  for (const scenario of [
+    { status: "interrupted", error: "AI_PROVIDER_RESULT_UNKNOWN" },
+    { status: "failed", error: "AI_EXECUTION_FAILED" },
+    { status: "failed", error: "AI_SERVICE_UNAVAILABLE" },
+    { status: "failed", error: "AI_INPUT_UNAVAILABLE" },
+    { status: "failed", error: "SITE_BUILDER_UNAVAILABLE", retryable: true },
+  ]) {
+    const claim = await createSiteTask();
+    await repository.advanceAITask({ ...claim, phase: "generating", expectedPhase: "validating" });
+    const failed = await repository.finishAITask({ ...claim, status: scenario.status, phase: scenario.status,
+      error: { code: scenario.error, message: "Fixture diagnostic" } });
+    assert.equal(failed.canRetry, scenario.retryable);
+    assert.equal((await retry(failed)).status, scenario.retryable ? 200 : 409);
+  }
+});
+
 async function waitForBlockedRenewal() {
   const observedBy = Date.now() + 1500;
   while (true) {

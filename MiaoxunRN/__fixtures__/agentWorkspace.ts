@@ -84,3 +84,27 @@ export const agentWorkspace = (
     ...changes,
   };
 };
+
+export const workspaceAwaitingPlan = () =>
+  agentWorkspace({
+    status: 'awaiting_plan_confirmation',
+    allowedActions: ['cancel', 'approve_plan'],
+    steps: [
+      workspaceStep(),
+      workspaceStep({
+        id: 'media',
+        key: 'select',
+        agentId: 'album-manager',
+        capability: 'media.select',
+        status: 'queued',
+      }),
+      workspaceStep({
+        id: 'page',
+        key: 'compose',
+        agentId: 'site-builder',
+        capability: 'site.compose',
+        status: 'queued',
+        dependencies: ['select'],
+      }),
+    ],
+  });

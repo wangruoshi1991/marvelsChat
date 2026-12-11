@@ -1,5 +1,5 @@
 import { isXunScheme } from '../shared/theme/schemes';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   useIsFocused,
   useNavigation,
@@ -16,11 +16,17 @@ import {
   PublicProfileScreen,
 } from '../features/profile/PublicProfileScreen';
 import { PublicProfilePage } from '../features/profile/PublicProfilePage';
+import { ProfileMoreAction } from '../features/profile/ProfileMoreAction';
+import { ReportReasonSheet } from '../features/profile/ReportReasonSheet';
 import { useReduceMotion } from '../shared/useReduceMotion';
 import { useProfileFlows } from '../features/profile/useProfileFlows';
 import { SearchScreen } from '../features/search/SearchScreen';
 import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
-import { textFor } from '../shared/i18n';
+import { appErrorText, textFor } from '../shared/i18n';
+import { confirm } from '../shared/dialog';
+import { socialApi } from '../services/api/socialApi';
+import { reportApi } from '../services/api/reportApi';
+import { MiaoxunApiError } from '../services/api/http';
 import { styles } from '../shared/styles';
 import { ThemeColors } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
@@ -235,8 +241,30 @@ export function PublicProfileStackScreen({
   onToast: (message: string) => void;
 }) {
   const reduceMotion = useReduceMotion();
-  if (!session.token) return null;
+  const [reportTargetId, setReportTargetId] = useState<string | null>(null);
+  const token = session.token;
   const profile = profileFlows.publicProfile;
+  const historyRecovery = session.chatHistoryRecoveryGeneration;
+  const recoveredAt = useRef(historyRecovery);
+  const { loadPublicProfileByAiId } = session;
+  useEffect(() => {
+    if (recoveredAt.current === historyRecovery) return;
+    recoveredAt.current = historyRecovery;
+    if (!token || !profile || profile.relation.isSelf) return;
+    if (!profile.user.aiId) {
+      profileFlows.closeProfile();
+      return;
+    }
+    loadPublicProfileByAiId(profile.user.aiId).catch(error => {
+      if (
+        error instanceof MiaoxunApiError &&
+        error.status === 404 &&
+        profileFlows.isCurrentProfile()
+      )
+        profileFlows.closeProfile();
+    });
+  }, [historyRecovery, loadPublicProfileByAiId, profile, profileFlows, token]);
+  if (!token) return null;
   const finishRelationChange = async (
     relation: Partial<PublicProfileDTO['relation']>,
     notice: string,
@@ -255,6 +283,126 @@ export function PublicProfileStackScreen({
       palette={palette}
       reduceMotion={reduceMotion}
       title={textFor(session.language, '用户主页', 'Profile')}
+      moreAction={
+        profile && !profile.relation.isSelf ? (
+          <ProfileMoreAction
+            key={profile.user.id}
+            language={session.language}
+            palette={palette}
+            items={[
+              ...(profile.relation.isFriend
+                ? [
+                    {
+                      label: textFor(
+                        session.language,
+                        '删除好友',
+                        'Remove friend',
+                      ),
+                      destructive: true,
+                      onPress: async () => {
+                        const remove = await confirm({
+                          title: textFor(
+                            session.language,
+                            '删除好友',
+                            'Remove friend',
+                          ),
+                          message: textFor(
+                            session.language,
+                            '确认解除你们的好友关系？',
+                            'Remove this friendship?',
+                          ),
+                          destructive: true,
+                          cancel: {
+                            text: textFor(session.language, '取消', 'Cancel'),
+                          },
+                          accept: {
+                            text: textFor(session.language, '删除', 'Remove'),
+                          },
+                        });
+                        if (!remove || !profileFlows.isCurrentProfile()) return;
+                        try {
+                          await socialApi.removeFriend(profile.user.id, token);
+                          await finishRelationChange(
+                            { isFriend: false },
+                            textFor(
+                              session.language,
+                              '已删除好友',
+                              'Friend removed',
+                            ),
+                          );
+                        } catch (error) {
+                          if (profileFlows.isCurrentProfile()) {
+                            onToast(
+                              appErrorText(
+                                session.language,
+                                error,
+                                '删除好友失败',
+                                'Could not remove friend',
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    },
+                  ]
+                : []),
+              {
+                label: textFor(session.language, '屏蔽', 'Block'),
+                destructive: true,
+                onPress: async () => {
+                  const blocked = await confirm({
+                    title: textFor(session.language, '屏蔽用户', 'Block user'),
+                    message: textFor(
+                      session.language,
+                      '屏蔽后双方无法查看彼此的小站内容，也不会收到对方的消息。',
+                      'Blocking hides each other’s station content and messages.',
+                    ),
+                    destructive: true,
+                    cancel: {
+                      text: textFor(session.language, '取消', 'Cancel'),
+                    },
+                    accept: {
+                      text: textFor(session.language, '屏蔽', 'Block'),
+                    },
+                  });
+                  if (!blocked || !profileFlows.isCurrentProfile()) return;
+                  try {
+                    await socialApi.setBlockedUser(
+                      profile.user.id,
+                      true,
+                      token,
+                    );
+                  } catch (error) {
+                    if (profileFlows.isCurrentProfile()) {
+                      onToast(
+                        appErrorText(
+                          session.language,
+                          error,
+                          '屏蔽失败',
+                          'Could not block user',
+                        ),
+                      );
+                    }
+                    return;
+                  }
+                  if (profileFlows.isCurrentProfile()) {
+                    profileFlows.closeProfile();
+                    onToast(textFor(session.language, '已屏蔽', 'Blocked'));
+                  }
+                  await Promise.allSettled([
+                    session.incrementalSync(false, true),
+                    session.refreshRelationships(),
+                  ]);
+                },
+              },
+              {
+                label: textFor(session.language, '举报', 'Report'),
+                onPress: () => setReportTargetId(profile.user.id),
+              },
+            ]}
+          />
+        ) : null
+      }
     >
       {profile ? (
         <PublicProfileScreen
@@ -328,6 +476,21 @@ export function PublicProfileStackScreen({
             '正在打开用户主页',
             'Opening profile',
           )}
+        />
+      ) : null}
+      {reportTargetId && reportTargetId === profile?.user.id ? (
+        <ReportReasonSheet
+          language={session.language}
+          palette={palette}
+          onClose={() => setReportTargetId(null)}
+          onSubmit={async reason => {
+            await reportApi.submit('user', reportTargetId, reason, token);
+            if (profileFlows.isCurrentProfile()) {
+              onToast(
+                textFor(session.language, '举报已提交', 'Report submitted'),
+              );
+            }
+          }}
         />
       ) : null}
     </PublicProfilePage>

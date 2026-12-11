@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { maxChatAttachmentBytes } from "./chat-attachment-service.js";
 import { query } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 import { isAnthropicModelProvider, resolveModelCompletionEndpoint } from "./model-provider-endpoint.js";
 
 const maxSourceCharacters = 6000;
@@ -63,7 +64,8 @@ const readableMessage = `
   FROM chat_messages m
   JOIN chat_threads t ON t.id = m.thread_id
   WHERE t.user_id = ? AND t.id = ? AND m.id = ? AND t.kind IN ('direct', 'group')
-    AND t.agent_id IS NULL AND m.deleted_at IS NULL AND m.recalled_at IS NULL`;
+    AND t.agent_id IS NULL AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+    AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}`;
 
 const readableVoice = `
   FROM chat_messages m
@@ -72,6 +74,7 @@ const readableVoice = `
   JOIN chat_attachments a ON a.id = r.attachment_id
   WHERE t.user_id = ? AND t.id = ? AND m.id = ? AND t.kind IN ('direct', 'group')
     AND t.agent_id IS NULL AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+    AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
     AND a.id = ? AND a.kind = 'audio' AND a.mime_type = 'audio/mp4'
     AND a.duration_ms BETWEEN 1 AND 61000 AND a.byte_size BETWEEN 1 AND ?
     AND a.content IS NOT NULL`;

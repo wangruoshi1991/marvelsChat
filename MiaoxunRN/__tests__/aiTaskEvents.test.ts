@@ -155,3 +155,31 @@ test('invalid cursors and other account tokens never issue an HTTP request', asy
   );
   expect(mockedRequest).not.toHaveBeenCalled();
 });
+
+test('retries the failed revision through the AI task endpoint and validates the receipt', async () => {
+  const failed: AITaskDTO = {
+    ...task,
+    status: 'failed',
+    phase: 'failed',
+    canRetry: true,
+  };
+  const queued: AITaskDTO = {
+    ...task,
+    status: 'queued',
+    phase: 'queued',
+    revision: task.revision + 1,
+  };
+  mockedRequest.mockResolvedValueOnce(queued);
+  await expect(aiTaskApi.retry('owner', failed)).resolves.toEqual(queued);
+  expect(mockedRequest).toHaveBeenCalledWith('/api/ai-tasks/task-1/retry', {
+    token: 'owner',
+    method: 'POST',
+    headers: { 'X-Miaoxun-AI-Contract': '1' },
+    body: { revision: 2 },
+  });
+  mockedRequest
+    .mockResolvedValueOnce(failed)
+    .mockResolvedValueOnce({ ...queued, id: 'other-task' });
+  await expect(aiTaskApi.retry('owner', failed)).rejects.toThrow('回执无效');
+  await expect(aiTaskApi.retry('owner', failed)).rejects.toThrow('回执无效');
+});

@@ -252,7 +252,7 @@ test('privacy switches serialize, recover via GET on failure and discard an old 
   );
   const expand = () =>
     renderer.root
-      .findByProps({ accessibilityLabel: 'Profile visibility' })
+      .findByProps({ accessibilityLabel: 'Privacy settings' })
       .props.onPress();
   const row = (title: string) =>
     renderer.root

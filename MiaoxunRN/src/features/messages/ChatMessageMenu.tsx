@@ -9,6 +9,7 @@ import {
   Ellipsis,
   Eye,
   FileText,
+  Flag,
   Forward,
   Languages,
   ListChecks,
@@ -68,6 +69,7 @@ export function ChatMessageMenu({
   onSaveAttachment,
   onShare,
   onForward,
+  onReport,
   onSelectMessages,
   onTranslate,
   onTranscribe,
@@ -105,6 +107,7 @@ export function ChatMessageMenu({
   onSaveAttachment?: (attachment: ChatAttachmentDTO) => void;
   onShare?: (message: ChatMessage) => void;
   onForward?: (message: ChatMessage) => void;
+  onReport?: (message: ChatMessage) => void;
   onSelectMessages?: (message: ChatMessage) => void;
   onTranslate?: (message: ChatMessage) => void;
   onTranscribe?: (message: ChatMessage) => void;
@@ -268,6 +271,12 @@ export function ChatMessageMenu({
       icon: Share2,
       title: t('分享', 'Share'),
       onPress: () => run(onShare),
+    });
+  if (canReply && !position.isMine && !selectedMessage.localStatus && onReport)
+    secondaryActions.push({
+      icon: Flag,
+      title: t('举报', 'Report'),
+      onPress: () => run(onReport),
     });
   const menuWidth = position.menuWidth ?? 320;
   const fontScale = position.fontScale ?? 1;

@@ -83,10 +83,29 @@ export function useAgentWorkspaces({
     intervalMs: 3000,
     run: load,
   });
+  const accept = useCallback(
+    (updated: AgentWorkspace) => {
+      setState(current =>
+        current.token === token
+          ? {
+              ...current,
+              workspaces: current.workspaces.map(workspace =>
+                workspace.id === updated.id &&
+                workspace.revision < updated.revision
+                  ? updated
+                  : workspace,
+              ),
+            }
+          : current,
+      );
+    },
+    [token],
+  );
   return {
     workspaces: state.token === token ? state.workspaces : [],
     error: state.token === token ? state.error : '',
     loaded: state.token === token && state.loaded,
     refresh,
+    accept,
   };
 }

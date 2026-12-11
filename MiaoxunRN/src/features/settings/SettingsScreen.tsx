@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -24,6 +25,8 @@ import {
 import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
+import { AccountPasswordForm } from './AccountPasswordForm';
+import { BlockedUsersList } from '../profile/BlockedUsersList';
 import type {
   UIPreferencePreviewDTO,
   UIPreferences,
@@ -34,6 +37,7 @@ import {
 } from '../ui/uiPreferenceDiff';
 
 const profileVisibilityRows = [
+  ['discoverable', '允许通过搜索找到我', 'Allow others to find me in search'],
   ['showBio', '展示职业资料与简介', 'Show professional profile and bio'],
   ['showAiId', '展示 AI ID', 'Show AI ID'],
   ['showCounts', '展示关注/粉丝/收藏数', 'Show counts'],
@@ -66,6 +70,8 @@ export function SettingsScreen({
   onActionError,
   onSignOut,
   onDeleteAccount,
+  onChangePassword,
+  blockedUsersToken,
   active = true,
   embedded = false,
   header,
@@ -97,6 +103,11 @@ export function SettingsScreen({
   onActionError: (message: string) => void;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => void;
+  onChangePassword?: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>;
+  blockedUsersToken?: string;
   active?: boolean;
   /**
    * Renders inside the second floor's `.xun-floor-panel` body: no large title,
@@ -121,6 +132,9 @@ export function SettingsScreen({
   );
   const isCurrentVisibilityScreen = useCurrentScope(visibilityScope);
   const [visibilityExpanded, setVisibilityExpanded] = React.useState(false);
+  const [blockedUsersExpanded, setBlockedUsersExpanded] = React.useState(false);
+  const [accountSecurityExpanded, setAccountSecurityExpanded] =
+    React.useState(false);
   const [uiExpanded, setUIExpanded] = React.useState(false);
   const [uiInstruction, setUIInstruction] = React.useState('');
   const [uiPreview, setUIPreview] =
@@ -232,23 +246,64 @@ export function SettingsScreen({
 
       <SettingsSection palette={palette}>
         <SettingsLinkRow
-          title={textFor(language, '主页展示', 'Profile visibility')}
+          title={textFor(language, '隐私设置', 'Privacy settings')}
           palette={palette}
           expanded={visibilityExpanded}
           trailing={expansionIcon(visibilityExpanded, palette)}
           onPress={() => setVisibilityExpanded(current => !current)}
         />
         {visibilityExpanded &&
-          profileVisibilityRows.map(([key, zh, en]) => (
-            <SettingsSwitchRow
-              key={key}
-              title={textFor(language, zh, en)}
-              value={profileVisibility[key]}
-              disabled={!active}
+          profileVisibilityRows.map(([key, zh, en]) => {
+            const value = profileVisibility[key];
+            if (value === undefined) return null;
+            return (
+              <SettingsSwitchRow
+                key={key}
+                title={textFor(language, zh, en)}
+                value={value}
+                disabled={!active}
+                palette={palette}
+                onChange={next => updateVisibility(key, next)}
+              />
+            );
+          })}
+        {visibilityExpanded ? (
+          <Text
+            style={[
+              styles.settingHint,
+              s.sectionNote,
+              { color: palette.secondaryText },
+            ]}
+          >
+            {textFor(
+              language,
+              '目前只有好友可以发起私聊。',
+              'Only friends can start a direct chat.',
+            )}
+          </Text>
+        ) : null}
+        {visibilityExpanded && blockedUsersToken ? (
+          <SettingsLinkRow
+            title={textFor(language, '已屏蔽列表', 'Blocked users')}
+            palette={palette}
+            expanded={blockedUsersExpanded}
+            trailing={expansionIcon(blockedUsersExpanded, palette)}
+            onPress={() => setBlockedUsersExpanded(current => !current)}
+          />
+        ) : null}
+        {active &&
+        visibilityExpanded &&
+        blockedUsersExpanded &&
+        blockedUsersToken ? (
+          <View style={s.uiEditor}>
+            <BlockedUsersList
+              key={blockedUsersToken}
+              language={language}
               palette={palette}
-              onChange={value => updateVisibility(key, value)}
+              token={blockedUsersToken}
             />
-          ))}
+          </View>
+        ) : null}
       </SettingsSection>
 
       <SettingsSection
@@ -260,6 +315,29 @@ export function SettingsScreen({
           value={textFor(language, '暂未接入', 'Unavailable')}
           palette={palette}
         />
+        <SettingsLinkRow
+          title={textFor(language, '通知权限', 'Notification permissions')}
+          description={textFor(
+            language,
+            '前往系统设置查看妙讯的通知权限',
+            'View Miaoxun notification permissions in system settings',
+          )}
+          palette={palette}
+          disabled={!active}
+          onPress={async () => {
+            try {
+              await Linking.openSettings();
+            } catch {
+              onActionError(
+                textFor(
+                  language,
+                  '无法打开系统设置，请手动打开设置并选择妙讯。',
+                  'Could not open system settings. Open Settings and select Miaoxun.',
+                ),
+              );
+            }
+          }}
+        />
         <Text
           style={[
             styles.settingHint,
@@ -269,8 +347,8 @@ export function SettingsScreen({
         >
           {textFor(
             language,
-            '站内通知仍可在讯页查看。',
-            'In-app notifications are available in Messages.',
+            '好友申请和入群审批结果可在讯页查看，群消息在对应会话内查看。',
+            'Find friend requests and group join results in Messages. Group messages appear in their conversations.',
           )}
         </Text>
       </SettingsSection>
@@ -553,6 +631,28 @@ export function SettingsScreen({
         title={textFor(language, '账户', 'Account')}
         palette={palette}
       >
+        {onChangePassword ? (
+          <SettingsLinkRow
+            title={textFor(language, '账号安全', 'Account security')}
+            description={textFor(language, '修改密码', 'Change password')}
+            palette={palette}
+            expanded={accountSecurityExpanded}
+            trailing={expansionIcon(accountSecurityExpanded, palette)}
+            onPress={() => setAccountSecurityExpanded(current => !current)}
+          />
+        ) : null}
+        {active && accountSecurityExpanded && onChangePassword ? (
+          <View style={s.uiEditor}>
+            <AccountPasswordForm
+              language={language}
+              palette={palette}
+              onSubmit={async (current, next) => {
+                await onChangePassword(current, next);
+                setAccountSecurityExpanded(false);
+              }}
+            />
+          </View>
+        ) : null}
         <SettingsLinkRow
           title={textFor(language, '退出登录', 'Log out')}
           description={textFor(

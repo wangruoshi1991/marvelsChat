@@ -19,6 +19,8 @@ export function taskFailure(error) {
     SITE_TASK_AGENT_CHANGED: "建站 Agent 已更新，请重新发起任务。",
     SITE_TASK_INVALID_REFERENCES: "建站结果包含无效素材引用，未保存或应用。",
     SITE_TASK_INVALID_DRAFT: "建站结果结构无效，未保存或应用。",
+    SITE_BUILDER_UNAVAILABLE: "建站服务暂不可用，尚未调用模型。",
+    ALBUM_MODEL_NOT_CONFIGURED: "相册服务暂不可用，尚未调用模型。",
   };
   if (safe[code]) return { code, message: safe[code] };
   if (error?.status === 403) return { code: "AI_ACCESS_REVOKED", message: "任务所需授权已撤回或账号不可用，未交付新的结果。" };

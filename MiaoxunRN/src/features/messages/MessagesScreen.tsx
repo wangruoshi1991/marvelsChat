@@ -1,6 +1,8 @@
 import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { ChatDeleteSheet } from './ChatDeleteSheet';
+import { ReportReasonSheet } from '../profile/ReportReasonSheet';
+import { reportApi } from '../../services/api/reportApi';
 import { getCurrentLocation } from '../../services/location';
 import { isChatLocation } from '../../services/chatLocation';
 import { ChatPageVisibility } from './ChatPageSurface';
@@ -719,6 +721,7 @@ export function ChatScreen({
       : groupMembershipForThread(thread);
   const hasLeftGroup =
     groupMembership === 'left' || groupMembership === 'removed';
+  const groupDisbanded = hasLeftGroup && thread.status === '群聊已解散';
   const mutedUntil = useActiveGroupMute(
     groupMembership === 'active' ? thread.groupMutedUntil : undefined,
   );
@@ -734,10 +737,11 @@ export function ChatScreen({
     !thread.agentId
       ? thread.groupId
       : undefined;
-  const groupDepartureLabel =
-    groupMembership === 'removed'
-      ? textFor(language, '你已被移出群聊', 'You were removed from this group')
-      : textFor(language, '你已退出群聊', 'You left this group');
+  const groupDepartureLabel = groupDisbanded
+    ? textFor(language, '群聊已解散', 'This group was disbanded')
+    : groupMembership === 'removed'
+    ? textFor(language, '你已被移出群聊', 'You were removed from this group')
+    : textFor(language, '你已退出群聊', 'You left this group');
   const groupCannotSend = textFor(
     language,
     `${groupDepartureLabel}，不能发送新消息。`,
@@ -962,6 +966,15 @@ export function ChatScreen({
     null,
   );
   const [menuAttachmentId, setMenuAttachmentId] = useState<string>();
+  const [reportTarget, setReportTarget] = useState<{
+    scope: string;
+    id: string;
+  }>();
+  const activeReportTarget =
+    routeFocused && reportTarget?.scope === historyScope
+      ? reportTarget
+      : undefined;
+  const isCurrentReport = useCurrentScope(activeReportTarget);
   const messageText = useChatMessageText({
     scope: chatScope,
     thread,
@@ -4394,6 +4407,20 @@ export function ChatScreen({
                           }
                         : undefined
                     }
+                    onReport={
+                      token &&
+                      ordinaryAttachmentTarget &&
+                      selectedMessage.senderType === 'user' &&
+                      typeof selectedMessage.metadata?.senderUserId ===
+                        'string' &&
+                      selectedMessage.metadata.senderUserId !== currentUserId
+                        ? message =>
+                            setReportTarget({
+                              scope: historyScope,
+                              id: message.id,
+                            })
+                        : undefined
+                    }
                     onSelectMessages={
                       (forwardingAvailable &&
                         sourceCanForward(selectedMessage)) ||
@@ -5206,6 +5233,7 @@ export function ChatScreen({
           onGroupAnnouncementChanged,
           groupManagementRevision: thread.groupManagementRevision,
           groupMembershipStatus: groupMembership,
+          groupDisbanded,
           searchFiltersEnabled: chatHistoryFiltersEnabled,
           historyRevision,
           deletedMessageIds: getDeletedMessageIds?.(thread.id),
@@ -5241,6 +5269,39 @@ export function ChatScreen({
                 chatBackButton.current;
               if (target)
                 AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
+            }}
+          />
+        ) : null}
+        {token && activeReportTarget ? (
+          <ReportReasonSheet
+            key={activeReportTarget.id}
+            palette={messagePalette}
+            language={language}
+            onClose={() =>
+              setReportTarget(current =>
+                current === activeReportTarget ? undefined : current,
+              )
+            }
+            onSubmit={async reason => {
+              if (!isCurrentReport()) return;
+              const receipt = await reportApi.submit(
+                'message',
+                activeReportTarget.id,
+                reason,
+                token,
+              );
+              if (receipt?.ok !== true)
+                throw new Error(
+                  textFor(
+                    language,
+                    '未确认举报成功，请重试。',
+                    'Report not confirmed. Try again.',
+                  ),
+                );
+              if (isCurrentReport())
+                onActionError(
+                  textFor(language, '举报已提交', 'Report submitted'),
+                );
             }}
           />
         ) : null}

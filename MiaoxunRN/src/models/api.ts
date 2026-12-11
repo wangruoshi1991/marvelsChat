@@ -189,6 +189,7 @@ export type LocationCandidateDTO = {
 export type ThreadStateDTO = {
   unreadSequence: number;
   readSequence: number;
+  blockedUnreadCount?: number;
   unreadMentionCount?: number;
   unreadMentionsUpdatedAt?: string;
   muted: boolean;
@@ -241,6 +242,7 @@ export type ThreadDTO = {
   lastContent: string;
   lastMessageAt?: string | null;
   unreadCount: number;
+  blockedUnreadCount?: number;
   unreadMentionCount?: number;
   unreadMentionsUpdatedAt?: string;
   unreadSequence?: number;
@@ -444,6 +446,7 @@ export type NotificationListDTO = {
 export type ProfileVisibilityDTO = {
   showBio: boolean;
   showAiId: boolean;
+  discoverable?: boolean;
   showCounts: boolean;
   showCommunity: boolean;
   showActivityArea: boolean;
@@ -876,6 +879,7 @@ export type BootstrapDTO = {
     aiTasks?: number;
     siteDocuments?: number;
     agentWorkspaces?: number;
+    workspacePlans?: number;
     uiPreferences?: number;
     comicRenders?: number;
     chatContent?: number;

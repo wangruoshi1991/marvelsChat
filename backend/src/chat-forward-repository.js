@@ -5,6 +5,7 @@ import { withTransaction } from "./db.js";
 import { listActiveGroupMessageRecipients, lockGroupRecipientThreads } from "./group-chat-repository.js";
 import { assertGroupMemberCanSend } from "./group-member-mute.js";
 import { HttpError } from "./http-error.js";
+import { assertNoBlockBetween, lockSocialVisibility, visibleChatMessageSql } from "./social-block-access.js";
 import {
   directConversationLockKey,
   ensureDirectFriendThread,
@@ -64,6 +65,11 @@ async function forwardInTransaction(connection, { user, threadId, messageIds, ta
   const target = threads.find(thread => thread.id === targetThreadId);
   if (!target) throw unavailable();
   await lockConversations(connection, threads);
+  if (target.group_id) await lockSocialVisibility(connection, [user.id], true);
+  for (const thread of threads) {
+    if (thread.peer_user_id)
+      await assertNoBlockBetween(connection.query, user.id, thread.peer_user_id);
+  }
 
   const [previous] = await connection.query(`SELECT *, ${historyCreatedAtColumn} FROM chat_messages
     WHERE user_id = ? AND client_message_id = ? AND sender_type = 'user'
@@ -80,16 +86,17 @@ async function forwardInTransaction(connection, { user, threadId, messageIds, ta
   // The left member's own history stays readable. The target, by contrast,
   // must still grant the sender write access at the time of a new forward.
   const recipients = target.group_id
-    ? await listActiveGroupMessageRecipients(connection, target.group_id)
+    ? await listActiveGroupMessageRecipients(connection, target.group_id, user.id)
     : await directRecipients(connection, target);
   const sender = recipients.find(recipient => recipient.user_id === user.id);
   if (!sender)
     throw new HttpError(403, "你已退出群聊，无法转发。", { code: "CHAT_FORWARD_GROUP_LEFT" });
   if (target.group_id) assertGroupMemberCanSend(sender);
 
-  const sources = await connection.query(`SELECT id, sender_name, content, metadata, created_at FROM chat_messages
+  const sources = await connection.query(`SELECT id, sender_name, content, metadata, created_at FROM chat_messages m
     WHERE id = ANY(?::bpchar[]) AND thread_id = ? AND user_id = ? AND sender_type = 'user'
-      AND deleted_at IS NULL AND recalled_at IS NULL ORDER BY id FOR SHARE`,
+      AND deleted_at IS NULL AND recalled_at IS NULL AND ${visibleChatMessageSql("m")}
+    ORDER BY id FOR SHARE OF m`,
   [messageIds, threadId, user.id]);
   if (sources.length !== messageIds.length) throw unavailable();
   if (sources.some(({ metadata }) => metadata?.sticker || metadata?.workspaceContext || metadata?.agentWorkspace ||

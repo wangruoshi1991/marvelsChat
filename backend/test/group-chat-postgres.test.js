@@ -653,7 +653,7 @@ integration("group management authorizes active participants and limits profile,
   const byId = (a, b) => a.id.localeCompare(b.id);
   assert.deepEqual({ ...initial, members: [...initial.members].sort(byId) }, {
     id: group.groupId, title: body.title, announcement: "", announcementVersion: 0, announcementUnread: false,
-    revision: 1, role: "owner", maxMembers: 50,
+    revision: 1, role: "owner", maxMembers: 50, canDisband: true,
     members: people.slice(0, 3).map((person, index) => ({
       id: person.id, aiId: person.aiId, name: `Group fixture ${index}`, nickname: null,
       profileName: `Group fixture ${index}`, mentionable: true, avatarText: "群", role: index === 0 ? "owner" : "member",
@@ -2942,4 +2942,85 @@ integration("ordinary sends share the hourly quota across conversations", async 
   assert.equal(denied.error.details.action, "chat.message.send.user");
   assert.equal(denied.error.details.limit, 600);
   assert.ok(denied.error.details.retryAfterSeconds > 0);
+});
+
+integration("owner-only group disband is revisioned, closes joins and retains each member's history", async () => {
+  const creation = createBody();
+  const group = await createManagedGroup(creation);
+  const change = (baseRevision, person = owner) => changeGroup(group, "/disband", "DELETE", { baseRevision }, person);
+  expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: 1, role: "admin" }), 200);
+  const { code } = expectGroupStatus(await issueJoinCode(group), 201);
+  const pending = joinReceipt(await requestJoin(outsider, code), 201, "pending");
+  const before = expectGroupStatus(await send(group, owner, { content: "解散前保留的历史" }), 201).messages[0];
+  const snapshot = expectGroupStatus(await request("/api/app/sync?history=windowed", { person: first }), 200);
+  realtime = [];
+  groupJoinQueueEvents = [];
+
+  assert.equal(expectGroupStatus(await groupInfo(group), 200).canDisband, true);
+  assert.equal(expectGroupStatus(await groupInfo(group, first), 200).canDisband, false);
+  expectGroupStatus(await change(2, null), 401);
+  expectGroupStatus(await change(2, first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await change(2, second), 403, "GROUP_PERMISSION_REQUIRED");
+  expectGroupStatus(await change(2, outsider), 404, "GROUP_NOT_FOUND");
+  expectGroupStatus(await change(1), 409, "GROUP_STATE_CHANGED");
+  expectGroupStatus(await changeGroup(group, "/membership", "DELETE"), 409, "GROUP_OWNER_TRANSFER_REQUIRED");
+  expectGroupEvents();
+  assert.equal(noticeEvents.length, 0);
+  expectGroupStatus(await previewJoin(outsider, code), 200);
+
+  assert.deepEqual(expectGroupStatus(await change(2), 200), { ok: true, groupManagementRevision: 3 });
+  expectGroupEvents(owner, first, second);
+  assert.deepEqual(groupJoinQueueEvents.map(event => event.userId).sort(), [owner.id, first.id].sort());
+  assert.equal(noticeEvents.length, 4);
+  assert.equal(noticeEvents.find(notice => notice.userId === outsider.id)?.kind, "group.join.rejected");
+  assert.equal((await listNotificationsForUser(outsider.id)).find(notice => notice.targetId === pending.id)?.payload.groupDisbanded, true);
+  const { requests } = expectGroupStatus(await listOwnJoins(outsider), 200);
+  assert.equal(requests.find(candidate => candidate.id === pending.id)?.status, "rejected");
+  const [closed] = await query("SELECT owner_user_id FROM chat_groups WHERE id=?", [group.groupId]);
+  assert.equal(closed.owner_user_id, null);
+  assert.equal((await query("SELECT count(*)::int AS total FROM chat_group_join_codes WHERE group_id=?", [group.groupId]))[0].total, 0);
+  expectGroupStatus(await previewJoin(otherApplicant, code), 404, "GROUP_JOIN_CODE_INVALID");
+  expectGroupStatus(await requestJoin(otherApplicant, code), 404, "GROUP_JOIN_CODE_INVALID");
+  expectGroupStatus(await decideJoin(group, pending.id, "approve"), 404, "GROUP_NOT_FOUND");
+  expectGroupStatus(await changeGroup(group, "/members", "POST", { baseRevision: 3, memberUserIds: [outsider.id] }), 404, "GROUP_NOT_FOUND");
+  expectGroupStatus(await change(3), 404, "GROUP_NOT_FOUND");
+
+  for (const person of [owner, first, second]) {
+    const notice = (await listNotificationsForUser(person.id)).find(item => item.targetId === group.groupId);
+    assert.equal(notice?.kind, "group.disbanded");
+    expectGroupStatus(await groupInfo(group, person), 404, "GROUP_NOT_FOUND");
+    expectGroupStatus(await send(group, person, {}), 403);
+    const sync = expectGroupStatus(await request(`/api/app/sync?history=windowed&updatedAfter=${encodeURIComponent(snapshot.serverTime)}`, { person }), 200);
+    const thread = sync.threads.find(({ id }) => id === group.threads.get(person.id));
+    assert.equal(thread?.groupMembershipStatus, "left");
+    assert.equal(thread.groupManagementRevision, 3);
+    assert.equal(thread.status, "群聊已解散");
+    const history = expectGroupStatus(await request(`/api/threads/${thread.id}/messages`, { person }), 200);
+    assert.deepEqual(history.map(({ clientMessageId }) => clientMessageId), [before.clientMessageId]);
+  }
+  const replay = await createGroupChat({ userId: owner.id, ...creation });
+  assert.equal(replay.created, false);
+  assert.equal(replay.thread.id, group.thread.id);
+  assert.equal((await query("SELECT count(*)::int AS total FROM chat_group_members WHERE group_id=? AND left_at IS NULL", [group.groupId]))[0].total, 0);
+  expectGroupEvents();
+});
+
+integration("group disband and join approval serialize without resurrecting the group", async () => {
+  const group = await createManagedGroup();
+  const { code } = expectGroupStatus(await issueJoinCode(group), 201);
+  const pending = joinReceipt(await requestJoin(outsider, code), 201, "pending");
+  const [disband, approve] = await Promise.all([
+    changeGroup(group, "/disband", "DELETE", { baseRevision: 1 }),
+    decideJoin(group, pending.id, "approve"),
+  ]);
+  if (disband.status === 200) {
+    expectGroupStatus(approve, 404, "GROUP_NOT_FOUND");
+  } else {
+    expectGroupStatus(approve, 200);
+    expectGroupStatus(disband, 409, "GROUP_STATE_CHANGED");
+    expectGroupStatus(await changeGroup(group, "/disband", "DELETE", { baseRevision: 2 }), 200);
+  }
+  expectGroupStatus(await groupInfo(group, outsider), 404, "GROUP_NOT_FOUND");
+  expectGroupStatus(await requestJoin(otherApplicant, code), 404, "GROUP_JOIN_CODE_INVALID");
+  assert.equal((await query("SELECT count(*)::int AS total FROM chat_group_members WHERE group_id=? AND left_at IS NULL", [group.groupId]))[0].total, 0);
 });

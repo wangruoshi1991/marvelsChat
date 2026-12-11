@@ -3,6 +3,7 @@ import sharp from 'sharp';
 import { query, withTransaction } from './db.js';
 import { config } from './config.js';
 import { HttpError } from './http-error.js';
+import { visibleChatMessageSql, visibleChatThreadSql } from './social-block-access.js';
 import { activeGroupMemberMute, assertGroupMemberCanSend } from './group-member-mute.js';
 import { parseUploadedText } from './file-content.js';
 import { aiTaskDisplayGoalSql } from './ai-task-repository.js';
@@ -261,7 +262,8 @@ export async function normalizeChatUpload({ kind, filename, mimeType, bytes, ima
 }
 
 async function assertThread(userId, threadId, q) {
-  const [thread] = await q('SELECT id, agent_id, group_id FROM chat_threads WHERE id = ? AND user_id = ?', [threadId, userId]);
+  const [thread] = await q(`SELECT id, agent_id, group_id FROM chat_threads t
+    WHERE id = ? AND user_id = ? AND ${visibleChatThreadSql("t")}`, [threadId, userId]);
   if (!thread) fail(404, 'CHAT_THREAD_NOT_FOUND', '会话不存在。');
   return thread;
 }
@@ -368,6 +370,7 @@ export async function readChatAttachment({ userId, attachmentId, queryFn = query
   const [row] = await queryFn(`SELECT a.* FROM chat_attachments a WHERE a.id=? AND EXISTS(
     SELECT 1 FROM chat_attachment_references r JOIN chat_messages m ON m.id=r.message_id JOIN chat_threads t ON t.id=m.thread_id
     WHERE t.user_id=? AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+    AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
     AND r.attachment_id=a.id
   )`, [attachmentId,userId]);
   if (!row || !row.content) fail(404, 'CHAT_ATTACHMENT_NOT_FOUND', '附件不存在、消息已撤回或无权读取。');

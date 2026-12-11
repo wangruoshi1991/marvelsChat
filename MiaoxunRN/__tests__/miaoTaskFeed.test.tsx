@@ -148,6 +148,7 @@ const state = (
   hasLoaded: true,
   error: '',
   decisionError: '',
+  decisionErrorTaskId: null,
   pendingTaskId: null,
   refresh,
   track: jest.fn(),
@@ -194,6 +195,7 @@ beforeEach(() => {
     workspaces: [],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   mockDimensions = { width: 430, height: 900, scale: 3, fontScale: 1 };
@@ -202,6 +204,29 @@ afterEach(() => {
   if (renderer) act(() => renderer!.unmount());
   renderer = undefined;
   jest.restoreAllMocks();
+});
+
+test('only failed tasks with a server retry offer expose a card action', () => {
+  const failed = task({ status: 'failed', phase: 'failed', canRetry: true });
+  const denied = task({ id: 'denied', status: 'failed', phase: 'failed' });
+  const running = task({ id: 'running', canRetry: true });
+  const decide = jest.fn();
+  const open = jest.fn();
+  useTasks.mockReturnValue(state({ tasks: [failed, denied, running], decide }));
+  act(() => {
+    renderer = TestRenderer.create(feed({ onOpenTask: open }));
+  });
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-denied' }),
+  ).toHaveLength(0);
+  expect(
+    renderer!.root.findAllByProps({ testID: 'ai-task-retry-running' }),
+  ).toHaveLength(0);
+  const stopPropagation = jest.fn();
+  act(() => button('重试').props.onPress({ stopPropagation }));
+  expect(stopPropagation).toHaveBeenCalledTimes(1);
+  expect(decide).toHaveBeenCalledWith(failed, 'retry');
+  expect(open).not.toHaveBeenCalled();
 });
 
 test('task cards show only their recorded executor and open the original task without Agent management', () => {
@@ -296,6 +321,7 @@ test('an inactive retained collaboration feed cannot capture a new horizontal to
     workspaces: [agentWorkspace()],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const options = { onOpenWorkspace: jest.fn() };
@@ -458,6 +484,7 @@ test('collaboration cards honor confirmed detail swipe distance from the feed', 
     workspaces: [agentWorkspace()],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();
@@ -485,6 +512,7 @@ test('collaboration cards hide the participant control when the confirmed prefer
     workspaces: [agentWorkspace({ steps: [workspaceStep()] })],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();
@@ -514,6 +542,7 @@ test('collaboration cards open inline participants and details while the content
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const open = jest.fn();
@@ -598,6 +627,7 @@ test('collaboration cards identify parallel running steps without presenting que
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const registered = [
@@ -654,6 +684,7 @@ test.each([
       workspaces: [recorded],
       loaded: true,
       error: '',
+      accept: jest.fn(),
       refresh: jest.fn(),
     });
     act(() => {
@@ -714,6 +745,7 @@ test('collaboration cards retain the latest successful partial result and prefer
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => {
@@ -736,6 +768,7 @@ test('collaboration cards retain the latest successful partial result and prefer
     ],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => renderer!.update(feed({ onOpenWorkspace: jest.fn() })));
@@ -938,6 +971,7 @@ test('expanded waterfall cards occupy their own row, retain state across polling
     workspaces: [first, second],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const options = { waterfall: true, onOpenWorkspace: jest.fn() };
@@ -969,6 +1003,7 @@ test('expanded waterfall cards occupy their own row, retain state across polling
     workspaces: [{ ...first, revision: 4 }, second],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => renderer!.update(feed(options)));
@@ -1151,6 +1186,7 @@ const showInterruptedTextWorkspace = () => {
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();

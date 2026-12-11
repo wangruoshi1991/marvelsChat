@@ -35,6 +35,7 @@ import { registerGroupMessageReceiptRoutes } from "./routes/group-message-receip
 import { registerChatMessageSearchRoutes } from "./routes/chat-message-search-routes.js";
 import { registerNotificationRoutes } from "./routes/notification-routes.js";
 import { registerSocialRoutes } from "./routes/social-routes.js";
+import { registerReportRoutes } from "./routes/report-routes.js";
 import { registerStationRoutes } from "./routes/station-routes.js";
 import { registerProductRoutes } from "./routes/product-routes.js";
 import { registerAgentAvatarRoutes } from "./routes/agent-avatar-routes.js";
@@ -135,6 +136,7 @@ registerSocialRoutes(app, {
   sendNotificationChanged,
   sendRelationshipsChanged,
 });
+registerReportRoutes(app, { authenticate, asyncHandler });
 
 registerNotificationRoutes(app, {
   authenticate,

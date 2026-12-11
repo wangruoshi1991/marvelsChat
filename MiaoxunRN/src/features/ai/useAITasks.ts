@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import {
   AITaskDTO,
   AITaskOperation,
+  canRetryAITask,
   isTaskTerminal,
 } from '../../models/aiTask';
 import { aiTaskApi } from '../../services/api/aiTaskApi';
@@ -50,7 +51,10 @@ export function useAITasks({
     loading: false,
     hasLoaded: false,
   });
-  const [decisionError, setDecisionError] = useState('');
+  const [decisionFailure, setDecisionFailure] = useState<{
+    taskId: string;
+    message: string;
+  } | null>(null);
   const [pendingTaskId, setPendingTaskId] = useState<string | null>(null);
   const [foreground, setForeground] = useState(
     AppState.currentState !== 'background' &&
@@ -59,7 +63,7 @@ export function useAITasks({
   const foregroundRef = useRef(foreground);
   const generation = useRef(0);
   const sequence = useRef(0);
-  const pending = useRef(false);
+  const pending = useRef<symbol | null>(null);
   const readyRef = useRef(onTaskReady);
   readyRef.current = onTaskReady;
   const notified = useRef(new Map<string, number>());
@@ -117,9 +121,9 @@ export function useAITasks({
     setSnapshot({ scope, tasks: [] });
     setError('');
     setLoadState({ scope, sequence: 0, loading: false, hasLoaded: false });
-    setDecisionError('');
+    setDecisionFailure(null);
     setPendingTaskId(null);
-    pending.current = false;
+    pending.current = null;
     notified.current.clear();
   }, [scope]);
 
@@ -207,22 +211,30 @@ export function useAITasks({
     [notify, scope],
   );
   const decide = useCallback(
-    async (task: AITaskDTO, operation: AITaskOperation) => {
+    async (task: AITaskDTO, operation: AITaskOperation | 'retry') => {
+      const allowed =
+        operation === 'retry'
+          ? canRetryAITask(task)
+          : task.allowedActions.includes(operation);
       if (
         pending.current ||
+        !token ||
         !active ||
         !foreground ||
         scopeRef.current !== scope ||
-        !task.allowedActions.includes(operation)
+        !allowed
       )
         return;
       const currentGeneration = generation.current;
-      pending.current = true;
+      const request = Symbol(task.id);
+      pending.current = request;
       setPendingTaskId(task.id);
-      setDecisionError('');
+      setDecisionFailure(null);
       sequence.current += 1;
       try {
-        const updated = await aiTaskApi.decide(token, task, operation);
+        const updated = await (operation === 'retry'
+          ? aiTaskApi.retry(token, task)
+          : aiTaskApi.decide(token, task, operation));
         if (
           generation.current !== currentGeneration ||
           scopeRef.current !== scope
@@ -235,13 +247,14 @@ export function useAITasks({
           scopeRef.current !== scope
         )
           return;
-        setDecisionError(
-          issue instanceof Error ? issue.message : '任务操作失败。',
-        );
+        setDecisionFailure({
+          taskId: task.id,
+          message: issue instanceof Error ? issue.message : '任务操作失败。',
+        });
         await refresh();
       } finally {
-        if (scopeRef.current === scope) {
-          pending.current = false;
+        if (scopeRef.current === scope && pending.current === request) {
+          pending.current = null;
           setPendingTaskId(null);
         }
       }
@@ -256,7 +269,10 @@ export function useAITasks({
       loadState.loading,
     hasLoaded: loadState.scope === scope && loadState.hasLoaded,
     error: snapshot.scope === scope ? error : '',
-    decisionError: snapshot.scope === scope ? decisionError : '',
+    decisionError:
+      snapshot.scope === scope ? decisionFailure?.message ?? '' : '',
+    decisionErrorTaskId:
+      snapshot.scope === scope ? decisionFailure?.taskId ?? null : null,
     pendingTaskId: snapshot.scope === scope ? pendingTaskId : null,
     refresh,
     track,

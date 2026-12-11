@@ -1,11 +1,13 @@
 import { query, withTransaction } from "./db.js";
 import { assertGroupManager, groupNotFound, listActiveGroupMessageRecipients, lockGroupDetails } from "./group-chat-repository.js";
 import { HttpError } from "./http-error.js";
+import { visibleChatMessageSql } from "./social-block-access.js";
 
 const pinChanged = () => new HttpError(409, "群消息置顶已变化，请刷新后重试。", { code: "GROUP_PIN_CHANGED" });
 const targetNotFound = () => new HttpError(404, "这条群消息已不可用。", { code: "GROUP_PIN_MESSAGE_NOT_FOUND" });
 const visibleGroupCopy = `m.thread_id = t.id AND m.user_id = t.user_id
   AND m.history_revision = t.history_revision AND m.deleted_at IS NULL AND m.recalled_at IS NULL
+  AND ${visibleChatMessageSql("m")}
   AND m.sender_type = 'user' AND m.metadata ->> 'groupId' = t.group_id::text
   AND (m.metadata ->> 'source' = 'group' OR
     (m.metadata ->> 'source' = 'app' AND m.metadata ->> 'senderUserId' = t.user_id::text))`;

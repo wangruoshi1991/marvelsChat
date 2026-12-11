@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { blockedChatReplySql, visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 import { publicMessage } from "./public-message.js";
 import { mapMessage } from "./repository-mappers.js";
 
@@ -64,9 +65,10 @@ async function historyRows(connection, thread, direction, boundary, limit) {
   const order = descending ? "DESC" : "ASC";
   const comparator = descending ? (boundary?.inclusive ? "<=" : "<") : ">";
   return connection.query(
-    `SELECT m.*, ${historyTimestampSql("m.created_at")} AS timeline_created_at
+    `SELECT m.*, ${blockedChatReplySql("m")}, ${historyTimestampSql("m.created_at")} AS timeline_created_at
     FROM chat_messages m
     WHERE m.thread_id = ? AND m.history_revision = ? AND m.deleted_at IS NULL
+      AND ${visibleChatMessageSql("m")}
       ${boundary ? `AND (m.created_at, m.id) ${comparator} (?::timestamptz, ?::char(36))` : ""}
     ORDER BY m.created_at ${order}, m.id ${order}
     LIMIT ?`,
@@ -82,7 +84,8 @@ export async function listChatHistory({ userId, threadId, before, around, limit 
     await connection.query("SET LOCAL statement_timeout = '1500ms'");
     const [thread] = await connection.query(
       `SELECT t.id, t.history_revision FROM chat_threads t
-      WHERE t.user_id = ? AND t.id = ? AND ${ordinaryHistoryThreadSql}`,
+      WHERE t.user_id = ? AND t.id = ? AND ${ordinaryHistoryThreadSql}
+        AND ${visibleChatThreadSql("t")}`,
       [userId, threadId],
     );
     if (!thread) throw new HttpError(404, "Thread not found");
@@ -99,7 +102,7 @@ export async function listChatHistory({ userId, threadId, before, around, limit 
         `SELECT m.id, ${historyTimestampSql("m.created_at")} AS created_at
         FROM chat_messages m
         WHERE m.thread_id = ? AND m.id = ? AND m.history_revision = ?
-          AND m.deleted_at IS NULL AND m.recalled_at IS NULL`,
+          AND m.deleted_at IS NULL AND m.recalled_at IS NULL AND ${visibleChatMessageSql("m")}`,
         [threadId, around, historyRevision],
       );
       if (!target) throw new HttpError(404, "Message not found");
@@ -145,26 +148,28 @@ export async function listWindowedMessagesForThreads(userId, threadIds = null, u
 
   const args = [userId, ...(threadIds ? [threadIds] : [])];
   if (!includeOrdinary) {
-    const rows = await query(`SELECT m.*, NULL::text AS timeline_created_at, false AS history_update
+    const rows = await query(`SELECT m.*, false AS blocked_reply, NULL::text AS timeline_created_at, false AS history_update
       FROM chat_threads t JOIN chat_messages m ON m.thread_id = t.id
       WHERE t.user_id = ? ${threadIds ? "AND t.id = ANY(?::bpchar[])" : ""}
         AND NOT (${ordinaryHistoryThreadSql}) AND m.deleted_at IS NULL
+        AND ${visibleChatThreadSql("t")}
       ORDER BY m.created_at ASC, m.id ASC`, args);
     return groupMessages(rows);
   }
-  const ordinaryVisibility = "m.thread_id = t.id AND m.history_revision = t.history_revision AND m.deleted_at IS NULL";
+  const ordinaryVisibility = `m.thread_id = t.id AND m.history_revision = t.history_revision
+    AND m.deleted_at IS NULL AND ${visibleChatMessageSql("m")}`;
   const rows = await query(
     `WITH owned_threads AS MATERIALIZED (
       SELECT t.id, t.history_revision, (${ordinaryHistoryThreadSql}) AS ordinary
-      FROM chat_threads t WHERE t.user_id = ?
+      FROM chat_threads t WHERE t.user_id = ? AND ${visibleChatThreadSql("t")}
         ${threadIds ? "AND t.id = ANY(?::bpchar[])" : ""}
     )
     ${updatedAfter ? `, boundary AS (SELECT ?::timestamptz - INTERVAL '5 seconds' AS since)` : ""}
-    SELECT m.*, NULL::text AS timeline_created_at, false AS history_update
+    SELECT m.*, false AS blocked_reply, NULL::text AS timeline_created_at, false AS history_update
     FROM owned_threads t JOIN chat_messages m ON m.thread_id = t.id
     WHERE NOT t.ordinary AND m.deleted_at IS NULL
     UNION ALL
-    SELECT recent.*, ${historyTimestampSql("recent.created_at")} AS timeline_created_at, false AS history_update
+    SELECT recent.*, ${blockedChatReplySql("recent")}, ${historyTimestampSql("recent.created_at")} AS timeline_created_at, false AS history_update
     FROM owned_threads t ${updatedAfter ? "CROSS JOIN boundary" : ""}
     CROSS JOIN LATERAL (
       SELECT m.* FROM chat_messages m WHERE ${ordinaryVisibility}
@@ -174,7 +179,7 @@ export async function listWindowedMessagesForThreads(userId, threadIds = null, u
     ) recent WHERE t.ordinary
     ${updatedAfter ? `
     UNION ALL
-    SELECT changed.*, ${historyTimestampSql("changed.created_at")} AS timeline_created_at, true AS history_update
+    SELECT changed.*, ${blockedChatReplySql("changed")}, ${historyTimestampSql("changed.created_at")} AS timeline_created_at, true AS history_update
     FROM owned_threads t CROSS JOIN boundary
     CROSS JOIN LATERAL (
       SELECT m.* FROM (

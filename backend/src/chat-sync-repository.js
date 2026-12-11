@@ -7,6 +7,7 @@ import {
 import { query, withTransaction } from "./db.js";
 import { config } from "./config.js";
 import { HttpError } from "./http-error.js";
+import { blockedChatReplySql, visibleChatMessageSql, visibleChatThreadSql } from "./social-block-access.js";
 
 const pageSize = 100;
 const xidMax = (1n << 64n) - 1n;
@@ -23,6 +24,9 @@ const safeFenceSql = `SELECT pg_snapshot_xmin(snapshot)::text AS fence,
 
 const accountScope = (userId) => createHash("sha256")
   .update(JSON.stringify(["chat-sync", userId])).digest("base64url");
+const accountEpoch = (revision) => revision && revision !== "0"
+  ? createHash("sha256").update(JSON.stringify([cursorEpoch, "block-revision", revision])).digest("base64url")
+  : cursorEpoch;
 
 function isXid(value) {
   if (typeof value !== "string" || !/^[1-9][0-9]{0,19}$/.test(value)) return false;
@@ -30,8 +34,8 @@ function isXid(value) {
   return xid >= 3n && xid <= xidMax;
 }
 
-function encodeCursor(scope, { xid, id = "", kind = -1, through = null }) {
-  return Buffer.from(JSON.stringify([cursorVersion, scope, xid, id, kind, through, cursorEpoch]))
+function encodeCursor(scope, { xid, id = "", kind = -1, through = null }, epoch) {
+  return Buffer.from(JSON.stringify([cursorVersion, scope, xid, id, kind, through, epoch]))
     .toString("base64url");
 }
 
@@ -47,9 +51,7 @@ function decodeCursor(cursor, expectedScope) {
       (typeof id === "string" && uuidPattern.test(id) && Number.isInteger(kind) &&
         kind >= 0 && kind < sources.length && isXid(through) && BigInt(through) > BigInt(xid))
     ) && typeof epoch === "string" && /^[A-Za-z0-9_-]{43}$/.test(epoch)) {
-      if (epoch !== cursorEpoch)
-        throw new HttpError(409, "Chat sync cursor is no longer valid", { code: "CHAT_SYNC_CURSOR_RESET" });
-      return { xid, id, kind, through };
+      return { xid, id, kind, through, epoch };
     }
   } catch (error) {
     if (error instanceof HttpError) throw error;
@@ -59,8 +61,12 @@ function decodeCursor(cursor, expectedScope) {
 }
 
 export async function openChatSyncCursor(userId) {
-  const [{ fence }] = await query(safeFenceSql);
-  return encodeCursor(accountScope(userId), { xid: fence });
+  const [{ fence, revision }] = await query(
+    `SELECT snapshot.fence, (SELECT block_revision::text FROM users WHERE id = ?) AS revision
+     FROM (${safeFenceSql}) snapshot`,
+    [userId],
+  );
+  return encodeCursor(accountScope(userId), { xid: fence }, accountEpoch(revision));
 }
 
 // Limit each indexed source before combining them. xid8 sorts numerically;
@@ -103,10 +109,11 @@ async function projectCandidates(connection, userId, candidates) {
   const updatedMessagesByThread = {};
   const deletedMessageIdsByThread = {};
   if (ids.length) {
-    const rows = await connection.query(`SELECT m.*, ${historyTimestampSql("m.created_at")} AS timeline_created_at
+    const rows = await connection.query(`SELECT m.*, ${blockedChatReplySql("m")}, ${historyTimestampSql("m.created_at")} AS timeline_created_at
       FROM chat_messages m JOIN chat_threads t ON t.id = m.thread_id
       WHERE m.user_id = ? AND t.user_id = m.user_id AND m.id = ANY(?::bpchar[])
         AND m.history_revision = t.history_revision AND ${ordinaryHistoryThreadSql}
+        AND ${visibleChatThreadSql("t")} AND ${visibleChatMessageSql("m")}
       ORDER BY m.created_at, m.id`, [userId, ids]);
     for (const row of rows) {
       threadIds.add(row.thread_id);
@@ -128,6 +135,11 @@ export async function readChatSyncPage(userId, cursor) {
     return await withTransaction(async (connection) => {
       await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY");
       await connection.query("SET LOCAL statement_timeout = '2000ms'");
+      const [account] = await connection.query("SELECT block_revision::text AS revision FROM users WHERE id = ?", [userId]);
+      const epoch = accountEpoch(account?.revision);
+      if (after.epoch !== epoch) {
+        throw new HttpError(409, "Chat sync cursor is no longer valid", { code: "CHAT_SYNC_CURSOR_RESET" });
+      }
       // A transaction older than xmin has finished, regardless of the order in
       // which writers commit. Leave xmin itself eligible for the next batch.
       const [{ fence, upper }] = await connection.query(safeFenceSql);
@@ -138,7 +150,7 @@ export async function readChatSyncPage(userId, cursor) {
       const candidates = await selectCandidates(connection, userId, after, through);
       const hasMore = candidates.length > pageSize;
       const page = candidates.slice(0, pageSize);
-      const nextCursor = encodeCursor(scope, hasMore ? { ...page.at(-1), through } : { xid: through });
+      const nextCursor = encodeCursor(scope, hasMore ? { ...page.at(-1), through } : { xid: through }, epoch);
       const retryAfterMs = hasMore ? undefined : await retryAfter(connection, userId, through, fence, upper);
       return {
         ...(await projectCandidates(connection, userId, page)),

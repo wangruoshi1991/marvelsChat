@@ -650,6 +650,7 @@ describe('session synchronization', () => {
       historyRevision: 0,
       messages: [{ id: deletionMessages[2].id }],
     });
+    expect(currentSession!.chatHistoryRecoveryGeneration).toBe(1);
     expect(currentSession!.chatSyncFailed).toBe(false);
     await ReactTestRenderer.act(async () => renderer.unmount());
   });

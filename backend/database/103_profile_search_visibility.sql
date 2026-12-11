@@ -1,0 +1,1 @@
+ALTER TABLE profile_visibility ADD COLUMN discoverable BOOLEAN NOT NULL DEFAULT TRUE;

@@ -4,7 +4,7 @@ import test from "node:test";
 import { closeDatabase, query } from "../src/db.js";
 import { friendCodeSearchSchema, searchUsersSchema } from "../src/schemas.js";
 import { searchPublicProfiles } from "../src/search-repository.js";
-import { getPublicProfileByAiId, getPublicProfileByFriendCode } from "../src/station-profile-repository.js";
+import { getPublicProfileByAiId, getPublicProfileByFriendCode, updateProfileVisibility } from "../src/station-profile-repository.js";
 
 test("public user search validates at least two characters after trimming", () => {
   assert.equal(searchUsersSchema.safeParse({ query: " a " }).success, false);
@@ -74,6 +74,16 @@ test("public user search respects visibility and treats AI IDs and LIKE input li
   assert.equal(await find(friendCode.slice(0, -1)), null);
   assert.equal(await find("0123456789012340"), null);
   assert.equal(await find(hiddenCode), null);
+  const saved = await updateProfileVisibility(visible, { discoverable: false });
+  assert.equal(saved.discoverable, false);
+  assert.equal(saved.showAiId, true);
+  assert.deepEqual(await search("Qn8D92637411"), []);
+  assert.deepEqual(await search("%_"), []);
+  assert.equal(await find(friendCode), null);
+  assert.equal((await getPublicProfileByAiId({ viewerUserId, aiId: "Qn8D92637411" })).user.id, visible);
+  await updateProfileVisibility(visible, { discoverable: true });
+  assert.deepEqual(await search("Qn8D92637411"), [visible]);
+  assert.equal((await find(friendCode)).user.id, visible);
   assert.equal((await getPublicProfileByAiId({ viewerUserId, aiId: "Qn8D92637413" })).user.friendCode, null);
   assert.equal((await getPublicProfileByAiId({ viewerUserId: hidden, aiId: "Qn8D92637413" })).user.friendCode, hiddenCode);
 });

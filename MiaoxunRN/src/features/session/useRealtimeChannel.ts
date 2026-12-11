@@ -329,7 +329,10 @@ export function useRealtimeChannel({
             }
           }
           refreshNotifications().catch(reportBackgroundFailure);
-          incrementalSync().catch(reportBackgroundFailure);
+          incrementalSync(
+            false,
+            payload.reason === 'social.visibility.changed',
+          ).catch(reportBackgroundFailure);
           if (payload.type === 'relationships.changed') {
             refreshRelationships().catch(reportBackgroundFailure);
           }

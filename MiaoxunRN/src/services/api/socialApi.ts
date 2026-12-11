@@ -105,6 +105,28 @@ export const socialApi = {
     );
   },
 
+  removeFriend(friendUserId: string, token: string) {
+    return request<{ ok: boolean }>(
+      `/api/social/friends/${encodeURIComponent(friendUserId)}`,
+      { method: 'DELETE', token },
+    );
+  },
+
+  setBlockedUser(targetUserId: string, active: boolean, token: string) {
+    return request<{ ok: boolean }>(
+      `/api/social/blocks/${encodeURIComponent(targetUserId)}`,
+      { method: active ? 'POST' : 'DELETE', token },
+    );
+  },
+
+  blockedUsers(token: string, before?: string) {
+    const search = before ? `?before=${encodeURIComponent(before)}` : '';
+    return request<{
+      items: { id: string; nickname: string }[];
+      nextCursor: string | null;
+    }>(`/api/social/blocks${search}`, { token });
+  },
+
   searchUsers(query: string, token: string) {
     return request<PublicProfileDTO[]>(
       `/api/search/users?query=${encodeURIComponent(query)}`,

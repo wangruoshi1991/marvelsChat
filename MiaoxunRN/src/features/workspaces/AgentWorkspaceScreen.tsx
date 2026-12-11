@@ -61,6 +61,7 @@ import { agentScopeListLabel } from '../agents/agentPresentation';
 import { workspaceStatusLabel } from './workspacePresentation';
 import { WorkspaceMediaResult } from './WorkspaceMediaResult';
 import { WorkspaceTextResult } from './WorkspaceTextResult';
+import { WorkspacePlanSummary } from './WorkspacePlanSummary';
 
 // These contract-5 errors are emitted only after no permanent receipt exists.
 // ACCESS_REVOKED is intentionally excluded: accepted replays also check account access.
@@ -1474,6 +1475,20 @@ function WorkspaceScreen({
                     </WorkspacePanel>
                   ))}
               </>
+            ) : null}
+            {workspace.status === 'awaiting_plan_confirmation' &&
+            !workspace.readAccess ? (
+              <WorkspacePanel palette={colors}>
+                <WorkspacePlanSummary
+                  workspace={workspace}
+                  agents={agents}
+                  palette={colors}
+                  language={language}
+                  busy={busy}
+                  disabled={!foreground}
+                  onConfirm={() => decide('approve_plan')}
+                />
+              </WorkspacePanel>
             ) : null}
             {workspace.status === 'awaiting_confirmation' ? (
               <Text

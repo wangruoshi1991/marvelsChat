@@ -16,6 +16,7 @@ let session: {
   supported: boolean;
   siteDocuments: boolean;
   agentWorkspaces: boolean;
+  workspacePlans: boolean;
   uiPreferences: boolean;
   comicRenders: boolean;
   chatContent: boolean;
@@ -44,6 +45,11 @@ export function setAIContractSession(
           typeof contracts === 'object' &&
           'agentWorkspaces' in contracts &&
           contracts.agentWorkspaces === 6,
+        workspacePlans:
+          contracts !== null &&
+          typeof contracts === 'object' &&
+          'workspacePlans' in contracts &&
+          contracts.workspacePlans === 1,
         siteDocuments:
           contracts !== null &&
           typeof contracts === 'object' &&
@@ -151,6 +157,12 @@ export function supportsAgentWorkspaces(token: string) {
       session.agentWorkspaces,
   );
 }
+export function workspacePlanHeaders(token: string): Record<string, string> {
+  return supportsAgentWorkspaces(token) && session?.workspacePlans
+    ? { 'X-Miaoxun-Workspace-Plan': '1' }
+    : {};
+}
+
 export function assertAgentWorkspaceContract(token: string) {
   assertAIContract(token);
   if (!supportsAgentWorkspaces(token))

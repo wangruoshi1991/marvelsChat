@@ -61,7 +61,7 @@ const nodeSchema = z.object({
   dependencies: z.array(key).max(40), contextRefIndexes: z.array(z.number().int().min(0).max(5)).max(6),
 }).strict();
 const patchSchema = z.object({
-  status: z.enum(["running", "waiting_input", "awaiting_confirmation", "succeeded"]).optional(),
+  status: z.enum(["running", "waiting_input", "awaiting_plan_confirmation", "awaiting_confirmation", "succeeded"]).optional(),
   summary: z.string().max(2000).optional(), question: z.string().min(1).max(2000).nullable().optional(),
   result: z.record(z.unknown()).nullable().optional(), approval: approvalSchema.nullable().optional(),
   nodeResult: z.record(z.unknown()).nullable().optional(),
@@ -70,7 +70,7 @@ const json = JSON.stringify;
 const nullableJson = value => value == null ? null : json(value);
 const iso = value => value instanceof Date ? value.toISOString() : value;
 const roundTime = value => value == null ? null : new Date(value).toISOString();
-const activeStates = ["queued", "running", "waiting_input"];
+const activeStates = ["queued", "running", "waiting_input", "awaiting_plan_confirmation"];
 const rowFields = `*, clock_timestamp() AS database_now,
   (SELECT jsonb_agg(round_record ORDER BY round_record.round_number)
    FROM agent_workspace_rounds round_record WHERE round_record.workspace_id = agent_workspaces.id) AS workspace_rounds`;
@@ -155,6 +155,7 @@ function workspaceDTO(row, nodes) {
   const allowedActions = row.status === "awaiting_confirmation"
     ? ["cancel", ...(approval && Date.parse(approval.expiresAt) > now ? ["confirm"] : []), "reject", ...continuation]
     : row.status === "waiting_input" ? ["cancel", ...(beforeDeadline && inputRequest.kind === "clarification" ? ["reply"] : [])]
+      : row.status === "awaiting_plan_confirmation" ? ["cancel", ...(beforeDeadline ? ["approve_plan"] : [])]
       : ["queued", "running"].includes(row.status) ? ["cancel"] : row.status === "succeeded" ? continuation : [];
   return { id: row.id, goal: row.goal, status: row.status, revision: row.revision,
     executionMode, origin,
@@ -311,6 +312,13 @@ async function applyPatch(connection, row, rawPatch = {}, leaseUntil) {
     throw new TypeError("Workspace confirmation requires a site artifact and approval");
   }
   if (next.status === "succeeded" && !artifactOf(next.result)) throw new TypeError("Workspace completion requires a verified artifact");
+  if (next.status === "awaiting_plan_confirmation") {
+    const pending = (await readNodes(connection, row.id)).filter(node =>
+      node.round_number === row.current_round && node.status === "queued" && node.capability !== "workspace.coordinate");
+    if (row.execution_mode !== "coordinated" || row.input.requirePlanApproval !== true || pending.length < 2) {
+      throw new TypeError("Plan confirmation requires at least two queued steps");
+    }
+  }
   if (["waiting_input", "awaiting_confirmation", "succeeded"].includes(next.status)) {
     const pending = await connection.query("SELECT id FROM agent_workspace_nodes WHERE workspace_id = ? AND status IN ('queued','running') LIMIT 1", [row.id]);
     if (pending.length) throw conflict("WORKSPACE_STEPS_PENDING", "Workspace has unfinished execution steps.");
@@ -499,7 +507,7 @@ async function protectFileDeliveries(connection, userId, rows, nodes) {
     const dto = workspaceDTO(row, nodes.filter(node => node.workspace_id === row.id));
     if (!row.context_refs.some(ref => ref.kind === 'station-file' && unavailable.has(`${ref.id}:${ref.version}`))) return dto;
     const explanation = '引用文件已删除、变化或授权不可用，成果无法打开，请重新选择文件创建任务。';
-    return { ...dto, readAccess: { state: 'unavailable', code: 'WORKSPACE_FILE_SOURCE_UNAVAILABLE' }, result: null, summary: explanation, allowedActions: dto.allowedActions.filter(action => action !== 'continue'),
+    return { ...dto, readAccess: { state: 'unavailable', code: 'WORKSPACE_FILE_SOURCE_UNAVAILABLE' }, result: null, summary: explanation, allowedActions: dto.allowedActions.filter(action => !['continue', 'approve_plan'].includes(action)),
       steps: dto.steps.map(node => ({ ...node, result: null, summary: explanation })),
       rounds: dto.rounds.map(round => ({ ...round, result: null, summary: explanation })) };
   });
@@ -651,7 +659,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
   });
   const recoverInterruptedWorkspaceNodes = async () => transaction(async connection => {
     const rows = await connection.query(`SELECT w.*,clock_timestamp() AS database_now FROM agent_workspaces w
-      WHERE (w.status IN ('queued','running','waiting_input','cancelling') AND w.deadline_at <= clock_timestamp())
+      WHERE (w.status IN ('queued','running','waiting_input','awaiting_plan_confirmation','cancelling') AND w.deadline_at <= clock_timestamp())
         OR EXISTS (SELECT 1 FROM agent_workspace_nodes n WHERE n.workspace_id = w.id AND n.status = 'running' AND n.lease_until <= clock_timestamp())
       ORDER BY w.updated_at,w.id LIMIT 100 FOR UPDATE OF w SKIP LOCKED`);
     let recovered = 0;
@@ -677,7 +685,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
   });
   const mutateAgentWorkspace = async ({ userId, workspaceId, revision, operation, approvalId, text, idempotencyKey, mutate, authorizeReplay }) => {
     id.parse(userId); id.parse(workspaceId); z.number().int().min(1).parse(revision);
-    z.enum(["cancel", "confirm", "reject", "reply", "continue"]).parse(operation);
+    z.enum(["cancel", "confirm", "reject", "reply", "continue", "approve_plan"]).parse(operation);
     if (operation === "confirm") {
       id.parse(approvalId);
       if (typeof mutate !== "function") throw new TypeError("Confirmation requires an apply handler");
@@ -687,6 +695,7 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
       z.string().min(8).max(160).parse(idempotencyKey);
       if (typeof mutate !== "function") throw new TypeError("Continuation requires an authorization handler");
     }
+    if (operation === "approve_plan" && typeof mutate !== "function") throw new TypeError("Plan approval requires an authorization handler");
     if ((operation !== "confirm" && approvalId !== undefined) || (!["reply", "continue"].includes(operation) && text !== undefined) ||
       (operation !== "continue" && idempotencyKey !== undefined)) {
       throw new HttpError(400, "Decision contains fields for a different operation.", { code: "WORKSPACE_DECISION_INVALID" });
@@ -741,17 +750,21 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
         return (await protectFileDeliveries(connection, userId, [row], await readNodes(connection, row.id)))[0];
       }
       if (row.last_operation === operation && row.last_operation_revision === revision && row.last_decision_hash === decisionHash) {
+        if (operation === "approve_plan" && authorizeReplay) await authorizeReplay(connection);
         return (await protectFileDeliveries(connection, userId, [row], await readNodes(connection, row.id)))[0];
       }
       if (row.revision !== revision) throw conflict("WORKSPACE_REVISION_CONFLICT", "Workspace has changed; refresh before deciding.");
-      const permitted = operation === "cancel" ? ["queued", "running", "waiting_input", "awaiting_confirmation"]
-        : operation === "reply" ? ["waiting_input"] : ["awaiting_confirmation"];
+      const permitted = operation === "cancel" ? ["queued", "running", "waiting_input", "awaiting_plan_confirmation", "awaiting_confirmation"]
+        : operation === "reply" ? ["waiting_input"]
+          : operation === "approve_plan" ? ["awaiting_plan_confirmation"] : ["awaiting_confirmation"];
       if (!permitted.includes(row.status)) throw conflict("WORKSPACE_STATE_CHANGED", "This decision is not available in the current workspace state.");
       if (operation === "confirm" && row.approval?.id !== approvalId) throw conflict("WORKSPACE_APPROVAL_MISMATCH", "Workspace approval does not match.");
       if (operation === "confirm" && (!row.approval || Date.parse(row.approval.expiresAt) <= new Date(row.database_now).getTime())) {
         throw conflict("WORKSPACE_APPROVAL_EXPIRED", "Workspace approval has expired.");
       }
-      if (operation === "reply" && new Date(row.deadline_at) <= new Date(row.database_now)) throw conflict("WORKSPACE_DEADLINE_EXCEEDED", expiredError.message);
+      if (["reply", "approve_plan"].includes(operation) && new Date(row.deadline_at) <= new Date(row.database_now)) {
+        throw conflict("WORKSPACE_DEADLINE_EXCEEDED", expiredError.message);
+      }
       const nodes = await readNodes(connection, row.id);
       const record = workspaceRecord(row, nodes);
       if (operation === "reply" && record.inputRequest?.kind !== "clarification") {
@@ -766,7 +779,8 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
         bounds(followups);
         await queueWorkspaceCoordinator(connection, record);
         status = "queued";
-      } else if (operation === "confirm") status = "succeeded";
+      } else if (operation === "approve_plan") status = "queued";
+      else if (operation === "confirm") status = "succeeded";
       else {
         await cancelQueued(connection, row.id);
         status = nodes.some(node => node.status === "running") ? "cancelling" : "cancelled";
@@ -778,10 +792,12 @@ export function createAgentWorkspaceRepository({ query: runQuery = query, withTr
       const updated = await connection.query(`UPDATE agent_workspaces SET status = ?,summary = ?,question = NULL,
         result = ?::jsonb,approval = NULL,followups = ?::jsonb,revision = revision + 1,
         last_operation = ?,last_operation_revision = ?,last_decision_hash = ?,updated_at = clock_timestamp()
-        WHERE id = ? AND (? <> 'confirm' OR (approval->>'expiresAt')::timestamptz > clock_timestamp()) RETURNING ${rowFields}`,
-      [status, patch.summary ?? (operation === "reply" ? "已收到补充，等待继续协作" : operation === "confirm" ? row.summary
+        WHERE id = ? AND (? <> 'confirm' OR (approval->>'expiresAt')::timestamptz > clock_timestamp())
+          AND (? <> 'approve_plan' OR deadline_at > clock_timestamp()) RETURNING ${rowFields}`,
+      [status, patch.summary ?? (operation === "reply" ? "已收到补充，等待继续协作" : operation === "approve_plan" ? "已确认规划，等待执行" : operation === "confirm" ? row.summary
         : status === "cancelling" ? "正在停止协作任务，已发出的调用仍可能完成" : "协作任务已取消"),
-      nullableJson(nextResult), json(followups), operation, revision, decisionHash, row.id, operation]);
+      nullableJson(nextResult), json(followups), operation, revision, decisionHash, row.id, operation, operation]);
+      if (!updated[0] && operation === "approve_plan") throw conflict("WORKSPACE_DEADLINE_EXCEEDED", expiredError.message);
       if (!updated[0]) throw conflict("WORKSPACE_APPROVAL_EXPIRED", "Workspace approval expired before completion.");
       row = updated[0];
       return (await protectFileDeliveries(connection, userId, [row], await readNodes(connection, row.id)))[0];

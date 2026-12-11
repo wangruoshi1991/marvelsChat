@@ -17,11 +17,12 @@ import { AgentWorkspace } from '../../models/agentWorkspace';
 import { useAgentWorkspaces } from '../workspaces/useAgentWorkspaces';
 import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
 import { AgentDTO } from '../../models/api';
-import { AITaskDTO } from '../../models/aiTask';
+import { AITaskDTO, canRetryAITask } from '../../models/aiTask';
 import { displayText, textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState, workspaceTokens } from '../../shared/workspaceUi';
 import { useAITasks } from '../ai/useAITasks';
+import { AITaskRetryAction } from '../ai/AITaskRetryAction';
 import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
 import { MiaoTaskCard } from './MiaoTaskCard';
 import { MiaoCardViewState } from './miaoCardState';
@@ -77,7 +78,16 @@ export function MiaoTaskFeed({
   const { width, fontScale } = useWindowDimensions();
   const miaoRowGap = uiRowGap(uiPreferences, 'miao');
   const feedVisible = isUIModuleVisible(uiPreferences, 'miao', 'taskFeed');
-  const { tasks, hasLoaded, error, refresh } = useAITasks({
+  const {
+    tasks,
+    hasLoaded,
+    error,
+    refresh,
+    decide,
+    pendingTaskId,
+    decisionError,
+    decisionErrorTaskId,
+  } = useAITasks({
     token,
     active: active && feedVisible,
   });
@@ -173,6 +183,7 @@ export function MiaoTaskFeed({
             grid={grid}
             uiPreferences={uiPreferences}
             onOpen={() => onOpenWorkspace?.(item.task)}
+            onPlanApproved={collaboration.accept}
             onOpenParticipant={step =>
               onOpenAgentParticipant?.(item.task, step)
             }
@@ -231,6 +242,21 @@ export function MiaoTaskFeed({
           agents={agents}
           grid={grid}
           failed={Boolean(task.error)}
+          footerAction={
+            token && canRetryAITask(task) ? (
+              <AITaskRetryAction
+                taskId={task.id}
+                language={language}
+                palette={colors}
+                busy={pendingTaskId === task.id}
+                disabled={!active || Boolean(pendingTaskId)}
+                error={
+                  decisionErrorTaskId === task.id ? decisionError : undefined
+                }
+                onRetry={() => decide(task, 'retry')}
+              />
+            ) : null
+          }
           uiPreferences={uiPreferences}
           palette={colors}
           language={language}
@@ -252,12 +278,17 @@ export function MiaoTaskFeed({
       active,
       agents,
       cardStates,
+      collaboration.accept,
       colors,
+      decide,
+      decisionError,
+      decisionErrorTaskId,
       language,
       onKeyboard,
       onOpenAgentParticipant,
       onOpenTask,
       onOpenWorkspace,
+      pendingTaskId,
       token,
       uiPreferences,
       updateCardState,

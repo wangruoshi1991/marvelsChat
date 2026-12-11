@@ -17,7 +17,7 @@ test("an AI client must explicitly declare the supported contract, regardless of
   let called = false;
   requireAIClientContract({ get: () => "1" }, null, () => { called = true; });
   assert.equal(called, true);
-  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: 1 });
+  assert.deepEqual(aiClientContracts, { aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1, comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: 1, workspacePlans: 1 });
 });
 
 test("only album chat version 1 opts in to inline delivery", () => {

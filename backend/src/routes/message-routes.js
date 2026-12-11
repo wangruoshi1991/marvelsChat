@@ -13,6 +13,7 @@ import {
   requireUIPreferencesContract,
   requestsAlbumChatDelivery,
   requestsAlbumChanges,
+  requestsWorkspacePlan,
 } from "../ai-client-contract.js";
 import { applyRateLimitResult, createInMemoryRateLimiter, createRateLimitMiddleware } from "../rate-limit-service.js";
 import { query, withTransaction } from "../db.js";
@@ -1285,6 +1286,7 @@ export function registerMessageRoutes(
                   const workspace = await submitAgentWorkspace({
                     user: req.user,
                     connection: lockedConnection,
+                    requirePlanApproval: requestsWorkspacePlan(req),
                     idempotencyKey: `butler-message:${userMessage.id}`,
                     goal: buildButlerWorkspaceGoal(requestMessages),
                     contextRefs: resolvedContext.references,

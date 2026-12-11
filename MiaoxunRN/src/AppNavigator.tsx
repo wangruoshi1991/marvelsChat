@@ -200,6 +200,7 @@ import { SecondFloorScreen } from './features/second-floor/SecondFloorScreen';
 import { SecondFloorEntranceLayer } from './features/second-floor/SecondFloorEntranceLayer';
 import { workspacePalette } from './shared/workspacePalette';
 import { agentWorkspaceApi } from './services/api/agentWorkspaceApi';
+import { appApi } from './services/api/appApi';
 import type {
   GroupChatDetailsDTO,
   GroupChatLeaveResult,
@@ -989,6 +990,7 @@ export function AppNavigator(): React.JSX.Element {
     action: 'close' | 'scan';
   }>(undefined);
   const [activeThread, setActiveThread] = useState<ChatThread | null>(null);
+  const activeThreadCaptureGeneration = useRef(0);
   const [activeThreadOwner, setActiveThreadOwner] = useState<string | null>(
     null,
   );
@@ -1438,19 +1440,44 @@ export function AppNavigator(): React.JSX.Element {
   const routeThreadId = (
     activeChatRoute?.params as RootStackParamList['Chat'] | undefined
   )?.threadId;
+  const historyRecoveryGeneration = session.chatHistoryRecoveryGeneration ?? 0;
+  const sessionThread = session.threads.find(
+    thread => thread.id === routeThreadId,
+  );
+  const recoveredWithoutThread = Boolean(
+    routeThreadId &&
+      activeThread?.id === routeThreadId &&
+      activeThreadOwner === session.user?.id &&
+      isOrdinaryConversation(activeThread) &&
+      activeThreadCaptureGeneration.current !== historyRecoveryGeneration &&
+      !sessionThread,
+  );
   const openedThread = useMemo(() => {
     if (!routeThreadId || activeThreadOwner !== session.user?.id) return null;
     return (
-      session.threads.find(thread => thread.id === routeThreadId) ||
-      (activeThread?.id === routeThreadId ? activeThread : null)
+      sessionThread ||
+      (!recoveredWithoutThread && activeThread?.id === routeThreadId
+        ? activeThread
+        : null)
     );
   }, [
     activeThread,
     activeThreadOwner,
+    recoveredWithoutThread,
     routeThreadId,
-    session.threads,
     session.user?.id,
+    sessionThread,
   ]);
+  useEffect(() => {
+    if (!recoveredWithoutThread || !navigationRef.isReady()) return;
+    setActiveThread(null);
+    allowChatRemoval.current = true;
+    try {
+      navigationRef.dispatch(StackActions.popToTop());
+    } finally {
+      allowChatRemoval.current = false;
+    }
+  }, [recoveredWithoutThread]);
   const threadSettingsScope = `${workspaceOwner}:${openedThread?.id ?? ''}`;
   const threadSettingsSource = useMemo(
     () => createThreadSettingsSource(threadSettingsScope),
@@ -1601,6 +1628,7 @@ export function AppNavigator(): React.JSX.Element {
           ? { owner: workspaceOwner, threadId: thread.id }
           : null,
       );
+      activeThreadCaptureGeneration.current = historyRecoveryGeneration;
       setActiveThread(thread);
       setActiveThreadOwner(session.user?.id || null);
       session.setActiveThreadId(thread.id);
@@ -1637,7 +1665,7 @@ export function AppNavigator(): React.JSX.Element {
         allowChatRemoval.current = false;
       }
     },
-    [session, workspaceOwner],
+    [historyRecoveryGeneration, session, workspaceOwner],
   );
   const openUnreadMention = useCallback(
     (thread: ChatThread) => openThread(thread, true),
@@ -4308,6 +4336,7 @@ export function AppNavigator(): React.JSX.Element {
         language={session.language}
         appearance={session.appearance}
         profileVisibility={session.profileVisibility}
+        blockedUsersToken={session.token}
         uiPreferences={session.uiPreferences}
         onPreviewUIPreferences={session.previewUIPreferences}
         onConfirmUIPreferences={session.confirmUIPreferences}
@@ -4318,6 +4347,16 @@ export function AppNavigator(): React.JSX.Element {
         onSetAppearance={session.setAppearance}
         onUpdateProfileVisibility={session.updateProfileVisibility}
         onActionError={showToast}
+        onChangePassword={async (currentPassword, newPassword) => {
+          await appApi.changePassword(
+            session.token,
+            currentPassword,
+            newPassword,
+          );
+          showToast(
+            textFor(session.language, '密码已修改', 'Password changed'),
+          );
+        }}
         onDeleteAccount={() => {
           navigationRef.navigate('DeleteAccount');
         }}

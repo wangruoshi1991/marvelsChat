@@ -36,7 +36,13 @@ import { GroupJoinManagementScreen } from './GroupJoinManagementScreen';
 import { groupMuteExpiryText, useActiveGroupMute } from './groupMemberMute';
 
 type Member = GroupChatDetailsDTO['members'][number];
-type Intent = 'leave' | 'remove' | 'transfer' | 'promote' | 'demote';
+type Intent =
+  | 'leave'
+  | 'disband'
+  | 'remove'
+  | 'transfer'
+  | 'promote'
+  | 'demote';
 type Confirmation = {
   kind: 'confirm';
   action: Intent;
@@ -67,6 +73,7 @@ const muteDurations = [
   ['7d', '7 天', '7 days'],
 ] as const;
 const memberPreviewLimit = 4;
+const maxAnnouncementLength = 500;
 
 type Page =
   | EditPage
@@ -281,14 +288,21 @@ export function GroupChatManagementScreen({
       if (write.current === request) write.current = null;
     }
   };
-  const leave = async () => {
+  const endMembership = async (disbandRevision?: number) => {
     if (write.current || !isCurrent()) return;
     const request = {};
     write.current = request;
     setWriting(true);
     setError('');
     try {
-      const result = await groupChatApi.leave(groupId, token);
+      const result =
+        disbandRevision === undefined
+          ? await groupChatApi.leave(groupId, token)
+          : await groupChatApi.disband(
+              groupId,
+              { baseRevision: disbandRevision },
+              token,
+            );
       if (isCurrent()) await onGroupLeft(result.groupManagementRevision);
     } catch (issue) {
       if (isCurrent()) {
@@ -307,6 +321,7 @@ export function GroupChatManagementScreen({
 
   const names = {
     leave: t('退出群聊', 'Leave group'),
+    disband: t('解散群聊', 'Disband group'),
     remove: t('移出群聊', 'Remove from group'),
     transfer: t('转让群主', 'Transfer ownership'),
     promote: t('设为管理员', 'Make admin'),
@@ -320,6 +335,7 @@ export function GroupChatManagementScreen({
   );
   const canEditNickname = groupMentionsEnabled && Boolean(ownMember);
   const isOwner = details?.role === 'owner';
+  const canDisband = isOwner && details?.canDisband === true;
   const slots = details
     ? Math.max(0, details.maxMembers - details.members.length)
     : 0;
@@ -347,7 +363,12 @@ export function GroupChatManagementScreen({
   const pressConfirmation = (intent: Confirmation) => {
     const { member, action, revision } = intent;
     if (action === 'leave') {
-      if (!mustTransfer) leave();
+      if (!mustTransfer) endMembership();
+      return;
+    }
+    if (action === 'disband') {
+      if (canDisband && couldSubmit(currentRevision, profileReady, true))
+        endMembership(revision);
       return;
     }
     if (!member) return;
@@ -683,7 +704,7 @@ export function GroupChatManagementScreen({
             accessibilityLabel={t('群名称', 'Group name')}
             value={page.title}
             onChangeText={value => setPage({ ...page, title: value })}
-            editable={!writing}
+            editable={!writing && canManage}
             maxLength={80}
             style={[
               s.input,
@@ -702,8 +723,8 @@ export function GroupChatManagementScreen({
             accessibilityLabel={t('群公告', 'Group announcement')}
             value={page.announcement}
             onChangeText={value => setPage({ ...page, announcement: value })}
-            editable={!writing}
-            maxLength={500}
+            editable={!writing && canManage}
+            maxLength={maxAnnouncementLength}
             multiline
             style={[
               s.input,
@@ -715,6 +736,16 @@ export function GroupChatManagementScreen({
               },
             ]}
           />
+          <Text
+            testID="group-management-announcement-length"
+            style={[s.label, { color: palette.secondaryText }]}
+            accessibilityLabel={t(
+              `公告长度 ${page.announcement.length} / ${maxAnnouncementLength}`,
+              `Announcement length ${page.announcement.length} of ${maxAnnouncementLength}`,
+            )}
+          >
+            {`${page.announcement.length} / ${maxAnnouncementLength}`}
+          </Text>
         </View>
         {error || !currentRevision ? (
           <Feedback palette={palette} error>
@@ -797,6 +828,11 @@ export function GroupChatManagementScreen({
             '退出后仍可查看自己的旧记录。',
             'Your existing history stays available.',
           )
+        : page.action === 'disband'
+        ? t(
+            '确认解散群聊？所有成员将收到通知，已有聊天记录仍可查看。',
+            'Disband this group? Every member will be notified and can still view their chat history.',
+          )
         : page.action === 'remove'
         ? t(
             `将 ${target} 移出群聊？其已有记录仍保留。`,
@@ -815,6 +851,8 @@ export function GroupChatManagementScreen({
     const allowed =
       page.action === 'leave'
         ? !mustTransfer
+        : page.action === 'disband'
+        ? canDisband
         : Boolean(
             actual && canActOn(actual) && (isOwner || page.action === 'remove'),
           );
@@ -834,7 +872,11 @@ export function GroupChatManagementScreen({
           {...common}
           id="group-management-confirm"
           label={names[page.action]}
-          destructive={page.action === 'remove' || page.action === 'leave'}
+          destructive={
+            page.action === 'remove' ||
+            page.action === 'leave' ||
+            page.action === 'disband'
+          }
           busy={writing}
           disabled={!couldSubmit(currentRevision, profileReady, allowed)}
           onPress={() => pressConfirmation(page)}
@@ -1301,6 +1343,16 @@ export function GroupChatManagementScreen({
               disabled={!profileReady || mustTransfer}
               onPress={() => confirm('leave')}
             />
+            {canDisband ? (
+              <SettingsLinkRow
+                palette={palette}
+                testID="group-management-disband"
+                title={names.disband}
+                destructive
+                disabled={!profileReady}
+                onPress={() => confirm('disband')}
+              />
+            ) : null}
           </SettingsSection>
         </>
       ) : null}

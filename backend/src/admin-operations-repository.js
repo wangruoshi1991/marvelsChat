@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { requeueFailedAITaskInTransaction } from "./ai-task-repository.js";
 import { createUsageEvent } from "./repositories.js";
 import { defaultComicRenderRepository } from "./comic-render-repository.js";
 import { publishAlbumChatReply } from "./agent-workspace-repository.js";
@@ -8,7 +9,7 @@ import { publishAlbumChatReply } from "./agent-workspace-repository.js";
 const daysSchema = z.coerce.number().int().refine(value => [7, 30, 90].includes(value), "Window must be 7, 30 or 90 days").default(30);
 const idSchema = z.string().uuid();
 const taskStatusSchema = z.enum([
-  "queued", "running", "waiting_input", "awaiting_confirmation", "succeeded", "partially_succeeded", "failed", "interrupted", "cancelling", "cancelled",
+  "queued", "running", "waiting_input", "awaiting_plan_confirmation", "awaiting_confirmation", "succeeded", "partially_succeeded", "failed", "interrupted", "cancelling", "cancelled",
 ]);
 const taskFilterSchema = z.object({
   agentId: z.string().trim().min(1).max(120).optional(),
@@ -20,6 +21,7 @@ const taskFilterSchema = z.object({
 }).strict();
 const mutationSchema = z.object({ idempotencyKey: z.string().trim().min(8).max(160) }).strict();
 const eventLimit = 200;
+const cancellableWorkspaceStatuses = ["queued", "running", "waiting_input", "awaiting_plan_confirmation", "awaiting_confirmation", "cancelling"];
 
 const number = value => value == null ? 0 : Number(value);
 const nullableNumber = value => value == null ? null : Number(value);
@@ -59,7 +61,7 @@ function allowedTaskOperations(type, status) {
     if (status === "failed") return ["retry"];
     return ["queued", "awaiting_confirmation"].includes(status) ? ["cancel"] : [];
   }
-  return type === "agent_workspace" && ["queued", "running", "waiting_input", "awaiting_confirmation", "cancelling"].includes(status) ? ["cancel"] : [];
+  return type === "agent_workspace" && cancellableWorkspaceStatuses.includes(status) ? ["cancel"] : [];
 }
 
 // The admin boundary exposes operational metadata, never task input, user
@@ -86,7 +88,7 @@ export function createAdminOperationsRepository({ runQuery = query, transaction 
           (SELECT COUNT(*) FROM ai_tasks WHERE created_at >= ?::timestamptz) AS ai_tasks,
           (SELECT COUNT(*) FROM ai_tasks WHERE status IN ('queued','running','awaiting_confirmation')) AS ai_tasks_active,
           (SELECT COUNT(*) FROM agent_workspaces WHERE created_at >= ?::timestamptz) AS workspaces,
-          (SELECT COUNT(*) FROM agent_workspaces WHERE status IN ('queued','running','waiting_input','awaiting_confirmation','cancelling')) AS workspaces_active,
+          (SELECT COUNT(*) FROM agent_workspaces WHERE status IN ('queued','running','waiting_input','awaiting_plan_confirmation','awaiting_confirmation','cancelling')) AS workspaces_active,
           (SELECT COUNT(*) FILTER (WHERE lifecycle_status = 'succeeded' OR (lifecycle_status IS NULL AND status = 'success')) FROM agent_runs WHERE created_at >= ?::timestamptz) AS succeeded,
           (SELECT COUNT(*) FILTER (WHERE lifecycle_status IN ('failed','cancelled','blocked') OR (lifecycle_status IS NULL AND status = 'error')) FROM agent_runs WHERE created_at >= ?::timestamptz) AS failed`,
         [window.from, window.from, window.from, window.from, window.from, window.from, window.from]),
@@ -229,11 +231,14 @@ export function createAdminOperationsRepository({ runQuery = query, transaction 
       }
       if (workspace) {
         if (operation === 'retry') throw error(409, 'ADMIN_TASK_RETRY_UNAVAILABLE', 'Workspace retry requires a new user-authorized submission');
-        if (!['queued', 'running', 'waiting_input', 'awaiting_confirmation', 'cancelling'].includes(workspace.status)) throw error(409, 'ADMIN_TASK_STATE_CHANGED', 'Task cannot be cancelled in its current state');
+        if (!cancellableWorkspaceStatuses.includes(workspace.status)) throw error(409, 'ADMIN_TASK_STATE_CHANGED', 'Task cannot be cancelled in its current state');
         const runningNodes = await connection.query("SELECT id FROM agent_workspace_nodes WHERE workspace_id = ? AND status = 'running' FOR UPDATE", [taskId]);
         await connection.query("UPDATE agent_workspace_nodes SET status = 'cancelled', claim_token = NULL, lease_until = NULL, updated_at = clock_timestamp() WHERE workspace_id = ? AND status = 'queued'", [taskId]);
         const status = runningNodes.length ? 'cancelling' : 'cancelled';
-        const updated = (await connection.query(`UPDATE agent_workspaces SET status = ?, summary = ?, question = NULL, approval = NULL, revision = revision + 1, last_operation = 'cancel', last_operation_revision = revision + 1, updated_at = clock_timestamp() WHERE id = ? RETURNING id,status,revision,updated_at`, [status, status === 'cancelling' ? '后台请求停止，正在等待运行步骤结束' : '后台已取消任务', taskId]))[0];
+        const updated = (await connection.query(`UPDATE agent_workspaces SET status = ?, summary = ?, question = NULL, approval = NULL,
+          revision = revision + 1, last_operation = NULL, last_operation_revision = NULL, last_decision_hash = NULL,
+          updated_at = clock_timestamp() WHERE id = ? RETURNING id,status,revision,updated_at`,
+        [status, status === 'cancelling' ? '后台请求停止，正在等待运行步骤结束' : '后台已取消任务', taskId]))[0];
         await publishAlbumChatReply(connection, { ...workspace, status: updated.status });
         const result = { id: updated.id, type: 'agent_workspace', status: updated.status, revision: Number(updated.revision), operation, replayed: false };
         await createUsageEvent({ userId: actor, eventType: `admin.task.${operation}`, targetType: "task", targetId: taskId,
@@ -263,8 +268,7 @@ export function createAdminOperationsRepository({ runQuery = query, transaction 
         return result;
       }
       if (row.status !== 'failed') throw error(409, 'ADMIN_TASK_RETRY_UNAVAILABLE', 'Only a failed task with a known terminal result can be retried');
-      const updated = (await connection.query(`UPDATE ai_tasks SET status = 'queued', phase = 'queued', error = NULL, approval = NULL, claim_token = NULL, lease_until = NULL, revision = revision + 1, last_operation = NULL, last_operation_revision = NULL, last_approval_id = NULL, updated_at = clock_timestamp() WHERE id = ? RETURNING id,status,revision,updated_at`, [taskId]))[0];
-      await connection.query(`INSERT INTO ai_task_events (task_id,user_id,sequence,payload) VALUES (?,?,?,?::jsonb)`, [updated.id, row.user_id, updated.revision, json({ status: updated.status, phase: 'queued' })]);
+      const updated = await requeueFailedAITaskInTransaction(connection, taskId);
       const result = { id: updated.id, type: 'ai_task', status: updated.status, revision: Number(updated.revision), operation, replayed: false };
       await createUsageEvent({ userId: actor, eventType: `admin.task.${operation}`, targetType: "task", targetId: taskId,
         payload: { idempotencyKey, requestId, result }, ipHash, userAgent }, connection.query);

@@ -1,10 +1,50 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { acceptFriendRequest, cancelFriendRequest, createFriendRequest, rejectFriendRequest } from "../src/social-repository.js";
+import { acceptFriendRequest, cancelFriendRequest, createFriendRequest, rejectFriendRequest, removeFriend } from "../src/social-repository.js";
 import { closeDatabase, query } from "../src/db.js";
+import { addMessageToThreadOnce } from "../src/message-repository.js";
+import { listNotificationsForUser, unreadNotificationCount } from "../src/notification-service.js";
 
 const enabled = process.env.RUN_SOCIAL_FRIEND_REQUEST_POSTGRES === "1";
+
+test("removing a friend is idempotent, preserves follows and blocks new messages in the old thread", {
+  skip: !enabled && "RUN_SOCIAL_FRIEND_REQUEST_POSTGRES=1 requires a loopback *_migration_test database",
+}, async t => {
+  const database = new URL(process.env.DATABASE_URL);
+  assert.ok(["localhost", "127.0.0.1"].includes(database.hostname));
+  assert.match(database.pathname, /_migration_test$/);
+  const ids = Array.from({ length: 2 }, () => randomUUID());
+  const [userId, friendUserId] = ids;
+  t.after(async () => {
+    await query("DELETE FROM users WHERE id = ANY(?::bpchar[])", [ids]);
+    await closeDatabase();
+  });
+  for (const [index, id] of ids.entries()) {
+    await query("INSERT INTO users (id,email,password_hash,display_name,ai_id) VALUES (?,?,'test',?,?)",
+      [id, `${id}@social.example.invalid`, `Remove Friend ${index}`, String(932000000000 + index)]);
+    await query("INSERT INTO user_profiles (user_id,nickname,avatar_text) VALUES (?,?,'妙')", [id, `Remove Friend ${index}`]);
+  }
+  const request = await createFriendRequest({ requesterUserId: userId, targetUserId: friendUserId });
+  const { thread } = await acceptFriendRequest({ requestId: request.id, targetUserId: friendUserId });
+  await query(`INSERT INTO social_relationships (id,follower_user_id,followed_user_id,relation_type)
+      VALUES (?,?,?,'follow')`, [randomUUID(), userId, friendUserId]);
+
+  const results = await Promise.all([
+    removeFriend({ userId, friendUserId }),
+    removeFriend({ userId, friendUserId }),
+  ]);
+  assert.equal(results.find(Boolean).kind, "friend.removed");
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.deepEqual(await query(`SELECT relation_type FROM social_relationships
+    WHERE follower_user_id = ANY(?::bpchar[]) AND followed_user_id = ANY(?::bpchar[])`, [ids, ids]),
+  [{ relation_type: "follow" }]);
+  await assert.rejects(addMessageToThreadOnce({
+    userId: friendUserId, threadId: thread.id, senderName: "Friend",
+    senderType: "user", metadata: { source: "app" }, content: "After removal", admitNewMessage: () => {},
+  }), { status: 403 });
+  assert.deepEqual(await query("SELECT id FROM chat_messages WHERE thread_id = ?", [thread.id]), []);
+});
 
 test("friend request transitions and relationships serialize in PostgreSQL", {
   skip: !enabled && "RUN_SOCIAL_FRIEND_REQUEST_POSTGRES=1 requires a loopback *_migration_test database",
@@ -38,13 +78,18 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
     [requesterId,targetId,targetId,requesterId]);
     const [threads]=await query("SELECT count(*)::int AS count FROM chat_threads WHERE kind='direct' AND ((user_id=? AND peer_user_id=?) OR (user_id=? AND peer_user_id=?))",
     [requesterId,targetId,targetId,requesterId]);
-    const [notifications]=await query("SELECT count(*)::int AS count FROM notifications WHERE target_type='user' AND target_id=? AND kind='friend.accepted'",[targetId]);
+    const [notifications]=await query("SELECT count(*)::int AS count FROM notifications WHERE target_type='friend_request' AND target_id=? AND kind='friend.accepted'",[accepted.id]);
     assert.equal(relationships.count,2);
     assert.equal(threads.count,2);
     assert.equal(notifications.count,1);
   }
 
   const rejected = await createFriendRequest({requesterUserId:requesterId,targetUserId:otherId,message:"second"});
+  const before = (await listNotificationsForUser(requesterId)).find(row => row.targetId === rejected.id);
+  assert.equal(before.kind, "friend.request.sent");
+  assert.equal(before.payload.friendRequestStatus, "pending");
+  assert.ok(before.readAt);
+  const unreadBefore = await unreadNotificationCount(requesterId);
   const rejectPair=await attemptPair(
     ()=>rejectFriendRequest({requestId:rejected.id,targetUserId:otherId}),
     ()=>acceptFriendRequest({requestId:rejected.id,targetUserId:otherId}),
@@ -53,6 +98,16 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
   const [rejectedRows]=await query("SELECT status FROM social_requests WHERE id=?",[rejected.id]);
   const winner=rejectPair.find(result=>result.status==="fulfilled").value;
   assert.equal(rejectedRows.status,winner.status);
+  const sent = (await listNotificationsForUser(requesterId)).filter(row => row.targetId === rejected.id);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, `friend.${winner.status}`);
+  assert.equal(sent[0].payload.friendRequestStatus, winner.status);
+  assert.equal(sent[0].readAt, null);
+  assert.equal(await unreadNotificationCount(requesterId), unreadBefore + 1);
+  const received = (await listNotificationsForUser(otherId)).find(row => row.targetId === rejected.id);
+  assert.equal(received.kind, "friend.request");
+  assert.equal(received.payload.friendRequestStatus, winner.status);
+  assert.ok(received.readAt);
   const [relationships]=await query("SELECT count(*)::int AS count FROM social_relationships WHERE relation_type='friend' AND status='active' AND follower_user_id=? AND followed_user_id=?",
     [requesterId,otherId]);
   if(winner.status==="rejected") assert.equal(relationships.count,0);

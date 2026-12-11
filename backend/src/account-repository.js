@@ -1,4 +1,5 @@
 import { query, withTransaction } from "./db.js";
+import { activeSessionFilter } from "./auth.js";
 import { HttpError } from "./http-error.js";
 import { enqueueStorageCleanup, getStorageCleanup, storageCleanupGraceMs } from "./storage-cleanup-repository.js";
 
@@ -15,6 +16,30 @@ export function createAccountRepository({
       ? { id: rows[0].id, passwordHash: rows[0].password_hash }
       : null;
   };
+
+  const changeAccountPassword = ({ userId, sessionId, expectedPasswordHash, newPasswordHash }) =>
+    withTransactionImpl(async (connection) => {
+      const [user] = await connection.query(
+        "SELECT status, password_hash FROM users WHERE id = ? FOR UPDATE", [userId],
+      );
+      if (user?.status !== "active") throw new HttpError(401, "Session expired.");
+      const [session] = await connection.query(
+        `SELECT s.id FROM auth_sessions s
+         WHERE s.id = ? AND s.user_id = ? AND ${activeSessionFilter} FOR UPDATE`,
+        [sessionId, userId],
+      );
+      if (!session) throw new HttpError(401, "Session expired.");
+      if (user.password_hash !== expectedPasswordHash) {
+        throw new HttpError(403, "Invalid password.", { code: "INVALID_ACCOUNT_PASSWORD" });
+      }
+      await connection.query("UPDATE users SET password_hash = ? WHERE id = ?", [newPasswordHash, userId]);
+      await connection.query(
+        `UPDATE auth_sessions SET revoked_at = CURRENT_TIMESTAMP
+         WHERE user_id = ? AND id <> ? AND revoked_at IS NULL`,
+        [userId, sessionId],
+      );
+      return { changed: true };
+    });
 
   const listUserStorageObjects = async (userId, runQuery = queryImpl) => {
     const rows = await runQuery(
@@ -219,6 +244,7 @@ export function createAccountRepository({
   };
 
   return {
+    changeAccountPassword,
     deleteUserAccount,
     findUserCredentialById,
     listUserStorageObjects,
@@ -226,6 +252,7 @@ export function createAccountRepository({
 }
 
 export const {
+  changeAccountPassword,
   deleteUserAccount,
   findUserCredentialById,
   listUserStorageObjects,

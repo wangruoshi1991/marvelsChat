@@ -14,9 +14,21 @@ import {
   followUser,
   listRelationshipProfiles,
   rejectFriendRequest,
+  removeFriend,
   unfollowUser,
 } from "../social-repository.js";
 import { friendRequestSchema, relationshipPageSchema, relationshipTypeSchema } from "../schemas.js";
+import { z } from "zod";
+import { listBlockedUsers, setUserBlock } from "../social-block-repository.js";
+import { createRateLimitMiddleware } from "../rate-limit-service.js";
+
+const blockedUserId = z.uuid().transform(id => id.toLowerCase());
+const blockChangeLimit = createRateLimitMiddleware({
+  action: "social.block.change",
+  limit: 20,
+  windowMs: 60 * 1000,
+  message: "屏蔽操作过于频繁，请稍后重试。",
+});
 
 export function registerSocialRoutes(
   app,
@@ -30,6 +42,31 @@ export function registerSocialRoutes(
     recordFriendThreadOpen = createUsageEvent,
   },
 ) {
+  app.get(
+    "/api/social/blocks",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const beforeUserId = blockedUserId.optional().parse(req.query.before);
+      res.json({ data: await listBlockedUsers(req.user.id, beforeUserId) });
+    }),
+  );
+  for (const [method, active] of [["post", true], ["delete", false]]) {
+    app[method](
+      "/api/social/blocks/:targetUserId",
+      authenticate,
+      blockChangeLimit,
+      asyncHandler(async (req, res) => {
+        const targetUserId = blockedUserId.parse(req.params.targetUserId);
+        const { changed } = await setUserBlock({ userId: req.user.id, targetUserId, active });
+        if (changed) {
+          sendRelationshipsChanged(req.user.id, "social.visibility.changed");
+          sendRelationshipsChanged(targetUserId, "social.visibility.changed");
+        }
+        res.json({ data: { ok: true } });
+      }),
+    );
+  }
+
   app.post(
     "/api/social/follows/:targetUserId",
     authenticate,
@@ -100,6 +137,7 @@ export function registerSocialRoutes(
       });
       if (request.notification) {
         sendNotificationChanged(target.id, "friend.request", request.notification);
+        sendNotificationChanged(req.user.id, "friend.request.sent");
       }
       await createUsageEvent({
         userId: req.user.id,
@@ -157,6 +195,7 @@ export function registerSocialRoutes(
         id: req.params.requestId,
         kind: "friend.request",
       });
+      sendNotificationChanged(request.requesterUserId, "friend.rejected", request.notification);
       sendRelationshipsChanged(req.user.id, "friend.rejected");
       sendRelationshipsChanged(request.requesterUserId, "friend.rejected");
       await createUsageEvent({
@@ -183,6 +222,7 @@ export function registerSocialRoutes(
         id: req.params.requestId,
         kind: "friend.request",
       });
+      sendNotificationChanged(req.user.id, "friend.request.cancelled");
       sendRelationshipsChanged(req.user.id, "friend.cancelled");
       sendRelationshipsChanged(request.targetUserId, "friend.cancelled");
       await createUsageEvent({
@@ -205,6 +245,23 @@ export function registerSocialRoutes(
       const { limit, beforeCreatedAt, beforeRelationId } = relationshipPageSchema.parse(req.query);
       res.json({ data: await listRelationshipProfiles(req.user.id, type, limit, getOnlineUserIds(),
         beforeCreatedAt ? { createdAt: beforeCreatedAt, relationId: beforeRelationId } : null) });
+    }),
+  );
+
+  app.delete(
+    "/api/social/friends/:friendUserId",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const { friendUserId } = req.params;
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(friendUserId))
+        throw new HttpError(400, "用户编号无效。");
+      const notification = await removeFriend({ userId: req.user.id, friendUserId });
+      if (notification) {
+        sendNotificationChanged(friendUserId, "friend.removed", notification);
+        sendRelationshipsChanged(req.user.id, "friend.removed");
+        sendRelationshipsChanged(friendUserId, "friend.removed");
+      }
+      res.json({ data: { ok: true } });
     }),
   );
 

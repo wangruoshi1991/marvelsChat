@@ -173,8 +173,8 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     if (!grant?.enabled || !agentScopesMatchDeclaration(agent, grant.grantedScopes)) return "authorization";
     return "unavailable";
   }
-  async function authorizeNode(connection, workspace, node) {
-    const current = await catalogue(connection, workspace);
+  async function authorizeNode(connection, workspace, node, currentCatalogue) {
+    const current = currentCatalogue ?? await catalogue(connection, workspace);
     if (workspace.executionMode === "direct") {
       const origin = workspace.origin;
       const round = workspace.rounds.find(item => item.number === node.round);
@@ -330,7 +330,9 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
     } };
   }
 
-  const submitAgentWorkspace = async ({ user, connection: submissionConnection = null, authorityCeiling = null, ...request }) => {
+  const submitAgentWorkspace = async ({
+    user, connection: submissionConnection = null, authorityCeiling = null, requirePlanApproval = false, ...request
+  }) => {
     const body = workspaceRequestSchema.parse(request);
     const requestHash = hashSiteDocumentValue({ goal: body.goal, source: body.source,
       contextRefs: body.contextRefs.map(({ kind, id, version }) => ({ kind, id, ...(version ? { version } : {}) })) });
@@ -365,6 +367,7 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
         const authority = { coordinator: { scopes }, capabilities: entries };
         const saved = await repo.createWorkspaceInTransaction(connection, {
           userId: user.id, goal: body.goal, source: body.source, contextRefs: selected.references, authority,
+          input: requirePlanApproval ? { requirePlanApproval: true } : {},
           coordinatorVersion: agent.version, limits, idempotencyKey: body.idempotencyKey,
           requestHash,
         });
@@ -493,7 +496,11 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
           if (checked.type === "plan") {
             await repo.insertWorkspaceNodes(connection, latest, checked.nodes);
             await repo.queueWorkspaceCoordinator(connection, latest, { dependencies: checked.nodes.map(item => item.key) });
-            return { status: "running", summary: checked.summary };
+            // The aggregate state and nodes are committed atomically. Workers
+            // cannot claim a queued specialist until the owner approves it.
+            const status = latest.input?.requirePlanApproval === true && checked.nodes.length >= 2
+              ? "awaiting_plan_confirmation" : "running";
+            return { status, summary: checked.summary };
           }
           const delivered = latest.nodes.find(item => item.key === checked.resultKey);
           return finalDelivery(connection, latest, delivered, checked.summary);
@@ -537,7 +544,17 @@ export function createAgentWorkspaceService({ transaction = withTransaction, que
 
   const decideAgentWorkspace = async ({ userId, workspaceId, ...decision }) => repo.mutateAgentWorkspace({ userId, workspaceId, ...decision,
     authorizeReplay: (connection) => access(connection, userId),
-    mutate: ["reply", "confirm", "continue"].includes(decision.operation) ? async (connection, workspace) => {
+    mutate: ["reply", "confirm", "continue", "approve_plan"].includes(decision.operation) ? async (connection, workspace) => {
+      if (decision.operation === "approve_plan") {
+        const steps = workspace.nodes.filter(node => node.round === workspace.currentRound &&
+          node.status === "queued" && node.capability !== "workspace.coordinate");
+        if (workspace.executionMode !== "coordinated" || workspace.input.requirePlanApproval !== true || steps.length < 2) {
+          fail(409, "WORKSPACE_STATE_CHANGED", "当前任务没有可确认的协作规划。");
+        }
+        const available = await catalogue(connection, workspace);
+        for (const step of steps) await authorizeNode(connection, workspace, step, available);
+        return {};
+      }
       if (workspace.executionMode === "direct") await directAccess(connection, workspace);
       else await coordinator(connection, workspace);
       if (workspace.executionMode === "direct" && decision.operation === "reply") fail(409, "WORKSPACE_STATE_CHANGED", "专业任务的澄清应在原会话完成。");

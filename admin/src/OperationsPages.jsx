@@ -10,7 +10,7 @@ import { mediaRetrievalControlRevision } from "./modules/media-retrieval.js";
 const { Title, Text } = Typography;
 const lifecycles = ["draft", "review", "sandbox", "limited_release", "available", "suspended", "deprecated", "removed"];
 const statusLabels = {
-  queued: "排队中", running: "运行中", waiting_input: "等待输入", awaiting_confirmation: "等待确认",
+  queued: "排队中", running: "运行中", waiting_input: "等待输入", awaiting_plan_confirmation: "等待确认规划", awaiting_confirmation: "等待确认",
   succeeded: "成功", partially_succeeded: "部分成功", failed: "失败", interrupted: "已中断",
   cancelling: "取消中", cancelled: "已取消",
 };

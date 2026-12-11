@@ -28,6 +28,7 @@ export function PublicProfilePage({
   palette,
   reduceMotion,
   title,
+  moreAction,
 }: React.PropsWithChildren<{
   backLabel: string;
   voiceCallOverlay?: React.ReactNode;
@@ -35,6 +36,7 @@ export function PublicProfilePage({
   palette: ThemeColors;
   reduceMotion: boolean;
   title: string;
+  moreAction?: React.ReactNode;
 }>) {
   const { width } = useWindowDimensions();
   const translateX = useRef(
@@ -131,7 +133,7 @@ export function PublicProfilePage({
             >
               {title}
             </Text>
-            <View style={pageStyles.headerSpacer} />
+            {moreAction ?? <View style={pageStyles.headerSpacer} />}
           </View>
           <View style={pageStyles.frame}>
             {children}

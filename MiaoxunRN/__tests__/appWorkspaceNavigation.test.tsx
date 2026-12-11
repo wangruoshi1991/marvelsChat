@@ -141,6 +141,7 @@ let mockSession = {
   chatGroupJoinTaskResultsEnabled: false,
   chatGroupUnreadMentionNavigationEnabled: false,
   chatHistoryPaginationEnabled: false,
+  chatHistoryRecoveryGeneration: 0,
   loadApprovedGroupThread: jest.fn<Promise<ChatThread | null>, [string]>(),
 };
 let renderer: TestRenderer.ReactTestRenderer;
@@ -1134,6 +1135,40 @@ test('opening a conversation from the thread list acknowledges the displayed rea
     expect.any(Function),
   );
   AppState.currentState = previousAppState;
+});
+
+test('authoritative history recovery closes an active conversation omitted by the server', async () => {
+  const thread: ChatThread = {
+    id: 'removed-on-recovery',
+    title: 'Chat',
+    kind: 'direct',
+    peerUserId: 'peer',
+    pinned: false,
+    avatarText: 'C',
+    lastContent: '',
+    unreadCount: 0,
+    messages: [],
+  };
+  mockSession = { ...mockSession, threads: [thread] };
+  await act(async () => {
+    renderer = TestRenderer.create(<App />);
+  });
+  await act(async () =>
+    renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+  );
+  await act(async () =>
+    renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+  );
+  expect(renderer.root.findByType(ChatScreen).props.thread.id).toBe(thread.id);
+
+  mockSession = { ...mockSession, threads: [] };
+  await act(async () => renderer.update(<App />));
+  expect(renderer.root.findByType(ChatScreen).props.thread.id).toBe(thread.id);
+
+  mockSession = { ...mockSession, chatHistoryRecoveryGeneration: 1 };
+  await act(async () => renderer.update(<App />));
+  expect(renderer.root.findAllByType(ChatScreen)).toHaveLength(0);
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
 });
 
 test('opening an unread mention preserves later unread messages until explicitly returning to the latest chat', async () => {

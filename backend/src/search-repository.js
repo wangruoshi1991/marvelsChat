@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { query, withTransaction } from "./db.js";
 import { HttpError } from "./http-error.js";
+import { noBlockBetweenSql } from "./social-block-access.js";
 import { getPublicProfileByAiId } from "./station-repository.js";
 import {
   mapSearchHistory,
@@ -102,9 +103,12 @@ export async function searchPublicProfiles({ viewerUserId, queryText, limit = 20
     FROM users u
     JOIN user_profiles p ON p.user_id = u.id
     JOIN profile_visibility v ON v.user_id = u.id
+    CROSS JOIN (SELECT ?::bpchar AS id) viewer
     WHERE u.status = 'active'
       AND v.show_ai_id = TRUE
-      AND u.id <> ?
+      AND v.discoverable = TRUE
+      AND u.id <> viewer.id
+      AND ${noBlockBetweenSql("viewer.id", "u.id")}
       AND (
         lower(u.display_name) LIKE ? ESCAPE '!'
         OR lower(p.nickname) LIKE ? ESCAPE '!'
@@ -117,7 +121,7 @@ export async function searchPublicProfiles({ viewerUserId, queryText, limit = 20
     [viewerUserId, pattern, pattern, normalized, normalized],
   );
   const profiles = await Promise.all(
-    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id_random, onlineUserIds })),
+    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id_random, onlineUserIds, fromSearch: true })),
   );
   return profiles.filter((profile) => profile?.visibility.showAiId);
 }

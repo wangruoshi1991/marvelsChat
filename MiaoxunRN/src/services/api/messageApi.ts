@@ -30,6 +30,7 @@ import {
   chatContentHeaders,
   supportsChatContent,
   supportsAlbumChangeAdmission,
+  workspacePlanHeaders,
 } from '../aiContract';
 
 export const maxBatchDeleteSelection = 20;
@@ -693,6 +694,7 @@ export const messageApi = {
       timeoutMs,
       headers: {
         ...agentWorkspaceHeaders,
+        ...workspacePlanHeaders(token),
         ...(supportsUIPreferences(token) ? uiPreferencesHeaders : {}),
         ...(supportsChatContent(token) ? chatContentHeaders : {}),
         ...(albumChat ? albumChatHeaders : {}),
