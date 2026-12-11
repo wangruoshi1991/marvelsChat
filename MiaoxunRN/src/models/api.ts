@@ -893,6 +893,7 @@ export type BootstrapDTO = {
   chatGroupManagementEnabled?: boolean;
   chatGroupJoinApprovalEnabled?: boolean;
   chatGroupJoinTaskApprovalsEnabled?: boolean;
+  chatGroupJoinTaskResultsEnabled?: boolean;
   chatGroupMentionsEnabled?: boolean;
   chatGroupUnreadMentionNavigationEnabled?: boolean;
   chatGroupMentionAllEnabled?: boolean;
@@ -946,6 +947,7 @@ export type AppSyncDTO = {
   chatGroupManagementEnabled?: boolean;
   chatGroupJoinApprovalEnabled?: boolean;
   chatGroupJoinTaskApprovalsEnabled?: boolean;
+  chatGroupJoinTaskResultsEnabled?: boolean;
   chatGroupMentionsEnabled?: boolean;
   chatGroupUnreadMentionNavigationEnabled?: boolean;
   chatGroupMentionAllEnabled?: boolean;

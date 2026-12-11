@@ -14,13 +14,14 @@ import type {
 } from '../../services/api/groupChatJoinApi';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import { WorkspaceButton } from '../../shared/workspaceUi';
+import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
 import type { Language } from '../session/sessionTypes';
 
 type GroupJoinApprovals = {
   requests: GroupJoinTaskApprovalDTO[];
   busyIds: ReadonlySet<string>;
   listError: boolean;
+  resultsUnavailable?: boolean;
   onRetry: () => void;
   actionError?: { id: string; message: string };
   onDecide: (
@@ -46,6 +47,7 @@ export function hasGroupJoinTaskNotices(tasks?: GroupJoinTasks) {
         tasks.myRequestsError ||
         tasks.approvals?.requests.length ||
         tasks.approvals?.listError ||
+        tasks.approvals?.resultsUnavailable ||
         tasks.approvals?.actionError),
   );
 }
@@ -62,7 +64,8 @@ export function GroupJoinTaskNotices({
   tasks?: GroupJoinTasks;
 }) {
   if (!tasks || !hasGroupJoinTaskNotices(tasks)) return null;
-  const { approvals } = tasks;
+  const resultsUnavailable = tasks.approvals?.resultsUnavailable;
+  const approvals = resultsUnavailable ? undefined : tasks.approvals;
   const listError = approvals?.listError || tasks.myRequestsError;
   const retry = tasks.onRefresh ?? approvals?.onRetry;
   const orphanedError =
@@ -75,6 +78,25 @@ export function GroupJoinTaskNotices({
 
   return (
     <View style={s.section}>
+      {resultsUnavailable ? (
+        <View
+          style={[
+            s.card,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Text
+            accessibilityRole="alert"
+            style={{ color: palette.text, fontSize }}
+          >
+            {textFor(
+              language,
+              '当前服务暂未支持审批结果记录，待服务更新后可处理申请。',
+              'Approval results are unavailable. Requests can be handled after the service is updated.',
+            )}
+          </Text>
+        </View>
+      ) : null}
       {listError ? (
         <View
           style={[
@@ -193,6 +215,7 @@ function GroupJoinApprovalCard({
 }) {
   const applicant = request.applicant.displayName;
   const { groupTitle } = request;
+  const pending = request.status === 'pending';
   return (
     <View
       testID={`group-join-task-approval-${request.id}`}
@@ -222,7 +245,7 @@ function GroupJoinApprovalCard({
             )}
           </Text>
         </View>
-        {busy ? (
+        {pending && busy ? (
           <ActivityIndicator
             size="small"
             color={palette.secondaryText}
@@ -237,37 +260,53 @@ function GroupJoinApprovalCard({
       {error ? (
         <ApprovalError message={error} palette={palette} fontSize={fontSize} />
       ) : null}
-      <View style={s.actions}>
-        <WorkspaceButton
-          palette={palette}
-          variant="secondary"
-          label={textFor(language, '拒绝', 'Decline')}
-          accessibilityLabel={textFor(
-            language,
-            `拒绝${applicant}加入${groupTitle}`,
-            `Decline ${applicant}'s request to join ${groupTitle}`,
-          )}
-          testID={`group-join-task-reject-${request.id}`}
-          disabled={busy}
-          labelStyle={{ fontSize }}
-          onPress={() => onDecide(request, 'reject')}
-          style={s.action}
-        />
-        <WorkspaceButton
-          palette={palette}
-          label={textFor(language, '同意', 'Approve')}
-          accessibilityLabel={textFor(
-            language,
-            `同意${applicant}加入${groupTitle}`,
-            `Approve ${applicant}'s request to join ${groupTitle}`,
-          )}
-          testID={`group-join-task-approve-${request.id}`}
-          disabled={busy}
-          labelStyle={{ fontSize }}
-          onPress={() => onDecide(request, 'approve')}
-          style={s.action}
-        />
-      </View>
+      {pending ? (
+        <View style={s.actions}>
+          <WorkspaceButton
+            palette={palette}
+            variant="secondary"
+            label={textFor(language, '拒绝', 'Decline')}
+            accessibilityLabel={textFor(
+              language,
+              `拒绝${applicant}加入${groupTitle}`,
+              `Decline ${applicant}'s request to join ${groupTitle}`,
+            )}
+            testID={`group-join-task-reject-${request.id}`}
+            disabled={busy}
+            labelStyle={{ fontSize }}
+            onPress={() => onDecide(request, 'reject')}
+            style={s.action}
+          />
+          <WorkspaceButton
+            palette={palette}
+            label={textFor(language, '同意', 'Approve')}
+            accessibilityLabel={textFor(
+              language,
+              `同意${applicant}加入${groupTitle}`,
+              `Approve ${applicant}'s request to join ${groupTitle}`,
+            )}
+            testID={`group-join-task-approve-${request.id}`}
+            disabled={busy}
+            labelStyle={{ fontSize }}
+            onPress={() => onDecide(request, 'approve')}
+            style={s.action}
+          />
+        </View>
+      ) : (
+        <View style={[s.decision, { backgroundColor: palette.soft }]}>
+          <Text
+            testID={`group-join-task-status-${request.id}`}
+            accessibilityLiveRegion="polite"
+            style={[s.label, { color: palette.text, fontSize }]}
+          >
+            {request.status === 'approved'
+              ? textFor(language, '已通过', 'Approved')
+              : request.status === 'rejected'
+              ? textFor(language, '已拒绝', 'Declined')
+              : textFor(language, '已撤回', 'Withdrawn')}
+          </Text>
+        </View>
+      )}
     </View>
   );
 }
@@ -349,6 +388,14 @@ const s = StyleSheet.create({
   details: { flex: 1, gap: 2 },
   actions: { flexDirection: 'row', gap: 8 },
   action: { flex: 1 },
+  decision: {
+    minHeight: workspaceTokens.minTouch,
+    paddingHorizontal: workspaceTokens.space.md,
+    paddingVertical: workspaceTokens.space.sm,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   retry: { alignSelf: 'flex-start' },
   row: {
     minHeight: 44,

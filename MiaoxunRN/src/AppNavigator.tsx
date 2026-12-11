@@ -1802,6 +1802,7 @@ export function AppNavigator(): React.JSX.Element {
   const {
     chatGroupJoinApprovalEnabled,
     chatGroupJoinTaskApprovalsEnabled,
+    chatGroupJoinTaskResultsEnabled,
     loadApprovedGroupThread,
   } = session;
   const showXun =
@@ -1814,6 +1815,7 @@ export function AppNavigator(): React.JSX.Element {
     token: session.token,
     language,
     approvalsEnabled: showXun && chatGroupJoinTaskApprovalsEnabled === true,
+    resultsEnabled: chatGroupJoinTaskResultsEnabled === true,
     myRequestsEnabled: showXunTasks && chatGroupJoinApprovalEnabled,
     onDecided: decision => {
       if (!isCurrentGroupJoinTaskPage()) return;

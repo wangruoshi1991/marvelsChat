@@ -23,12 +23,14 @@ export function useGroupJoinTasks({
   token,
   language,
   approvalsEnabled,
+  resultsEnabled,
   myRequestsEnabled,
   onDecided,
 }: {
   token: string;
   language: Language;
   approvalsEnabled: boolean;
+  resultsEnabled: boolean;
   myRequestsEnabled: boolean;
   onDecided: (decision: GroupJoinDecision) => void;
 }) {
@@ -45,14 +47,24 @@ export function useGroupJoinTasks({
     message: string;
   }>();
   const approvalsKey = [groupJoinTaskQueryDomain, 'approvals', scope] as const;
+  const canLoadApprovals = approvalsEnabled && resultsEnabled;
   const approvals = useQuery(
     {
       queryKey: approvalsKey,
-      enabled: approvalsEnabled,
-      queryFn: async ({ signal }) =>
-        (await groupChatJoinApi.listTaskApprovals(token, signal)).requests,
+      enabled: canLoadApprovals,
+      queryFn: async ({ signal }) => {
+        const { requests, resolvedRequests } =
+          await groupChatJoinApi.listTaskApprovals(token, signal);
+        // Both lists are one server snapshot. Preserve the submission order
+        // when a pending row changes to its final status.
+        return [...requests, ...resolvedRequests].sort(
+          (first, second) =>
+            second.createdAt.localeCompare(first.createdAt) ||
+            second.id.localeCompare(first.id),
+        );
+      },
       refetchOnWindowFocus: true,
-      refetchInterval: approvalsEnabled ? 30_000 : false,
+      refetchInterval: canLoadApprovals ? 30_000 : false,
     },
     mobileQueryClient,
   );
@@ -67,7 +79,7 @@ export function useGroupJoinTasks({
     mobileQueryClient,
   );
   const requests =
-    approvalsEnabled && !approvals.isError
+    canLoadApprovals && !approvals.isError
       ? approvals.data ?? noRequests
       : noRequests;
 
@@ -77,6 +89,7 @@ export function useGroupJoinTasks({
   ) => {
     if (
       !isCurrent() ||
+      request.status !== 'pending' ||
       !requests.includes(request) ||
       inFlight.ids.has(request.id)
     )
@@ -88,18 +101,28 @@ export function useGroupJoinTasks({
     publishBusy();
     setError(current => (current?.id === request.id ? undefined : current));
     try {
-      await groupChatJoinApi.decide(
+      const { request: resolved } = await groupChatJoinApi.decide(
         request.groupId,
         request.id,
         decision,
         token,
       );
       if (!isCurrent()) return;
+      if (
+        resolved.id !== request.id ||
+        resolved.status !== (decision === 'approve' ? 'approved' : 'rejected')
+      )
+        throw new Error('Unconfirmed group join decision');
       await mobileQueryClient.cancelQueries(filter);
       if (!isCurrent()) return;
       mobileQueryClient.setQueryData<GroupJoinTaskApprovalDTO[]>(
         approvalsKey,
-        current => current?.filter(item => item.id !== request.id),
+        current =>
+          current?.map(item =>
+            item.id === resolved.id
+              ? { ...resolved, groupId: request.groupId }
+              : item,
+          ),
       );
       onDecided(decision);
     } catch (issue) {
@@ -122,7 +145,7 @@ export function useGroupJoinTasks({
     if (!isCurrent()) return;
     setError(undefined);
     await Promise.all([
-      approvalsEnabled && approvals.refetch(),
+      canLoadApprovals && approvals.refetch(),
       myRequestsEnabled && mine.refetch(),
     ]);
   };
@@ -132,7 +155,8 @@ export function useGroupJoinTasks({
       ? {
           requests,
           busyIds: busy?.scope === scope ? busy.ids : noBusyIds,
-          listError: approvals.isError,
+          listError: resultsEnabled && approvals.isError,
+          resultsUnavailable: !resultsEnabled,
           onRetry: () => {
             refresh();
           },

@@ -174,15 +174,34 @@ export function cancelGroupJoinRequest({ userId, requestId }) {
 }
 
 export async function listGroupJoinTaskRequests({ userId }) {
+  // Both queues come from one SQL snapshot, so a concurrent decision cannot
+  // make a request disappear from or appear twice in the response.
   const rows = await query(`
-    SELECT r.*, COALESCE(NULLIF(p.nickname, ''), u.display_name) AS display_name
-    ${activeGroupManagers}
-    JOIN chat_group_join_requests r ON r.group_id = g.id AND r.status = 'pending'
-    JOIN users u ON u.id = r.applicant_user_id
-    LEFT JOIN user_profiles p ON p.user_id = u.id
-    WHERE manager.user_id = ?
-    ORDER BY r.created_at DESC, r.id DESC LIMIT ?`, [userId, managerTaskListLimit]);
-  return rows.map(row => ({ ...managerRequest(row), groupId: row.group_id }));
+    WITH eligible_requests AS NOT MATERIALIZED (
+      SELECT r.*, COALESCE(NULLIF(p.nickname, ''), u.display_name) AS display_name
+      ${activeGroupManagers}
+      JOIN chat_group_join_requests r ON r.group_id = g.id
+      JOIN users u ON u.id = r.applicant_user_id
+      LEFT JOIN user_profiles p ON p.user_id = u.id
+      WHERE manager.user_id = ?
+    )
+    SELECT * FROM (
+      (SELECT * FROM eligible_requests WHERE status = 'pending'
+        ORDER BY created_at DESC, id DESC LIMIT ?)
+      UNION ALL
+      (SELECT * FROM eligible_requests WHERE status IN ('approved', 'rejected')
+        ORDER BY updated_at DESC, id DESC LIMIT ?)
+    ) listed
+    ORDER BY (status = 'pending') DESC,
+      CASE WHEN status = 'pending' THEN created_at ELSE updated_at END DESC, id DESC`,
+  [userId, managerTaskListLimit, managerTaskListLimit]);
+  const requests = [];
+  const resolvedRequests = [];
+  for (const row of rows) {
+    const request = { ...managerRequest(row), groupId: row.group_id };
+    (row.status === 'pending' ? requests : resolvedRequests).push(request);
+  }
+  return { requests, resolvedRequests };
 }
 
 const managerRequestsQuery = `

@@ -51,7 +51,10 @@ import { WorkspaceSubmissionRecovery } from '../src/features/workspaces/Workspac
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { customStickerApi } from '../src/services/api/customStickerApi';
 import { groupUnreadMentionApi } from '../src/services/api/groupUnreadMentionApi';
-import { groupChatJoinApi } from '../src/services/api/groupChatJoinApi';
+import {
+  groupChatJoinApi,
+  type GroupJoinTaskApprovalDTO,
+} from '../src/services/api/groupChatJoinApi';
 import { groupJoinQRCodePayload } from '../src/services/groupJoinQRCode';
 import { apiClient } from '../src/services/apiClient';
 import type { NoticeDTO } from '../src/models/api';
@@ -135,6 +138,7 @@ let mockSession = {
   refreshBootstrap: jest.fn(async () => undefined),
   chatGroupJoinApprovalEnabled: false,
   chatGroupJoinTaskApprovalsEnabled: false,
+  chatGroupJoinTaskResultsEnabled: false,
   chatGroupUnreadMentionNavigationEnabled: false,
   chatHistoryPaginationEnabled: false,
   loadApprovedGroupThread: jest.fn<Promise<ChatThread | null>, [string]>(),
@@ -187,9 +191,13 @@ test('only Xun Tasks shows a pending manager request and approves or declines it
   };
   const second = { ...first, id: 'decline-me' };
   let requests = [first, second];
+  const resolvedRequests: GroupJoinTaskApprovalDTO[] = [];
   jest
     .spyOn(groupChatJoinApi, 'listTaskApprovals')
-    .mockImplementation(async () => ({ requests }));
+    .mockImplementation(async () => ({
+      requests,
+      resolvedRequests: [...resolvedRequests],
+    }));
   jest
     .spyOn(groupChatJoinApi, 'listMyRequests')
     .mockResolvedValue({ requests: [] });
@@ -198,30 +206,44 @@ test('only Xun Tasks shows a pending manager request and approves or declines it
     .mockImplementation(async (_groupId, id, decision) => {
       const request = requests.find(item => item.id === id)!;
       requests = requests.filter(item => item.id !== id);
-      return {
-        request: {
-          ...request,
-          status: decision === 'approve' ? 'approved' : 'rejected',
-        },
+      const resolved: GroupJoinTaskApprovalDTO = {
+        ...request,
+        status: decision === 'approve' ? 'approved' : 'rejected',
       };
+      resolvedRequests.push(resolved);
+      return { request: resolved };
     });
   mockSession = {
     ...previousSession,
     chatGroupJoinApprovalEnabled: true,
     chatGroupJoinTaskApprovalsEnabled: true,
+    chatGroupJoinTaskResultsEnabled: true,
   };
   const action = (testID: string) =>
     renderer.root.findAllByProps({ testID }).find(node => node.props.onPress);
+  const hasBadge = (count: number) =>
+    renderer.root.findAll(
+      node =>
+        node.props.accessibilityRole === 'tab' &&
+        node.props.accessibilityValue?.text ===
+          `${count} 条入群申请待处理或未读`,
+    ).length > 0;
+  const status = (id: string, expected: string) =>
+    renderer.root.findAll(
+      node =>
+        node.props.testID === `group-join-task-status-${id}` &&
+        node.props.children === expected,
+    ).length > 0;
+  const taskCards = () =>
+    renderer.root
+      .findByType(ThreadListScreen)
+      .props.groupJoinTasks.approvals.requests.map(
+        (request: GroupJoinTaskApprovalDTO) => request.id,
+      );
   try {
     await renderAppForMessageMenu();
     await act(async () => jest.advanceTimersByTimeAsync(30));
-    expect(
-      renderer.root.findAll(
-        node =>
-          node.props.accessibilityRole === 'tab' &&
-          node.props.accessibilityValue?.text === '2 条入群申请待处理或未读',
-      ),
-    ).not.toHaveLength(0);
+    expect(hasBadge(2)).toBe(true);
     const approveId = 'group-join-task-approve-approve-me';
     const rejectId = 'group-join-task-reject-decline-me';
     expect(action(approveId)).toBeUndefined();
@@ -241,12 +263,28 @@ test('only Xun Tasks shows a pending manager request and approves or declines it
         .props.onSelectMessageTab('tasks'),
     );
     await act(async () => jest.advanceTimersByTimeAsync(30));
+    const originalOrder = taskCards();
     await act(async () => action(approveId)!.props.onPress());
     await act(async () => jest.advanceTimersByTimeAsync(30));
     expect(action(approveId)).toBeUndefined();
+    expect(status('approve-me', '已通过')).toBe(true);
+    expect(hasBadge(1)).toBe(true);
+    expect(taskCards()).toEqual(originalOrder);
     await act(async () => action(rejectId)!.props.onPress());
     await act(async () => jest.advanceTimersByTimeAsync(30));
     expect(action(rejectId)).toBeUndefined();
+    expect(status('decline-me', '已拒绝')).toBe(true);
+    expect(status('approve-me', '已通过')).toBe(true);
+    expect(hasBadge(1)).toBe(false);
+    expect(taskCards()).toEqual(originalOrder);
+    await act(async () =>
+      renderer.root
+        .findByType(ThreadListScreen)
+        .props.groupJoinTasks.onRefresh(),
+    );
+    await act(async () => jest.advanceTimersByTimeAsync(30));
+    expect(status('approve-me', '已通过')).toBe(true);
+    expect(status('decline-me', '已拒绝')).toBe(true);
     expect(decide.mock.calls).toEqual([
       ['weekend-group', 'approve-me', 'approve', mockSession.token],
       ['weekend-group', 'decline-me', 'reject', mockSession.token],

@@ -22,6 +22,8 @@ function sessionCapabilities(source?: SessionCapabilitySource) {
     chatGroupJoinApprovalEnabled: source?.chatGroupJoinApprovalEnabled === true,
     chatGroupJoinTaskApprovalsEnabled:
       source?.chatGroupJoinTaskApprovalsEnabled === true,
+    chatGroupJoinTaskResultsEnabled:
+      source?.chatGroupJoinTaskResultsEnabled === true,
     chatGroupMentionsEnabled: source?.chatGroupMentionsEnabled === true,
     chatGroupUnreadMentionNavigationEnabled:
       source?.chatGroupUnreadMentionNavigationEnabled === true,

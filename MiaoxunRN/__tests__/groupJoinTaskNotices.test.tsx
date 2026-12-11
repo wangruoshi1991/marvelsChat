@@ -104,6 +104,77 @@ test('presents manager actions on the card and disables both while a response is
   expect(onDecide).toHaveBeenCalledTimes(2);
 });
 
+test.each([
+  ['approved', '已通过'],
+  ['rejected', '已拒绝'],
+] as const)(
+  'keeps a %s manager request in its existing card and hides approval controls',
+  async (status, label) => {
+    const nextRequest = { ...request, id: 'request-2' };
+    const displayed = {
+      ...approvals,
+      requests: [request, nextRequest],
+    };
+    await render({ notices: [], onOpen, approvals: displayed });
+    const renderedCard = renderer!.root.findByProps({
+      testID: 'group-join-task-approval-request-1',
+    });
+
+    await render({
+      notices: [],
+      onOpen,
+      approvals: {
+        ...displayed,
+        requests: [{ ...request, status }, nextRequest],
+      },
+    });
+    expect(
+      renderer!.root.findByProps({
+        testID: 'group-join-task-approval-request-1',
+      }),
+    ).toBe(renderedCard);
+    expect(
+      renderedCard.findByProps({ testID: 'group-join-task-status-request-1' })
+        .props.children,
+    ).toBe(label);
+    expect(
+      renderedCard.findAllByProps({
+        testID: 'group-join-task-approve-request-1',
+      }),
+    ).toHaveLength(0);
+    expect(
+      renderedCard.findAllByProps({
+        testID: 'group-join-task-reject-request-1',
+      }),
+    ).toHaveLength(0);
+    expect(visibleTexts()).toContain('雨岚');
+    expect(visibleTexts()).toContain('申请加入「周末徒步群」');
+    expect(
+      renderer!.root.findAllByProps({
+        testID: 'group-join-task-approve-request-2',
+      }).length,
+    ).toBeGreaterThan(0);
+  },
+);
+
+test('shows an explicit service state when task approval results are unavailable', async () => {
+  await render({
+    notices: [],
+    onOpen,
+    approvals: {
+      ...approvals,
+      requests: [],
+      resultsUnavailable: true,
+    },
+  });
+  expect(renderer!.toJSON()).not.toBeNull();
+  expect(visibleTexts()).toContain(
+    '当前服务暂未支持审批结果记录，待服务更新后可处理申请。',
+  );
+  expect(button('重试读取入群申请')).toBeUndefined();
+  expect(button('同意雨岚加入周末徒步群')).toBeUndefined();
+});
+
 test('offers retry when real join requests fail to load and surfaces per-request errors', async () => {
   const onRefresh = jest.fn(async () => undefined);
   await render({

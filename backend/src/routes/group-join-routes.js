@@ -47,8 +47,7 @@ export function registerGroupJoinRoutes(app, { authenticate, asyncHandler, notif
     send(res, { requests });
   }));
   app.get(`${applicantPath}/pending`, authenticate, asyncHandler(async (req, res) => {
-    const requests = await listGroupJoinTaskRequests({ userId: req.user.id });
-    send(res, { requests });
+    send(res, await listGroupJoinTaskRequests({ userId: req.user.id }));
   }));
   app.post(`${applicantPath}/requests/:requestId/cancel`, authenticate, asyncHandler(async (req, res) => {
     const { request, managerIds } = await cancelGroupJoinRequest({ userId: req.user.id, requestId: id.parse(req.params.requestId) });
