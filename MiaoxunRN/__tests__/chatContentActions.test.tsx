@@ -2367,6 +2367,46 @@ describe('Chat content actions', () => {
     expect(onForward).toHaveBeenCalledWith(message);
   });
 
+  it('offers reporting in the overflow only for eligible received messages', async () => {
+    const onReport = jest.fn();
+    const onClose = jest.fn();
+    const renderMenu = (isMine: boolean, selectedMessage = message) => (
+      <ChatMessageMenu
+        palette={palettes.light}
+        language="en"
+        selectedMessage={selectedMessage}
+        position={{ x: 12, y: 80, isMine, arrowPlacement: 'top' }}
+        arrowLeft={30}
+        canRecall={false}
+        onClose={onClose}
+        onReply={jest.fn()}
+        onDeleteMessage={jest.fn()}
+        onRecallMessage={jest.fn()}
+        onActionMessage={jest.fn()}
+        onReport={onReport}
+      />
+    );
+    const action = (title: string) =>
+      renderer.root
+        .findAllByType(MessageInlineAction)
+        .find(node => node.props.title === title);
+    await ReactTestRenderer.act(async () => {
+      renderer = ReactTestRenderer.create(renderMenu(false));
+    });
+    await ReactTestRenderer.act(async () => action('Other')!.props.onPress());
+    await ReactTestRenderer.act(async () => action('Report')!.props.onPress());
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onReport).toHaveBeenCalledWith(message);
+    await ReactTestRenderer.act(async () => renderer.update(renderMenu(true)));
+    expect(action('Report')).toBeUndefined();
+    await ReactTestRenderer.act(async () =>
+      renderer.update(
+        renderMenu(false, { ...message, localStatus: 'sending' }),
+      ),
+    );
+    expect(action('Report')).toBeUndefined();
+  });
+
   it('uses a compact single row for additional actions when the keyboard leaves little space', async () => {
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
