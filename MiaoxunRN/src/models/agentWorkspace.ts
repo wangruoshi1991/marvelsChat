@@ -5,11 +5,13 @@ export type WorkspaceOperation =
   | 'confirm'
   | 'reject'
   | 'reply'
-  | 'continue';
+  | 'continue'
+  | 'approve_plan';
 export type WorkspaceStatus =
   | 'queued'
   | 'running'
   | 'waiting_input'
+  | 'awaiting_plan_confirmation'
   | 'awaiting_confirmation'
   | 'succeeded'
   | 'failed'
@@ -260,6 +262,7 @@ const statuses = [
   'queued',
   'running',
   'waiting_input',
+  'awaiting_plan_confirmation',
   'awaiting_confirmation',
   'succeeded',
   'failed',
@@ -440,7 +443,14 @@ export function assertAgentWorkspace(v: unknown): asserts v is AgentWorkspace {
     !Array.isArray(w.allowedActions) ||
     !unique(w.allowedActions) ||
     !w.allowedActions.every(a =>
-      ['cancel', 'confirm', 'reject', 'reply', 'continue'].includes(a),
+      [
+        'cancel',
+        'confirm',
+        'reject',
+        'reply',
+        'continue',
+        'approve_plan',
+      ].includes(a),
     ) ||
     'remainingLimits' in v ||
     !record(w.limits) ||
@@ -626,11 +636,28 @@ export function assertAgentWorkspace(v: unknown): asserts v is AgentWorkspace {
     (!['succeeded', 'awaiting_confirmation'].includes(w.status) || !w.result)
   )
     throw invalid();
+  if (
+    (w.allowedActions.includes('approve_plan') &&
+      w.status !== 'awaiting_plan_confirmation') ||
+    (w.status === 'awaiting_plan_confirmation' &&
+      (w.executionMode !== 'coordinated' || workspacePlanSteps(w).length < 2))
+  )
+    throw invalid();
   if (w.status === 'waiting_input') {
     if (!w.inputRequest || w.question !== w.inputRequest.question)
       throw invalid();
   } else if (w.inputRequest !== null || w.question !== null) throw invalid();
 }
+export const workspacePlanSteps = (workspace: AgentWorkspace) =>
+  workspace.status !== 'awaiting_plan_confirmation'
+    ? []
+    : workspace.steps.filter(
+        step =>
+          step.round === workspace.currentRound &&
+          step.status === 'queued' &&
+          step.capability !== 'workspace.coordinate',
+      );
+
 export const workspaceReviewKey = (w: AgentWorkspace) =>
   w.approval
     ? `${w.id}:${w.revision}:${w.approval.id}:${w.approval.draftHash}:${w.approval.resourcesHash}`

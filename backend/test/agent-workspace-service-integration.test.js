@@ -192,6 +192,78 @@ integration("HTTP dynamic direct composition, complete, full preview and atomic 
   assert.equal(modelCalls, 3); assert.equal(await repository.claimWorkspaceNode(), null);
 });
 
+const albumAndSitePlan = () => ({
+  type: "plan", summary: "先选择素材，再根据成果建站", steps: [
+    { key: "select", agentId: "album-manager", capability: "media.select", goal: "找所选相册的照片", dependsOn: [], contextRefIndexes: [0] },
+    ...sitePlan([], ["select"]).steps,
+  ],
+});
+
+integration("multi-step plans persist without dispatch until the current authorized owner approves them", async () => {
+  decisions = [albumAndSitePlan(), complete()];
+  const planContract = { headers: { "X-Miaoxun-Workspace-Plan": "1" } };
+  const { user: _user, ...body } = input({ contextRefs: [{ kind: "station-album", id: albumId }] });
+  const submitted = await request("/api/agent-workspaces", body, planContract);
+  assert.equal(submitted.status, 202);
+  const path = `/api/agent-workspaces/${submitted.data.id}`;
+  const pending = await executeNext();
+  assert.equal(pending.status, "awaiting_plan_confirmation");
+  assert.deepEqual(pending.allowedActions, ["cancel", "approve_plan"]);
+  assert.equal(await repository.claimWorkspaceNode(), null);
+  assert.equal(modelCalls, 1);
+  assert.equal(siteCalls + mediaCalls, 0);
+  const current = await request(path, undefined, planContract);
+  assert.deepEqual(current.data.steps.filter(node => node.capability !== "workspace.coordinate")
+    .map(node => [node.agentId, node.status]), [["album-manager", "queued"], ["site-builder", "queued"]]);
+  assert.equal(current.data.rounds[0].status, "awaiting_plan_confirmation");
+  const legacy = await request(path);
+  assert.equal(legacy.data.status, "waiting_input");
+  assert.equal(legacy.data.rounds[0].status, "waiting_input");
+  assert.deepEqual(legacy.data.allowedActions, ["cancel"]);
+  const decidePath = `${path}/decision`;
+  const approve = { operation: "approve_plan", revision: pending.revision };
+  assert.equal((await request(decidePath, approve)).status, 426);
+  assert.equal((await request(decidePath, approve, { ...planContract, token: outsiderToken })).status, 404);
+  assert.equal((await request(decidePath, { ...approve, revision: pending.revision - 1 }, planContract)).status, 409);
+
+  await query("UPDATE user_agents SET enabled=false WHERE user_id=? AND agent_id='site-builder'", [owner]);
+  const unauthorized = await request(decidePath, approve, planContract);
+  assert.equal(unauthorized.status, 403);
+  assert.equal(unauthorized.error.details.code, "WORKSPACE_ACCESS_REVOKED");
+  assert.equal(await repository.claimWorkspaceNode(), null);
+  await query("UPDATE user_agents SET enabled=true WHERE user_id=? AND agent_id='site-builder'", [owner]);
+
+  const approved = await request(decidePath, approve, planContract);
+  assert.equal(approved.status, 200);
+  assert.equal(approved.data.status, "queued");
+  assert.equal((await request(decidePath, approve, planContract)).data.revision, approved.data.revision);
+  await executeNext(); await executeNext();
+  const delivered = await executeNext();
+  assert.equal(delivered.status, "awaiting_confirmation");
+  assert.equal(siteCalls, 1);
+  assert.equal(mediaCalls, 1);
+});
+
+integration("single-step plans execute without approval and expired multi-step plans cannot dispatch", async () => {
+  decisions = [sitePlan(), complete()];
+  await service.submitAgentWorkspace(input({ requirePlanApproval: true }));
+  assert.equal((await executeNext()).status, "running");
+  await executeNext(); await executeNext();
+  assert.equal(siteCalls, 1);
+
+  decisions = [albumAndSitePlan()];
+  const submitted = await service.submitAgentWorkspace(input({ requirePlanApproval: true, contextRefs: [{ kind: "station-album", id: albumId }] }));
+  const pending = await executeNext();
+  await query("UPDATE agent_workspaces SET deadline_at=clock_timestamp() - INTERVAL '1 second' WHERE id=?", [pending.id]);
+  await assert.rejects(service.decideAgentWorkspace({ userId: owner, workspaceId: submitted.id, revision: pending.revision, operation: "approve_plan" }),
+    code("WORKSPACE_DEADLINE_EXCEEDED"));
+  await repository.recoverInterruptedWorkspaceNodes();
+  const recovered = await repository.getAgentWorkspace({ userId: owner, workspaceId: submitted.id });
+  assert.equal(recovered.status, "failed");
+  assert.equal(recovered.error.code, "WORKSPACE_DEADLINE_EXCEEDED");
+  assert.equal(await repository.claimWorkspaceNode(), null);
+});
+
 integration("agent contributions are scoped to owner and agent and redact revoked results", async () => {
   const first = await waiting();
   const second = await waiting();
@@ -454,7 +526,7 @@ integration("generation resource changes roll back node completion and draft per
 });
 
 integration("actual scoped media handoff composes exact page and exposes only completed owned media",async()=>{
-  const plan={type:"plan",summary:"先选择素材，再根据成果建站",steps:[{key:"select",agentId:"album-manager",capability:"media.select",goal:"找所选相册的照片",dependsOn:[],contextRefIndexes:[0]},...sitePlan([],['select']).steps]};
+  const plan=albumAndSitePlan();
   decisions=[plan,complete()];const submitted=await service.submitAgentWorkspace(input({contextRefs:[{kind:"station-album",id:albumId}]}));
   await assert.rejects(service.getWorkspaceMedia({userId:owner,workspaceId:submitted.id,assetId:mediaId}),code("WORKSPACE_MEDIA_NOT_FOUND"));
   await executeNext();await executeNext();await executeNext();const pending=await executeNext();

@@ -9,6 +9,7 @@ const labels: Record<WorkspaceStatus, [string, string]> = {
   queued: ['等待执行', 'Queued'],
   running: ['协作中', 'Working'],
   waiting_input: ['需要补充', 'Needs your input'],
+  awaiting_plan_confirmation: ['等待确认规划', 'Plan review required'],
   awaiting_confirmation: ['等待确认', 'Review required'],
   succeeded: ['已完成', 'Completed'],
   failed: ['执行失败', 'Failed'],
@@ -47,6 +48,14 @@ export function workspaceCardPresentation(
   const attention =
     workspace.status === 'waiting_input'
       ? workspace.inputRequest?.question || workspace.question
+      : workspace.status === 'awaiting_plan_confirmation'
+      ? workspace.readAccess
+        ? workspace.summary
+        : textFor(
+            language,
+            '确认协作规划后开始执行',
+            'Review the plan to start',
+          )
       : workspace.status === 'awaiting_confirmation'
       ? workspace.allowedActions.includes('confirm')
         ? textFor(

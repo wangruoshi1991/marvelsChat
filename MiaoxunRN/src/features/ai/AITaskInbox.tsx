@@ -50,7 +50,13 @@ type InboxEntry =
   | { kind: 'workspace'; task: AgentWorkspace };
 
 const inboxSection = (status: string) => {
-  if (status === 'waiting_input' || status === 'awaiting_confirmation')
+  if (
+    [
+      'waiting_input',
+      'awaiting_plan_confirmation',
+      'awaiting_confirmation',
+    ].includes(status)
+  )
     return 'attention';
   if (['queued', 'running', 'cancelling'].includes(status)) return 'following';
   if (['succeeded', 'failed', 'cancelled', 'interrupted'].includes(status))
@@ -293,6 +299,7 @@ export function AITaskInbox({
             ].filter(Boolean) as string[];
             const actionVariant =
               workspace.status === 'waiting_input' ||
+              workspace.status === 'awaiting_plan_confirmation' ||
               workspace.status === 'awaiting_confirmation'
                 ? 'primary'
                 : 'secondary';
@@ -301,6 +308,7 @@ export function AITaskInbox({
               : workspace.status === 'running'
               ? 'progress'
               : workspace.status === 'waiting_input' ||
+                workspace.status === 'awaiting_plan_confirmation' ||
                 workspace.status === 'awaiting_confirmation' ||
                 workspace.status === 'queued'
               ? 'attention'

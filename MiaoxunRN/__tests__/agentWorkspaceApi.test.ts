@@ -9,7 +9,11 @@ import {
   assertAgentWorkspace,
   isWorkspaceArtifact,
 } from '../src/models/agentWorkspace';
-import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import {
+  agentWorkspace,
+  workspaceAwaitingPlan,
+  workspaceStep,
+} from '../__fixtures__/agentWorkspace';
 import { AgentWorkspace } from '../src/models/agentWorkspace';
 jest.mock('../src/services/api/http', () => ({ request: jest.fn() }));
 const http = jest.mocked(request);
@@ -53,6 +57,33 @@ test('capability is scoped to active session', async () => {
   clearAIContractSession();
   await expect(agentWorkspaceApi.list('token')).rejects.toThrow();
   expect(http).not.toHaveBeenCalled();
+});
+
+test('plan approval uses the negotiated workspace contract and the visible revision', async () => {
+  setAIContractSession('token', {
+    aiTasks: 1,
+    agentWorkspaces: 6,
+    workspacePlans: 1,
+  });
+  const waiting = workspaceAwaitingPlan();
+  const approved = agentWorkspace({ status: 'queued', revision: 4 });
+  http.mockResolvedValueOnce(waiting).mockResolvedValueOnce(approved);
+  await expect(agentWorkspaceApi.get('token', waiting.id)).resolves.toEqual(
+    waiting,
+  );
+  await expect(
+    agentWorkspaceApi.decide('token', waiting, 'approve_plan'),
+  ).resolves.toEqual(approved);
+  expect(http).toHaveBeenLastCalledWith(
+    '/api/agent-workspaces/workspace-1/decision',
+    expect.objectContaining({
+      headers: expect.objectContaining({ 'X-Miaoxun-Workspace-Plan': '1' }),
+      body: { operation: 'approve_plan', revision: waiting.revision },
+    }),
+  );
+  expect(() =>
+    assertAgentWorkspace({ ...waiting, steps: waiting.steps.slice(0, 2) }),
+  ).toThrow();
 });
 
 test('contribution responses require the requested agent and valid artifact identities', async () => {

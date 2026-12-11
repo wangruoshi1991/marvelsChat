@@ -151,11 +151,12 @@ after(async () => {
   await closeDatabase();
 });
 
-const request = async (path, body, authToken = token, workspaceContract = "6", uiContract = "1") => {
+const request = async (path, body, authToken = token, workspaceContract = "6", uiContract = "1", planContract) => {
   const response = await fetch(`${origin}${path}`, { method: body === undefined ? "GET" : "POST", headers: {
     Authorization: `Bearer ${authToken}`, "Content-Type": "application/json", "X-Miaoxun-AI-Contract": "1", "X-Miaoxun-Site-Document": "2",
     ...(uiContract === null ? {} : { "X-Miaoxun-UI-Preferences": uiContract }),
     ...(workspaceContract === null ? {} : { "X-Miaoxun-Agent-Workspace": workspaceContract }),
+    ...(planContract ? { "X-Miaoxun-Workspace-Plan": planContract } : {}),
   }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, ...await response.json() };
 };
@@ -308,8 +309,9 @@ integration("ordinary butler chat creates one persistent workspace, preserves re
   assert.equal((await send({ ...body, content: "Different task" })).status, 409);
 });
 
-integration("chat-created workspaces reach the real planner and persist actual specialist participants", async () => {
-  const accepted = await send(input());
+integration("chat-created workspaces honor the negotiated plan gate and persist actual specialist participants", async () => {
+  const planRequest = (path, body) => request(path, body, token, "6", "1", "1");
+  const accepted = await planRequest(`/api/threads/${threadId}/messages`, input());
   const id = accepted.data.messages.at(-1).metadata.agentWorkspace.id;
   let plannerCalls = 0;
   const service = createAgentWorkspaceService({ run: async options => {
@@ -325,10 +327,12 @@ integration("chat-created workspaces reach the real planner and persist actual s
   } });
   const runner = createAgentWorkspaceRunner({ execute: service.executeWorkspaceNode, logger });
   assert.equal(await runner.runOnce(), true);
-  const workspace = (await request(`/api/agent-workspaces/${id}`)).data;
+  const workspace = (await planRequest(`/api/agent-workspaces/${id}`)).data;
   assert.equal(plannerCalls, 1);
   assert.deepEqual(workspace.steps.filter(node => node.capability !== "workspace.coordinate").map(node => node.agentId).sort(), ["album-manager", "site-builder"]);
-  assert.equal(workspace.status, "running");
+  assert.equal(workspace.status, "awaiting_plan_confirmation");
+  assert.deepEqual(workspace.allowedActions, ["cancel", "approve_plan"]);
+  assert.equal(await runner.runOnce(), false);
   assert.equal(workspace.steps.filter(node => node.agentId !== "miaoxun-butler").every(node => node.status === "queued"), true);
 });
 

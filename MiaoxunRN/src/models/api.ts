@@ -877,6 +877,7 @@ export type BootstrapDTO = {
     aiTasks?: number;
     siteDocuments?: number;
     agentWorkspaces?: number;
+    workspacePlans?: number;
     uiPreferences?: number;
     comicRenders?: number;
     chatContent?: number;

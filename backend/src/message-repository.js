@@ -28,6 +28,8 @@ const workspaceThreadActivityJoin = `LEFT JOIN LATERAL (
             WHERE requirement->>'reason' = 'authorization_required'
           ) THEN '协作任务等待授权' ELSE '协作任务需要重新发起' END
         ELSE '协作任务等待补充信息' END
+      WHEN latest.is_current_round AND latest.workspace_status = 'awaiting_plan_confirmation'
+        THEN '协作任务等待确认规划'
       WHEN latest.is_current_round AND latest.workspace_status = 'awaiting_confirmation'
         THEN '协作任务等待确认'
       WHEN latest.is_current_round AND latest.workspace_status = 'cancelling'

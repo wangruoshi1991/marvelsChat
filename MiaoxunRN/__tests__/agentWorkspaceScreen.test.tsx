@@ -56,7 +56,11 @@ import { MiaoTaskAgent } from '../src/features/miao/MiaoTaskAgent';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
 import { palettes } from '../src/shared/theme';
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
-import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
+import {
+  agentWorkspace,
+  workspaceAwaitingPlan,
+  workspaceStep,
+} from '../__fixtures__/agentWorkspace';
 import { StationPhotoPreviewHost } from '../__fixtures__/stationPhotoPreviewHost';
 import {
   AgentWorkspace,
@@ -273,6 +277,32 @@ test.each(['queued', 'running', 'failed'] as const)(
     expect(api.decide).not.toHaveBeenCalled();
   },
 );
+test('multi-step plans show each real Agent and execute only on explicit approval', async () => {
+  const waiting = workspaceAwaitingPlan();
+  await mount(waiting);
+  const plan = tree.root.findByProps({ testID: 'workspace-plan-summary' });
+  expect(
+    plan.findAllByType(MiaoTaskAgent).map(agent => agent.props.agent?.name),
+  ).toEqual(['相册管理 Agent', '建站 Agent']);
+  expect(api.decide).not.toHaveBeenCalled();
+  expect(button('workspace-confirm')).toBeUndefined();
+
+  const approved = agentWorkspace({ status: 'queued', revision: 4 });
+  api.decide.mockResolvedValueOnce(approved);
+  api.get.mockResolvedValue(approved);
+  await act(async () => button('workspace-approve-plan').props.onPress());
+  expect(api.decide).toHaveBeenCalledWith(
+    'token',
+    waiting,
+    'approve_plan',
+    undefined,
+  );
+  expect(
+    tree.root.findAllByProps({ testID: 'workspace-plan-summary' }),
+  ).toHaveLength(0);
+  expect(button('workspace-approve-plan')).toBeUndefined();
+});
+
 test('confirmation requires complete matching preview and invalidates on background', async () => {
   await mount(awaiting());
   expect(button('workspace-confirm').props.disabled).toBe(true);

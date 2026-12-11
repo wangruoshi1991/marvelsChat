@@ -27,6 +27,7 @@ import { workspaceAssistContext } from '../assist/workspaceAssistContext';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
 import { textFor } from '../../shared/i18n';
 import { WorkspaceTextResult } from './WorkspaceTextResult';
+import { WorkspacePlanSummary } from './WorkspacePlanSummary';
 import {
   MiaoParticipantProjection,
   MiaoCardViewState,
@@ -336,6 +337,12 @@ export function AgentWorkspaceCard({
       >
         {activities.length || content.attention || content.outcome ? (
           <View style={s.activity}>
+            <WorkspacePlanSummary
+              workspace={workspace}
+              agents={agents}
+              palette={palette}
+              language={language}
+            />
             {activities.map((activity, index) => (
               <Text
                 key={activity.id}

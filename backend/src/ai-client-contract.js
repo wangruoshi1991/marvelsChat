@@ -3,11 +3,12 @@ import { HttpError } from "./http-error.js";
 export const albumChangesContractVersion = 1;
 export const aiClientContracts = Object.freeze({
   aiTasks: 1, siteDocuments: 2, agentWorkspaces: 6, workspaceContributions: 4, uiPreferences: 1,
-  comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: albumChangesContractVersion,
+  comicRenders: 1, chatContent: 1, albumChat: 1, albumChanges: albumChangesContractVersion, workspacePlans: 1,
 });
 export const aiContractHeader = "X-Miaoxun-AI-Contract";
 export const siteDocumentContractHeader = "X-Miaoxun-Site-Document";
 export const agentWorkspaceContractHeader = "X-Miaoxun-Agent-Workspace";
+const workspacePlanContractHeader = "X-Miaoxun-Workspace-Plan";
 export const uiPreferencesContractHeader = "X-Miaoxun-UI-Preferences";
 export const workspaceContributionsContractHeader = "X-Miaoxun-Workspace-Contributions";
 export const albumChatContractHeader = "X-Miaoxun-Album-Chat";
@@ -70,6 +71,10 @@ export function requireAgentWorkspaceContract(req, _res, next) {
     });
   }
   next?.();
+}
+
+export function requestsWorkspacePlan(req) {
+  return req.get(workspacePlanContractHeader) === String(aiClientContracts.workspacePlans);
 }
 
 export function requireSiteDocumentContract(req, _res, next) {
