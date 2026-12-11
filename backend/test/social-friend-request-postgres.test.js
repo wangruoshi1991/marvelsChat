@@ -4,6 +4,7 @@ import test from "node:test";
 import { acceptFriendRequest, cancelFriendRequest, createFriendRequest, rejectFriendRequest, removeFriend } from "../src/social-repository.js";
 import { closeDatabase, query } from "../src/db.js";
 import { addMessageToThreadOnce } from "../src/message-repository.js";
+import { listNotificationsForUser, unreadNotificationCount } from "../src/notification-service.js";
 
 const enabled = process.env.RUN_SOCIAL_FRIEND_REQUEST_POSTGRES === "1";
 
@@ -77,13 +78,18 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
     [requesterId,targetId,targetId,requesterId]);
     const [threads]=await query("SELECT count(*)::int AS count FROM chat_threads WHERE kind='direct' AND ((user_id=? AND peer_user_id=?) OR (user_id=? AND peer_user_id=?))",
     [requesterId,targetId,targetId,requesterId]);
-    const [notifications]=await query("SELECT count(*)::int AS count FROM notifications WHERE target_type='user' AND target_id=? AND kind='friend.accepted'",[targetId]);
+    const [notifications]=await query("SELECT count(*)::int AS count FROM notifications WHERE target_type='friend_request' AND target_id=? AND kind='friend.accepted'",[accepted.id]);
     assert.equal(relationships.count,2);
     assert.equal(threads.count,2);
     assert.equal(notifications.count,1);
   }
 
   const rejected = await createFriendRequest({requesterUserId:requesterId,targetUserId:otherId,message:"second"});
+  const before = (await listNotificationsForUser(requesterId)).find(row => row.targetId === rejected.id);
+  assert.equal(before.kind, "friend.request.sent");
+  assert.equal(before.payload.friendRequestStatus, "pending");
+  assert.ok(before.readAt);
+  const unreadBefore = await unreadNotificationCount(requesterId);
   const rejectPair=await attemptPair(
     ()=>rejectFriendRequest({requestId:rejected.id,targetUserId:otherId}),
     ()=>acceptFriendRequest({requestId:rejected.id,targetUserId:otherId}),
@@ -92,6 +98,16 @@ test("friend request transitions and relationships serialize in PostgreSQL", {
   const [rejectedRows]=await query("SELECT status FROM social_requests WHERE id=?",[rejected.id]);
   const winner=rejectPair.find(result=>result.status==="fulfilled").value;
   assert.equal(rejectedRows.status,winner.status);
+  const sent = (await listNotificationsForUser(requesterId)).filter(row => row.targetId === rejected.id);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].kind, `friend.${winner.status}`);
+  assert.equal(sent[0].payload.friendRequestStatus, winner.status);
+  assert.equal(sent[0].readAt, null);
+  assert.equal(await unreadNotificationCount(requesterId), unreadBefore + 1);
+  const received = (await listNotificationsForUser(otherId)).find(row => row.targetId === rejected.id);
+  assert.equal(received.kind, "friend.request");
+  assert.equal(received.payload.friendRequestStatus, winner.status);
+  assert.ok(received.readAt);
   const [relationships]=await query("SELECT count(*)::int AS count FROM social_relationships WHERE relation_type='friend' AND status='active' AND follower_user_id=? AND followed_user_id=?",
     [requesterId,otherId]);
   if(winner.status==="rejected") assert.equal(relationships.count,0);

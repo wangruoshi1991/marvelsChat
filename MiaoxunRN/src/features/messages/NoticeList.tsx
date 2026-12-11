@@ -208,13 +208,21 @@ export function NoticeList({
     >
       {notices.length ? (
         notices.map(notice => {
-          const friendRequestStatus = String(
-            notice.payload?.friendRequestStatus || '',
+          const friendRequestStatus =
+            notice.payload?.friendRequestStatus ||
+            (notice.kind === 'friend.accepted'
+              ? 'accepted'
+              : notice.kind === 'friend.rejected'
+              ? 'rejected'
+              : null);
+          const status = friendRequestStatusLabel(
+            language,
+            friendRequestStatus,
           );
           const canAcceptFriendRequest =
             notice.kind === 'friend.request' &&
             notice.targetId &&
-            (!friendRequestStatus || friendRequestStatus === 'pending');
+            friendRequestStatus === 'pending';
           return (
             <NoticeRow
               key={notice.id}
@@ -224,9 +232,10 @@ export function NoticeList({
               title={displayText(language, notice.title)}
               message={displayText(language, notice.body)}
               status={
-                notice.readAt
+                status ||
+                (notice.readAt
                   ? textFor(language, '已读', 'Read')
-                  : textFor(language, '未读', 'Unread')
+                  : textFor(language, '未读', 'Unread'))
               }
               active={!notice.readAt}
               actionLabel={
@@ -289,4 +298,19 @@ export function NoticeList({
       )}
     </ScrollView>
   );
+}
+
+function friendRequestStatusLabel(language: Language, status: unknown) {
+  switch (status) {
+    case 'pending':
+      return textFor(language, '待处理', 'Pending');
+    case 'accepted':
+      return textFor(language, '已接受', 'Accepted');
+    case 'rejected':
+      return textFor(language, '已拒绝', 'Rejected');
+    case 'cancelled':
+      return textFor(language, '已取消', 'Cancelled');
+    default:
+      return null;
+  }
 }

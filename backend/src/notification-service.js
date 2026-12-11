@@ -6,6 +6,7 @@ export const NOTIFICATION_KINDS = Object.freeze({
   FOLLOW_CREATED: "follow.created",
   FRIEND_REQUEST: "friend.request",
   FRIEND_ACCEPTED: "friend.accepted",
+  FRIEND_REJECTED: "friend.rejected",
   FRIEND_REMOVED: "friend.removed",
   GROUP_JOIN_APPROVED: "group.join.approved",
   GROUP_JOIN_REJECTED: "group.join.rejected",
@@ -23,6 +24,10 @@ const notificationTemplates = Object.freeze({
   [NOTIFICATION_KINDS.FRIEND_ACCEPTED]: ({ actorName }) => ({
     title: "好友申请已通过",
     body: `${actorName || "对方"} 已通过你的好友申请。`,
+  }),
+  [NOTIFICATION_KINDS.FRIEND_REJECTED]: ({ actorName }) => ({
+    title: "好友申请未通过",
+    body: `${actorName || "对方"} 未通过你的好友申请。`,
   }),
   [NOTIFICATION_KINDS.FRIEND_REMOVED]: ({ actorName }) => ({
     title: "好友关系已解除",
@@ -119,18 +124,28 @@ export async function listNotificationsForUser(userId, limit = 40) {
     ? Math.min(Math.max(Number(limit), 1), 100)
     : 40;
   const rows = await query(
-    `SELECT
-      n.*,
-      actor.display_name AS actor_name,
-      request.status AS friend_request_status
-    FROM notifications n
-    LEFT JOIN users actor ON actor.id = n.actor_user_id
-    LEFT JOIN social_requests request
-      ON n.target_type = 'friend_request' AND request.id = n.target_id
-    WHERE n.user_id = ?
-    ORDER BY n.created_at DESC
+    `SELECT * FROM (
+      SELECT n.id, n.kind, n.title, n.body, n.target_type, n.target_id,
+        n.actor_user_id, actor.display_name AS actor_name, n.payload, n.read_at, n.created_at,
+        request.status AS friend_request_status
+      FROM notifications n
+      LEFT JOIN users actor ON actor.id = n.actor_user_id
+      LEFT JOIN social_requests request
+        ON n.target_type = 'friend_request' AND request.id = n.target_id
+      WHERE n.user_id = ?
+      UNION ALL
+      SELECT request.id, 'friend.request.sent', '已发送好友申请',
+        '已向 ' || target.display_name || ' 发送好友申请。',
+        'friend_request', request.id, target.id, target.display_name,
+        '{}'::jsonb, request.created_at, request.created_at, request.status
+      FROM social_requests request
+      JOIN users target ON target.id = request.target_user_id
+      WHERE request.requester_user_id = ? AND request.request_type = 'friend'
+        AND request.status = 'pending'
+    ) notices
+    ORDER BY created_at DESC, id DESC
     LIMIT ${safeLimit}`,
-    [userId],
+    [userId, userId],
   );
   return rows.map(mapNotification);
 }

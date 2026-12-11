@@ -101,6 +101,7 @@ export function registerSocialRoutes(
       });
       if (request.notification) {
         sendNotificationChanged(target.id, "friend.request", request.notification);
+        sendNotificationChanged(req.user.id, "friend.request.sent");
       }
       await createUsageEvent({
         userId: req.user.id,
@@ -158,6 +159,7 @@ export function registerSocialRoutes(
         id: req.params.requestId,
         kind: "friend.request",
       });
+      sendNotificationChanged(request.requesterUserId, "friend.rejected", request.notification);
       sendRelationshipsChanged(req.user.id, "friend.rejected");
       sendRelationshipsChanged(request.requesterUserId, "friend.rejected");
       await createUsageEvent({
@@ -184,6 +186,7 @@ export function registerSocialRoutes(
         id: req.params.requestId,
         kind: "friend.request",
       });
+      sendNotificationChanged(req.user.id, "friend.request.cancelled");
       sendRelationshipsChanged(req.user.id, "friend.cancelled");
       sendRelationshipsChanged(request.targetUserId, "friend.cancelled");
       await createUsageEvent({

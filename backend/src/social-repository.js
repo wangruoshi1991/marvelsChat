@@ -250,8 +250,8 @@ export async function acceptFriendRequest({ requestId, targetUserId }) {
       actorUserId: targetUserId,
       actorName: target?.display_name || "",
       kind: NOTIFICATION_KINDS.FRIEND_ACCEPTED,
-      targetType: "user",
-      targetId: targetUserId,
+      targetType: "friend_request",
+      targetId: request.id,
     }, connection.query);
     await markNotificationsForTargetRead(targetUserId, "friend_request", requestId, connection.query);
     return { ...request, notification, threadId, requesterName: requester?.display_name || "" };
@@ -277,8 +277,17 @@ export async function rejectFriendRequest({ requestId, targetUserId }) {
       WHERE id=? AND target_user_id=? AND request_type='friend' AND status='pending' RETURNING id,requester_user_id`,
     [requestId,targetUserId]);
     if (!request) throw new HttpError(409, "Friend request has already changed", { code: "FRIEND_REQUEST_STATE_CHANGED" });
+    const [target] = await connection.query("SELECT display_name FROM users WHERE id = ?", [targetUserId]);
+    const notification = await createNotification({
+      userId: request.requester_user_id,
+      actorUserId: targetUserId,
+      actorName: target?.display_name || "",
+      kind: NOTIFICATION_KINDS.FRIEND_REJECTED,
+      targetType: "friend_request",
+      targetId: request.id,
+    }, connection.query);
     await markNotificationsForTargetRead(targetUserId, "friend_request", requestId, connection.query);
-    return { id: request.id, status: "rejected", requesterUserId: request.requester_user_id };
+    return { id: request.id, status: "rejected", requesterUserId: request.requester_user_id, notification };
   });
 }
 
