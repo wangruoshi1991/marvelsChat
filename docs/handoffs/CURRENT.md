@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-11 第三轮体验修复
+
+- 从 `main` 的 `6d3017c` 建立分支 `codex/ux-fixes-round3`。普通私聊的通话入口移到输入栏「＋ → 视频通话」，选单展示语音和视频。语音沿用现有控制器并显示服务端或设备不可用原因，视频显示「暂未开放」。群聊隐藏此入口。
+- 二楼相册详情以三列显示鉴权照片，支持空态、长按多选、删除确认和原位改名。新增 `GET /api/station/albums/:albumId/photos`，只返回本人相册的全部照片。复用现有表和索引。新版客户端发布前先上线读取接口。 [数据库合同](../database.md) · [PostgreSQL 与路由合同验证 11 项](/private/tmp/miaoxun-round3-album-pg.EHmwWx/tests.log)
+- 管家会话首次消息与协作时间线加载完成后无动画定位到最新消息。后续刷新沿用原滚动意图，用户在读历史时保留当前位置。
+- iPhone 17（iOS 26.5）模拟器验证私聊通话选单与关闭提示、群聊入口隐藏及管家延迟加载后定位到最新消息。相册通过空态、鉴权缩略图、三列 2pt 间距、键盘改名与取消、多选删除和刷新验收。接口回执记录 1 次改名和 2 次删除成功。 [通话与管家验收](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/gate-final.xcresult) · [相册验收](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/gate-album-accessible.xcresult) · [接口回执](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/album-smoke-receipt.json)
+- 三项分别提交在本地分支，每个提交对应的整仓检查全绿。下一步等待推送确认及真机复验。语音实际接通待服务开启后验证。 [通话整仓检查](/private/tmp/miaoxun-round3-staged.tRMj9t/call.log) · [相册整仓检查](/private/tmp/miaoxun-round3-staged.tRMj9t/album.log) · [滚动与最终整仓检查](/private/tmp/miaoxun-round3-staged.tRMj9t/scroll.log)
+
 #### 2026-12-11 群解散会话列表修复与 Build 77 复验
 
 - PR #30 已合并，本地 `main` 与当次 `origin/main` 同步至 `a118b44cbd2ddacabfcb3206cb5d1400ca56f1ba`。该版本模拟器首轮因解散群仍留在「讯 → 对话」而暂停发布。 [PR #30](https://github.com/wangruoshi1991/marvelsChat/pull/30) · [首轮证据](/tmp/miaoxun-tf77-smoke.BcbzNy/smoke-02.xcresult)

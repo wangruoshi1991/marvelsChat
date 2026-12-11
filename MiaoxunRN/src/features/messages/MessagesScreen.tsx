@@ -2823,7 +2823,12 @@ export function ChatScreen({
     focusContribution();
   }, [focusContribution]);
 
-  const previousScroll = useRef({ scope: '', messages: 0, lastKey: '' });
+  const previousScroll = useRef({
+    scope: '',
+    messages: 0,
+    lastKey: '',
+    waitingForInitialButlerTimeline: false,
+  });
   useEffect(() => {
     const scope = listScope;
     const initial = previousScroll.current.scope !== scope;
@@ -2838,10 +2843,19 @@ export function ChatScreen({
       Boolean(lastKey) &&
       (!previousScroll.current.lastKey ||
         timeline.some(item => item.key === previousScroll.current.lastKey));
+    const waitingForInitialButlerTimeline = initial
+      ? butlerTimelineLoading
+      : previousScroll.current.waitingForInitialButlerTimeline;
+    const initialButlerTimelineReady =
+      waitingForInitialButlerTimeline &&
+      !butlerTimelineLoading &&
+      Boolean(lastKey);
     previousScroll.current = {
       scope,
       messages: thread.messages.length,
       lastKey,
+      waitingForInitialButlerTimeline:
+        waitingForInitialButlerTimeline && !initialButlerTimelineReady,
     };
     if (
       butlerTimelineLoading ||
@@ -2849,6 +2863,12 @@ export function ChatScreen({
       (workspaceContribution && initial)
     )
       return;
+    if (initialButlerTimelineReady && listRef.current && !historyTarget) {
+      // Keep following through the first measurement of the populated list.
+      liveScrollIntent.current = scope;
+      scrollToBottom(false);
+      return;
+    }
     if (initial && onLoadHistory) liveScrollIntent.current = scope;
     if (!initial && ((!newMessages && !newTail) || !shouldFollow())) return;
     scrollToBottom(false);
@@ -2861,6 +2881,7 @@ export function ChatScreen({
     scrollToBottom,
     butlerTimelineLoading,
     contributionAgentId,
+    historyTarget,
     listScope,
     onLoadHistory,
     searchWindow,

@@ -4570,6 +4570,70 @@ describe('Chat content actions', () => {
     ).toHaveLength(0);
   });
 
+  it('scrolls to the latest Butler message after the initial load and native layout', async () => {
+    const props = comicChatProps();
+    const render = () => (
+      <ChatScreen
+        {...props}
+        thread={{ ...props.thread, agentId: 'miaoxun-butler' }}
+      />
+    );
+    const contributions = jest.mocked(useWorkspaceContributions);
+    const loaded = contributions('owner', 'miaoxun-butler');
+    contributions.mockReturnValue({ ...loaded, initialLoading: true });
+    const scrollToOffset = jest
+      .spyOn(FlatList.prototype, 'scrollToOffset')
+      .mockImplementation(() => {});
+    const waitForFrame = () =>
+      new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const scrollEvent = (y: number) => ({
+      nativeEvent: {
+        contentOffset: { y },
+        contentSize: { height: 1000 },
+        layoutMeasurement: { height: 400 },
+      },
+    });
+
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(render());
+    });
+    const list = renderer.root.findByType(FlatList);
+    await ReactTestRenderer.act(async () => {
+      list.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      await waitForFrame();
+    });
+
+    contributions.mockReturnValue(loaded);
+    await ReactTestRenderer.act(() => renderer.update(render()));
+    await ReactTestRenderer.act(async () => {
+      // Native can report the top offset of the newly populated list before
+      // the first automatic scroll has a measured content height.
+      list.props.onScroll(scrollEvent(0));
+      list.props.onContentSizeChange(390, 1000);
+      await waitForFrame();
+    });
+    expect(scrollToOffset).toHaveBeenCalledTimes(1);
+    expect(scrollToOffset).toHaveBeenCalledWith({
+      animated: false,
+      offset: 600,
+    });
+
+    scrollToOffset.mockClear();
+    await ReactTestRenderer.act(() => {
+      list.props.onScrollBeginDrag(scrollEvent(130));
+      list.props.onScrollEndDrag();
+    });
+    contributions.mockReturnValue({ ...loaded, initialLoading: true });
+    await ReactTestRenderer.act(() => renderer.update(render()));
+    contributions.mockReturnValue(loaded);
+    await ReactTestRenderer.act(() => renderer.update(render()));
+    await ReactTestRenderer.act(async () => {
+      list.props.onContentSizeChange(390, 1000);
+      await waitForFrame();
+    });
+    expect(scrollToOffset).not.toHaveBeenCalled();
+  });
+
   it('opens voice and video choices from the private chat plus menu', async () => {
     const startCall = jest.fn();
     await ReactTestRenderer.act(() => {
