@@ -12,6 +12,7 @@ import {
 import { AgentDTO } from '../../models/api';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { ThemeColors } from '../../shared/theme';
+import { WorkspaceState } from '../../shared/workspaceUi';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -25,7 +26,8 @@ import {
 } from './workspacePresentation';
 import { workspaceAssistContext } from '../assist/workspaceAssistContext';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
-import { textFor } from '../../shared/i18n';
+import { appErrorText, textFor } from '../../shared/i18n';
+import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { WorkspaceTextResult } from './WorkspaceTextResult';
 import { WorkspacePlanSummary } from './WorkspacePlanSummary';
 import {
@@ -44,6 +46,7 @@ export function AgentWorkspaceCard({
   palette,
   language,
   onOpen,
+  onPlanApproved,
   onOpenParticipant,
   onKeyboard,
   grid,
@@ -58,6 +61,7 @@ export function AgentWorkspaceCard({
   palette: ThemeColors;
   language: Language;
   onOpen: () => void;
+  onPlanApproved?: (workspace: AgentWorkspace) => void;
   onOpenParticipant?: (step: AgentWorkspace['steps'][number]) => void;
   onKeyboard?: (object: AIAssistObjectReference) => void;
   grid: boolean;
@@ -81,6 +85,73 @@ export function AgentWorkspaceCard({
       ? `${token}:${workspace.id}:${workspace.currentRound}`
       : null;
   const isCurrent = useCurrentScope(scope);
+  const planScope = `${token}:${workspace.id}:${workspace.currentRound}`;
+  const isCurrentPlan = useCurrentScope(planScope);
+  const displayed = useRef(workspace);
+  displayed.current = workspace;
+  const planRequest = useRef<{ scope: string } | null>(null);
+  const [planApproval, setPlanApproval] = useState<{
+    scope: string;
+    revision: number;
+    status: 'pending' | 'approved' | 'failed';
+    error?: string;
+  }>();
+  const planState =
+    planApproval?.scope === planScope ? planApproval : undefined;
+  const canApprovePlan =
+    workspace.status === 'awaiting_plan_confirmation' &&
+    workspace.allowedActions.includes('approve_plan') &&
+    !workspace.readAccess &&
+    !(
+      planState?.status === 'approved' &&
+      planState.revision >= workspace.revision
+    );
+  const approvePlan = async () => {
+    if (
+      !scope ||
+      !isCurrent() ||
+      !canApprovePlan ||
+      displayed.current !== workspace ||
+      planRequest.current?.scope === planScope
+    )
+      return;
+    const request = { scope: planScope };
+    planRequest.current = request;
+    setPlanApproval({
+      scope: planScope,
+      revision: workspace.revision,
+      status: 'pending',
+    });
+    try {
+      const updated = await agentWorkspaceApi.decide(
+        token,
+        workspace,
+        'approve_plan',
+      );
+      if (!isCurrentPlan()) return;
+      setPlanApproval({
+        scope: planScope,
+        revision: updated.revision,
+        status: 'approved',
+      });
+      onPlanApproved?.(updated);
+    } catch (issue) {
+      if (!isCurrentPlan()) return;
+      setPlanApproval({
+        scope: planScope,
+        revision: workspace.revision,
+        status: 'failed',
+        error: appErrorText(
+          language,
+          issue,
+          '暂未确认规划是否已提交，请刷新后重试。',
+          'Plan approval is unconfirmed. Refresh and try again.',
+        ),
+      });
+    } finally {
+      if (planRequest.current === request) planRequest.current = null;
+    }
+  };
   const [selection, setSelection] = useState<ParticipantSelection | null>(null);
   const currentSelection = useRef<ParticipantSelection | null>(null);
   const detailActions = useRef(new Map<string, View>());
@@ -342,7 +413,19 @@ export function AgentWorkspaceCard({
               agents={agents}
               palette={palette}
               language={language}
+              disabled={!scope}
+              busy={planState?.status === 'pending'}
+              onConfirm={canApprovePlan ? approvePlan : undefined}
             />
+            {canApprovePlan &&
+            planState?.revision === workspace.revision &&
+            planState.error ? (
+              <WorkspaceState
+                palette={palette}
+                title={planState.error}
+                tone="error"
+              />
+            ) : null}
             {activities.map((activity, index) => (
               <Text
                 key={activity.id}

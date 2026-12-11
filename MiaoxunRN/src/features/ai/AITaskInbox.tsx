@@ -374,6 +374,7 @@ export function AITaskInbox({
               language={language}
               grid={false}
               onOpen={() => onOpenWorkspace?.(item.task)}
+              onPlanApproved={collaboration.accept}
               onOpenParticipant={step =>
                 onOpenAgentParticipant?.(item.task, step)
               }

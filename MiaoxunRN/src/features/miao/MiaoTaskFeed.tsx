@@ -173,6 +173,7 @@ export function MiaoTaskFeed({
             grid={grid}
             uiPreferences={uiPreferences}
             onOpen={() => onOpenWorkspace?.(item.task)}
+            onPlanApproved={collaboration.accept}
             onOpenParticipant={step =>
               onOpenAgentParticipant?.(item.task, step)
             }
@@ -252,6 +253,7 @@ export function MiaoTaskFeed({
       active,
       agents,
       cardStates,
+      collaboration.accept,
       colors,
       language,
       onKeyboard,

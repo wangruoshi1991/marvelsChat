@@ -1484,17 +1484,10 @@ function WorkspaceScreen({
                   agents={agents}
                   palette={colors}
                   language={language}
+                  busy={busy}
+                  disabled={!foreground}
+                  onConfirm={() => decide('approve_plan')}
                 />
-                {workspace.allowedActions.includes('approve_plan') ? (
-                  <WorkspaceButton
-                    testID="workspace-approve-plan"
-                    palette={colors}
-                    label={textFor(language, '确认并执行', 'Approve and start')}
-                    disabled={busy || !foreground}
-                    busy={busy}
-                    onPress={() => decide('approve_plan')}
-                  />
-                ) : null}
               </WorkspacePanel>
             ) : null}
             {workspace.status === 'awaiting_confirmation' ? (

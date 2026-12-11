@@ -7,7 +7,7 @@ import {
 } from '../../models/agentWorkspace';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { workspaceTokens } from '../../shared/workspaceUi';
+import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
 import { participantProjection } from '../miao/miaoCardState';
 import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
@@ -17,11 +17,17 @@ export function WorkspacePlanSummary({
   agents,
   palette,
   language,
+  onConfirm,
+  busy,
+  disabled,
 }: {
   workspace: AgentWorkspace;
   agents: AgentDTO[];
   palette: ThemeColors;
   language: Language;
+  onConfirm?: () => void;
+  busy?: boolean;
+  disabled?: boolean;
 }) {
   const steps = workspacePlanSteps(workspace);
   if (steps.length < 2 || workspace.readAccess) return null;
@@ -50,6 +56,16 @@ export function WorkspacePlanSummary({
           compact
         />
       ))}
+      {onConfirm && workspace.allowedActions.includes('approve_plan') ? (
+        <WorkspaceButton
+          testID="workspace-approve-plan"
+          palette={palette}
+          label={textFor(language, '开始执行', 'Start execution')}
+          busy={busy}
+          disabled={disabled}
+          onPress={onConfirm}
+        />
+      ) : null}
     </View>
   );
 }

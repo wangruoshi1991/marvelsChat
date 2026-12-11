@@ -194,6 +194,7 @@ beforeEach(() => {
     workspaces: [],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   mockDimensions = { width: 430, height: 900, scale: 3, fontScale: 1 };
@@ -296,6 +297,7 @@ test('an inactive retained collaboration feed cannot capture a new horizontal to
     workspaces: [agentWorkspace()],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const options = { onOpenWorkspace: jest.fn() };
@@ -458,6 +460,7 @@ test('collaboration cards honor confirmed detail swipe distance from the feed', 
     workspaces: [agentWorkspace()],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();
@@ -485,6 +488,7 @@ test('collaboration cards hide the participant control when the confirmed prefer
     workspaces: [agentWorkspace({ steps: [workspaceStep()] })],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();
@@ -514,6 +518,7 @@ test('collaboration cards open inline participants and details while the content
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn().mockResolvedValue(undefined),
   });
   const open = jest.fn();
@@ -598,6 +603,7 @@ test('collaboration cards identify parallel running steps without presenting que
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const registered = [
@@ -654,6 +660,7 @@ test.each([
       workspaces: [recorded],
       loaded: true,
       error: '',
+      accept: jest.fn(),
       refresh: jest.fn(),
     });
     act(() => {
@@ -714,6 +721,7 @@ test('collaboration cards retain the latest successful partial result and prefer
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => {
@@ -736,6 +744,7 @@ test('collaboration cards retain the latest successful partial result and prefer
     ],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => renderer!.update(feed({ onOpenWorkspace: jest.fn() })));
@@ -938,6 +947,7 @@ test('expanded waterfall cards occupy their own row, retain state across polling
     workspaces: [first, second],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const options = { waterfall: true, onOpenWorkspace: jest.fn() };
@@ -969,6 +979,7 @@ test('expanded waterfall cards occupy their own row, retain state across polling
     workspaces: [{ ...first, revision: 4 }, second],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   act(() => renderer!.update(feed(options)));
@@ -1151,6 +1162,7 @@ const showInterruptedTextWorkspace = () => {
     workspaces: [recorded],
     loaded: true,
     error: '',
+    accept: jest.fn(),
     refresh: jest.fn(),
   });
   const preferences = defaultUIPreferences();

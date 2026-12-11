@@ -303,6 +303,16 @@ test('multi-step plans show each real Agent and execute only on explicit approva
   expect(button('workspace-approve-plan')).toBeUndefined();
 });
 
+test('single-step tasks show neither the plan summary nor the approval action', async () => {
+  const waiting = workspaceAwaitingPlan();
+  await mount(agentWorkspace({ steps: waiting.steps.slice(0, 2) }));
+  expect(
+    tree.root.findAllByProps({ testID: 'workspace-plan-summary' }),
+  ).toHaveLength(0);
+  expect(button('workspace-approve-plan')).toBeUndefined();
+  expect(api.decide).not.toHaveBeenCalled();
+});
+
 test('confirmation requires complete matching preview and invalidates on background', async () => {
   await mount(awaiting());
   expect(button('workspace-confirm').props.disabled).toBe(true);
