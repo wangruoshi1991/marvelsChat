@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -260,6 +261,29 @@ export function SettingsScreen({
           value={textFor(language, '暂未接入', 'Unavailable')}
           palette={palette}
         />
+        <SettingsLinkRow
+          title={textFor(language, '通知权限', 'Notification permissions')}
+          description={textFor(
+            language,
+            '前往系统设置查看妙讯的通知权限',
+            'View Miaoxun notification permissions in system settings',
+          )}
+          palette={palette}
+          disabled={!active}
+          onPress={async () => {
+            try {
+              await Linking.openSettings();
+            } catch {
+              onActionError(
+                textFor(
+                  language,
+                  '无法打开系统设置，请手动打开设置并选择妙讯。',
+                  'Could not open system settings. Open Settings and select Miaoxun.',
+                ),
+              );
+            }
+          }}
+        />
         <Text
           style={[
             styles.settingHint,
@@ -269,8 +293,8 @@ export function SettingsScreen({
         >
           {textFor(
             language,
-            '站内通知仍可在讯页查看。',
-            'In-app notifications are available in Messages.',
+            '好友申请和入群审批结果可在讯页查看，群消息在对应会话内查看。',
+            'Find friend requests and group join results in Messages. Group messages appear in their conversations.',
           )}
         </Text>
       </SettingsSection>

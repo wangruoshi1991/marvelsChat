@@ -1,4 +1,5 @@
 import React from 'react';
+import { Linking } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import { SettingsScreen } from '../src/features/settings/SettingsScreen';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
@@ -29,6 +30,7 @@ async function renderSettings() {
   const confirm = jest.fn().mockResolvedValue(undefined);
   const reset = jest.fn().mockResolvedValue(undefined);
   const undo = jest.fn().mockResolvedValue(undefined);
+  const actionError = jest.fn();
   await act(async () => {
     tree = TestRenderer.create(
       <SettingsScreen
@@ -56,7 +58,7 @@ async function renderSettings() {
         onSetLanguage={jest.fn()}
         onSetAppearance={jest.fn()}
         onUpdateProfileVisibility={jest.fn()}
-        onActionError={jest.fn()}
+        onActionError={actionError}
         onSignOut={jest.fn()}
         onDeleteAccount={jest.fn()}
         uiPreferences={before}
@@ -76,7 +78,7 @@ async function renderSettings() {
       .findByProps({ accessibilityLabel: '界面调整描述' })
       .props.onChangeText('放大文字'),
   );
-  return { generate, confirm, reset, undo };
+  return { generate, confirm, reset, undo, actionError };
 }
 
 test('settings distinguish system push availability from in-app notifications', async () => {
@@ -86,6 +88,26 @@ test('settings distinguish system push availability from in-app notifications', 
     expect.objectContaining({ title: '系统推送', value: '暂未接入' }),
   );
   expect(rows.some(row => row.title === '允许妙讯通知')).toBe(false);
+});
+
+test('notification permissions open system settings and report a failed launch', async () => {
+  const open = jest
+    .spyOn(Linking, 'openSettings')
+    .mockResolvedValueOnce(undefined)
+    .mockRejectedValueOnce(new Error('Unsupported'));
+  try {
+    const { actionError } = await renderSettings();
+    const press = actionButton('通知权限').props.onPress;
+    await act(async () => await press());
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(actionError).not.toHaveBeenCalled();
+    await act(async () => await press());
+    expect(actionError).toHaveBeenCalledWith(
+      '无法打开系统设置，请手动打开设置并选择妙讯。',
+    );
+  } finally {
+    open.mockRestore();
+  }
 });
 
 const actionLabels = {
