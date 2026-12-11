@@ -17,6 +17,7 @@ import {
 } from '../features/profile/PublicProfileScreen';
 import { PublicProfilePage } from '../features/profile/PublicProfilePage';
 import { ProfileMoreAction } from '../features/profile/ProfileMoreAction';
+import { ReportReasonSheet } from '../features/profile/ReportReasonSheet';
 import { useReduceMotion } from '../shared/useReduceMotion';
 import { useProfileFlows } from '../features/profile/useProfileFlows';
 import { SearchScreen } from '../features/search/SearchScreen';
@@ -24,6 +25,7 @@ import { AvatarConfigDTO, PublicProfileDTO } from '../models/api';
 import { appErrorText, textFor } from '../shared/i18n';
 import { confirm } from '../shared/dialog';
 import { socialApi } from '../services/api/socialApi';
+import { reportApi } from '../services/api/reportApi';
 import { styles } from '../shared/styles';
 import { ThemeColors } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
@@ -238,7 +240,9 @@ export function PublicProfileStackScreen({
   onToast: (message: string) => void;
 }) {
   const reduceMotion = useReduceMotion();
-  if (!session.token) return null;
+  const [reportTargetId, setReportTargetId] = useState<string | null>(null);
+  const token = session.token;
+  if (!token) return null;
   const profile = profileFlows.publicProfile;
   const finishRelationChange = async (
     relation: Partial<PublicProfileDTO['relation']>,
@@ -259,57 +263,71 @@ export function PublicProfileStackScreen({
       reduceMotion={reduceMotion}
       title={textFor(session.language, '用户主页', 'Profile')}
       moreAction={
-        profile?.relation.isFriend && !profile.relation.isSelf ? (
+        profile && !profile.relation.isSelf ? (
           <ProfileMoreAction
             key={profile.user.id}
             language={session.language}
             palette={palette}
             items={[
+              ...(profile.relation.isFriend
+                ? [
+                    {
+                      label: textFor(
+                        session.language,
+                        '删除好友',
+                        'Remove friend',
+                      ),
+                      destructive: true,
+                      onPress: async () => {
+                        const remove = await confirm({
+                          title: textFor(
+                            session.language,
+                            '删除好友',
+                            'Remove friend',
+                          ),
+                          message: textFor(
+                            session.language,
+                            '确认解除你们的好友关系？',
+                            'Remove this friendship?',
+                          ),
+                          destructive: true,
+                          cancel: {
+                            text: textFor(session.language, '取消', 'Cancel'),
+                          },
+                          accept: {
+                            text: textFor(session.language, '删除', 'Remove'),
+                          },
+                        });
+                        if (!remove || !profileFlows.isCurrentProfile()) return;
+                        try {
+                          await socialApi.removeFriend(profile.user.id, token);
+                          await finishRelationChange(
+                            { isFriend: false },
+                            textFor(
+                              session.language,
+                              '已删除好友',
+                              'Friend removed',
+                            ),
+                          );
+                        } catch (error) {
+                          if (profileFlows.isCurrentProfile()) {
+                            onToast(
+                              appErrorText(
+                                session.language,
+                                error,
+                                '删除好友失败',
+                                'Could not remove friend',
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    },
+                  ]
+                : []),
               {
-                label: textFor(session.language, '删除好友', 'Remove friend'),
-                destructive: true,
-                onPress: async () => {
-                  const token = session.token;
-                  if (!token) return;
-                  const remove = await confirm({
-                    title: textFor(
-                      session.language,
-                      '删除好友',
-                      'Remove friend',
-                    ),
-                    message: textFor(
-                      session.language,
-                      '确认解除你们的好友关系？',
-                      'Remove this friendship?',
-                    ),
-                    destructive: true,
-                    cancel: {
-                      text: textFor(session.language, '取消', 'Cancel'),
-                    },
-                    accept: {
-                      text: textFor(session.language, '删除', 'Remove'),
-                    },
-                  });
-                  if (!remove || !profileFlows.isCurrentProfile()) return;
-                  try {
-                    await socialApi.removeFriend(profile.user.id, token);
-                    await finishRelationChange(
-                      { isFriend: false },
-                      textFor(session.language, '已删除好友', 'Friend removed'),
-                    );
-                  } catch (error) {
-                    if (profileFlows.isCurrentProfile()) {
-                      onToast(
-                        appErrorText(
-                          session.language,
-                          error,
-                          '删除好友失败',
-                          'Could not remove friend',
-                        ),
-                      );
-                    }
-                  }
-                },
+                label: textFor(session.language, '举报', 'Report'),
+                onPress: () => setReportTargetId(profile.user.id),
               },
             ]}
           />
@@ -388,6 +406,21 @@ export function PublicProfileStackScreen({
             '正在打开用户主页',
             'Opening profile',
           )}
+        />
+      ) : null}
+      {reportTargetId && reportTargetId === profile?.user.id ? (
+        <ReportReasonSheet
+          language={session.language}
+          palette={palette}
+          onClose={() => setReportTargetId(null)}
+          onSubmit={async reason => {
+            await reportApi.submit('user', reportTargetId, reason, token);
+            if (profileFlows.isCurrentProfile()) {
+              onToast(
+                textFor(session.language, '举报已提交', 'Report submitted'),
+              );
+            }
+          }}
         />
       ) : null}
     </PublicProfilePage>
