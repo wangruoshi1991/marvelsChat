@@ -25,6 +25,7 @@ import {
 import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
+import { AccountPasswordForm } from './AccountPasswordForm';
 import type {
   UIPreferencePreviewDTO,
   UIPreferences,
@@ -68,6 +69,7 @@ export function SettingsScreen({
   onActionError,
   onSignOut,
   onDeleteAccount,
+  onChangePassword,
   active = true,
   embedded = false,
   header,
@@ -99,6 +101,10 @@ export function SettingsScreen({
   onActionError: (message: string) => void;
   onSignOut: () => Promise<void>;
   onDeleteAccount: () => void;
+  onChangePassword?: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>;
   active?: boolean;
   /**
    * Renders inside the second floor's `.xun-floor-panel` body: no large title,
@@ -123,6 +129,8 @@ export function SettingsScreen({
   );
   const isCurrentVisibilityScreen = useCurrentScope(visibilityScope);
   const [visibilityExpanded, setVisibilityExpanded] = React.useState(false);
+  const [accountSecurityExpanded, setAccountSecurityExpanded] =
+    React.useState(false);
   const [uiExpanded, setUIExpanded] = React.useState(false);
   const [uiInstruction, setUIInstruction] = React.useState('');
   const [uiPreview, setUIPreview] =
@@ -597,6 +605,28 @@ export function SettingsScreen({
         title={textFor(language, '账户', 'Account')}
         palette={palette}
       >
+        {onChangePassword ? (
+          <SettingsLinkRow
+            title={textFor(language, '账号安全', 'Account security')}
+            description={textFor(language, '修改密码', 'Change password')}
+            palette={palette}
+            expanded={accountSecurityExpanded}
+            trailing={expansionIcon(accountSecurityExpanded, palette)}
+            onPress={() => setAccountSecurityExpanded(current => !current)}
+          />
+        ) : null}
+        {active && accountSecurityExpanded && onChangePassword ? (
+          <View style={s.uiEditor}>
+            <AccountPasswordForm
+              language={language}
+              palette={palette}
+              onSubmit={async (current, next) => {
+                await onChangePassword(current, next);
+                setAccountSecurityExpanded(false);
+              }}
+            />
+          </View>
+        ) : null}
         <SettingsLinkRow
           title={textFor(language, '退出登录', 'Log out')}
           description={textFor(

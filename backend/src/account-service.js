@@ -1,5 +1,6 @@
-import { verifyPassword as verifyStoredPassword } from "./auth.js";
+import { hashPassword, verifyPassword as verifyStoredPassword } from "./auth.js";
 import {
+  changeAccountPassword,
   deleteUserAccount,
   findUserCredentialById,
 } from "./account-repository.js";
@@ -12,8 +13,10 @@ export function createAccountService({
   getCredential = findUserCredentialById,
   verifyPassword = verifyStoredPassword,
   deleteUser = deleteUserAccount,
+  changePassword = changeAccountPassword,
+  hashNewPassword = hashPassword,
 } = {}) {
-  const deleteAccount = async ({ userId, password }) => {
+  const verifyCredential = async (userId, password) => {
     const credential = await getCredential(userId);
     if (!credential) throw new HttpError(404, "Account not found.");
     if (!await verifyPassword(password, credential.passwordHash)) {
@@ -21,11 +24,19 @@ export function createAccountService({
         code: "INVALID_ACCOUNT_PASSWORD",
       });
     }
-
-    return deleteUser({ userId, expectedPasswordHash: credential.passwordHash });
+    return credential.passwordHash;
+  };
+  const deleteAccount = async ({ userId, password }) => {
+    const expectedPasswordHash = await verifyCredential(userId, password);
+    return deleteUser({ userId, expectedPasswordHash });
   };
 
-  return { deleteAccount };
+  const updatePassword = async ({ userId, sessionId, currentPassword, newPassword }) => {
+    const expectedPasswordHash = await verifyCredential(userId, currentPassword);
+    return changePassword({ userId, sessionId, expectedPasswordHash, newPasswordHash: await hashNewPassword(newPassword) });
+  };
+
+  return { deleteAccount, updatePassword };
 }
 
 export const accountService = createAccountService();

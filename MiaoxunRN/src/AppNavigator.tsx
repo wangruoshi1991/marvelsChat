@@ -200,6 +200,7 @@ import { SecondFloorScreen } from './features/second-floor/SecondFloorScreen';
 import { SecondFloorEntranceLayer } from './features/second-floor/SecondFloorEntranceLayer';
 import { workspacePalette } from './shared/workspacePalette';
 import { agentWorkspaceApi } from './services/api/agentWorkspaceApi';
+import { appApi } from './services/api/appApi';
 import type {
   GroupChatDetailsDTO,
   GroupChatLeaveResult,
@@ -4318,6 +4319,16 @@ export function AppNavigator(): React.JSX.Element {
         onSetAppearance={session.setAppearance}
         onUpdateProfileVisibility={session.updateProfileVisibility}
         onActionError={showToast}
+        onChangePassword={async (currentPassword, newPassword) => {
+          await appApi.changePassword(
+            session.token,
+            currentPassword,
+            newPassword,
+          );
+          showToast(
+            textFor(session.language, '密码已修改', 'Password changed'),
+          );
+        }}
         onDeleteAccount={() => {
           navigationRef.navigate('DeleteAccount');
         }}

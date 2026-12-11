@@ -10,6 +10,19 @@ import { request } from './http';
 import { assertStationContentContract } from './stationContentContract';
 
 export const appApi = {
+  async changePassword(
+    token: string,
+    currentPassword: string,
+    newPassword: string,
+  ) {
+    const receipt = await request<{ changed: true }>('/api/account/password', {
+      method: 'PATCH',
+      token,
+      body: { currentPassword, newPassword },
+    });
+    if (receipt?.changed !== true)
+      throw new Error('Invalid password change receipt.');
+  },
   deleteAccount(token: string, password: string) {
     return request<AccountDeletionDTO>('/api/account', {
       method: 'DELETE',

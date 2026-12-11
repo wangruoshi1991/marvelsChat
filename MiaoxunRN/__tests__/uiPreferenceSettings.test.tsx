@@ -31,6 +31,7 @@ async function renderSettings() {
   const reset = jest.fn().mockResolvedValue(undefined);
   const undo = jest.fn().mockResolvedValue(undefined);
   const actionError = jest.fn();
+  const changePassword = jest.fn().mockResolvedValue(undefined);
   await act(async () => {
     tree = TestRenderer.create(
       <SettingsScreen
@@ -61,6 +62,7 @@ async function renderSettings() {
         onActionError={actionError}
         onSignOut={jest.fn()}
         onDeleteAccount={jest.fn()}
+        onChangePassword={changePassword}
         uiPreferences={before}
         onPreviewUIPreferences={generate}
         onConfirmUIPreferences={confirm}
@@ -78,7 +80,7 @@ async function renderSettings() {
       .findByProps({ accessibilityLabel: '界面调整描述' })
       .props.onChangeText('放大文字'),
   );
-  return { generate, confirm, reset, undo, actionError };
+  return { generate, confirm, reset, undo, actionError, changePassword };
 }
 
 test('settings distinguish system push availability from in-app notifications', async () => {
@@ -127,6 +129,31 @@ const actionButton = (label: string) =>
 const hasPreview = () =>
   tree.root.findAllByProps({ accessibilityLabel: '界面调整前后对比' }).length >
   0;
+
+test('account security requires matching new passwords and submits only once', async () => {
+  const { changePassword } = await renderSettings();
+  act(() => actionButton('账号安全').props.onPress());
+  const fill = (label: string, value: string) => {
+    const field = tree.root.findAllByProps({ accessibilityLabel: label })[0];
+    expect(field.props.secureTextEntry).toBe(true);
+    act(() => field.props.onChangeText(value));
+  };
+  fill('当前密码', 'FixtureOld8');
+  fill('新密码', 'FixtureNew8');
+  fill('再次输入新密码', 'DoesNotMatch8');
+  await act(async () => await actionButton('保存新密码').props.onPress());
+  expect(changePassword).not.toHaveBeenCalled();
+  fill('再次输入新密码', 'FixtureNew8');
+  const save = actionButton('保存新密码').props.onPress;
+  await act(async () => {
+    await Promise.all([save(), save()]);
+  });
+  expect(changePassword).toHaveBeenCalledTimes(1);
+  expect(changePassword).toHaveBeenCalledWith('FixtureOld8', 'FixtureNew8');
+  expect(
+    tree.root.findAllByProps({ accessibilityLabel: '当前密码' }),
+  ).toHaveLength(0);
+});
 
 async function generatePreview() {
   await act(async () => {

@@ -57,6 +57,14 @@ export const accountDeletionSchema = z.object({
   confirmation: z.literal("DELETE"),
 });
 
+export const accountPasswordChangeSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: passwordSchema,
+}).strict().refine(({ currentPassword, newPassword }) => currentPassword !== newPassword, {
+  message: "Choose a password different from your current password",
+  path: ["newPassword"],
+});
+
 export const messageSchema = z.object({
   content: z.string().trim().max(2000),
   contextRefs: messageContextReferencesSchema,
