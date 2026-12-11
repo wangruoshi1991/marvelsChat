@@ -1169,7 +1169,9 @@ export function ThreadListScreen({
     'taskInbox',
   );
   const groupJoinTaskCount = taskInboxVisible
-    ? (groupJoinTasks?.approvals?.requests.length ?? 0) +
+    ? (groupJoinTasks?.approvals?.requests.filter(
+        request => request.status === 'pending',
+      ).length ?? 0) +
       (groupJoinTasks?.notices.filter(notice => !notice.readAt).length ?? 0)
     : 0;
   const busy = Boolean(busyThread);

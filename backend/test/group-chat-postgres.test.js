@@ -832,6 +832,7 @@ integration("group join QR is manager-issued, private, rotating, revocable and e
     const state = expectGroupStatus(await request(path, { person: outsider }), 200);
     assert.equal(state.chatGroupJoinApprovalEnabled, true);
     assert.equal(state.chatGroupJoinTaskApprovalsEnabled, true);
+    assert.equal(state.chatGroupJoinTaskResultsEnabled, true);
   }
   assert.deepEqual(expectGroupStatus(await getJoinCode(group), 200), empty);
   expectGroupStatus(await getJoinCode(group, null), 401);
@@ -877,20 +878,22 @@ integration("group join QR is manager-issued, private, rotating, revocable and e
   expectGroupEvents();
 });
 
-integration("group join task approvals expose pending requests only to current managers and invalidate their task list once", async () => {
+integration("group join tasks keep approved and rejected results visible only to current managers and invalidate their task list once", async () => {
   const group = await createManagedGroup();
   const other = await createManagedGroup(createBody({ title: "另一个隔离验证群聊" }));
   expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: 1, role: "admin" }), 200);
   const { code } = expectGroupStatus(await issueJoinCode(group), 201);
   const { code: otherCode } = expectGroupStatus(await issueJoinCode(other), 201);
-  const readTaskJoins = async person => expectGroupStatus(await listTaskJoins(person), 200).requests;
+  const readTasks = async person => expectGroupStatus(await listTaskJoins(person), 200);
+  const readTaskJoins = async person => (await readTasks(person)).requests;
+  const readTaskResults = async person => (await readTasks(person)).resolvedRequests;
   const expectQueueEvents = (...recipients) => {
     assert.deepEqual(groupJoinQueueEvents.map(event => event.userId).sort(), recipients.map(person => person.id).sort());
     assert.ok(groupJoinQueueEvents.every(event => event.notice == null));
     groupJoinQueueEvents = [];
   };
   expectGroupStatus(await listTaskJoins(null), 401);
-  assert.deepEqual(await readTaskJoins(owner), []);
+  assert.deepEqual(await readTasks(owner), { requests: [], resolvedRequests: [] });
 
   const pending = joinReceipt(await requestJoin(outsider, code), 201, "pending");
   expectQueueEvents(owner, first);
@@ -905,10 +908,13 @@ integration("group join task approvals expose pending requests only to current m
     groupId: group.groupId,
     applicant: { id: outsider.id, displayName: "Group fixture 3" },
   }]);
-  for (const person of [second, outsider, otherApplicant]) assert.deepEqual(await readTaskJoins(person), []);
+  assert.deepEqual(await readTaskResults(owner), []);
+  for (const person of [second, outsider, otherApplicant]) {
+    assert.deepEqual(await readTasks(person), { requests: [], resolvedRequests: [] });
+  }
 
   expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: 2, role: "member" }), 200);
-  assert.deepEqual(await readTaskJoins(first), []);
+  assert.deepEqual(await readTasks(first), { requests: [], resolvedRequests: [] });
   expectGroupStatus(await decideJoin(group, pending.id, "approve", first), 403, "GROUP_PERMISSION_REQUIRED");
   expectQueueEvents();
   joinReceipt(await cancelJoin(outsider, pending.id), 200, "cancelled");
@@ -916,23 +922,65 @@ integration("group join task approvals expose pending requests only to current m
   joinReceipt(await cancelJoin(outsider, pending.id), 200, "cancelled");
   expectQueueEvents();
   assert.deepEqual((await readTaskJoins(owner)).map(item => item.id), [otherPending.id]);
-  joinReceipt(await decideJoin(other, otherPending.id, "reject"), 200, "rejected");
+  assert.deepEqual(await readTaskResults(owner), []);
+  const rejected = joinReceipt(await decideJoin(other, otherPending.id, "reject"), 200, "rejected");
   expectQueueEvents(owner);
   joinReceipt(await decideJoin(other, otherPending.id, "reject"), 200, "rejected");
   expectQueueEvents();
   assert.deepEqual(await readTaskJoins(owner), []);
+  assert.deepEqual(await readTaskResults(owner), [{ ...rejected, groupId: other.groupId }]);
+  assert.deepEqual(await readTaskResults(first), []);
   assert.deepEqual(noticeEvents, [{ userId: otherApplicant.id, kind: "group.join.rejected", targetId: otherPending.id }]);
   const result = (await listNotificationsForUser(otherApplicant.id)).find(notice => notice.targetId === otherPending.id);
   assert.equal(result?.body, "在讯页的任务中查看结果。");
   assert.equal(result.payload.groupTitle, otherPending.groupTitle);
 
+  expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: 3, role: "admin" }), 200);
   const renewed = joinReceipt(await requestJoin(outsider, code), 201, "pending");
-  expectQueueEvents(owner);
-  joinReceipt(await decideJoin(group, renewed.id, "approve"), 200, "approved");
-  expectQueueEvents(owner);
-  assert.deepEqual(await readTaskJoins(owner), []);
-  joinReceipt(await decideJoin(group, renewed.id, "approve"), 200, "approved");
+  expectQueueEvents(owner, first);
+  const approved = joinReceipt(await decideJoin(group, renewed.id, "approve", first), 200, "approved");
+  expectQueueEvents(owner, first);
+  const approvedTask = { ...approved, groupId: group.groupId };
+  assert.deepEqual(await readTasks(owner), {
+    requests: [],
+    resolvedRequests: [approvedTask, { ...rejected, groupId: other.groupId }],
+  });
+  assert.deepEqual(await readTasks(first), { requests: [], resolvedRequests: [approvedTask] });
+  for (const person of [second, outsider, otherApplicant]) {
+    assert.deepEqual(await readTasks(person), { requests: [], resolvedRequests: [] });
+  }
+  assert.deepEqual(joinReceipt(await decideJoin(group, renewed.id, "approve"), 200, "approved"), approved);
   expectQueueEvents();
+  assert.deepEqual(await readTaskResults(first), [approvedTask]);
+  const groupRevision = expectGroupStatus(await groupInfo(group), 200).revision;
+  expectGroupStatus(await changeGroup(group, `/members/${first.id}`, "PATCH", { baseRevision: groupRevision, role: "member" }), 200);
+  assert.deepEqual(await readTasks(first), { requests: [], resolvedRequests: [] });
+  expectGroupStatus(await decideJoin(group, renewed.id, "approve", first), 403, "GROUP_PERMISSION_REQUIRED");
+  expectQueueEvents();
+});
+
+integration("group join task result history is bounded by decision time and ID, independently of pending requests", async () => {
+  const group = await createManagedGroup();
+  const other = await createManagedGroup(createBody({ title: "其他待审批群聊" }));
+  const { code } = expectGroupStatus(await issueJoinCode(other), 201);
+  const pending = joinReceipt(await requestJoin(otherApplicant, code), 201, "pending");
+  const tiedIds = Array.from({ length: 105 }, () => crypto.randomUUID()).sort().reverse();
+  const cancelledId = crypto.randomUUID();
+  await query(`
+    INSERT INTO chat_group_join_requests (id, group_id, applicant_user_id, group_title, status, created_at, updated_at)
+    SELECT id, ?, ?, ?, 'rejected', '2026-11-01T00:00:00Z', '2026-11-02T00:00:00Z'
+    FROM unnest(?::uuid[]) AS history(id)`, [group.groupId, outsider.id, group.thread.title, tiedIds]);
+  const newestId = crypto.randomUUID();
+  await query(`
+    INSERT INTO chat_group_join_requests (id, group_id, applicant_user_id, group_title, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'approved', '2026-10-01T00:00:00Z', '2026-11-03T00:00:00Z'),
+      (?, ?, ?, ?, 'cancelled', '2026-10-01T00:00:00Z', '2026-11-04T00:00:00Z')`,
+  [newestId, group.groupId, outsider.id, group.thread.title, cancelledId, group.groupId, outsider.id, group.thread.title]);
+  const tasks = expectGroupStatus(await listTaskJoins(owner), 200);
+  assert.deepEqual(tasks.requests.map(item => item.id), [pending.id]);
+  assert.deepEqual(tasks.resolvedRequests.map(item => item.id), [newestId, ...tiedIds.slice(0, 99)]);
+  assert.ok(tasks.resolvedRequests.every(item => item.groupId === group.groupId && ["approved", "rejected"].includes(item.status)));
+  assert.deepEqual(expectGroupStatus(await listTaskJoins(first), 200), { requests: [], resolvedRequests: [] });
 });
 
 integration("group join requests isolate applicants, serialize retries and expose withdrawal and rejection", async () => {

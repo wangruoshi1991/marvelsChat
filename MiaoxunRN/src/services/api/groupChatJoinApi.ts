@@ -93,10 +93,10 @@ export const groupChatJoinApi = {
   },
 
   listTaskApprovals(token: string, signal?: AbortSignal) {
-    return request<{ requests: GroupJoinTaskApprovalDTO[] }>(
-      `${applicantPath}/pending`,
-      { token, signal },
-    );
+    return request<{
+      requests: GroupJoinTaskApprovalDTO[];
+      resolvedRequests: GroupJoinTaskApprovalDTO[];
+    }>(`${applicantPath}/pending`, { token, signal });
   },
 
   decide(

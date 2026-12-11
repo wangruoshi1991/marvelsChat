@@ -1,8 +1,40 @@
 # 妙讯当前交接入口
 
-更新：2026-12-10。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-11。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-11 入群审批结果卡片修复候选
+
+- 基于 `main` 的 `8442b50` 新建独立工作树及分支 `codex/group-join-result-status`。上次 Build 76 验收因同意后卡片消失而暂停。此次服务端一次查询返回待审批和最近 100 条已通过、已拒绝记录，仍只允许当前群主或管理员读取。客户端使用真实审批回执原地更新卡片、保持提交时间顺序，并取消处理后的操作按钮。任务角标仅统计待处理申请和本人未读结果。
+- 复用迁移 079 的申请表，无新迁移。新客户端依赖服务端声明 `chatGroupJoinTaskResultsEnabled`，API 先于客户端发布。隔离 PostgreSQL 空库应用 97 份迁移，顶端 098。群聊 PostgreSQL 专项 69 项，整仓检查全绿，RN Jest 169 套、2,238 项。 [数据库专项](/private/tmp/miaoxun-group-results-backend.gMG2TP/group-pg.log) · [整仓检查](/private/tmp/miaoxun-group-join-result-repository.log)
+- iOS 26.5 独立模拟器和真实回环 API 验收七项全部通过：实时申请与角标、同意保留卡片、申请人收到结果并进入群聊、拒绝保留卡片、申请人收到拒绝结果、「妙」页无入群入口、私聊原通话入口及关闭原因。退出并重新启动管理员 App 后已通过和已拒绝卡片仍存在。 [模拟器验收](/private/tmp/miaoxun-approval-results-ios.ieGenB/gate.xcresult) · [重启后卡片截图](/private/tmp/miaoxun-approval-results-ios.ieGenB/evidence/09-both-resolved-cards-after-relaunch.png)
+- 修复留在独立工作树，待独立提交、CI、后端更新及新的 iOS 发布基线确认。Build 76 未归档或上传。原语音通话草稿及迁移 099 保留在原工作树。
+
+#### 2026-12-11 入群审批 Build 76 候选验收暂停
+
+- 已 fetch 并确认 `origin/main` 为 `8442b50c2bbc340f605fcfde3f545c05425d59dc`。使用未包含通话草稿的干净检出、同源 JS、独立 PostgreSQL 与回环 API（97 份迁移，顶端 098）进行 iOS 26.5 模拟器验收。
+- 场景 1 通过：新申请实时出现在「讯 → 任务」，角标为 1。场景 2 未通过：点击同意后角标归零、后端申请状态为 approved 且申请人成为活跃群成员，但管理员原卡片消失，未保留「已通过」结果状态。按验收要求暂停场景 3–7；Build 76 未归档、未上传。待确认管理员已审批记录的展示规则后再复验。 [接收截图](/private/tmp/miaoxun-tf76-qa.dcxVkM/evidence/01-realtime-request-badge-1.png) · [审批后截图](/private/tmp/miaoxun-tf76-qa.dcxVkM/evidence/03-after-approval-settled.png) · [XCUITest](/private/tmp/miaoxun-tf76-qa.dcxVkM/gate.xcresult)
+
+#### 2026-12-10 入群申请移至讯页任务上线
+
+- 独立群聊提交 `3b4a1dfc32bc6d13b832447e4f55f35f2f4ea83e` 通过整仓检查及 PostgreSQL 群聊专项 68 项，RN Jest 169 套、2,235 项。PR #28 的分支与 PR CI 全绿，合并 SHA `8442b50c2bbc340f605fcfde3f545c05425d59dc`。 [PR #28](https://github.com/wangruoshi1991/marvelsChat/pull/28) · [PR CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/48513262023) · [独立整仓日志](/private/tmp/miaoxun-group-join-release.g2r87f/repository.log)
+- 北京时间 17:48:40 完成生产后端发布。验证制品 387 个文件哈希，与上一版相比运行文件只变更 4 个群聊后端源码文件。停写备份恢复核对 99 张公开表行数。发布前后迁移账本逐条一致，共 97 项，顶端为 098。 [部署记录](/private/tmp/miaoxun-group-join-release.g2r87f/cutover-production.log)
+- 生产只读复核确认 API、AI 任务 Worker、媒体检索 Worker 均从合并制品运行，全部 `active`、`NRestarts=0`，备份定时器已恢复。公网 `/api/health`、`/api/ready` 均为 200，未认证 bootstrap 和待审批接口均为 401。 [生产复核](/private/tmp/miaoxun-group-join-release.g2r87f/production-readonly.log)
+- 语音通话和迁移 099 的未提交内容完整保留在原工作树，待独立提交。客户端待后续分发，交接记录随下次真实改动提交。
+
+#### 2026-12-10 入群申请移至讯页任务
+
+- 群主或管理员在「讯 → 任务」收到申请，卡片显示申请人和群名，可直接同意或拒绝。「任务」标签提示待审批数与申请人未读结果。申请人继续在同一位置查看状态和结果，「妙」页移除入群申请入口。
+- 待审批查询按当前群主或管理员权限读取，提交、撤回与处理生效后通过现有实时连接刷新。使用现有申请表与审批 API，群聊变更无需新增迁移。隔离 PostgreSQL 群聊集成测试 68 项通过。 [群聊集成](/private/tmp/miaoxun-group-join-tasks.axYqwS/group-chat-final.log)
+- 整仓检查全绿，RN Jest 169 套、2,252 项通过，覆盖「妙」页入口移除、任务内直接审批和实时变动刷新。改动保留在本地工作树。 [整仓检查](/private/tmp/miaoxun-group-join-tasks.axYqwS/check-repository-final.log)
+- iOS 26.5 模拟器连接隔离 PostgreSQL 和真实 API，验证任务角标、同意与拒绝后留在原页、收到新申请后自动显示，以及「妙」页无入群入口。HTTP 复核批准后获得群成员身份、会话和结果通知，拒绝后只收到结果通知。群聊验收的临时服务和数据已清理。 [模拟器验收](/private/tmp/miaoxun-group-approval-ios.bhNYFE/group-approval-current.xcresult) · [结果复核](/private/tmp/miaoxun-group-approval-ios.bhNYFE/outcome.log)
+
+#### 2026-12-10 TestFlight 构建（基于 3b2c347）
+
+- 从 `main` 的 `3b2c347593d9a1b3cec0a4419eac317b67d3feb9` 归档 iOS Release `1.0 (75)`，SDK `iphoneos27.2`。内嵌 JS SHA-256 为 `2339cf2ba054af926d5e75937877e5b5ef230b55468b428b8bc21ae0b19421c8`。归档签名通过，App 与四个内嵌框架的 dSYM UUID 均匹配。 [归档核验](/tmp/miaoxun-tf-3b2c347/archive-verification.json)
+- 用户确认第二轮真机手感、登录和实时连接恢复验收通过。整仓检查全绿，RN Jest 168 套、2,229 项通过，合并提交的 GitHub Actions 通过。 [合并后 CI](https://github.com/wangruoshi1991/marvelsChat/actions/runs/48471021094)
+- 北京时间 2026-12-10 14:43:40，`xcodebuild -exportArchive` 返回 `Uploaded MiaoxunRN` 和 `EXPORT SUCCEEDED`。App Store Connect 已列出 Build 75，上传后显示「正在处理」。 [TestFlight 构建列表](https://appstoreconnect.apple.com/teams/f5083324-f212-4392-ad27-dcbc8402fe74/apps/6783301943/testflight/ios)
 
 #### 2026-12-10 第二轮真机反馈修复合并
 
