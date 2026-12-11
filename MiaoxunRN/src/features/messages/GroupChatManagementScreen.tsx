@@ -73,6 +73,7 @@ const muteDurations = [
   ['7d', '7 天', '7 days'],
 ] as const;
 const memberPreviewLimit = 4;
+const maxAnnouncementLength = 500;
 
 type Page =
   | EditPage
@@ -703,7 +704,7 @@ export function GroupChatManagementScreen({
             accessibilityLabel={t('群名称', 'Group name')}
             value={page.title}
             onChangeText={value => setPage({ ...page, title: value })}
-            editable={!writing}
+            editable={!writing && canManage}
             maxLength={80}
             style={[
               s.input,
@@ -722,8 +723,8 @@ export function GroupChatManagementScreen({
             accessibilityLabel={t('群公告', 'Group announcement')}
             value={page.announcement}
             onChangeText={value => setPage({ ...page, announcement: value })}
-            editable={!writing}
-            maxLength={500}
+            editable={!writing && canManage}
+            maxLength={maxAnnouncementLength}
             multiline
             style={[
               s.input,
@@ -735,6 +736,16 @@ export function GroupChatManagementScreen({
               },
             ]}
           />
+          <Text
+            testID="group-management-announcement-length"
+            style={[s.label, { color: palette.secondaryText }]}
+            accessibilityLabel={t(
+              `公告长度 ${page.announcement.length} / ${maxAnnouncementLength}`,
+              `Announcement length ${page.announcement.length} of ${maxAnnouncementLength}`,
+            )}
+          >
+            {`${page.announcement.length} / ${maxAnnouncementLength}`}
+          </Text>
         </View>
         {error || !currentRevision ? (
           <Feedback palette={palette} error>

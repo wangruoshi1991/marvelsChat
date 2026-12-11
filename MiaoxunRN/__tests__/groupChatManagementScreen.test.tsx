@@ -352,6 +352,41 @@ test('ordinary members can view the announcement inline without marking it read'
   expect(jest.mocked(groupAnnouncementApi.confirmRead)).not.toHaveBeenCalled();
 });
 
+test('counts the same announcement input units as the 500-character limit', async () => {
+  await mount(group);
+  await press('group-management-edit');
+  const input = tree.root
+    .findAllByType(TextInput)
+    .find(node => node.props.testID === 'group-management-announcement')!;
+  const count = () =>
+    search('group-management-announcement-length')[0].props.children;
+  expect(input.props.maxLength).toBe(500);
+  expect(count()).toBe('0 / 500');
+  await act(async () => input.props.onChangeText('群🙂'));
+  expect(count()).toBe('3 / 500');
+});
+
+test('makes a draft read-only if a refresh shows the manager role was removed', async () => {
+  await mount(group);
+  await press('group-management-edit');
+  const input = () =>
+    tree.root
+      .findAllByType(TextInput)
+      .find(node => node.props.testID === 'group-management-announcement')!;
+  await act(async () => input().props.onChangeText('草稿'));
+  api.updateDetails.mockRejectedValueOnce(
+    new MiaoxunApiError('permission changed', {
+      status: 403,
+      code: 'GROUP_PERMISSION_REQUIRED',
+    }),
+  );
+  api.details.mockResolvedValueOnce({ ...group, role: 'member', revision: 2 });
+  await press('group-management-save');
+  expect(input().props.value).toBe('草稿');
+  expect(input().props.editable).toBe(false);
+  expect(button('group-management-save')?.props.disabled).toBe(true);
+});
+
 test('a stale announcement preview returns to the preserved draft and rebases only changed fields', async () => {
   const original = { ...group, announcement: '原公告' };
   await mount(original, false, true);
