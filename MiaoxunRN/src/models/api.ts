@@ -444,6 +444,7 @@ export type NotificationListDTO = {
 export type ProfileVisibilityDTO = {
   showBio: boolean;
   showAiId: boolean;
+  discoverable?: boolean;
   showCounts: boolean;
   showCommunity: boolean;
   showActivityArea: boolean;

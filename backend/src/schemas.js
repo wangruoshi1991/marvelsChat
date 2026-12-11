@@ -577,6 +577,7 @@ export const relationshipPageSchema = z.object({
 export const profileVisibilitySchema = z.object({
   showBio: z.boolean().optional(),
   showAiId: z.boolean().optional(),
+  discoverable: z.boolean().optional(),
   showCounts: z.boolean().optional(),
   showCommunity: z.boolean().optional(),
   showActivityArea: z.boolean().optional(),

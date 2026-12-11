@@ -35,6 +35,7 @@ import {
 } from '../ui/uiPreferenceDiff';
 
 const profileVisibilityRows = [
+  ['discoverable', '允许通过搜索找到我', 'Allow others to find me in search'],
   ['showBio', '展示职业资料与简介', 'Show professional profile and bio'],
   ['showAiId', '展示 AI ID', 'Show AI ID'],
   ['showCounts', '展示关注/粉丝/收藏数', 'Show counts'],
@@ -233,23 +234,42 @@ export function SettingsScreen({
 
       <SettingsSection palette={palette}>
         <SettingsLinkRow
-          title={textFor(language, '主页展示', 'Profile visibility')}
+          title={textFor(language, '隐私设置', 'Privacy settings')}
           palette={palette}
           expanded={visibilityExpanded}
           trailing={expansionIcon(visibilityExpanded, palette)}
           onPress={() => setVisibilityExpanded(current => !current)}
         />
         {visibilityExpanded &&
-          profileVisibilityRows.map(([key, zh, en]) => (
-            <SettingsSwitchRow
-              key={key}
-              title={textFor(language, zh, en)}
-              value={profileVisibility[key]}
-              disabled={!active}
-              palette={palette}
-              onChange={value => updateVisibility(key, value)}
-            />
-          ))}
+          profileVisibilityRows.map(([key, zh, en]) => {
+            const value = profileVisibility[key];
+            if (value === undefined) return null;
+            return (
+              <SettingsSwitchRow
+                key={key}
+                title={textFor(language, zh, en)}
+                value={value}
+                disabled={!active}
+                palette={palette}
+                onChange={next => updateVisibility(key, next)}
+              />
+            );
+          })}
+        {visibilityExpanded ? (
+          <Text
+            style={[
+              styles.settingHint,
+              s.sectionNote,
+              { color: palette.secondaryText },
+            ]}
+          >
+            {textFor(
+              language,
+              '目前只有好友可以发起私聊。',
+              'Only friends can start a direct chat.',
+            )}
+          </Text>
+        ) : null}
       </SettingsSection>
 
       <SettingsSection

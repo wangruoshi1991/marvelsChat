@@ -54,7 +54,7 @@ export async function getProfileVisibility(userId) {
     [userId],
   );
   const rows = await query("SELECT * FROM profile_visibility WHERE user_id = ? LIMIT 1", [userId]);
-  return mapVisibility(rows[0] || {});
+  return { ...mapVisibility(rows[0]), discoverable: rows[0]?.discoverable === true };
 }
 
 export async function updateProfileVisibility(userId, visibility = {}) {
@@ -64,6 +64,7 @@ export async function updateProfileVisibility(userId, visibility = {}) {
     SET
       show_bio = COALESCE(?::boolean, show_bio),
       show_ai_id = COALESCE(?::boolean, show_ai_id),
+      discoverable = COALESCE(?::boolean, discoverable),
       show_counts = COALESCE(?::boolean, show_counts),
       show_community = COALESCE(?::boolean, show_community),
       show_activity_area = COALESCE(?::boolean, show_activity_area),
@@ -79,6 +80,7 @@ export async function updateProfileVisibility(userId, visibility = {}) {
     [
       visibility.showBio,
       visibility.showAiId,
+      visibility.discoverable,
       visibility.showCounts,
       visibility.showCommunity,
       visibility.showActivityArea,
@@ -96,18 +98,18 @@ export async function updateProfileVisibility(userId, visibility = {}) {
   return getProfileVisibility(userId);
 }
 
-export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds = [] }) {
+export async function getPublicProfileByAiId({ viewerUserId, aiId, onlineUserIds = [], fromSearch = false }) {
   const normalizedAiId = String(aiId || "").trim();
   if (!aiIdPattern.test(normalizedAiId)) return null;
-  return readPublicProfile({ viewerUserId, onlineUserIds, aiId: normalizedAiId });
+  return readPublicProfile({ viewerUserId, onlineUserIds, aiId: normalizedAiId, fromSearch });
 }
 
 export async function getPublicProfileByFriendCode({ viewerUserId, friendCode, onlineUserIds = [] }) {
   if (typeof friendCode !== "string" || !friendCodePattern.test(friendCode)) return null;
-  return readPublicProfile({ viewerUserId, onlineUserIds, friendCode });
+  return readPublicProfile({ viewerUserId, onlineUserIds, friendCode, fromSearch: true });
 }
 
-async function readPublicProfile({ viewerUserId, onlineUserIds, aiId, friendCode }) {
+async function readPublicProfile({ viewerUserId, onlineUserIds, aiId, friendCode, fromSearch }) {
   const onlineIds = normalizeOnlineUserIds(onlineUserIds);
   const rows = await query(
     `SELECT
@@ -150,7 +152,8 @@ async function readPublicProfile({ viewerUserId, onlineUserIds, aiId, friendCode
     JOIN user_profiles p ON p.user_id = u.id
     LEFT JOIN profile_visibility v ON v.user_id = u.id
     WHERE u.status = 'active'
-      ${friendCode ? "AND u.friend_code = ? AND v.show_ai_id = TRUE AND u.id <> ?" : "AND u.ai_id_random = ?"}
+      ${friendCode ? "AND u.friend_code = ? AND u.id <> ?" : "AND u.ai_id_random = ?"}
+      ${fromSearch ? "AND v.discoverable = TRUE AND v.show_ai_id = TRUE" : ""}
     LIMIT 1`,
     friendCode ? [onlineIds, friendCode, viewerUserId] : [onlineIds, aiId],
   );

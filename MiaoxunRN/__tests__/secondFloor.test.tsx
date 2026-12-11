@@ -847,7 +847,7 @@ test('publish opens its panel and settings acts instead of selecting a panel', a
   act(() => tool('settings').props.onPress());
   expect(tool('settings').props.accessibilityState.selected).toBe(true);
   expect(props.onOpenSettings).not.toHaveBeenCalled();
-  expect(text()).toContain('主页展示');
+  expect(text()).toContain('隐私设置');
   expect(text()).toContain('展示社区');
   expect(text()).toContain('展示活动区域');
 });

@@ -104,6 +104,7 @@ export async function searchPublicProfiles({ viewerUserId, queryText, limit = 20
     JOIN profile_visibility v ON v.user_id = u.id
     WHERE u.status = 'active'
       AND v.show_ai_id = TRUE
+      AND v.discoverable = TRUE
       AND u.id <> ?
       AND (
         lower(u.display_name) LIKE ? ESCAPE '!'
@@ -117,7 +118,7 @@ export async function searchPublicProfiles({ viewerUserId, queryText, limit = 20
     [viewerUserId, pattern, pattern, normalized, normalized],
   );
   const profiles = await Promise.all(
-    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id_random, onlineUserIds })),
+    rows.map((row) => getPublicProfileByAiId({ viewerUserId, aiId: row.ai_id_random, onlineUserIds, fromSearch: true })),
   );
   return profiles.filter((profile) => profile?.visibility.showAiId);
 }
