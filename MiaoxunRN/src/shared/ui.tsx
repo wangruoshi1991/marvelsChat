@@ -14,7 +14,6 @@ import {
   ChevronDown,
   ArrowLeft,
   Settings,
-  Phone,
   type LucideIcon,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -158,8 +157,6 @@ export function ChatHeader({
   onBack,
   backTestID,
   backRef,
-  onStartVoiceCall,
-  onVoiceCallUnavailable,
   onOpenSettings,
 }: {
   palette: ThemeColors;
@@ -171,8 +168,6 @@ export function ChatHeader({
   onBack: () => void;
   backTestID?: string;
   backRef?: React.Ref<View>;
-  onStartVoiceCall?: () => void;
-  onVoiceCallUnavailable?: () => void;
   onOpenSettings?: () => void;
 }) {
   const xun = isXunScheme(palette.scheme);
@@ -241,33 +236,6 @@ export function ChatHeader({
           </View>
         ) : null}
       </View>
-      {onStartVoiceCall || onVoiceCallUnavailable ? (
-        <Pressable
-          testID={
-            onStartVoiceCall
-              ? 'chat-start-voice-call'
-              : 'chat-voice-call-unavailable'
-          }
-          accessibilityRole="button"
-          accessibilityLabel={
-            onStartVoiceCall
-              ? textFor(language, '发起语音通话', 'Start voice call')
-              : textFor(language, '语音通话不可用', 'Voice calls unavailable')
-          }
-          onPress={onStartVoiceCall ?? onVoiceCallUnavailable}
-          style={[
-            styles.chatHeaderActionButton,
-            styles.chatHeaderCallButton,
-            { backgroundColor: palette.surface },
-          ]}
-        >
-          <Phone
-            color={onStartVoiceCall ? palette.mint : palette.secondaryText}
-            size={21}
-            strokeWidth={2.1}
-          />
-        </Pressable>
-      ) : null}
       {onOpenSettings ? (
         <Pressable
           accessibilityRole="button"

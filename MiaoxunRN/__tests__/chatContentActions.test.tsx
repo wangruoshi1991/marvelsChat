@@ -4570,24 +4570,111 @@ describe('Chat content actions', () => {
     ).toHaveLength(0);
   });
 
-  it('offers an explanation instead of starting a call when voice is unavailable', async () => {
-    const unavailable = jest.fn();
+  it('opens voice and video choices from the private chat plus menu', async () => {
+    const startCall = jest.fn();
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(
-        <ChatScreen
-          {...comicChatProps()}
-          thread={thread}
-          onVoiceCallUnavailable={unavailable}
-        />,
+        chatWithOverlays({
+          ...comicChatProps(),
+          thread,
+          showVoiceCallEntry: true,
+          onStartVoiceCall: startCall,
+        }),
       );
     });
-    const entry = renderer.root.findByProps({
-      testID: 'chat-voice-call-unavailable',
-    });
-    ReactTestRenderer.act(() => entry.props.onPress());
-    expect(unavailable).toHaveBeenCalledTimes(1);
     expect(
       renderer.root.findAllByProps({ testID: 'chat-start-voice-call' }),
+    ).toHaveLength(0);
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ accessibilityLabel: '更多功能' })
+        .props.onPress(),
+    );
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ testID: 'chat-open-call-options' })
+        .props.onPress(),
+    );
+    expect(
+      renderer.root.findByProps({ testID: 'chat-call-options' }),
+    ).toBeDefined();
+    expect(
+      renderer.root.findByProps({ testID: 'chat-video-call-unavailable' }).props
+        .disabled,
+    ).toBe(true);
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ testID: 'chat-call-options-cancel' })
+        .props.onPress(),
+    );
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-call-options' }),
+    ).toHaveLength(0);
+    expect(startCall).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ accessibilityLabel: '更多功能' })
+        .props.onPress(),
+    );
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ testID: 'chat-open-call-options' })
+        .props.onPress(),
+    );
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ testID: 'chat-start-voice-call' })
+        .props.onPress(),
+    );
+    expect(startCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the reason visible when voice calls are unavailable', async () => {
+    const reason = '当前服务尚未开放语音通话。';
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(
+        chatWithOverlays({
+          ...comicChatProps(),
+          thread,
+          showVoiceCallEntry: true,
+          voiceCallUnavailableReason: reason,
+        }),
+      );
+    });
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ accessibilityLabel: '更多功能' })
+        .props.onPress(),
+    );
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ testID: 'chat-open-call-options' })
+        .props.onPress(),
+    );
+    const option = renderer.root.findByProps({
+      testID: 'chat-voice-call-unavailable',
+    });
+    expect(option.props.disabled).toBe(true);
+    expect(option.props.accessibilityHint).toBe(reason);
+  });
+
+  it('keeps calls out of the group chat plus menu', async () => {
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(
+        chatWithOverlays({
+          ...comicChatProps(),
+          thread: { ...thread, kind: 'group', groupId: 'group-1' },
+          showVoiceCallEntry: true,
+        }),
+      );
+    });
+    await ReactTestRenderer.act(() =>
+      renderer.root
+        .findByProps({ accessibilityLabel: '更多功能' })
+        .props.onPress(),
+    );
+    expect(
+      renderer.root.findAllByProps({ testID: 'chat-open-call-options' }),
     ).toHaveLength(0);
   });
 

@@ -9,6 +9,8 @@ export { xunColors } from '../xunPalette';
 
 export { isV6Scheme, isXunScheme, type ThemeScheme } from './schemes';
 
+export const sheetBackdropColor = 'rgba(0,0,0,0.28)';
+
 export function paletteForScheme(
   scheme: ThemeScheme,
   appearance: Appearance,

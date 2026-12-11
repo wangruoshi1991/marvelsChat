@@ -3954,21 +3954,19 @@ export function AppNavigator(): React.JSX.Element {
             ? () => callController.start(openedThread.id, openedThread.title)
             : undefined
         }
-        onVoiceCallUnavailable={
+        showVoiceCallEntry={showVoiceCallEntry}
+        voiceCallUnavailableReason={
           !callController && showVoiceCallEntry
-            ? () =>
-                showToast(
-                  session.chatVoiceCalls?.enabled
-                    ? textFor(
-                        session.language,
-                        '此设备暂时无法发起语音通话。',
-                        'Voice calls are unavailable on this device.',
-                      )
-                    : textFor(
-                        session.language,
-                        '当前服务尚未开放语音通话。',
-                        'Voice calls are currently disabled on the server.',
-                      ),
+            ? session.chatVoiceCalls?.enabled
+              ? textFor(
+                  session.language,
+                  '此设备暂时无法发起语音通话。',
+                  'Voice calls are unavailable on this device.',
+                )
+              : textFor(
+                  session.language,
+                  '当前服务尚未开放语音通话。',
+                  'Voice calls are currently disabled on the server.',
                 )
             : undefined
         }
