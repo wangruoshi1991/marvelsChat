@@ -19,6 +19,7 @@ import { StationContentListScreen } from '../src/features/station/StationContent
 import { StationAgentsPanel } from '../src/features/station/StationAgentsPanel';
 import { AgentList } from '../src/features/station/StationAgentCards';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
+import { StationVisibilityRow } from '../src/features/station/StationContentEditorUi';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import {
   AIPartnerGrid,
@@ -647,6 +648,58 @@ describe('station module management', () => {
       expect(onEdit).not.toHaveBeenCalled();
       expect(onOpen).not.toHaveBeenCalled();
     });
+  });
+
+  it('keeps the selected diary audience when the visibility menu is reopened and cancelled', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const onSubmit = jest.fn();
+    let renderer!: ReactTestRenderer.ReactTestRenderer;
+    try {
+      await ReactTestRenderer.act(() => {
+        renderer = ReactTestRenderer.create(
+          <StationCreateSheet
+            fullScreen
+            isSaving={false}
+            kind="diary"
+            language="zh"
+            onBack={jest.fn()}
+            onSubmit={onSubmit}
+            palette={palettes.light}
+          />,
+        );
+      });
+      const row = renderer.root.findByType(StationVisibilityRow);
+      const open = () =>
+        row.findByProps({ accessibilityRole: 'button' }).props.onPress();
+      expect(row.props.visibility).toBe('private');
+      await ReactTestRenderer.act(open);
+      const buttons = alert.mock.calls[0][2];
+      expect(buttons?.map(button => button.text)).toEqual([
+        '仅自己可见',
+        '好友可见',
+        '公开',
+        '取消',
+      ]);
+      await ReactTestRenderer.act(() => buttons?.[1].onPress?.());
+      await ReactTestRenderer.act(open);
+      await ReactTestRenderer.act(() =>
+        alert.mock.calls[1][2]?.[3].onPress?.(),
+      );
+      await ReactTestRenderer.act(() =>
+        renderer.root.findByType(TextInput).props.onChangeText('日记'),
+      );
+      await ReactTestRenderer.act(() =>
+        renderer.root
+          .findByProps({ accessibilityLabel: '保存' })
+          .props.onPress(),
+      );
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ visibility: 'friends' }),
+      );
+    } finally {
+      alert.mockRestore();
+      await ReactTestRenderer.act(() => renderer?.unmount());
+    }
   });
 
   it('requires at least one photo before a new album can be saved', async () => {

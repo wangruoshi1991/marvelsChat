@@ -9,13 +9,7 @@ import {
   View,
 } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import {
-  ChevronRight,
-  Film,
-  Globe2,
-  LockKeyhole,
-  Users,
-} from 'lucide-react-native';
+import { Film } from 'lucide-react-native';
 import {
   type SharedValue,
   useDerivedValue,
@@ -38,6 +32,8 @@ import {
   StationContentEditorField,
   StationContentEditorHeader,
   StationContentEditorSection,
+  StationVisibilityRow,
+  visibilityLabel,
 } from './StationContentEditorUi';
 import type { StationManageTarget } from './stationTypes';
 import { MediaViewportItem } from './MediaViewportItem';
@@ -241,7 +237,7 @@ export function StationContentEditView({
   deletingAssetId,
   onTitleChange,
   onBodyChange,
-  onOpenVisibilityMenu,
+  onVisibilityChange,
   onAddAlbumMedia,
   onDeleteMediaAsset,
   onDeleteContent,
@@ -261,7 +257,7 @@ export function StationContentEditView({
   deletingAssetId: string | null;
   onTitleChange: (value: string) => void;
   onBodyChange: (value: string) => void;
-  onOpenVisibilityMenu: () => void;
+  onVisibilityChange: (value: StationVisibility) => void;
   onAddAlbumMedia: (albumId: string) => void;
   onDeleteMediaAsset: (assetId: string) => void;
   onDeleteContent: () => void;
@@ -377,40 +373,16 @@ export function StationContentEditView({
               title={textFor(language, '可见范围', 'Visibility')}
               palette={palette}
             >
-              <Pressable
-                accessibilityRole="button"
-                onPress={onOpenVisibilityMenu}
+              <StationVisibilityRow
+                language={language}
+                onChange={onVisibilityChange}
+                palette={palette}
                 style={[
                   styles.stationEditorVisibilityRow,
                   { backgroundColor: palette.soft },
                 ]}
-              >
-                <ManageVisibilityIcon
-                  color={palette.secondaryText}
-                  visibility={visibility}
-                />
-                <Text
-                  style={[
-                    styles.stationCreateVisibilityTitle,
-                    { color: palette.text },
-                  ]}
-                >
-                  {textFor(language, '谁可以看', 'Visibility')}
-                </Text>
-                <Text
-                  style={[
-                    styles.stationCreateVisibilityValue,
-                    { color: palette.secondaryText },
-                  ]}
-                >
-                  {visibilityLabel(visibility, language)}
-                </Text>
-                <ChevronRight
-                  color={palette.secondaryText}
-                  size={17}
-                  strokeWidth={1.8}
-                />
-              </Pressable>
+                visibility={visibility}
+              />
             </StationContentEditorSection>
 
             {diary ? (
@@ -659,13 +631,6 @@ function AlbumMediaGrid({
   );
 }
 
-const visibilityLabel = (visibility: StationVisibility, language: Language) =>
-  ({
-    private: textFor(language, '仅自己', 'Only Me'),
-    friends: textFor(language, '好友可见', 'Friends'),
-    public: textFor(language, '公开', 'Public'),
-  }[visibility]);
-
 const formatDetailDate = (
   value: string | null | undefined,
   language: Language,
@@ -679,17 +644,3 @@ const formatDetailDate = (
     day: 'numeric',
   });
 };
-
-function ManageVisibilityIcon({
-  color,
-  visibility,
-}: {
-  color: string;
-  visibility: StationVisibility;
-}) {
-  if (visibility === 'public')
-    return <Globe2 color={color} size={18} strokeWidth={1.9} />;
-  if (visibility === 'friends')
-    return <Users color={color} size={18} strokeWidth={1.9} />;
-  return <LockKeyhole color={color} size={18} strokeWidth={1.9} />;
-}

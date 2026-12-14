@@ -1,6 +1,5 @@
 import {
   ContentPreview,
-  ContentPreviewContext,
   parseComicDetail,
   parseContentPreview,
 } from '../../models/chatContentPreview';
@@ -101,6 +100,3 @@ export const chatContentApi = {
     return value;
   },
 };
-export const previewContext = (
-  preview: ContentPreview,
-): ContentPreviewContext => ({ id: preview.id, revision: preview.revision });

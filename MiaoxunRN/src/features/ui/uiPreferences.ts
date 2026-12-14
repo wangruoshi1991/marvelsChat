@@ -200,17 +200,6 @@ export function orderedUIComponents(
   });
 }
 
-export function surfaceUIPreferences(
-  preferences: UIPreferences,
-  surface: UIPreferenceSurface,
-) {
-  return {
-    ...preferences.surfaces[surface],
-    density: preferences.density,
-    fontScale: preferences.fontScale,
-  };
-}
-
 /**
  * Read a registered component preference without letting an unknown id leak
  * into a renderer. The backend contract is the source of truth; this helper

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { choose, confirm } from '../../shared/dialog';
+import { confirm } from '../../shared/dialog';
 
 import {
   StationAlbumDTO,
@@ -135,27 +135,6 @@ export function StationContentManageSheet({
     }
   };
 
-  const openVisibilityMenu = () => {
-    choose({
-      title: textFor(language, '谁可以看', 'Visibility'),
-      buttons: [
-        {
-          text: textFor(language, '仅自己可见', 'Only Me'),
-          onPress: () => setVisibility('private'),
-        },
-        {
-          text: textFor(language, '好友可见', 'Friends'),
-          onPress: () => setVisibility('friends'),
-        },
-        {
-          text: textFor(language, '公开', 'Public'),
-          onPress: () => setVisibility('public'),
-        },
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-      ],
-    });
-  };
-
   const deleteContent = () => {
     if (missing || isDeleting) {
       return;
@@ -284,7 +263,7 @@ export function StationContentManageSheet({
       onBodyChange={setBody}
       onDeleteContent={deleteContent}
       onDeleteMediaAsset={deleteMediaAsset}
-      onOpenVisibilityMenu={openVisibilityMenu}
+      onVisibilityChange={setVisibility}
       onSave={save}
       onTitleChange={setTitle}
       palette={palette}
