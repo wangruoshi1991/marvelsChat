@@ -8,7 +8,8 @@
 
 - 清理提交 `c834f58` 保留首轮全部 22 个路径。[整仓检查](/private/tmp/miaoxun-architecture-phase1.K78neV/repository-1.log)通过，RN 171 套 2,283 项。iPhone 17、iOS 26.5 隔离模拟器注入语音拒权结果，妙、讯两种外观的设置按钮均可命中，同一外观前后截图逐字节一致。系统拒权流程待真机验证。[模拟器回执](/private/tmp/miaoxun-architecture-phase1.K78neV/voice-safe.xcresult)
 - [独立架构检查](../../MiaoxunRN/README.md#移动端架构检查)提交 `ef5b26e` 在清理后记录 358 条存量依赖，其中跨功能域 350 条、底层引用功能域 5 条、模型引用服务 3 条。规则正反例和回归样本 10 项通过，包含 iOS 文件解析和混合环。[整仓检查通过](/private/tmp/miaoxun-architecture-phase1.K78neV/repository-2.log)。
-- [Language](../../MiaoxunRN/src/models/language.ts) 已下沉。`shared/i18n.ts` 和 `shared/ui.tsx` 直接导入模型类型，原有三个文件转译出的 JS 逐一相同。`tsc --noEmit` 零诊断，底层引用功能域 5 → 3 条，例外共 356 条，含类型依赖的环 6 → 5 条，运行时环为 0。下一步登记旧小站的替代路径。
+- `852a9c7` 下沉 [Language](../../MiaoxunRN/src/models/language.ts)。`shared/i18n.ts` 和 `shared/ui.tsx` 直接导入模型类型，原有三个文件转译出的 JS 逐一相同。`tsc --noEmit` 零诊断，底层引用功能域 5 → 3 条，例外共 356 条，含类型依赖的环 6 → 5 条，运行时环为 0。[整仓检查通过](/private/tmp/miaoxun-architecture-phase1.K78neV/repository-3.log)。
+- [旧小站清单](../legacy-station-files.md)逐项登记 10 个 Metro 不可达文件，单列打包可达的 `StationContentListScreen`。重跑 [iOS Metro 清单](/private/tmp/miaoxun-architecture-phase1.K78neV/after-language-ios.txt)与首轮 3,974 条逐字节一致。下一步审查 PR，确认列表入口去向、文字文件格式和建站 Keychain 幂等数据继承方案。新版 UI 和 Swift 试点待另行确认。
 - **TODO · 后续分批迁移**。按功能域迁移会话域外 168 个文件。另有会话域内 `sessionStore.ts`、`useMiaoxunSession.ts` 两个导入方。当前旧路径合计 170 个文件，分别从 `sessionTypes.ts` 导入 111 个、从 `useMiaoxunSession.ts` 导入 59 个。旧引用清零后移除两处 `Language` 类型重导出。
 
 #### 2026-12-14 移动端架构独立复核，待产品确认

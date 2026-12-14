@@ -5,6 +5,7 @@
 ## 产品与实现
 
 - [12 月 14 日移动端架构与新版设计审查稿](plans/2026-12-14-mobile-architecture-and-redesign.md)记录首轮清理与回归证据，列出模块规范、原生会话列表对照试验和新版入口迁移提案。
+- [旧小站文件清单](legacy-station-files.md)列出 Metro 可达性、测试引用、替代入口、列表去向及建站 Keychain 记录的继承条件。
 - [12 月 2 日全项目分模块审查](reviews/2026-12-02-full-project-review.md)按 14 个模块只读审查 `main`，列出 F1–F12（高危 F8 生产冻结包、F10 付费生成无全站上限）、各模块低危、更正和待核对项，并给出处理顺序。
 - [12 月 1 日公开上线准备差距审计](plans/2026-12-01-launch-readiness.md)列出中国大陆合规、内容安全、运维和发布流程的现状、差距、建议与工作量，并区分上线前阻断与上线后事项。
 - [12 月 1 日移动端基础架构迁移计划](plans/2026-12-01-mobile-foundation-migration.md)：导航、手势动画、键盘、列表、主题和数据层的分阶段迁移，不改页面设计；含 iOS 27 UIScene 启动风险。实施进度见[当前交接](handoffs/CURRENT.md)。
