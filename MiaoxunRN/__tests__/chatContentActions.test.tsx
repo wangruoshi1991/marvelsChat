@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   Alert,
   Animated,
+  AppState,
   BackHandler,
   DeviceEventEmitter,
   FlatList,
@@ -41,6 +42,8 @@ import { ChatMessageMenu } from '../src/features/messages/ChatMessageMenu';
 import { chatLayoutStyles } from '../src/features/messages/chatLayoutStyles';
 import { WorkspaceContextCard } from '../src/features/messages/WorkspaceContextCard';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { ChatHistoryCell } from '../src/features/messages/useChatHistoryAnchor';
+import * as groupMessageReceipts from '../src/features/messages/useGroupMessageReceipts';
 import { ChatPageSurface } from '../src/features/messages/ChatPageSurface';
 import { ThreadSettingsSheet } from '../src/features/messages/ThreadSettingsSheet';
 import { WorkspaceContributionCard } from '../src/features/messages/WorkspaceContributionCard';
@@ -227,6 +230,20 @@ function chatWithOverlays(props: React.ComponentProps<typeof ChatScreen>) {
       <OverlayHost />
     </OverlayProvider>
   );
+}
+
+function measureLatestCell(
+  list: ReactTestRenderer.ReactTestInstance,
+  y: number,
+) {
+  const key = list.props.data.at(-1)?.key;
+  const cell = list
+    .findAllByType(ChatHistoryCell)
+    .find(item => item.props.cellKey === key);
+  if (!cell) throw new Error('The latest timeline cell has not mounted');
+  cell.findAllByType(View)[0].props.onLayout({
+    nativeEvent: { layout: { x: 0, y, width: 300, height: 50 } },
+  });
 }
 
 function comicChatProps() {
@@ -3911,6 +3928,7 @@ describe('Chat content actions', () => {
         flushFrames();
         list().props.onContentSizeChange(390, 1000);
         layout(400);
+        measureLatestCell(list(), 930);
         list().props.onScroll(scroll(600));
         flushFrames();
       });
@@ -4523,7 +4541,7 @@ describe('Chat content actions', () => {
     });
   });
 
-  it('reveals the Butler timeline once its first contribution response settles', async () => {
+  it('keeps the Butler loading indicator visible until the merged timeline is positioned', async () => {
     const props = comicChatProps();
     const butler = {
       ...props.thread,
@@ -4546,11 +4564,12 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(render());
     });
-    expect(renderer.root.findByType(FlatList).props.data).toEqual([]);
-    expect(
-      renderer.root.findAllByProps({ testID: 'butler-timeline-loading' })
-        .length,
-    ).toBeGreaterThan(0);
+    const list = renderer.root.findByType(FlatList);
+    const loadingIndicator = () =>
+      renderer.root.findAllByProps({ testID: 'butler-timeline-loading' });
+    expect(list.props.data).toEqual([]);
+    const [initialIndicator] = loadingIndicator();
+    expect(initialIndicator).toBeDefined();
 
     const workspace = agentWorkspace({
       steps: [workspaceStep({ createdAt: '2026-09-16T07:00:00.000Z' })],
@@ -4560,14 +4579,247 @@ describe('Chat content actions', () => {
       contributions: [{ workspace, step: workspace.steps[0] }],
     });
     await ReactTestRenderer.act(() => renderer.update(render()));
-    expect(
-      renderer.root
-        .findByType(FlatList)
-        .props.data.map((item: { kind: string }) => item.kind),
-    ).toEqual(['contribution', 'message']);
-    expect(
-      renderer.root.findAllByProps({ testID: 'butler-timeline-loading' }),
-    ).toHaveLength(0);
+    expect(list.props.data.map((item: { kind: string }) => item.kind)).toEqual([
+      'contribution',
+      'message',
+    ]);
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    expect(loadingIndicator()[0]).toBe(initialIndicator);
+
+    await ReactTestRenderer.act(async () => {
+      list.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      list.props.onContentSizeChange(390, 180);
+      measureLatestCell(list, 110);
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(false);
+    expect(loadingIndicator()).toHaveLength(0);
+  });
+
+  it.each(['', '协作贡献校验超时，请重试。'])(
+    'removes the loading indicator when a Butler conversation has no items and the request settles (%s)',
+    async error => {
+      const props = comicChatProps();
+      const threadWithoutMessages = {
+        ...props.thread,
+        agentId: 'miaoxun-butler',
+        messages: [],
+      };
+      const getContributions = jest.mocked(useWorkspaceContributions);
+      const empty = getContributions('owner', 'miaoxun-butler');
+      getContributions.mockReturnValue({ ...empty, initialLoading: true });
+      const render = () => (
+        <ChatScreen {...props} thread={threadWithoutMessages} />
+      );
+      await ReactTestRenderer.act(() => {
+        renderer = ReactTestRenderer.create(render());
+      });
+      const loadingIndicator = () =>
+        renderer.root.findAllByProps({ testID: 'butler-timeline-loading' });
+      expect(loadingIndicator().length).toBeGreaterThan(0);
+
+      getContributions.mockReturnValue({ ...empty, error });
+      await ReactTestRenderer.act(() => renderer.update(render()));
+      expect(loadingIndicator()).toHaveLength(0);
+      const list = renderer.root.findByType(FlatList);
+      expect(list.props.data).toEqual([]);
+      expect(list.props.accessibilityElementsHidden).toBe(false);
+      if (error)
+        expect(
+          renderer.root
+            .findAllByProps({ accessibilityRole: 'alert' })
+            .some(node => node.props.children === error),
+        ).toBe(true);
+    },
+  );
+
+  it.each(['direct', 'group'] as const)(
+    'exposes the first %s viewport only at the latest offset and reports its visible messages',
+    async kind => {
+      const previousAppState = AppState.currentState;
+      AppState.currentState = 'active';
+      try {
+        const onReadVisibleMessages = jest.fn();
+        const reportGroupViewport = jest.fn();
+        const recordInteraction = jest.spyOn(
+          FlatList.prototype,
+          'recordInteraction',
+        );
+        const useGroupMessageReceipts =
+          groupMessageReceipts.useGroupMessageReceipts;
+        if (kind === 'group') {
+          jest
+            .spyOn(groupMessageReceipts, 'useGroupMessageReceipts')
+            .mockImplementation(options => ({
+              ...useGroupMessageReceipts(options),
+              supported: true,
+              reportVisible: reportGroupViewport,
+            }));
+        }
+        const latest = { ...message, id: 'message-2', unreadSequence: 2 };
+        const layoutEvent = { nativeEvent: { layout: { height: 400 } } };
+        const scrollEvent = (y: number) => ({
+          nativeEvent: {
+            contentOffset: { y },
+            contentSize: { height: 1000 },
+            layoutMeasurement: { height: 400 },
+          },
+        });
+        const scroll = jest
+          .spyOn(FlatList.prototype, 'scrollToOffset')
+          .mockImplementation(() => {});
+        await ReactTestRenderer.act(() => {
+          renderer = ReactTestRenderer.create(
+            <ChatScreen
+              {...comicChatProps()}
+              thread={{
+                ...thread,
+                kind,
+                groupId: kind === 'group' ? 'test-group' : undefined,
+                messages: [{ ...message, unreadSequence: 1 }, latest],
+              }}
+              onReadVisibleMessages={onReadVisibleMessages}
+            />,
+          );
+        });
+        const list = renderer.root.findByType(FlatList);
+        const viewableItems = (id: string) => ({
+          viewableItems: [
+            list.props.data.find(
+              ({ message: item }: { message: ChatMessage }) => item?.id === id,
+            ),
+          ].map(item => ({ item })),
+        });
+        const reportViewport = (id: string) => {
+          const info = viewableItems(id);
+          if (kind === 'group') {
+            for (const observer of list.props.viewabilityConfigCallbackPairs)
+              observer.onViewableItemsChanged(info);
+          } else {
+            list.props.onViewableItemsChanged(info);
+          }
+        };
+        expect(list.props.accessibilityElementsHidden).toBe(true);
+        expect(StyleSheet.flatten(list.props.style).opacity).toBe(0);
+        expect(recordInteraction).not.toHaveBeenCalled();
+
+        await ReactTestRenderer.act(async () => {
+          list.props.onLayout(layoutEvent);
+          list.props.onContentSizeChange(390, 1000);
+          list.props.onScroll(scrollEvent(0));
+          reportViewport(message.id);
+          await new Promise<void>(resolve =>
+            requestAnimationFrame(() => resolve()),
+          );
+        });
+        expect(scroll).toHaveBeenCalledWith({ animated: false, offset: 600 });
+        expect(list.props.accessibilityElementsHidden).toBe(true);
+        expect(onReadVisibleMessages).not.toHaveBeenCalled();
+        expect(reportGroupViewport).not.toHaveBeenCalled();
+
+        await ReactTestRenderer.act(() =>
+          list.props.onScroll(scrollEvent(600)),
+        );
+        expect(list.props.accessibilityElementsHidden).toBe(true);
+        await ReactTestRenderer.act(() => {
+          measureLatestCell(list, 930);
+          list.props.onScroll(scrollEvent(600));
+        });
+        expect(list.props.accessibilityElementsHidden).toBe(false);
+        expect(StyleSheet.flatten(list.props.style).opacity).toBeUndefined();
+        expect(recordInteraction).toHaveBeenCalledTimes(1);
+        expect(onReadVisibleMessages).not.toHaveBeenCalled();
+        await ReactTestRenderer.act(() => reportViewport(latest.id));
+        expect(onReadVisibleMessages).toHaveBeenCalledWith(2);
+        if (kind === 'group')
+          expect(reportGroupViewport).toHaveBeenCalledWith(
+            [latest.id],
+            expect.any(Object),
+          );
+      } finally {
+        AppState.currentState = previousAppState;
+      }
+    },
+  );
+
+  it('keeps a header-only history visible and reveals a short first page at offset zero', async () => {
+    const render = (messages: ChatMessage[]) => (
+      <ChatScreen
+        {...comicChatProps()}
+        thread={{
+          ...thread,
+          messages,
+          historyPage: { nextCursor: null, historyRevision: 0 },
+        }}
+        onLoadHistory={jest.fn()}
+      />
+    );
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(render([]));
+    });
+    const list = renderer.root.findByType(FlatList);
+    await ReactTestRenderer.act(async () => {
+      list.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      list.props.onContentSizeChange(390, 100);
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(false);
+    await ReactTestRenderer.act(() => renderer.update(render([message])));
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    await ReactTestRenderer.act(async () => {
+      list.props.onContentSizeChange(390, 180);
+      measureLatestCell(list, 110);
+      await new Promise<void>(resolve =>
+        requestAnimationFrame(() => resolve()),
+      );
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(false);
+  });
+
+  it('ignores the previous conversation viewport after switching before it settles', async () => {
+    const render = (id: string) => (
+      <ChatScreen
+        {...comicChatProps()}
+        thread={{ ...thread, id, messages: [{ ...message, threadId: id }] }}
+      />
+    );
+    const frame = () =>
+      new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    const layout = { nativeEvent: { layout: { height: 400 } } };
+    await ReactTestRenderer.act(() => {
+      renderer = ReactTestRenderer.create(render('first-thread'));
+    });
+    const list = renderer.root.findByType(FlatList);
+    const firstScroll = list.props.onScroll;
+    await ReactTestRenderer.act(async () => {
+      list.props.onLayout(layout);
+      list.props.onContentSizeChange(390, 1000);
+      await frame();
+    });
+    await ReactTestRenderer.act(() => renderer.update(render('second-thread')));
+    await ReactTestRenderer.act(async () => {
+      firstScroll({
+        nativeEvent: {
+          contentOffset: { y: 600 },
+          contentSize: { height: 1000 },
+          layoutMeasurement: { height: 400 },
+        },
+      });
+      await frame();
+      await frame();
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    await ReactTestRenderer.act(async () => {
+      list.props.onLayout(layout);
+      list.props.onContentSizeChange(390, 180);
+      measureLatestCell(list, 110);
+      await frame();
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(false);
   });
 
   it('scrolls to the latest Butler message after the initial load and native layout', async () => {
@@ -4598,13 +4850,16 @@ describe('Chat content actions', () => {
       renderer = ReactTestRenderer.create(render());
     });
     const list = renderer.root.findByType(FlatList);
+    expect(list.props.accessibilityElementsHidden).toBe(false);
     await ReactTestRenderer.act(async () => {
       list.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      list.props.onContentSizeChange(390, 100);
       await waitForFrame();
     });
 
     contributions.mockReturnValue(loaded);
     await ReactTestRenderer.act(() => renderer.update(render()));
+    expect(list.props.accessibilityElementsHidden).toBe(true);
     await ReactTestRenderer.act(async () => {
       // Native can report the top offset of the newly populated list before
       // the first automatic scroll has a measured content height.
@@ -4617,6 +4872,13 @@ describe('Chat content actions', () => {
       animated: false,
       offset: 600,
     });
+
+    expect(list.props.accessibilityElementsHidden).toBe(true);
+    await ReactTestRenderer.act(() => {
+      measureLatestCell(list, 930);
+      list.props.onScroll(scrollEvent(600));
+    });
+    expect(list.props.accessibilityElementsHidden).toBe(false);
 
     scrollToOffset.mockClear();
     await ReactTestRenderer.act(() => {
@@ -4865,6 +5127,7 @@ describe('Chat content actions', () => {
     await ReactTestRenderer.act(() => {
       list.props.onContentSizeChange(390, 1000);
       list.props.onLayout({ nativeEvent: { layout: { height: 400 } } });
+      measureLatestCell(list, 930);
       jest.runAllTimers();
     });
     spy.mockClear();

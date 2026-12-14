@@ -1524,6 +1524,32 @@ export function ChatScreen({
   interactionBlockedRef.current = isChatInteractionBlocked;
   const listRef = useRef<FlatList<ChatTimelineItem>>(null);
   const listScope = `${historyScope}:${searchWindow?.revision ?? 'live'}`;
+  const latestPlacement = useMemo(() => ({ listScope }), [listScope]);
+  const [placedLatest, setPlacedLatest] = useState<typeof latestPlacement>();
+  const lastTimelineKey = useRef(timeline.at(-1)?.key);
+  lastTimelineKey.current = timeline.at(-1)?.key;
+  const measuredLatest = useRef<{
+    placement: typeof latestPlacement;
+    key: string;
+    bottom: number;
+  } | null>(null);
+  const trackInitialLatest =
+    contributionAgentId === 'miaoxun-butler' ||
+    (!thread.agentId && (thread.kind === 'direct' || thread.kind === 'group'));
+  const awaitingInitialContent =
+    trackInitialLatest &&
+    placedLatest !== latestPlacement &&
+    !searchWindow &&
+    !historyTarget &&
+    !workspaceContribution &&
+    !openUnreadMention;
+  const hideInitialTimeline = awaitingInitialContent && timeline.length > 0;
+  const showButlerTimelineLoading =
+    butlerTimelineLoading ||
+    (contributionAgentId === 'miaoxun-butler' && hideInitialTimeline);
+  const initialTimelineHidden = useRef(hideInitialTimeline);
+  initialTimelineHidden.current = hideInitialTimeline;
+  const isCurrentLatestPlacement = useCurrentScope(latestPlacement);
   const menuScope = routeFocused ? listScope : undefined;
   const isCurrentMenuScope = useCurrentScope(menuScope);
   const historyAnchor = useChatHistoryAnchor(listScope, listRef);
@@ -1546,13 +1572,6 @@ export function ChatScreen({
     if (showMeasuredCell(mentionMessageKey))
       positionedMention.current = listScope;
   }, [listScope, mentionMessageKey, showMeasuredCell]);
-  const recordVisibleHistoryCell = useCallback<typeof recordHistoryCell>(
-    (key, event) => {
-      recordHistoryCell(key, event);
-      if (key === mentionMessageKey) focusMeasuredMention();
-    },
-    [focusMeasuredMention, mentionMessageKey, recordHistoryCell],
-  );
   const [openChatPages, setOpenChatPages] = useState(0);
   const reportChatPageVisibility = useCallback((change: 1 | -1) => {
     setOpenChatPages(current => current + change);
@@ -1570,6 +1589,7 @@ export function ChatScreen({
     }: {
       viewableItems: Array<{ item: ChatTimelineItem }>;
     }) => {
+      if (initialTimelineHidden.current) return;
       const ids = viewableItems.flatMap(({ item }) =>
         item.kind === 'message' ? [item.message.id] : [],
       );
@@ -1650,6 +1670,7 @@ export function ChatScreen({
   const visibleReadConfig = useRef({
     minimumViewTime: 120,
     itemVisiblePercentThreshold: 1,
+    waitForInteraction: true,
   }).current;
   const groupViewability = useMemo(
     () => [
@@ -1662,18 +1683,23 @@ export function ChatScreen({
       {
         // Report entries and exits immediately. The receipt hook times dwell
         // after consent. Entire short messages and half-viewport tall ones qualify.
-        viewabilityConfig: { viewAreaCoveragePercentThreshold: 50 },
+        viewabilityConfig: {
+          viewAreaCoveragePercentThreshold: 50,
+          waitForInteraction: true,
+        },
         onViewableItemsChanged: ({
           viewableItems,
         }: {
           viewableItems: Array<{ item: ChatTimelineItem }>;
-        }) =>
+        }) => {
+          if (initialTimelineHidden.current) return;
           reportGroupViewport.current(
             viewableItems.flatMap(({ item }) =>
               item.kind === 'message' ? [item.message.id] : [],
             ),
             groupViewportScope,
-          ),
+          );
+        },
       },
     ],
     [groupViewportScope, visibleReadConfig],
@@ -1722,6 +1748,7 @@ export function ChatScreen({
   const readLiveChat =
     receiptActive &&
     readForeground &&
+    !hideInitialTimeline &&
     !isThreadSettingsOpen &&
     !searchWindow &&
     !(historyFocus?.scope === historyScope) &&
@@ -1763,6 +1790,9 @@ export function ChatScreen({
     activeMembership: groupMembership === 'active',
   });
   reportGroupViewport.current = groupReceipts.reportVisible;
+  useEffect(() => {
+    if (!awaitingInitialContent) listRef.current?.recordInteraction();
+  }, [awaitingInitialContent, groupReceipts.supported, listScope]);
   const userPulledForHistory = useRef(false);
   const requestOlderHistory = () => {
     if (
@@ -1793,6 +1823,7 @@ export function ChatScreen({
           )
         : -1,
       listRef,
+      animated: !historyTarget,
       blocked:
         isChatInteractionBlocked ||
         isThreadSettingsOpen ||
@@ -1998,12 +2029,36 @@ export function ChatScreen({
   }
   const isSelectedMessageMine = Boolean(messageMenuPosition?.isMine);
   const bottomScrollFrame = useRef<number | null>(null);
+  const initialRevealFrame = useRef<number | null>(null);
   const animateBottomScroll = useRef(false);
-  useEffect(
+  const hasMeasuredLatest = useCallback(() => {
+    const cell = measuredLatest.current;
+    return (
+      cell?.placement === latestPlacement &&
+      cell.key === lastTimelineKey.current &&
+      bottomOffset(cell.bottom) !== null
+    );
+  }, [bottomOffset, latestPlacement]);
+  const revealInitialTimeline = useCallback(() => {
+    if (
+      !isCurrentLatestPlacement() ||
+      !initialTimelineHidden.current ||
+      !hasMeasuredLatest()
+    )
+      return;
+    if (initialRevealFrame.current !== null)
+      cancelAnimationFrame(initialRevealFrame.current);
+    initialRevealFrame.current = null;
+    setPlacedLatest(latestPlacement);
+  }, [hasMeasuredLatest, isCurrentLatestPlacement, latestPlacement]);
+  useLayoutEffect(
     () => () => {
       if (bottomScrollFrame.current !== null)
         cancelAnimationFrame(bottomScrollFrame.current);
+      if (initialRevealFrame.current !== null)
+        cancelAnimationFrame(initialRevealFrame.current);
       bottomScrollFrame.current = null;
+      initialRevealFrame.current = null;
       animateBottomScroll.current = false;
     },
     [listScope],
@@ -2012,23 +2067,82 @@ export function ChatScreen({
     (animated: boolean) => {
       animateBottomScroll.current ||= animated;
       if (bottomScrollFrame.current !== null) return;
-      bottomScrollFrame.current = requestAnimationFrame(() => {
+      const frame = requestAnimationFrame(() => {
+        if (bottomScrollFrame.current !== frame || !isCurrentLatestPlacement())
+          return;
         const shouldAnimate = animateBottomScroll.current;
         bottomScrollFrame.current = null;
         animateBottomScroll.current = false;
+        const positioning = initialTimelineHidden.current;
         if (
-          interactionBlockedRef.current ||
           isRestoringHistoryAnchor() ||
-          (!shouldFollow() && liveScrollIntent.current !== listScope)
+          (!positioning &&
+            (interactionBlockedRef.current ||
+              (!shouldFollow() && liveScrollIntent.current !== listScope)))
         ) {
           return;
         }
         const offset = bottomOffset();
-        if (offset !== null)
-          listRef.current?.scrollToOffset({ animated: shouldAnimate, offset });
+        const list = listRef.current;
+        if (offset === null || !list) return;
+        list.scrollToOffset({
+          animated: !positioning && shouldAnimate,
+          offset,
+        });
+        if (!positioning || !hasMeasuredLatest()) return;
+        if (offset <= 1) {
+          revealInitialTimeline();
+        } else {
+          // An unchanged offset need not emit onScroll. Allow the native
+          // command to apply before revealing at the measured position.
+          if (initialRevealFrame.current !== null)
+            cancelAnimationFrame(initialRevealFrame.current);
+          initialRevealFrame.current = requestAnimationFrame(() => {
+            if (!isCurrentLatestPlacement()) return;
+            initialRevealFrame.current = requestAnimationFrame(() => {
+              initialRevealFrame.current = null;
+              if (bottomOffset() === offset) revealInitialTimeline();
+            });
+          });
+        }
       });
+      bottomScrollFrame.current = frame;
     },
-    [bottomOffset, isRestoringHistoryAnchor, listScope, shouldFollow],
+    [
+      bottomOffset,
+      hasMeasuredLatest,
+      isCurrentLatestPlacement,
+      isRestoringHistoryAnchor,
+      listScope,
+      revealInitialTimeline,
+      shouldFollow,
+    ],
+  );
+  const recordVisibleHistoryCell = useCallback<typeof recordHistoryCell>(
+    (key, event) => {
+      if (!isCurrentLatestPlacement()) return;
+      recordHistoryCell(key, event);
+      if (key === mentionMessageKey) focusMeasuredMention();
+      if (initialTimelineHidden.current && key === lastTimelineKey.current) {
+        // FlatList reports a temporary content end while the last cell is
+        // outside its virtualized render window.
+        const { y, height } = event.nativeEvent.layout;
+        measuredLatest.current = {
+          placement: latestPlacement,
+          key,
+          bottom: y + height,
+        };
+        scrollToBottom(false);
+      }
+    },
+    [
+      focusMeasuredMention,
+      isCurrentLatestPlacement,
+      latestPlacement,
+      mentionMessageKey,
+      recordHistoryCell,
+      scrollToBottom,
+    ],
   );
   const closeMessageMenu = useCallback(() => {
     menuAnchor.current = null;
@@ -2872,7 +2986,11 @@ export function ChatScreen({
     if (initial && onLoadHistory) liveScrollIntent.current = scope;
     if (!initial && ((!newMessages && !newTail) || !shouldFollow())) return;
     scrollToBottom(false);
-    if (contributionAgentId === 'miaoxun-butler') return;
+    if (
+      contributionAgentId === 'miaoxun-butler' ||
+      (initial && trackInitialLatest)
+    )
+      return;
     const afterPaint = setTimeout(() => {
       scrollToBottom(false);
     }, 80);
@@ -2890,6 +3008,7 @@ export function ChatScreen({
     workspaceContribution,
     contributions.historyLoaded,
     shouldFollow,
+    trackInitialLatest,
   ]);
 
   useEffect(() => {
@@ -4126,9 +4245,7 @@ export function ChatScreen({
                 onLayout={repositionMessageMenu}
                 style={styles.chatMessageArea}
               >
-                <ChatHistoryLayout.Provider
-                  value={onLoadHistory ? recordVisibleHistoryCell : undefined}
-                >
+                <ChatHistoryLayout.Provider value={recordVisibleHistoryCell}>
                   <FlatList
                     ref={listRef}
                     key={
@@ -4139,24 +4256,17 @@ export function ChatScreen({
                         : undefined
                     }
                     CellRendererComponent={
-                      onLoadHistory ? ChatHistoryCell : undefined
+                      onLoadHistory || trackInitialLatest
+                        ? ChatHistoryCell
+                        : undefined
                     }
                     testID={onLoadHistory ? 'chat-history-list' : undefined}
-                    style={styles.chatMessageList}
+                    style={[
+                      styles.chatMessageList,
+                      hideInitialTimeline && taskStyles.pendingTimeline,
+                    ]}
+                    pointerEvents={hideInitialTimeline ? 'none' : 'auto'}
                     data={timeline}
-                    ListEmptyComponent={
-                      butlerTimelineLoading ? (
-                        <ActivityIndicator
-                          accessibilityLabel={textFor(
-                            language,
-                            '正在加载管家对话',
-                            'Loading Butler conversation',
-                          )}
-                          color={messagePalette.secondaryText}
-                          testID="butler-timeline-loading"
-                        />
-                      ) : null
-                    }
                     extraData={groupReceipts.receipts}
                     keyExtractor={item => item.key}
                     contentContainerStyle={styles.messages}
@@ -4177,19 +4287,42 @@ export function ChatScreen({
                     }
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="interactive"
-                    accessibilityElementsHidden={Boolean(visibleMessageMenu)}
+                    accessibilityElementsHidden={
+                      hideInitialTimeline || Boolean(visibleMessageMenu)
+                    }
                     importantForAccessibility={
-                      visibleMessageMenu ? 'no-hide-descendants' : 'auto'
+                      hideInitialTimeline || visibleMessageMenu
+                        ? 'no-hide-descendants'
+                        : 'auto'
                     }
                     scrollEnabled={!assist.isActive && !selectedMessage}
                     onScroll={event => {
-                      onChatScroll(event);
+                      if (!isCurrentLatestPlacement()) return;
                       repositionMessageMenu();
+                      const { contentOffset, contentSize, layoutMeasurement } =
+                        event.nativeEvent;
+                      if (initialTimelineHidden.current) {
+                        const bottom = bottomOffset();
+                        if (
+                          bottom !== null &&
+                          Math.abs(contentOffset.y - bottom) <= 1 &&
+                          Math.abs(
+                            contentOffset.y -
+                              Math.max(
+                                0,
+                                contentSize.height - layoutMeasurement.height,
+                              ),
+                          ) <= 1
+                        ) {
+                          onChatScroll(event);
+                          revealInitialTimeline();
+                        }
+                        return;
+                      }
+                      onChatScroll(event);
                       if (!onLoadHistory) return;
                       historyAnchor.observe(event);
                       if (searchWindow) return;
-                      const { contentOffset, contentSize, layoutMeasurement } =
-                        event.nativeEvent;
                       setNearLatest(
                         contentSize.height -
                           contentOffset.y -
@@ -4362,6 +4495,7 @@ export function ChatScreen({
                     }
                     onScrollToIndexFailed={onScrollToIndexFailed}
                     onLayout={event => {
+                      if (!isCurrentLatestPlacement()) return;
                       const following = followLayout(
                         event?.nativeEvent.layout.height,
                       );
@@ -4370,12 +4504,18 @@ export function ChatScreen({
                         focusContribution();
                       else if (
                         !searchWindow &&
-                        (following || liveScrollIntent.current === listScope)
+                        (following ||
+                          hideInitialTimeline ||
+                          liveScrollIntent.current === listScope)
                       )
                         scrollToBottom(false);
                     }}
                     onContentSizeChange={(_width, height) => {
-                      measureContent(height);
+                      if (!isCurrentLatestPlacement()) return;
+                      // Layout of the empty/loading list does not describe
+                      // the content that is about to be positioned.
+                      if (!awaitingInitialContent || timeline.length)
+                        measureContent(height);
                       repositionMessageMenu();
                       if (onLoadHistory) historyAnchor.restore();
                       if (visibleMentionWindow) focusMeasuredMention();
@@ -4384,6 +4524,7 @@ export function ChatScreen({
                       else if (
                         !searchWindow &&
                         (shouldFollow() ||
+                          hideInitialTimeline ||
                           liveScrollIntent.current === listScope)
                       )
                         scrollToBottom(false);
@@ -4391,7 +4532,37 @@ export function ChatScreen({
                     renderItem={renderMessage}
                   />
                 </ChatHistoryLayout.Provider>
+                {showButlerTimelineLoading ? (
+                  <View
+                    accessible
+                    accessibilityRole="progressbar"
+                    accessibilityLabel={textFor(
+                      language,
+                      '正在加载管家对话',
+                      'Loading Butler conversation',
+                    )}
+                    pointerEvents="box-none"
+                    style={taskStyles.butlerTimelineLoading}
+                    testID="butler-timeline-loading"
+                  >
+                    <ActivityIndicator
+                      accessible={false}
+                      color={messagePalette.secondaryText}
+                    />
+                    <Text
+                      accessible={false}
+                      style={{ color: messagePalette.secondaryText }}
+                    >
+                      {textFor(
+                        language,
+                        '正在加载管家对话',
+                        'Loading Butler conversation',
+                      )}
+                    </Text>
+                  </View>
+                ) : null}
                 {onLoadHistory &&
+                !hideInitialTimeline &&
                 !selection &&
                 !selectedMessage &&
                 (openUnreadMention ||
@@ -5495,6 +5666,14 @@ export function ChatScreen({
 }
 
 const taskStyles = StyleSheet.create({
+  pendingTimeline: { opacity: 0 },
+  butlerTimelineLoading: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+  },
   composerStatusText: { paddingHorizontal: 16, paddingVertical: 6 },
   pairedGroupBanners: {
     flexDirection: 'row',

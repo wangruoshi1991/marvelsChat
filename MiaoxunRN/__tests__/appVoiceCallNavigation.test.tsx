@@ -51,6 +51,7 @@ import { StationMediaPreviewScreen } from '../src/features/station/StationMediaP
 import * as avatar3dWorkflow from '../src/features/station/useAvatar3dWorkflow';
 import { VoiceCallBar } from '../src/features/voiceCalls/VoiceCallBar';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { ChatHistoryCell } from '../src/features/messages/useChatHistoryAnchor';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
@@ -2011,6 +2012,17 @@ test('the chat bubble popover yields its controls to a call and closes before th
   await open(forwardThread);
   const navigation = appNavigation(renderer);
   const source = navigation.getCurrentRoute();
+  const timeline = chat().findByType(FlatList);
+  const lastCell = timeline.findByType(ChatHistoryCell).findAllByType(View)[0];
+  await act(async () => {
+    timeline.props.onLayout({ nativeEvent: { layout: { height: 600 } } });
+    timeline.props.onContentSizeChange(390, 176);
+    lastCell.props.onLayout({
+      nativeEvent: { layout: { x: 0, y: 40, width: 390, height: 120 } },
+    });
+    jest.advanceTimersByTime(32);
+  });
+  expect(timeline.props.accessibilityElementsHidden).toBe(false);
   await act(async () => input().props.onChangeText('气泡工具栏草稿'));
   await openBubbleToolbar();
   const popover = () =>
