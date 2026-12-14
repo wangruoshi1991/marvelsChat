@@ -15,6 +15,7 @@ type Options = {
   scope: string;
   index: number;
   blocked: boolean;
+  animated?: boolean;
   listRef: { current: ListHandle | null };
 };
 const maxFocusAttempts = 3;
@@ -60,7 +61,7 @@ export function useContributionFocus(options: Options) {
       state.current.done = true;
       target.listRef.current.scrollToIndex({
         index: target.index,
-        animated: true,
+        animated: target.animated ?? true,
         viewPosition: 0.2,
       });
     });
@@ -86,11 +87,12 @@ export function useContributionFocus(options: Options) {
     (info: ScrollFailure) => {
       const current = latest.current;
       if (!alive.current || current.scope !== scope || current.blocked) return;
+      const isFocusTarget = current.index === info.index;
       current.listRef.current?.scrollToOffset({
         offset: Math.max(0, info.averageItemLength * info.index),
-        animated: true,
+        animated: isFocusTarget ? current.animated ?? true : true,
       });
-      if (current.index !== info.index || state.current.scope !== scope) return;
+      if (!isFocusTarget || state.current.scope !== scope) return;
       state.current.done = state.current.attempts >= maxFocusAttempts;
       focus();
     },

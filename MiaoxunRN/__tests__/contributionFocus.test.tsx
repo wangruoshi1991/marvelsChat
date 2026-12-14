@@ -11,11 +11,19 @@ let tree: TestRenderer.ReactTestRenderer;
 function Harness({
   scope = 'owner:thread:node',
   index = 3,
+  animated,
 }: {
   scope?: string;
   index?: number;
+  animated?: boolean;
 }) {
-  controls = useContributionFocus({ scope, index, listRef, blocked: false });
+  controls = useContributionFocus({
+    scope,
+    index,
+    listRef,
+    animated,
+    blocked: false,
+  });
   return null;
 }
 const flushFrame = () => {
@@ -65,6 +73,31 @@ test('an unmeasured target estimates its offset then retries precisely, with a f
   expect(frames.size).toBe(0);
   act(() => controls.focus());
   expect(frames.size).toBe(0);
+});
+
+test('explicit history targets place both the estimate and the final index without animation', () => {
+  list.scrollToIndex.mockImplementationOnce(({ index }) =>
+    controls.onScrollToIndexFailed({
+      index,
+      averageItemLength: 60,
+      highestMeasuredFrameIndex: 0,
+    }),
+  );
+  act(() => {
+    tree = TestRenderer.create(<Harness animated={false} />);
+  });
+  flushFrame();
+  flushFrame();
+  expect(list.scrollToIndex).toHaveBeenCalledTimes(2);
+  expect(list.scrollToIndex).toHaveBeenLastCalledWith({
+    index: 3,
+    animated: false,
+    viewPosition: 0.2,
+  });
+  expect(list.scrollToOffset).toHaveBeenLastCalledWith({
+    offset: 180,
+    animated: false,
+  });
 });
 
 test.each([

@@ -1,8 +1,45 @@
 # 妙讯当前交接入口
 
-更新：2026-12-11。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-14。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-14 管家首屏加载提示衔接
+
+- Build 66 中，协作记录返回后，原加载指示随空列表消失，消息要等最后一条完成布局和定位才出现。新候选把「正在加载管家对话」放到消息列表外，从首次请求持续到消息可见。空会话或加载失败时退出等待，沿用原错误提示及重试入口。
+- 定向 Jest 13 项通过，覆盖请求返回后的定位等待、空会话和协作读取失败，以及私聊、群聊的首屏定位。 [定向验证](/private/tmp/miaoxun-butler-loading-targeted.log)
+- 整仓检查通过，RN Jest 171 套、2,281 项。iOS 26.5 隔离模拟器将协作响应延迟 1.5 秒，对照旧版和候选。旧版复现消息区空帧，候选录屏相邻帧直接从居中的加载提示切到最新消息。 [整仓日志](/private/tmp/miaoxun-butler-loading.T5Zmdd/repository.log) · [模拟器验收](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/butler-loading-candidate.xcresult) · [录屏抽样](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/butler-loading-candidate-continuity.csv)
+- 独立「妙讯体验验收」`1.0 (67)` 于北京时间 12:23:47 从 66 更新并在 iPhone 启动，设备同时保有 TestFlight `1.0 (78)`。用户确认通过本轮管家首屏与讯页左滑真机复验。两项修复分别提交至 `codex/device-chat-polish`，合在同一个 PR 审查。 [构建回执](/private/tmp/miaoxun-device-swipe-actions-build66.VWOSUT/device-build-receipt.json) · [安装回执](/private/tmp/miaoxun-butler-loading.T5Zmdd/device-install-receipt.json)
+
+#### 2026-12-14 讯页操作按钮随会话行展开
+
+- Build 65 真机反馈仍有分段感。本轮按 Gesture Handler 的 Apple 风格三按钮示例，让「置顶、标为未读、更多」共用会话行的横向位移，从右边同步展开及收起。图标在各自已露出区域居中，文字宽度足够后淡入。沿用 Build 65 的手势阈值、收尾曲线、单行展开和操作权限。 [三按钮参考](https://github.com/software-mansion/react-native-gesture-handler/blob/56b85271e28207ad03209cddf9059631395c3ae7/apps/common-app/src/new_api/components/swipeable/AppleStyleSwipeableRow.tsx#L62-L123)
+- iOS 26.5 隔离模拟器使用相同慢滑比较 Build 65 和最终候选。会话行移开约 114pt 时，旧版只有「更多」完整露出，新版已显示三个完整图标。完全展开时保留原按钮位置与文案。 [同位移截图对照](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-panel-final-ab.png) · [慢拖验收](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-panel-slow-final.xcresult)
+- 整仓检查通过，RN Jest 171 套、2,279 项。iOS 模拟器 4 项通过，覆盖慢拖展开、短滑回位、右滑收起和三个按钮实际操作。 [回归验收](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-panel-regressions-final.xcresult) · [整仓日志](/private/tmp/miaoxun-swipe-actions-qa.2y8y8u/repository-final.log)
+- 独立「妙讯体验验收」`1.0 (66)` 于北京时间 11:48:19 从 65 更新并在 iPhone 启动，设备同时保有 TestFlight `1.0 (78)`。用户反馈左滑手感有所改善。 [构建回执](/private/tmp/miaoxun-device-swipe-actions-build66.VWOSUT/prior-build66-08f3dfe/device-build-receipt.json) · [安装回执](/private/tmp/miaoxun-swipe-actions-qa.2y8y8u/device-install-receipt.json)
+
+#### 2026-12-14 讯页会话左滑展开衔接
+
+- 真机 Build 64 仍反馈分段展开。把横向识别起手缩短至 8pt，保持纵向和双指仲裁，从零位移平滑跟上手指。松手用原生结束速度判定快甩，打开仍需累计 64pt，或同向 46pt 且速度至少 600pt/s。
+- 松手后按朝向目标的实际速度进入同一段 UI 线程动画，并减速到位。保留减弱动态效果、单行展开、操作按钮和关闭行为。iOS 26.5 模拟器复测慢拖后停住再松手、拖动后立即松手、短滑回位和反向收起。对比首版弹簧候选和最终候选，同类停顿手势松手后的首个采样位移由约 34pt 缩至约 2pt。 [慢拖与停住复验](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-full-candidate2.xcresult) · [位移采样](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-full-candidate2-displacement.csv) · [短滑与反向](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-regressions-candidate2.xcresult)
+- 加上快速左滑，模拟器原生复验共 5 项通过。整仓检查通过，RN Jest 171 套、2,278 项。 [快速左滑](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/swipe-fast-candidate2.xcresult) · [整仓日志](/private/tmp/miaoxun-swipe-followup.VWhpmi/repository-final.log)
+- 独立「妙讯体验验收」`1.0 (65)` 于北京时间 11:23:49 更新到 iPhone 并启动，设备同时保有正式 TestFlight `1.0 (78)`。Build 65 基于 `bf9e298` 和上述已验证的客户端补丁，真机左滑手感待用户复验。 [构建回执](/private/tmp/miaoxun-device-swipe-build65.Rjkbws/device-build-receipt.json) · [安装回执](/private/tmp/miaoxun-swipe-followup.VWhpmi/device-install-receipt.json)
+
+#### 2026-12-14 真机反馈：聊天首屏定位与讯页左滑
+
+- 现有真机包基于 `bf9e298`。私聊、群聊和管家共用非倒序消息列表，原先先显示列表再等待原生尺寸做首屏定位。当前候选在最后一条实际完成布局并定位到底部后显示消息，不用旧视口触发已读和群回执。搜索、置顶和引用目标以无动画方式定位，仍保留历史加载与阅读位置。
+- 「讯 → 对话」左滑识别后立即显示累计横向位移，后续跟手。保留方向识别、松手阈值、单行展开和无障碍交互。定向测试覆盖首次触点更新越过识别阈值时的位移，以及短滑回弹。
+- iOS 26.5 隔离模拟器 XCTest 4 项通过。每类历史预置 60 条，管家协作接口延迟 1.5 秒。逐帧抽样中三个会话首个可读画面都显示最新消息，更早消息在主动滚动后出现。模拟器验证短滑松手后会话仍可点击，连续跟手的手感留给真机。 [模拟器结果](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/candidate-r3.xcresult) · [录屏抽样](/private/tmp/miaoxun-ux-round3-ios.TSTNwt/followup/candidate-r3-frames.txt)
+- 整仓检查通过，RN Jest 171 套、2,276 项。 [整仓日志](/private/tmp/miaoxun-device-followup-1214.pLD6Yx/repository.log)
+- 基于 `bf9e298` 与通过验收的本地客户端补丁构建独立「妙讯体验验收」`1.0 (64)`。北京时间 11:00:53 在 iPhone 上从 63 更新至 64，并核对启动后进程持续运行。设备同时保有正式 TestFlight `1.0 (78)`。待用户复验聊天首屏和左滑手感。 [构建回执](/private/tmp/miaoxun-device-followup-build64.zueJpp/device-build-receipt.json) · [安装回执](/private/tmp/miaoxun-device-followup-1214.pLD6Yx/device-install-receipt.json)
+- 生产语音通话能力为关闭状态。通话铃声、音频路由及记录相关的 099 草稿仍待接入。视频选项保留未开放状态，当前媒体实现仅支持采集音频。
+
+#### 2026-12-14 第三轮体验修复合并与相册接口上线
+
+- PR #32 的 38 项 CI 通过，合入 `main` 的提交为 `bf9e298e8888aa366f55df050b85605be560b5fe`，源码树与通过检查的 PR 顶端 `c546802` 一致。 [PR #32](https://github.com/wangruoshi1991/marvelsChat/pull/32)
+- 北京时间 10:03:41 完成后端切换。395 个运行文件逐项验证，只有相册照片读取路由和仓储查询两个文件内容变化。停写备份已经隔离恢复并核对 101 张公开表。迁移账本前后逐条一致，共 101 项，顶端为 `103_profile_search_visibility.sql`。 [生产切换](/private/tmp/miaoxun-prod-round3.lvqZWC/cutover.log)
+- API、AI 任务 Worker 和媒体检索 Worker 均运行本次制品，全部 `active`、`NRestarts=0`，备份定时器正常。公网 health 和 ready 均为 200，未认证 bootstrap 和新相册照片接口均返回 401。相册所有者操作已在隔离模拟器验收，生产鉴权操作随真机验收复核。 [服务只读复核](/private/tmp/miaoxun-prod-round3.lvqZWC/production-readonly.log) · [公网复核](/private/tmp/miaoxun-prod-round3.lvqZWC/public-readonly.log)
+- 同一 `bf9e298` 已构建独立真机验收包「妙讯体验验收」。Debug 版本 `1.0 (63)`，使用 iPhoneOS 27.2 SDK、arm64 和正式 HTTPS。严格签名校验通过，内嵌 JS SHA-256 见回执。北京时间 10:13:28 已安装到 iPhone 并启动，5 秒后进程仍在运行。设备同时保有 TestFlight `1.0 (78)`。待用户验收私聊和群聊入口、相册读写、管家首屏定位。语音实际接通待服务开启。 [构建回执](/private/tmp/miaoxun-round3-device-main.GvSMm3/device-build-receipt.json) · [安装回执](/private/tmp/miaoxun-round3-device-main.GvSMm3/device-install-receipt.json)
 
 #### 2026-12-11 第三轮体验修复
 

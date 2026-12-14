@@ -35,13 +35,15 @@ import {
 } from 'react-native-gesture-handler';
 import Reanimated, {
   cancelAnimation,
+  Easing,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
+  useDerivedValue,
   useScrollOffset,
   useSharedValue,
-  withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import {
@@ -109,30 +111,122 @@ import {
 const unreadBadgeInlineFontScale = 1.3;
 const xunTopBarHeight = 62;
 const xunTopBarPaddingTop = 3;
-const swipeStartDistance = 16;
-const swipeCommitDistance = 48;
-const swipeFlingDistance = 30;
+const swipeStartDistance = 8;
+// Measure release thresholds from finger-down, independent of activation.
+const swipeCommitDistance = 64;
+const swipeFlingDistance = 46;
 const swipeFlingSpeed = 600; // Gesture Handler reports points per second.
 const swipeAxisRatio = 1.5;
-const swipeVerticalSlop = swipeStartDistance / swipeAxisRatio;
+const swipeVerticalSlop = 16 / swipeAxisRatio;
+const swipeSettleDuration = 220;
+const swipeSettleCurveStart = 0.42;
+const conversationSwipeActions = ['pin', 'unread', 'more'] as const;
+const swipeActionIconSize = 18;
 const threadKey = (thread: ChatThread) => thread.id;
 const threadListContentPosition = { disabled: true };
-// The physical parameters of the previous RN spring (speed 22, bounciness 0).
-const swipeSpring = {
-  stiffness: 554.5094117647059,
-  damping: 46.640752949002646,
-  mass: 1,
-};
 
 type SwipePoint = { x: number; y: number };
 type ListTouchState = { generation: number; blocked: boolean };
-type RowDrag = SwipePoint & {
+type RowDrag = {
   handlerTag: number;
   offset: number;
   dx: number;
   dy: number;
-  velocityX: number;
 };
+
+function SwipeActionSlot({
+  action,
+  actionWidth,
+  busy,
+  icon,
+  index,
+  label,
+  onPress,
+  palette,
+  revealed,
+  threadId,
+  visibleWidth,
+}: {
+  action: (typeof conversationSwipeActions)[number];
+  actionWidth: number;
+  busy: boolean;
+  icon: React.ReactNode;
+  index: number;
+  label: string;
+  onPress: () => void;
+  palette: ThemeColors;
+  revealed: boolean;
+  threadId: string;
+  visibleWidth: SharedValue<number>;
+}) {
+  const labelWidth = useSharedValue(0);
+  const slideStyle = useAnimatedStyle(() => ({
+    // The three slots start stacked at the edge and separate with the row.
+    transform: [
+      {
+        translateX:
+          (actionWidth - visibleWidth.value) *
+          (conversationSwipeActions.length - index),
+      },
+    ],
+  }));
+  const centerStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (visibleWidth.value - actionWidth) / 2 }],
+  }));
+  const iconStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(
+      1,
+      Math.max(0, (visibleWidth.value - swipeActionIconSize - 2) / 8),
+    ),
+  }));
+  const labelStyle = useAnimatedStyle(() => {
+    if (visibleWidth.value >= actionWidth) return { opacity: 1 };
+    const width = labelWidth.value;
+    if (!width) return { opacity: 0 };
+    const start = Math.min(width + 2, actionWidth - 2);
+    const end = Math.min(start + 8, actionWidth);
+    return {
+      opacity: Math.min(
+        1,
+        Math.max(0, (visibleWidth.value - start) / (end - start)),
+      ),
+    };
+  });
+  return (
+    <Reanimated.View
+      testID={`conversation-swipe-slot-${action}-${threadId}`}
+      style={[s.swipeActionSlot, { backgroundColor: palette.soft }, slideStyle]}
+    >
+      <Pressable
+        accessible={revealed}
+        accessibilityRole={revealed ? 'button' : undefined}
+        accessibilityLabel={revealed ? label : undefined}
+        accessibilityState={{ disabled: busy || !revealed }}
+        disabled={busy || !revealed}
+        testID={revealed ? `conversation-${action}-${threadId}` : undefined}
+        style={[s.swipeAction, { borderColor: palette.border }]}
+        onPress={onPress}
+      >
+        <Reanimated.View
+          testID={`conversation-swipe-content-${action}-${threadId}`}
+          style={[s.swipeActionContent, centerStyle]}
+        >
+          <Reanimated.View style={iconStyle}>{icon}</Reanimated.View>
+          <Reanimated.View style={labelStyle}>
+            <Text
+              onLayout={({ nativeEvent }) => {
+                labelWidth.value = nativeEvent.layout.width;
+              }}
+              style={[s.swipeLabel, { color: palette.text }]}
+            >
+              {label}
+            </Text>
+          </Reanimated.View>
+        </Reanimated.View>
+      </Pressable>
+    </Reanimated.View>
+  );
+}
 
 const ThreadSwipeRow = React.memo(function SwipeRow({
   active,
@@ -238,7 +332,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
   const reduceMotion = useReduceMotion();
   const actionWidth = Math.min(76, Math.max(58, Math.floor(width * 0.2)));
-  const revealWidth = actionWidth * 3;
+  const revealWidth = actionWidth * conversationSwipeActions.length;
   const rowRadius = uiPreferences?.surfaces.messages.cardRadius ?? 7;
   const settledOffset = active && managed && revealed ? -revealWidth : 0;
   const gestureEnabled = active && managed && !busy;
@@ -263,10 +357,27 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     [gestureEnabled, isCurrentReveal, onReveal, thread.id],
   );
   const snap = useCallback(
-    (offset: number) => {
+    (offset: number, releaseVelocity = 0) => {
       'worklet';
       targetOffset.value = offset;
-      translateX.value = instantSnap ? offset : withSpring(offset, swipeSpring);
+      const remaining = offset - translateX.value;
+      // Start at the finger's speed toward the destination and ease to rest.
+      const curveStart =
+        remaining * releaseVelocity > 0
+          ? Math.min(
+              1,
+              (releaseVelocity / remaining) *
+                (swipeSettleDuration / 1000) *
+                swipeSettleCurveStart,
+            )
+          : 0;
+      translateX.value =
+        instantSnap || remaining === 0
+          ? offset
+          : withTiming(offset, {
+              duration: swipeSettleDuration,
+              easing: Easing.bezier(swipeSettleCurveStart, curveStart, 0.58, 1),
+            });
     },
     [instantSnap, targetOffset, translateX],
   );
@@ -324,6 +435,20 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     thread.id,
     translateX,
   ]);
+  const followTouch = (offset: number, dx: number) => {
+    'worklet';
+    const distance = Math.abs(dx);
+    // Start from zero at the recognition threshold, then join the finger's
+    // position over the next few points without a jump at activation.
+    const travel = Math.min(
+      distance,
+      Math.max(0, distance - swipeStartDistance) * 1.5,
+    );
+    translateX.value = Math.max(
+      -revealWidth,
+      Math.min(0, offset + Math.sign(dx) * travel),
+    );
+  };
   const rowSwipe = usePanGesture({
     testID: `conversation-swipe-${thread.id}`,
     enabled: gestureEnabled,
@@ -365,7 +490,6 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
         distance >= swipeStartDistance &&
         distance >= Math.abs(dy) * swipeAxisRatio
       ) {
-        // RN resets its drag distance when the responder is granted.
         activationPoint.value = { x: touch.absoluteX, y: touch.absoluteY };
         GestureStateManager.activate(event.handlerTag);
       }
@@ -373,41 +497,46 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     onActivate: event => {
       'worklet';
       const point = activationPoint.value;
-      if (!point || touchGeneration.value !== listTouches.value.generation)
+      const start = touchStart.value;
+      if (
+        !point ||
+        !start ||
+        touchGeneration.value !== listTouches.value.generation
+      )
         return;
       cancelAnimation(translateX);
+      const offset = translateX.value;
+      const dx = point.x - start.x;
       drag.value = {
-        ...point,
         handlerTag: event.handlerTag,
-        offset: translateX.value,
-        dx: 0,
-        dy: 0,
-        velocityX: 0,
+        offset,
+        dx,
+        dy: point.y - start.y,
       };
+      followTouch(offset, dx);
     },
     onUpdate: event => {
       'worklet';
       const current = drag.value;
+      const start = touchStart.value;
       if (
         !current ||
+        !start ||
         event.numberOfPointers !== 1 ||
         touchGeneration.value !== listTouches.value.generation
       )
         return;
-      const dx = event.absoluteX - current.x;
-      const dy = event.absoluteY - current.y;
-      drag.value = { ...current, dx, dy, velocityX: event.velocityX };
-      translateX.value = Math.max(
-        -revealWidth,
-        Math.min(0, current.offset + dx),
-      );
+      const dx = event.absoluteX - start.x;
+      const dy = event.absoluteY - start.y;
+      drag.value = { ...current, dx, dy };
+      followTouch(current.offset, dx);
     },
     onDeactivate: event => {
       'worklet';
       const current = drag.value;
       if (!current) return;
       const distance = revealed ? current.dx : -current.dx;
-      const speed = revealed ? current.velocityX : -current.velocityX;
+      const speed = revealed ? event.velocityX : -event.velocityX;
       const commit =
         !event.canceled &&
         touchGeneration.value === listTouches.value.generation &&
@@ -417,7 +546,10 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
       // Begin the committed motion before JS updates the selected row.
       // The layout effect still reconciles recycled or covered rows.
       if (commit) swipeOwner.value = revealed ? null : thread.id;
-      snap(commit ? (revealed ? 0 : -revealWidth) : settledOffset);
+      snap(
+        commit ? (revealed ? 0 : -revealWidth) : settledOffset,
+        event.canceled ? 0 : event.velocityX,
+      );
       if (commit) scheduleOnRN(reportReveal, !revealed);
     },
     onFinalize: clearSwipe,
@@ -425,6 +557,15 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   const rowSwipeStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
   }));
+  const visibleActionWidth = useDerivedValue(() =>
+    Math.max(
+      0,
+      Math.min(
+        actionWidth,
+        -translateX.value / conversationSwipeActions.length,
+      ),
+    ),
+  );
   const isUnread = thread.unreadCount > 0 || thread.manualUnread === true;
   const previewLabel =
     displayText(language, preview) ||
@@ -496,7 +637,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
             { width: revealWidth, backgroundColor: palette.soft },
           ]}
         >
-          {(['pin', 'unread', 'more'] as const).map(action => {
+          {conversationSwipeActions.map((action, index) => {
             const Icon =
               action === 'pin'
                 ? thread.pinned
@@ -512,27 +653,23 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                 ? textFor(language, '更多', 'More')
                 : conversationActionLabel(thread, action, language);
             return (
-              <Pressable
+              <SwipeActionSlot
                 key={action}
-                accessible={revealed}
-                accessibilityRole={revealed ? 'button' : undefined}
-                accessibilityLabel={revealed ? label : undefined}
-                accessibilityState={{ disabled: busy || !revealed }}
-                disabled={busy || !revealed}
-                testID={
-                  revealed ? `conversation-${action}-${thread.id}` : undefined
-                }
-                style={[s.swipeAction, { borderColor: palette.border }]}
+                action={action}
+                actionWidth={actionWidth}
+                busy={busy}
+                icon={<Icon size={swipeActionIconSize} color={palette.text} />}
+                index={index}
+                label={label}
                 onPress={() => {
                   if (action === 'more') openMenu();
                   else onAction(thread, action);
                 }}
-              >
-                <Icon size={18} color={palette.text} />
-                <Text style={[s.swipeLabel, { color: palette.text }]}>
-                  {label}
-                </Text>
-              </Pressable>
+                palette={palette}
+                revealed={revealed}
+                threadId={thread.id}
+                visibleWidth={visibleActionWidth}
+              />
             );
           })}
         </View>
@@ -1937,14 +2074,15 @@ const s = StyleSheet.create({
     bottom: 0,
     flexDirection: 'row',
   },
+  swipeActionSlot: { flex: 1 },
   swipeAction: {
     flex: 1,
     paddingHorizontal: 2,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 4,
     borderLeftWidth: StyleSheet.hairlineWidth,
   },
+  swipeActionContent: { alignItems: 'center', gap: 4, alignSelf: 'stretch' },
   swipeLabel: { fontSize: 11, fontWeight: '600', textAlign: 'center' },
   thread: {
     minHeight: 76,

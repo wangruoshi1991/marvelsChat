@@ -97,9 +97,14 @@ export function useChatFollow(scope: string, selectedContribution: boolean) {
   const measureContent = useCallback((height: number) => {
     state.current.contentHeight = height;
   }, []);
-  const bottomOffset = useCallback(() => {
+  const bottomOffset = useCallback((minContentHeight = 0) => {
     const { contentHeight, layoutViewport } = state.current;
-    if (contentHeight === null || layoutViewport === null) return null;
+    if (
+      contentHeight === null ||
+      layoutViewport === null ||
+      contentHeight + 1 < minContentHeight
+    )
+      return null;
     return Math.max(0, contentHeight - layoutViewport);
   }, []);
   return {
