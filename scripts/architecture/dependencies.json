@@ -354,7 +354,5 @@
   ["models-independent","type","models/api.ts","features/ui/uiPreferenceTypes.ts"],
   ["models-independent","type","models/api.ts","services/api/groupMessageReceiptApi.ts"],
   ["models-independent","type","models/api.ts","services/api/messageReceiptApi.ts"],
-  ["models-independent","type","models/api.ts","services/api/voiceCallApi.ts"],
-  ["shared-no-features","type","shared/i18n.ts","features/session/useMiaoxunSession.ts"],
-  ["shared-no-features","type","shared/ui.tsx","features/session/useMiaoxunSession.ts"]
+  ["models-independent","type","models/api.ts","services/api/voiceCallApi.ts"]
 ]
