@@ -14,7 +14,7 @@ import {
   createGestureController,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
-import { getAnimatedStyle } from 'react-native-reanimated';
+import { getAnimatedStyle, withTiming } from 'react-native-reanimated';
 import type { getAnimatedStyle as getNativeAnimatedStyle } from 'react-native-reanimated/lib/typescript/jestUtils/index.native';
 import Renderer, { act } from 'react-test-renderer';
 import {
@@ -35,8 +35,17 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaProvider: require('react-native').View,
   SafeAreaView: require('react-native').View,
 }));
+jest.mock('react-native-reanimated', () => {
+  const reanimated = jest.requireActual('react-native-reanimated');
+  return {
+    __esModule: true,
+    ...reanimated,
+    withTiming: jest.fn(reanimated.withTiming),
+  };
+});
+let mockReduceMotion = true;
 jest.mock('../src/shared/useReduceMotion', () => ({
-  useReduceMotion: () => true,
+  useReduceMotion: () => mockReduceMotion,
 }));
 jest.mock('../src/features/assist/AIAssistProvider', () => ({
   useAIAssist: () => ({ isActive: false }),
@@ -169,19 +178,27 @@ function rowGesture(id: string) {
       changedTouches: changed,
       pointerType: PointerType.TOUCH,
     });
+  const moveTouches = (dx: number, dy: number, fingers = 1) => {
+    const points = Array.from({ length: fingers }, (_, index) =>
+      touch(dx, dy, index + 1),
+    );
+    emit(2, points);
+  };
+  const update = (dx: number, dy: number, fingers = 1, velocityX = 0) => {
+    if (activated && !finished)
+      controller.update(position(dx, dy, velocityX, fingers));
+  };
   return {
     activation,
     begin() {
       controller.begin(position(0, 0));
       emit(1, [touch(0, 0, 1)]);
     },
+    moveTouches,
+    update,
     move(dx: number, dy: number, fingers = 1, velocityX = 0) {
-      const points = Array.from({ length: fingers }, (_, index) =>
-        touch(dx, dy, index + 1),
-      );
-      emit(2, points);
-      if (activated && !finished)
-        controller.update(position(dx, dy, velocityX, fingers));
+      moveTouches(dx, dy, fingers);
+      update(dx, dy, fingers, velocityX);
     },
     secondPointer(dx: number, dy: number) {
       const extra = touch(dx + 5, dy + 5, 2);
@@ -195,14 +212,13 @@ function rowGesture(id: string) {
     },
   };
 }
-const swipe = (id: string, dx = -85, dy = 2, vx = -1000) =>
+const swipe = (id: string, dx = -101, dy = 2, vx = -1000) =>
   act(async () => {
     const row = rowGesture(id);
-    const startX = Math.sign(dx) * 16;
     row.begin();
-    row.move(startX, 0);
-    row.move(startX + dx, dy, 1, vx);
-    row.end(startX + dx, dy, 0);
+    row.move(Math.sign(dx) * 8, 0);
+    row.move(dx, dy, 1, vx);
+    row.end(dx, dy, vx);
   });
 const press = (id: string) => act(async () => button(id)!.props.onPress());
 const longPressConversation = () =>
@@ -236,14 +252,18 @@ const actionVisibility = (id: string) =>
 // Jest loads Reanimated's native helper while tsc sees the web stub.
 const readAnimatedStyle =
   getAnimatedStyle as unknown as typeof getNativeAnimatedStyle;
-const rowTransform = (id: string) =>
+const animatedTransform = (testID: string) =>
   readAnimatedStyle(
     renderer.root
-      .findAllByProps({ testID: `conversation-gesture-${id}` })
+      .findAllByProps({ testID })
       .find(node => node.props.jestAnimatedStyle)!,
   ).transform;
+const rowTransform = (id: string) =>
+  animatedTransform(`conversation-gesture-${id}`);
 
 beforeEach(async () => {
+  mockReduceMotion = true;
+  jest.mocked(withTiming).mockClear();
   jest.useFakeTimers({
     doNotFake: ['queueMicrotask', 'setImmediate', 'clearImmediate'],
   });
@@ -413,14 +433,14 @@ test('filters short and diagonal row flicks and only closes on a real reversing 
   };
   const visible = () =>
     container('conversation-swipe-actions-first')!.props.pointerEvents;
-  expect(await accepted(-15, 0)).toBe(false);
-  expect(await accepted(-16, 0)).toBe(true);
+  expect(await accepted(-7, 0)).toBe(false);
+  expect(await accepted(-8, 0)).toBe(true);
   expect(await accepted(-20, 15)).toBe(false);
   expect(await accepted(-18, 12)).toBe(true);
   expect(await accepted(-20, 1, 2)).toBe(false);
   expect(await accepted(20, 1)).toBe(false);
   expect(await accepted(-20, 1)).toBe(true);
-  await swipe('first', -20, 1, -1200);
+  await swipe('first', -36, 1, -1200);
   expect(visible()).toBe('none');
   await act(async () => {
     const row = rowGesture('first');
@@ -432,36 +452,182 @@ test('filters short and diagonal row flicks and only closes on a real reversing 
     row.end(-80, 0, -1000);
   });
   expect(visible()).toBe('none');
-  await swipe('first', -34, 3, -800);
+  await swipe('first', -50, 3, -800);
   expect(visible()).toBe('auto');
   expect(await accepted(-20, 1)).toBe(false);
-  await swipe('first', 24, 3, 1100);
+  await swipe('first', 40, 3, 1100);
   expect(visible()).toBe('auto');
-  await swipe('first', 54, 1, 100);
+  await swipe('first', 70, 1, 100);
   expect(visible()).toBe('none');
 });
 
-test('uses 48pt for a normal swipe and 30pt at 600pt/s for a same-direction fling on both sides', async () => {
+test('a slow swipe starts from zero at activation and catches up to the finger continuously', async () => {
+  await advanceFrame();
+  const row = rowGesture('first');
+  await act(async () => {
+    row.begin();
+    row.move(-8, 0);
+  });
+  await advanceFrame();
+  expect(row.activation).toHaveBeenCalledTimes(1);
+  expect(rowTransform('first')).toEqual([{ translateX: 0 }]);
+  for (const [dx, expected] of [
+    [-10, -3],
+    [-16, -12],
+    [-24, -24],
+  ]) {
+    await act(async () => row.move(dx, 0));
+    await advanceFrame();
+    expect(rowTransform('first')).toEqual([{ translateX: expected }]);
+  }
+  await act(async () => row.cancel());
+});
+
+test('a coalesced touch update beyond the deadzone catches up at activation', async () => {
+  await advanceFrame();
+  const row = rowGesture('first');
+  await act(async () => {
+    row.begin();
+    row.moveTouches(-7, 0);
+  });
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: 0 }]);
+
+  await act(async () => {
+    // Native touch delivery can cross the gate without a pan update that frame.
+    row.moveTouches(-34, 1);
+  });
+  await advanceFrame();
+  expect(row.activation).toHaveBeenCalledTimes(1);
+  expect(rowTransform('first')).toEqual([{ translateX: -34 }]);
+  expect(actionVisibility('first')).toBe('none');
+
+  await act(async () => row.update(-51, 1, 1, -400));
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: -51 }]);
+
+  await act(async () => row.end(-51, 1, -400));
+  await advanceFrame();
+  expect(rowTransform('first')).toEqual([{ translateX: 0 }]);
+  expect(actionVisibility('first')).toBe('none');
+});
+
+test('all three action slots spread with the row and fold back as the drag reverses', async () => {
+  const slots = () =>
+    ['pin', 'unread', 'more'].map(action =>
+      animatedTransform(`conversation-swipe-slot-${action}-first`),
+    );
+  await advanceFrame();
+  expect(slots()).toEqual([
+    [{ translateX: expect.closeTo(228) }],
+    [{ translateX: expect.closeTo(152) }],
+    [{ translateX: expect.closeTo(76) }],
+  ]);
+
+  const row = rowGesture('first');
+  await act(async () => {
+    row.begin();
+    row.move(-8, 0);
+    row.move(-114, 0);
+  });
+  await advanceFrame();
+  expect(slots()).toEqual([
+    [{ translateX: expect.closeTo(114) }],
+    [{ translateX: expect.closeTo(76) }],
+    [{ translateX: expect.closeTo(38) }],
+  ]);
+  expect(animatedTransform('conversation-swipe-content-pin-first')).toEqual([
+    { translateX: expect.closeTo(-19) },
+  ]);
+  expect(actionVisibility('first')).toBe('none');
+  expect(hasId('conversation-more-first')).toBe(false);
+
+  await act(async () => row.move(-57, 0));
+  await advanceFrame();
+  expect(slots()).toEqual([
+    [{ translateX: expect.closeTo(171) }],
+    [{ translateX: expect.closeTo(114) }],
+    [{ translateX: expect.closeTo(57) }],
+  ]);
+
+  await act(async () => {
+    row.move(-114, 0);
+    row.end(-114, 0, 0);
+  });
+  await advanceFrame();
+  expect(slots()).toEqual([
+    [{ translateX: 0 }],
+    [{ translateX: 0 }],
+    [{ translateX: 0 }],
+  ]);
+  expect(animatedTransform('conversation-swipe-content-pin-first')).toEqual([
+    { translateX: 0 },
+  ]);
+  expect(actionVisibility('first')).toBe('auto');
+});
+
+test('uses 64pt from finger-down for a normal swipe and 46pt at 600pt/s for a same-direction fling', async () => {
   const visible = () =>
     container('conversation-swipe-actions-first')!.props.pointerEvents ===
     'auto';
-  await swipe('first', -47, 0, -599);
+  await swipe('first', -63, 0, -599);
   expect(visible()).toBe(false);
-  await swipe('first', -29, 0, -1200);
+  await swipe('first', -45, 0, -1200);
   expect(visible()).toBe(false);
-  await swipe('first', -30, 0, 900);
+  await swipe('first', -46, 0, 900);
   expect(visible()).toBe(false);
-  await swipe('first', -48, 0, 0);
+  await swipe('first', -64, 0, 0);
   expect(visible()).toBe(true);
-  await swipe('first', 30, 0, 599);
+  await swipe('first', 46, 0, 599);
   expect(visible()).toBe(true);
-  await swipe('first', 30, 0, 600);
+  await swipe('first', 46, 0, 600);
   expect(visible()).toBe(false);
-  await swipe('first', -30, 0, -600);
+  await swipe('first', -46, 0, -600);
   expect(visible()).toBe(true);
-  await swipe('first', 48, 0, 0);
+  await swipe('first', 64, 0, 0);
   expect(visible()).toBe(false);
   expect(open).not.toHaveBeenCalled();
+});
+
+test('release continues with native velocity, but a held short swipe does not fling open', async () => {
+  mockReduceMotion = false;
+  await act(async () => renderer.update(screen()));
+  await advanceFrame();
+  const animation = jest.mocked(withTiming);
+  const release = async (distance: number, before: number, at: number) => {
+    animation.mockClear();
+    const row = rowGesture('first');
+    await act(async () => {
+      row.begin();
+      row.move(-8, 0);
+      row.move(-distance, 0, 1, before);
+      row.end(-distance, 0, at);
+    });
+    await advanceFrame();
+  };
+  await release(50, -1100, 0);
+  expect(actionVisibility('first')).toBe('none');
+  expect(animation).toHaveBeenLastCalledWith(
+    0,
+    expect.objectContaining({
+      easing: expect.objectContaining({ bezier: [0.42, 0, 0.58, 1] }),
+    }),
+  );
+  await act(async () => jest.advanceTimersByTime(250));
+  await release(50, -300, -900);
+  expect(actionVisibility('first')).toBe('auto');
+  expect(animation).toHaveBeenCalledTimes(1);
+  const [destination] = animation.mock.lastCall ?? [];
+  expect(typeof destination).toBe('number');
+  const curveStart = (900 * 0.22 * 0.42) / (Math.abs(Number(destination)) - 50);
+  expect(animation).toHaveBeenLastCalledWith(
+    destination,
+    expect.objectContaining({
+      easing: expect.objectContaining({
+        bezier: [0.42, expect.closeTo(curveStart, 4), 0.58, 1],
+      }),
+    }),
+  );
 });
 
 test('cancellation, scrolling and Android Back leave exactly the expected row exposed', async () => {
@@ -533,7 +699,7 @@ test('a second finger on another row cancels the active swipe and the next gestu
     row.move(-76, 0, 1, -900);
   });
   await advanceFrame();
-  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
+  expect(rowTransform('first')).toEqual([{ translateX: -76 }]);
   expect(actionVisibility('first')).toBe('none');
 
   await act(async () => {
@@ -574,13 +740,13 @@ test('two completed swipes queued together leave only the selected row visually 
     left = dragRow('first');
   });
   await advanceFrame();
-  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
+  expect(rowTransform('first')).toEqual([{ translateX: -76 }]);
   await act(async () => {
     right = dragRow('second');
   });
   await advanceFrame();
-  expect(rowTransform('first')).toEqual([{ translateX: -60 }]);
-  expect(rowTransform('second')).toEqual([{ translateX: -60 }]);
+  expect(rowTransform('first')).toEqual([{ translateX: -76 }]);
+  expect(rowTransform('second')).toEqual([{ translateX: -76 }]);
 
   await act(async () => {
     left.end(-76, 0, 0);
