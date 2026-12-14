@@ -130,6 +130,7 @@ import {
   type ChatComposerHandle,
   type ComposerTool,
 } from './ChatComposer';
+import { ChatCallOptionsSheet } from './ChatCallOptionsSheet';
 import { groupMentionsForSend, rebaseGroupMentions } from './groupMentions';
 import { ChatMessageItem } from './ChatMessageItem';
 import {
@@ -288,7 +289,8 @@ export function ChatScreen({
   chatOriginalImageEnabled = false,
   chatImageAIEnabled = false,
   onStartVoiceCall,
-  onVoiceCallUnavailable,
+  showVoiceCallEntry = false,
+  voiceCallUnavailableReason,
   voiceCallOpen = false,
   chatMessageReceipts,
   chatGroupMessageReceipts,
@@ -381,7 +383,8 @@ export function ChatScreen({
   chatOriginalImageEnabled?: boolean;
   chatImageAIEnabled?: boolean;
   onStartVoiceCall?: () => void;
-  onVoiceCallUnavailable?: () => void;
+  showVoiceCallEntry?: boolean;
+  voiceCallUnavailableReason?: string;
   voiceCallOpen?: boolean;
   chatMessageReceipts?: ChatMessageReceiptAvailability;
   chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
@@ -2127,6 +2130,20 @@ export function ChatScreen({
     onBack: () => closeChatRef.current(),
   });
   const composerHandle = useRef<ChatComposerHandle>(null);
+  const [callOptionsScope, setCallOptionsScope] = useState<string>();
+  const canOpenCallOptions =
+    routeFocused &&
+    showVoiceCallEntry &&
+    !voiceCallOpen &&
+    thread.kind === 'direct' &&
+    Boolean(thread.peerUserId) &&
+    !thread.agentId &&
+    !thread.groupId;
+  useEffect(() => {
+    if (!canOpenCallOptions || callOptionsScope !== chatScope)
+      setCallOptionsScope(undefined);
+  }, [canOpenCallOptions, callOptionsScope, chatScope]);
+
   const closeMessageActionLayer = useCallback(() => {
     if (selection) closeSelection();
     else if (selectedMessage) closeMessageMenu();
@@ -2806,7 +2823,12 @@ export function ChatScreen({
     focusContribution();
   }, [focusContribution]);
 
-  const previousScroll = useRef({ scope: '', messages: 0, lastKey: '' });
+  const previousScroll = useRef({
+    scope: '',
+    messages: 0,
+    lastKey: '',
+    waitingForInitialButlerTimeline: false,
+  });
   useEffect(() => {
     const scope = listScope;
     const initial = previousScroll.current.scope !== scope;
@@ -2821,10 +2843,19 @@ export function ChatScreen({
       Boolean(lastKey) &&
       (!previousScroll.current.lastKey ||
         timeline.some(item => item.key === previousScroll.current.lastKey));
+    const waitingForInitialButlerTimeline = initial
+      ? butlerTimelineLoading
+      : previousScroll.current.waitingForInitialButlerTimeline;
+    const initialButlerTimelineReady =
+      waitingForInitialButlerTimeline &&
+      !butlerTimelineLoading &&
+      Boolean(lastKey);
     previousScroll.current = {
       scope,
       messages: thread.messages.length,
       lastKey,
+      waitingForInitialButlerTimeline:
+        waitingForInitialButlerTimeline && !initialButlerTimelineReady,
     };
     if (
       butlerTimelineLoading ||
@@ -2832,6 +2863,12 @@ export function ChatScreen({
       (workspaceContribution && initial)
     )
       return;
+    if (initialButlerTimelineReady && listRef.current && !historyTarget) {
+      // Keep following through the first measurement of the populated list.
+      liveScrollIntent.current = scope;
+      scrollToBottom(false);
+      return;
+    }
     if (initial && onLoadHistory) liveScrollIntent.current = scope;
     if (!initial && ((!newMessages && !newTail) || !shouldFollow())) return;
     scrollToBottom(false);
@@ -2844,6 +2881,7 @@ export function ChatScreen({
     scrollToBottom,
     butlerTimelineLoading,
     contributionAgentId,
+    historyTarget,
     listScope,
     onLoadHistory,
     searchWindow,
@@ -3914,17 +3952,6 @@ export function ChatScreen({
                 }
                 onBack={backFromChat}
                 backRef={chatBackButton}
-                onStartVoiceCall={
-                  !selection && onStartVoiceCall
-                    ? () => {
-                        Keyboard.dismiss();
-                        onStartVoiceCall();
-                      }
-                    : undefined
-                }
-                onVoiceCallUnavailable={
-                  selection ? undefined : onVoiceCallUnavailable
-                }
                 onOpenSettings={
                   !selection &&
                   !openUnreadMention &&
@@ -4881,6 +4908,14 @@ export function ChatScreen({
                     : undefined
                 }
                 onComposerTool={handleComposerTool}
+                onOpenCallOptions={
+                  canOpenCallOptions
+                    ? () => {
+                        Keyboard.dismiss();
+                        setCallOptionsScope(chatScope);
+                      }
+                    : undefined
+                }
                 agentLocationEnabled={
                   thread.kind === 'agent' && Boolean(onPrepareComposerTool)
                 }
@@ -5203,6 +5238,29 @@ export function ChatScreen({
               }}
             />
           </ChatFullScreenSheet>
+        ) : null}
+        {canOpenCallOptions && callOptionsScope === chatScope ? (
+          <ChatCallOptionsSheet
+            key={chatScope}
+            palette={messagePalette}
+            language={language}
+            reduceMotion={reduceMotion}
+            voiceUnavailableReason={voiceCallUnavailableReason}
+            onClose={() => setCallOptionsScope(undefined)}
+            onDismiss={() => {
+              if (chatScopeRef.current === chatScope)
+                composerHandle.current?.focusToolsTrigger();
+            }}
+            onStartVoiceCall={
+              onStartVoiceCall
+                ? () => {
+                    if (chatScopeRef.current !== chatScope) return;
+                    setCallOptionsScope(undefined);
+                    onStartVoiceCall();
+                  }
+                : undefined
+            }
+          />
         ) : null}
         {renderThreadSettings?.({
           visible: isThreadSettingsOpen,

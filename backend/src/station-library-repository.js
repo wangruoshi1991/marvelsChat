@@ -275,6 +275,21 @@ export async function listStationAlbumMediaAssetsForUser({ userId, albumId }) {
   return rows.map(mapStationMediaAsset);
 }
 
+export async function listOwnedStationAlbumPhotos({ userId, albumId }) {
+  const rows = await query(
+    `SELECT asset.*
+    FROM station_albums album
+    LEFT JOIN station_media_assets asset
+      ON asset.album_id = album.id AND asset.user_id = album.user_id
+      AND asset.kind = 'image' AND asset.deleted_at IS NULL AND asset.status <> 'deleted'
+    WHERE album.id = ? AND album.user_id = ? AND album.deleted_at IS NULL
+    ORDER BY asset.created_at ASC, asset.id ASC`,
+    [albumId, userId],
+  );
+  if (!rows.length) throw new HttpError(404, "Album not found");
+  return rows.filter(row => row.id !== null).map(mapStationMediaAsset);
+}
+
 export async function createStationMediaAsset({
   userId,
   albumId = null,

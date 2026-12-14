@@ -253,7 +253,6 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
   },
   chatHeaderSpacer: { width: 42 },
-  chatHeaderCallButton: { height: 44, width: 44, marginRight: 4 },
   chatHeaderActionButton: {
     alignItems: 'center',
     borderRadius: 999,

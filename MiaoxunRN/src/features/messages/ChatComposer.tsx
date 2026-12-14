@@ -239,6 +239,7 @@ export function ChatComposer({
   onFocusInput,
   onOpenAssistant,
   onComposerTool,
+  onOpenCallOptions,
   onSelectStationSources,
   onSelectStationAlbum,
   onSelectStationPhoto,
@@ -297,6 +298,7 @@ export function ChatComposer({
   onFocusInput: () => void;
   onOpenAssistant?: () => void;
   onComposerTool?: (tool: ComposerTool) => void;
+  onOpenCallOptions?: () => void;
   onSelectStationSources?: () => void;
   onSelectStationAlbum?: () => void;
   onSelectStationPhoto?: () => void;
@@ -451,6 +453,7 @@ export function ChatComposer({
       ...(onOpenAssistant ? ['妙猜猜' as const] : []),
       ...(onComposerTool ? (['相册', '拍摄', '文件'] as const) : []),
       ...(onComposerTool && chatVideoEnabled ? ['视频' as const] : []),
+      ...(onOpenCallOptions ? ['视频通话' as const] : []),
       ...(onComposerTool && (agentLocationEnabled || chatLocationEnabled)
         ? ['位置' as const]
         : []),
@@ -1101,6 +1104,7 @@ export function ChatComposer({
             if (isSending) return;
             setComposerPanel(null);
             if (command === '妙猜猜') onOpenAssistant?.();
+            else if (command === '视频通话') onOpenCallOptions?.();
             else if (command === '小站素材') onSelectStationSources?.();
             else if (command === '选择小站相册') onSelectStationAlbum?.();
             else if (command === '选择小站照片') onSelectStationPhoto?.();

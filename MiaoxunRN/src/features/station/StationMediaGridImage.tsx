@@ -16,12 +16,16 @@ export function StationMediaGridImage({
   language,
   color,
   style,
+  retryInteractive = true,
+  onRetryLongPress,
 }: {
   assetId: string;
   token: string;
   language: Language;
   color: string;
   style: ImageProps['style'];
+  retryInteractive?: boolean;
+  onRetryLongPress?: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
   const [failedAttempt, setFailedAttempt] = useState(-1);
@@ -43,6 +47,8 @@ export function StationMediaGridImage({
           '照片加载失败，点按重试',
           'Photo failed to load. Tap to retry.',
         )}
+        disabled={!retryInteractive}
+        onLongPress={onRetryLongPress}
         onPress={() => setAttempt(next => next + 1)}
         style={styles.retry}
       >

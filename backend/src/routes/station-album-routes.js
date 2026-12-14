@@ -3,6 +3,7 @@ import { HttpError } from "../http-error.js";
 import { hashRequestIp } from "../repositories.js";
 import {
   listOwnedStationAlbums,
+  listOwnedStationAlbumPhotos,
   submitStationAlbum,
   updateStationAlbum,
 } from "../station-library-repository.js";
@@ -42,6 +43,21 @@ export function registerStationAlbumRoutes(app, { authenticate, asyncHandler }) 
         audit: { ipHash: hashRequestIp(req.ip), userAgent: req.get("user-agent") || "" },
       });
       res.status(replayed ? 200 : 201).json({ data: album });
+    }),
+  );
+
+  app.get(
+    "/api/station/albums/:albumId/photos",
+    authenticate,
+    asyncHandler(async (req, res) => {
+      const album = stationAlbumParamsSchema.safeParse(req.params);
+      if (!album.success) throw new HttpError(404, "Album not found");
+      const photos = await listOwnedStationAlbumPhotos({
+        userId: req.user.id,
+        albumId: album.data.albumId.toLowerCase(),
+      });
+      res.setHeader("Cache-Control", "private, no-store");
+      res.json({ data: photos });
     }),
   );
 

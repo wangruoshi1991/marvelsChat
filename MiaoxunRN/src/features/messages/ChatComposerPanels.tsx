@@ -17,6 +17,7 @@ import {
   Lightbulb,
   MapPin,
   Plus,
+  Video,
   X,
 } from 'lucide-react-native';
 import type { CustomStickerDTO } from '../../models/api';
@@ -110,6 +111,7 @@ const toolPresentation = {
   拍摄: { label: 'Camera', Icon: Camera },
   文件: { label: 'File', Icon: FileText },
   视频: { label: 'Video', Icon: Film },
+  视频通话: { label: 'Video call', Icon: Video },
   位置: { label: 'Location', Icon: MapPin },
   小站素材: { label: 'My media', Icon: Images },
   选择小站相册: { label: 'Choose Station album', Icon: Images },
@@ -119,7 +121,7 @@ const toolPresentation = {
 type PanelTool = keyof typeof toolPresentation;
 export type ComposerTool = Exclude<
   PanelTool,
-  '小站素材' | '选择小站相册' | '选择小站照片'
+  '小站素材' | '选择小站相册' | '选择小站照片' | '视频通话'
 >;
 
 export function ChatComposerPanels({
@@ -444,12 +446,15 @@ export function ChatComposerPanels({
                       ? 'chat-choose-station-album'
                       : command === '选择小站照片'
                       ? 'chat-choose-station-photo'
+                      : command === '视频通话'
+                      ? 'chat-open-call-options'
                       : undefined
                   }
                   accessibilityRole="button"
                   accessibilityLabel={
                     command === '妙猜猜' ||
                     command === '拍摄' ||
+                    command === '视频通话' ||
                     command === '选择小站相册' ||
                     command === '选择小站照片'
                       ? textFor(language, command, label)
