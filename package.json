@@ -8,9 +8,13 @@
     "test:release-package": "node --test scripts/prepare-runtime-release.test.mjs"
   },
   "devDependencies": {
+    "@eslint-community/eslint-utils": "4.10.1",
     "@eslint/js": "10.0.1",
+    "@typescript-eslint/parser": "8.61.1",
+    "dependency-cruiser": "17.4.3",
     "eslint": "10.8.0",
-    "globals": "17.9.0"
+    "globals": "17.9.0",
+    "typescript": "5.9.3"
   },
   "engines": {
     "node": "^20.19.0 || ^22.13.0 || >=24"

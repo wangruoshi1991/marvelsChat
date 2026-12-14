@@ -4,6 +4,11 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-14 移动端架构第一阶段
+
+- 清理提交 `c834f58` 保留首轮全部 22 个路径。[整仓检查](/private/tmp/miaoxun-architecture-phase1.K78neV/repository-1.log)通过，RN 171 套 2,283 项。iPhone 17、iOS 26.5 隔离模拟器注入语音拒权结果，妙、讯两种外观的设置按钮均可命中，同一外观前后截图逐字节一致。系统拒权流程待真机验证。[模拟器回执](/private/tmp/miaoxun-architecture-phase1.K78neV/voice-safe.xcresult)
+- [独立架构检查](../../MiaoxunRN/README.md#移动端架构检查)在清理后记录 358 条存量依赖，其中跨功能域 350 条、底层引用功能域 5 条、模型引用服务 3 条。运行时环为 0，含类型依赖的环列出 6 条。规则正反例和回归样本 10 项通过，包含 iOS 文件解析和混合环。下一步将 `Language` 下沉到模型，移除两条共享层例外，逐文件登记旧小站的替代路径。
+
 #### 2026-12-14 移动端架构独立复核，待产品确认
 
 - 核对 `codex/mobile-architecture-cleanup` 和 PR #33 合并基线 `dc14bcc`。19 个移动端路径的补丁摘要与首轮一致，另有 3 个文档路径。本轮仅补充[方案第 9 节](../plans/2026-12-14-mobile-architecture-and-redesign.md#review-1214)和交接，现有清理仍在工作树中。
