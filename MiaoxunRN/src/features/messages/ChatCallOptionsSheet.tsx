@@ -12,7 +12,7 @@ import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { ThemeColors } from '../../shared/theme';
 import { fontSizes, sheetBackdropColor } from '../../shared/theme/tokens';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function ChatCallOptionsSheet({
   palette,

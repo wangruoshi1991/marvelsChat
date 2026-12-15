@@ -7,7 +7,7 @@ import { textFor } from '../../shared/i18n';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { resolveStationColors } from '../station/stationTheme';
 import { matchReasonLabels } from './matchReasonLabels';
-import { MediaRetrievalSearchResult } from './mediaRetrievalTypes';
+import type { MediaRetrievalSearchResult } from '../../models/mediaRetrieval';
 import { retrievalStyles as styles } from './mediaRetrievalStyles';
 
 export function RetrievalResultCard({

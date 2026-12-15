@@ -1,11 +1,11 @@
-import {
+import type {
   UIGestureId,
   UIGesturePreference,
   UIComponentPreference,
   UIPreferenceSurface,
   UIPreferences,
   UILayoutSlot,
-} from './uiPreferenceTypes';
+} from '../../models/uiPreferences';
 
 const registeredComponentIds: Record<UIPreferenceSurface, readonly string[]> = {
   messages: ['xun.threadList.newThread', 'xun.threadList.openSecondFloor'],

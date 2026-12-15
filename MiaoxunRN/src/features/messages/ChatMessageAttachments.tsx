@@ -37,8 +37,8 @@ import {
   openChatLocationInMaps,
 } from '../../services/chatLocation';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
-import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
+import type { Language } from '../../models/language';
+import { aiAssistLongPressDelayMs } from '../assist';
 import type { MeasureMessageMenuSource } from './messageMenuGeometry';
 import { chatMessageToolsPressProps } from './chatMessageTools';
 

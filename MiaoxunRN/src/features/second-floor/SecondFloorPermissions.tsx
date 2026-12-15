@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronRight, ShieldCheck } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { workspaceStyles, workspaceTokens } from '../../shared/workspaceUi';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import type { SecondFloorTheme } from './secondFloorTheme';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';

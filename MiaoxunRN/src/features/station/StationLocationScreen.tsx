@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
-import { normalizeAvatarConfig } from '../avatar/avatarConfig';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import { normalizeAvatarConfig } from '../avatar';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { LocationResolveDTO } from '../../models/api';
 import { getCurrentLocation } from '../../services/location';
 import { displayText, normalizeLocationText, textFor } from '../../shared/i18n';

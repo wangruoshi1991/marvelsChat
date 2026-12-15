@@ -23,7 +23,7 @@ import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { ChatPageVisibility } from './ChatPageSurface';
 
 export function ComicFrameGrid({

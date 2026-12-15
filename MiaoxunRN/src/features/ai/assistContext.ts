@@ -1,5 +1,5 @@
 import { AIContextReference } from '../../models/aiTask';
-import { AIAssistObjectReference } from '../assist/aiAssistTypes';
+import type { AIAssistObjectReference } from '../assist';
 
 export const contextReferenceScope: Record<AIContextReference['kind'], string> =
   {

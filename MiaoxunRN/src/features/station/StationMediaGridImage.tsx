@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function StationMediaGridImage({
   assetId,

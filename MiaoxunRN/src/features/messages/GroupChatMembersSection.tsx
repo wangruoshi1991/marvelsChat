@@ -13,7 +13,7 @@ import {
 } from '../../services/api/groupChatApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { SettingGroup, SettingsActionButton } from '../../shared/settingsUi';
 
 export function GroupChatMembersSection({

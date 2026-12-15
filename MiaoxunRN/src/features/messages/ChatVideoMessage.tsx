@@ -41,10 +41,10 @@ import {
   type ChatAttachmentPreviewProps,
 } from './chatAttachmentPreviewContext';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { GestureResponderEvent } from 'react-native';
 
-import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
+import { useVoiceCallActivity } from '../voiceCalls';
 import {
   isVoiceCallActive,
   voiceCallConflictCopy,

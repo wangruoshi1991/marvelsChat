@@ -11,7 +11,8 @@ import {
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl } from '../../shared/ui';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { StationContentEditorSection } from './StationContentEditorUi';
 import { StationComicRenderPanel } from './StationComicRenderPanel';
 

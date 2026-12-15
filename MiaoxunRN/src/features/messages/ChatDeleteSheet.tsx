@@ -15,7 +15,8 @@ import { appErrorText, textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { ChatMessage, Language } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
+import type { Language } from '../../models/language';
 import { forwardMessageLabel } from './chatMessageSelection';
 
 export function ChatDeleteSheet({

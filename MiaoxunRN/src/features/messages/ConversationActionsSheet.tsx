@@ -13,7 +13,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { displayText, textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { ThemeColors } from '../../shared/theme';
-import type { ChatThread, Language } from '../session/sessionTypes';
+import type { ChatThread } from '../session';
+import type { Language } from '../../models/language';
 
 export type ConversationAction = 'pin' | 'unread' | 'mute' | 'hide' | 'clear';
 export type ConversationManagement = (

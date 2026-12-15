@@ -26,7 +26,8 @@ import {
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { StationComicDiaryPanel } from './StationComicDiaryPanel';
 import {
   StationContentEditorField,

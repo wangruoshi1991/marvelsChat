@@ -19,7 +19,8 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import {
   secondFloorXunStyles,
   type SecondFloorTheme,
@@ -35,8 +36,8 @@ import {
 } from '../../services/stationFilePicker';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
-import type { UIComponentPreference } from '../ui/uiPreferenceTypes';
-import { uiFontSize, uiRowGap } from '../ui/uiPreferences';
+import type { UIComponentPreference } from '../../models/uiPreferences';
+import { uiFontSize, uiRowGap } from '../ui';
 
 /**
  * Prototype shows readable sizes (「2.4 MB」), not raw bytes. The API reports

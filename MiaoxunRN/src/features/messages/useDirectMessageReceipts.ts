@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import type { ChatMessageReceiptAvailability } from '../../models/messageReceipts';
 import {
   acknowledgeDirectMessageDelivery,
-  ChatMessageReceiptAvailability,
   DirectMessageReceiptStatus,
   loadDirectMessageReceipts,
 } from '../../services/api/messageReceiptApi';
-import type { ChatThread } from '../session/sessionTypes';
+import type { ChatThread } from '../session';
 
 const identifier = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 

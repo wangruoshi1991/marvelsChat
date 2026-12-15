@@ -1,0 +1,1 @@
+export { RetrievalResultCard } from './RetrievalResultCard';

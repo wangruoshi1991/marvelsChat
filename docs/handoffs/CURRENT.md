@@ -1,8 +1,16 @@
 # 妙讯当前交接入口
 
-更新：2026-12-14。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-15。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-15 移动端架构第二阶段
+
+- [PR #34](https://github.com/wangruoshi1991/marvelsChat/pull/34) 的 38 项检查通过后合入 `main`，合并基线 `b5294ba`。第二阶段分支 `codex/architecture-phase2`。前五个提交前后均通过整仓和完整架构检查，RN 每次 171 套、2,283 项通过。[移动端检查说明](../../MiaoxunRN/README.md#移动端架构检查)
+- `6b2efb2` 在整仓检查后接入运行时环检测，架构样例 11 项通过。临时草稿 [PR #35](https://github.com/wangruoshi1991/marvelsChat/pull/35) 在 CI 注入双向依赖，整仓步骤通过，Architecture check 命中 `no-runtime-cycle`，以 1 退出。草稿已关闭，临时分支已删除。[验收日志](https://github.com/wangruoshi1991/marvelsChat/actions/runs/49440781937/job/152189373183)
+- `819b676`、`b0694cd`、`20084fb` 分别将媒体检索合约与共用错误类、UI 偏好类型、通话与回执能力迁入模型层。定向测试分别通过 65、137、204 项。底层反向依赖清零，例外由 356 降至 337。
+- `f6b1e5c` 处理 messages、station、second-floor、ai 和 workspaces 共 265 条深层引用。16 个目标域提供具名公开入口，旧头像渲染和辅助请求分别经独立的 `public.ts`。已核对 145 个调用文件的非导入语句与本地绑定。134 个文件改为直接从模型层导入 `Language`，剩余 36 个旧路径调用方。定向测试 34 套 707 项通过。iOS Metro 依赖清单从 3,974 条增至 3,992 条，10 个[旧小站候选文件](../legacy-station-files.md)仍不可达。
+- [依赖基线与修复计划](../architecture-baseline.md)逐条登记剩余 72 条跨域引用及责任模块。运行时环 0，另有 2 个含类型依赖的环和 30 处文件增长提示。下一步提交第二阶段 PR 供审查。后续建议先处理 36 条仅类型依赖，再分批处理展示交互与会话协作依赖。
 
 #### 2026-12-14 移动端架构第一阶段
 

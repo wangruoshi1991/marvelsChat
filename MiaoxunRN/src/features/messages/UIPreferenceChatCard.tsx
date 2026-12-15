@@ -3,12 +3,9 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { uiPreferencesApi } from '../../services/api/uiPreferencesApi';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/sessionTypes';
-import {
-  describeUIPreferenceChanges,
-  formatUIPreferenceValue,
-} from '../ui/uiPreferenceDiff';
-import { UIPreferencePreviewDTO } from '../ui/uiPreferenceTypes';
+import type { Language } from '../../models/language';
+import { describeUIPreferenceChanges, formatUIPreferenceValue } from '../ui';
+import type { UIPreferencePreviewDTO } from '../../models/uiPreferences';
 
 export function UIPreferenceChatCard({
   token,

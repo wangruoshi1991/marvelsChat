@@ -4,7 +4,7 @@ import { messageApi } from '../../services/api/messageApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { ChatMessageText } from './ChatMessageText';
 
 type Props = {

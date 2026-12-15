@@ -29,23 +29,20 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { workspacePalette } from '../../shared/workspacePalette';
 import { xunPalette } from '../../shared/xunPalette';
-import {
-  AIAssistObjectReference,
-  AIAssistScene,
-} from '../assist/aiAssistTypes';
+import type { AIAssistObjectReference, AIAssistScene } from '../assist';
 import {
   assistContextSummary,
   assistMessageLimit,
   buildAssistMessage,
-} from '../assist/assistRequest';
+} from '../assist/public';
 import { persistentAssistReference } from './assistContext';
 import { ContextReference } from './AIInteraction';
 import { AIContextReference } from '../../models/aiTask';
-import { MiaoShortcutCard } from '../miao/MiaoShortcutCard';
-import { androidKeyboardOverlap } from '../messages/keyboardGeometry';
+import { MiaoShortcutCard } from '../miao';
+import { androidKeyboardOverlap } from '../messages';
 
 export function requestComposerPalette(
   palette: ThemeColors,

@@ -15,7 +15,8 @@ import {
 } from '../../services/stationPostAttemptStore';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 
 export type StationPostInitialDraft = { body: string; mediaAssetIds: string[] };
 export type StationPostAttachment =

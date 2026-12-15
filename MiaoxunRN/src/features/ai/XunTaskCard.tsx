@@ -2,10 +2,9 @@ import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AgentDTO } from '../../models/api';
 import { ThemeColors } from '../../shared/theme';
-import { AgentIconAvatar } from '../messages/AgentIconAvatar';
-import { AIContextActions } from '../assist/AIContextActions';
-import { AIAssistObjectReference } from '../assist/aiAssistTypes';
-import { Language } from '../session/sessionTypes';
+import { AgentIconAvatar } from '../messages';
+import { AIContextActions, type AIAssistObjectReference } from '../assist';
+import type { Language } from '../../models/language';
 
 type XunTaskParticipant = {
   id: string;

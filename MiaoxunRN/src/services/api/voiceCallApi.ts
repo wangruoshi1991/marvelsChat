@@ -1,9 +1,5 @@
 import { request } from './http';
 
-export type VoiceCallCapability = {
-  enabled: true;
-  iceServers: { urls: string | string[] }[];
-};
 export type VoiceCallRecord = {
   id: string;
   callerUserId: string;

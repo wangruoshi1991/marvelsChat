@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Check, Forward, Trash2 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function SelectableChatMessage({
   children,

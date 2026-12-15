@@ -4,7 +4,7 @@ import {
   assertRetrievalEvents,
   assertRetrievalSearch,
   assertRetrievalStatus,
-} from '../../features/media-retrieval/mediaRetrievalContract';
+} from '../../models/mediaRetrieval';
 
 const base = '/api/station/media-retrieval';
 const retrievalContractHeaders = { 'X-Miaoxun-Retrieval-Contract': '2' };

@@ -20,12 +20,13 @@ import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
-import { RetrievalResultCard } from '../media-retrieval/RetrievalResultCard';
-import { MediaRetrievalSearchResult } from '../media-retrieval/mediaRetrievalTypes';
-import { assertRetrievalResults } from '../media-retrieval/mediaRetrievalContract';
-import { useStationPhotoPreview } from '../station/StationPhotoPreview';
-import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
+import type { Language } from '../../models/language';
+import { RetrievalResultCard } from '../media-retrieval';
+import {
+  assertRetrievalResults,
+  type MediaRetrievalSearchResult,
+} from '../../models/mediaRetrieval';
+import { useStationPhotoPreview, StationMediaPreviewScreen } from '../station';
 import type { AIContextReference } from '../../models/aiTask';
 import { Action } from './ContentPreviewMessageCard';
 import { ChatPageVisibility } from './ChatPageSurface';

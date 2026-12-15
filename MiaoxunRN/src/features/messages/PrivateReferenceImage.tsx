@@ -14,7 +14,7 @@ import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { buildApiUrl } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function PrivateReferenceImage({
   token,

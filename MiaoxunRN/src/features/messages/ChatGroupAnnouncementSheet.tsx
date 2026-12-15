@@ -30,7 +30,7 @@ import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { messageTimeText } from './messageUtils';
 import { ChatPageSurface } from './ChatPageSurface';
 

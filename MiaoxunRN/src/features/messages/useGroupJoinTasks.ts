@@ -8,7 +8,7 @@ import {
 import { mobileQueryClient } from '../../shared/query/mobileQueryClient';
 import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { groupJoinTaskQueryDomain } from './groupJoinNotice';
 import { groupJoinError } from './groupJoinUi';
 

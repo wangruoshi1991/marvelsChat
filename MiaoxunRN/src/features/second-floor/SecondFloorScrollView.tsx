@@ -11,7 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import type { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { useSecondFloorExitGesture } from './useSecondFloorExitGesture';
-import type { MediaViewport } from '../station/useMediaViewport';
+import type { MediaViewport } from '../station';
 
 type ScrollProps = React.ComponentProps<typeof ScrollView> & {
   mediaViewport?: MediaViewport;

@@ -65,27 +65,27 @@ import { AITaskDTO } from '../../models/aiTask';
 import { appErrorText, displayText, textFor } from '../../shared/i18n';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { isDisbandedGroupThread } from '../session/sessionMappers';
 import {
-  ChatThread,
-  Language,
-  useMiaoxunSession,
-} from '../session/useMiaoxunSession';
+  isDisbandedGroupThread,
+  type ChatThread,
+  type useMiaoxunSession,
+} from '../session';
+import type { Language } from '../../models/language';
 import { NoticeList } from './NoticeList';
 import { MessageTab, UserAvatarRenderer } from './messageTypes';
 import { relativeTimeText } from './messageUtils';
 import { AgentIconAvatar } from './AgentIconAvatar';
-import { useAIAssist } from '../assist/AIAssistProvider';
-import { AITaskInbox } from '../ai/AITaskInbox';
+import { useAIAssist } from '../assist';
+import { AITaskInbox } from '../ai';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { messageTextPreview } from './messageTextPresentation';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 import {
   secondFloorGestureMinimum,
   type SecondFloorPullPreview,
 } from '../../shared/gestures/secondFloorGesture';
-import { useSecondFloorEntranceGesture } from '../second-floor/useSecondFloorEntranceGesture';
+import { useSecondFloorEntranceGesture } from '../second-floor';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
@@ -106,7 +106,7 @@ import {
   uiButtonSlot,
   uiFontSize,
   uiRowGap,
-} from '../ui/uiPreferences';
+} from '../ui';
 
 const unreadBadgeInlineFontScale = 1.3;
 const xunTopBarHeight = 62;

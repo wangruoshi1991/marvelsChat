@@ -22,7 +22,7 @@ import {
 } from '../../services/stationMediaPicker';
 import { textFor } from '../../shared/i18n';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import {
   BodyShape,
   Outfit,

@@ -15,7 +15,7 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 type Props = {
   token: string;

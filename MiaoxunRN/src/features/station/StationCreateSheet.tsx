@@ -27,13 +27,13 @@ import {
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl, SheetHeader } from '../../shared/ui';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import {
   StationContentEditorHeader,
   StationVisibilityRow,
 } from './StationContentEditorUi';
 import { StationCreateKind, type StationOutfitPayload } from './stationTypes';
-import type { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
+import type { SecondFloorPageScrollProps } from '../second-floor';
 
 type StationCreatePayload =
   | {

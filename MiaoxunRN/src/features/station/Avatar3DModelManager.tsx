@@ -12,7 +12,7 @@ import {
 import { Avatar3DBootstrapDTO, Avatar3DModelDTO } from '../../models/api';
 import { avatar3dModelThumbnailUrl } from '../../services/api/avatar3dApi';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { ScreenColors } from './avatar3dCreatePresentation';
 import { avatar3dCreateStyles as localStyles } from './avatar3dCreateStyles';
 import { Avatar3DErrorNotice } from './Avatar3DCreateShared';

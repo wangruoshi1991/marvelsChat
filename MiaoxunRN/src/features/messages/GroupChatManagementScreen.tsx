@@ -29,7 +29,7 @@ import { SettingsLinkRow, SettingsSection } from '../../shared/settingsUi';
 import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { GroupChatInvitePicker } from './GroupChatInvitePicker';
 import { ChatGroupAnnouncementPanel } from './ChatGroupAnnouncementSheet';
 import { GroupJoinManagementScreen } from './GroupJoinManagementScreen';

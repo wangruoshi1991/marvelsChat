@@ -27,12 +27,9 @@ import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
 import { groupMuteStateFromError } from '../../services/api/groupChatApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
-import { UserAvatar } from '../avatar/AvatarBadges';
-import type {
-  ChatMessage,
-  ChatThread,
-  Language,
-} from '../session/sessionTypes';
+import { UserAvatar } from '../avatar';
+import type { ChatMessage, ChatThread } from '../session';
+import type { Language } from '../../models/language';
 import {
   canSelectForwardMessage,
   forwardMessageLabel,

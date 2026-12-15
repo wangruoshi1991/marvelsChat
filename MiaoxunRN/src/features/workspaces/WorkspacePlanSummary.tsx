@@ -8,9 +8,8 @@ import {
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
-import { participantProjection } from '../miao/miaoCardState';
-import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
-import { Language } from '../session/sessionTypes';
+import { participantProjection, MiaoTaskAgent } from '../miao';
+import type { Language } from '../../models/language';
 
 export function WorkspacePlanSummary({
   workspace,

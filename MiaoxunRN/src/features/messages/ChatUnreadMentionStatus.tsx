@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { useUnreadMentionNavigation } from './useUnreadMentionNavigation';
 
 export function ChatUnreadMentionStatus({

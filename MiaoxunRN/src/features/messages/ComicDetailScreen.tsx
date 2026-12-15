@@ -15,8 +15,8 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
-import { useComicRenderTasks } from '../station/useComicRenderTasks';
+import type { Language } from '../../models/language';
+import { useComicRenderTasks } from '../station';
 import {
   ComicFrameGrid,
   ComicImageViewer,

@@ -10,7 +10,7 @@ import { albumChangeApi } from '../../services/api/albumChangeApi';
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { Action } from './ContentPreviewMessageCard';
 import { PrivateReferenceImage } from './PrivateReferenceImage';
 

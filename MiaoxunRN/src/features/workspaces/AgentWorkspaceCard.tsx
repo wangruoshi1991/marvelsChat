@@ -16,25 +16,28 @@ import { WorkspaceState } from '../../shared/workspaceUi';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { Language } from '../session/sessionTypes';
-import { MiaoTaskCard } from '../miao/MiaoTaskCard';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
-import { MiaoTaskAgent, taskAgentDisplayName } from '../miao/MiaoTaskAgent';
+import type { Language } from '../../models/language';
+import {
+  MiaoTaskCard,
+  MiaoTaskAgent,
+  taskAgentDisplayName,
+  type MiaoParticipantProjection,
+  type MiaoCardViewState,
+  participantProjection,
+} from '../miao';
+import type { UIPreferences } from '../../models/uiPreferences';
 import {
   workspaceCardPresentation,
   workspaceStatusLabel,
 } from './workspacePresentation';
-import { workspaceAssistContext } from '../assist/workspaceAssistContext';
-import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
+import {
+  workspaceAssistContext,
+  type AIAssistObjectReference,
+} from '../assist';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { WorkspaceTextResult } from './WorkspaceTextResult';
 import { WorkspacePlanSummary } from './WorkspacePlanSummary';
-import {
-  MiaoParticipantProjection,
-  MiaoCardViewState,
-  participantProjection,
-} from '../miao/miaoCardState';
 
 type ParticipantSelection = MiaoParticipantProjection & { scope: string };
 

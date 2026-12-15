@@ -24,9 +24,9 @@ function fixture(t, files) {
   }
 }
 
-function runtimeCheck() {
+function runtimeCheck(config = ".dependency-cruiser.js") {
   return spawnSync(path.join(repo, "node_modules/.bin/depcruise"), [
-    "--config", path.join(repo, ".dependency-cruiser.js"),
+    "--config", path.join(repo, config),
     "--output-type", "err", "MiaoxunRN/src",
   ], { encoding: "utf8" });
 }
@@ -70,6 +70,21 @@ test("checks each layer with real resolved imports and re-exports", async t => {
     ["feature-public-api", "type", "features/search/bad.ts", "features/chat/view.ts"],
     ["feature-public-api", "runtime", "features/search/bad.ts", "features/chat/parts/index.ts"],
   ].sort());
+});
+
+test("CI gates runtime cycles independently of type cycles and layer violations", t => {
+  fixture(t, {
+    "shared/a.ts": 'import "../features/chat/b"; export type A = string;',
+    "features/chat/b.ts": 'import type { A } from "../../shared/a"; export type B = A;',
+  });
+  const config = "scripts/architecture/runtime-cycles.cjs";
+  const allowed = runtimeCheck(config);
+  assert.equal(allowed.status, 0, allowed.stderr);
+  writeFileSync("MiaoxunRN/src/features/chat/b.ts", 'import "../../shared/a";');
+  const blocked = runtimeCheck(config);
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.match(blocked.stdout + blocked.stderr, /no-runtime-cycle/);
+  assert.doesNotMatch(blocked.stdout + blocked.stderr, /shared-no-features/);
 });
 
 test("type cycles and file lengths are informational, including untracked files", async t => {

@@ -47,7 +47,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import { textFor } from '../../shared/i18n';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { secondFloorTheme } from './secondFloorTheme';
 import {
   secondFloorGestureMinimum,
@@ -79,7 +80,7 @@ import {
   uiFontSize,
   uiRowGap,
   orderedUIModules,
-} from '../ui/uiPreferences';
+} from '../ui';
 
 const AnimatedKeyboardAvoidingView =
   Animated.createAnimatedComponent(KeyboardAvoidingView);

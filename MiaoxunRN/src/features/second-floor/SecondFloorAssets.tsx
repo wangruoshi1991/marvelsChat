@@ -24,7 +24,7 @@ import {
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import type { SecondFloorTheme } from './secondFloorTheme';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { fontSizes } from '../../shared/theme/tokens';

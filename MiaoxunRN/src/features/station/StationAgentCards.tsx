@@ -6,8 +6,8 @@ import { AgentDTO, OwnedAgentDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
-import { Language } from '../session/useMiaoxunSession';
+import { AgentGlyphAvatar } from '../messages';
+import type { Language } from '../../models/language';
 import { resolveStationColors } from './stationTheme';
 
 const agentModuleBindings: Record<string, { zh: string; en: string }> = {

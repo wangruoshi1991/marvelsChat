@@ -17,7 +17,7 @@ import {
 } from '../../models/api';
 import { avatar3dReferenceImageUrl } from '../../services/api/avatar3dApi';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import {
   canCancelAvatar3dJob,
   isAvatar3dTerminalStatus,

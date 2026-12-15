@@ -1,4 +1,4 @@
-import type { ChatMessage } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
 
 export function failedAttachmentSendBlockReason(
   attachmentIds: string[],

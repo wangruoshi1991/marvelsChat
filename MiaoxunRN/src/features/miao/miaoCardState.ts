@@ -1,6 +1,6 @@
 import { AgentWorkspace, WorkspaceStep } from '../../models/agentWorkspace';
 import { AgentDTO } from '../../models/api';
-import type { UIGesturePreference } from '../ui/uiPreferenceTypes';
+import type { UIGesturePreference } from '../../models/uiPreferences';
 
 /** The three local visual states described by the Miao page interaction spec. */
 export type MiaoCardViewState = 'summary' | 'agents' | 'detail';

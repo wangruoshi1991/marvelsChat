@@ -15,10 +15,12 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
-import { StationContentEditorHeader } from '../station/StationContentEditorUi';
-import { StationContentDetailHero } from '../station/StationContentManageViews';
-import { StationMediaGridImage } from '../station/StationMediaGridImage';
+import type { Language } from '../../models/language';
+import {
+  StationContentEditorHeader,
+  StationContentDetailHero,
+  StationMediaGridImage,
+} from '../station';
 
 const columns = 3;
 type PhotoRow = {

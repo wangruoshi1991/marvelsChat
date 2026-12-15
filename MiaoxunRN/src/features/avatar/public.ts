@@ -1,0 +1,1 @@
+export { MiaoShowAvatar } from './AvatarViews';

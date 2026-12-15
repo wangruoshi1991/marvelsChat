@@ -286,7 +286,7 @@ bundle exec pod install
 
 ## 移动端架构检查
 
-在仓库根目录安装锁定的开发依赖后运行 `./scripts/check-architecture.sh`。规则正反例用 `node --test __tests__/architecture/*.test.mjs` 单独验证。两条命令独立于主 CI。
+在仓库根目录安装锁定的开发依赖后运行 `./scripts/check-architecture.sh` 获取完整报告。规则正反例用 `node --test __tests__/architecture/*.test.mjs` 单独验证。CI 在整仓检查通过后运行 `MIAOXUN_ARCHITECTURE_MODE=runtime-cycles ./scripts/check-architecture.sh`，只拦截运行时环，发现环时返回 1。
 
 - [dependency-cruiser](../.dependency-cruiser.js) 先检查转译后的运行时环，再由[源码检查](../scripts/architecture/source.mjs)核对含类型依赖的完整图。模型避开功能、应用与服务实现，共享层和 API 避开功能域，跨功能域只经对方根目录的 `index.ts` 或 `public.ts`。应用与功能域由[独立 ESLint 规则](../scripts/architecture/native-modules.mjs)检查 `NativeModules` 的引用，新适配器放在 `src/services/native/`。
 - 运行时环、越界引用和过期例外会使脚本返回 1。清理旧引用时同步删除[依赖基线](../scripts/architecture/dependencies.json)中对应的规则、类别、来源和目标四元组。类型引用转为运行时引用需要重新审查。

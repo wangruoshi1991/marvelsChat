@@ -1,6 +1,6 @@
 import { isContextReference } from '../../models/aiTask';
-import { normalizeAssistMessageSource } from '../assist/assistMessageSource';
-import { ChatThread } from '../session/sessionTypes';
+import { normalizeAssistMessageSource } from '../assist';
+import type { ChatThread } from '../session';
 import { isAgentDispatch, usesAgentDispatch } from '../../models/agentDispatch';
 
 export function pendingButlerClarification(thread: ChatThread) {

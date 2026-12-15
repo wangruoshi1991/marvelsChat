@@ -1,10 +1,7 @@
 import type { GestureResponderEvent, PressableProps } from 'react-native';
 import { textFor } from '../../shared/i18n';
-import {
-  aiAssistLongPressDelayMs,
-  aiAssistMenuActionName,
-} from '../assist/AIAssistGestureSurface';
-import type { Language } from '../session/sessionTypes';
+import { aiAssistLongPressDelayMs, aiAssistMenuActionName } from '../assist';
+import type { Language } from '../../models/language';
 
 export const chatMessageToolsLabel = (language: Language) =>
   textFor(language, '妙讯工具', 'Miaoxun tools');

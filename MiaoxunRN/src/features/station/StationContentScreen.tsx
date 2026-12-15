@@ -17,7 +17,7 @@ import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
 import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { useMiaoxunSession } from '../session';
 import { StationContentListScreen } from './StationContentListScreen';
 import { StationContentManageSheet } from './StationContentManageSheet';
 import {

@@ -8,7 +8,7 @@ import {
 import { AITaskDTO } from '../../models/aiTask';
 import { supportsSiteDocuments } from '../../services/aiContract';
 import { WorkspaceButton } from '../../shared/workspaceUi';
-import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
+import { SiteDocumentPreview } from '../site-document';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
@@ -16,9 +16,8 @@ import {
   siteTaskAttemptStore,
   SiteTaskAttempt,
 } from '../../services/siteTaskAttemptStore';
-import { AITaskCard, Artifact } from '../ai/AIInteraction';
-import { useAITasks } from '../ai/useAITasks';
-import { Language } from '../session/sessionTypes';
+import { AITaskCard, Artifact, useAITasks } from '../ai';
+import type { Language } from '../../models/language';
 import { StationModule } from './StationHomeModules';
 
 export function StationSiteBuilderPanel({

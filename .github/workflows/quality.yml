@@ -64,6 +64,11 @@ jobs:
       - name: Run repository checks
         run: ./scripts/check-repository.sh
 
+      - name: Architecture check
+        env:
+          MIAOXUN_ARCHITECTURE_MODE: runtime-cycles
+        run: ./scripts/check-architecture.sh
+
   backend-image:
     name: Production backend image
     needs: quality

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import type { VoiceCallCapability } from '../../services/api/voiceCallApi';
+import type { VoiceCallCapability } from '../../models/voiceCall';
 import { voiceCallMediaAvailable } from '../../services/voiceCall/voiceCallMedia';
 import { textFor } from '../../shared/i18n';
 import type { Language } from '../session/sessionTypes';

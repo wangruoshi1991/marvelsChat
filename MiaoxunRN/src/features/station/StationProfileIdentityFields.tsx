@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ProfileLanguageCode } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { StationProfileField } from './StationProfileField';
 import { profileLanguageOptions } from './stationProfileIdentity';
 import { resolveStationColors } from './stationTheme';

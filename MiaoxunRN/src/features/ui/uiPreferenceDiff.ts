@@ -3,7 +3,7 @@ import type {
   UIPreferencePreviewDTO,
   UIPreferenceSurface,
   UIPreferences,
-} from './uiPreferenceTypes';
+} from '../../models/uiPreferences';
 
 export type UIPreferenceChange = {
   path: string;

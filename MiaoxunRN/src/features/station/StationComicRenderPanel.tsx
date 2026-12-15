@@ -10,9 +10,9 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { textFor } from '../../shared/i18n';
 import { SettingsActionButton } from '../../shared/settingsUi';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { useComicRenderTasks } from './useComicRenderTasks';
-import { ComicFrameGrid } from '../messages/ComicFrameGrid';
+import { ComicFrameGrid } from '../messages';
 
 export function StationComicRenderPanel({
   draft,

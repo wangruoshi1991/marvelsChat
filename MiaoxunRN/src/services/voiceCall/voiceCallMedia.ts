@@ -1,5 +1,6 @@
 import { NativeModules } from 'react-native';
-import type { VoiceCallCapability, VoiceCallSignal } from '../api/voiceCallApi';
+import type { VoiceCallCapability } from '../../models/voiceCall';
+import type { VoiceCallSignal } from '../api/voiceCallApi';
 
 export function voiceCallMediaAvailable() {
   return Boolean(NativeModules.WebRTCModule);

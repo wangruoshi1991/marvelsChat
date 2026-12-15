@@ -22,7 +22,7 @@ import { voiceDurationLabel } from '../../services/chatVoiceAudio';
 import { triggerHaptic } from '../../shared/haptics';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { ChatVoiceControls } from './useChatVoice';
 import { useRecordingPreview } from './useVoicePlayback';
 import {

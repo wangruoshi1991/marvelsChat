@@ -21,8 +21,8 @@ import { AvatarConfigDTO, PublicPresenceStatus } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { UserAvatarRenderer } from '../messages/messageTypes';
-import { Language } from '../session/useMiaoxunSession';
+import type { UserAvatarRenderer } from '../messages';
+import type { Language } from '../../models/language';
 import { resolveStationColors } from './stationTheme';
 import { StationTab } from './stationTypes';
 

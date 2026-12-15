@@ -24,12 +24,12 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors, productColors } from '../../shared/theme';
 import {
-  AIAssistGestureHandle,
+  type AIAssistGestureHandle,
   AIAssistGestureSurface,
-} from '../assist/AIAssistGestureSurface';
-import { AIAssistAction } from '../assist/aiAssistTypes';
-import { useAIAssist } from '../assist/AIAssistProvider';
-import { Language } from '../session/useMiaoxunSession';
+  type AIAssistAction,
+  useAIAssist,
+} from '../assist';
+import type { Language } from '../../models/language';
 import { Avatar3DViewer } from './Avatar3DViewer';
 import { resolveStationColors } from './stationTheme';
 import { Avatar3DLoadState } from './useAvatar3d';

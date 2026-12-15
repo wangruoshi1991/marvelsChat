@@ -12,7 +12,7 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function WorkspaceContextCard({
   token,

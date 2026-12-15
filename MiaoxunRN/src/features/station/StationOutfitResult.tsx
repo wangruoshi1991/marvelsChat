@@ -6,10 +6,10 @@ import { stationContentApi } from '../../services/api/stationContentApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState } from '../../shared/workspaceUi';
-import { MiaoShowAvatar } from '../avatar/AvatarViews';
-import { normalizeAvatarConfig } from '../avatar/avatarConfig';
-import { Language } from '../session/sessionTypes';
-import { SiteDocumentMedia } from '../site-document/SiteDocumentMedia';
+import { MiaoShowAvatar } from '../avatar/public';
+import { normalizeAvatarConfig } from '../avatar';
+import type { Language } from '../../models/language';
+import { SiteDocumentMedia } from '../site-document';
 import { StationMediaPreviewScreen } from './StationMediaPreviewScreen';
 
 export function StationOutfitResult({

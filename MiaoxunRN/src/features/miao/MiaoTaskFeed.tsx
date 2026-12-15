@@ -36,7 +36,7 @@ import { relativeTimeText } from '../messages/messageUtils';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
 import { v6Palette } from '../../shared/v6Palette';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui/uiPreferences';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
 

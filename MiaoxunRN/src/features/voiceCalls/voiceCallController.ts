@@ -1,7 +1,7 @@
+import type { VoiceCallCapability } from '../../models/voiceCall';
 import {
   voiceCallApi,
   type VoiceCallAction,
-  type VoiceCallCapability,
   type VoiceCallRecord,
   type VoiceCallSignal,
 } from '../../services/api/voiceCallApi';

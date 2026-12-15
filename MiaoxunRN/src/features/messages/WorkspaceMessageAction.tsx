@@ -6,7 +6,8 @@ import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
-import { ChatMessage, Language } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
+import type { Language } from '../../models/language';
 
 const workspaceIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

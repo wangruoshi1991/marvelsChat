@@ -11,7 +11,7 @@ import { ComicRenderTaskDTO } from '../../models/comicRender';
 import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   ComicFrameGrid,
   ComicImageViewer,

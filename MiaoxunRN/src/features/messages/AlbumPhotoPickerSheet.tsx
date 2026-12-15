@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FlashList, type ListRenderItem } from '@shopify/flash-list';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
 import {

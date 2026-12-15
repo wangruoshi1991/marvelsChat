@@ -8,8 +8,8 @@ import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
-import { ChatMessageText } from '../messages/ChatMessageText';
-import { Language } from '../session/sessionTypes';
+import { ChatMessageText } from '../messages';
+import type { Language } from '../../models/language';
 
 type Props = {
   artifact: Extract<WorkspaceArtifact, { kind: 'text_result' }>;
