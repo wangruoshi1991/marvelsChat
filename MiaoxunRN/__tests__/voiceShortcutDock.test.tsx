@@ -4,6 +4,7 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  Linking,
   NativeModules,
   StyleSheet,
   Text,
@@ -1027,6 +1028,30 @@ test('xun voice recognition uses the V15 confirmation card structure', async () 
     renderer.root.findByProps({ accessibilityLabel: '确认执行' }).props
       .disabled,
   ).toBe(true);
+});
+
+test('xun opens system settings after speech access is denied without restarting recording', async () => {
+  const settings = jest.spyOn(Linking, 'openSettings').mockResolvedValue();
+  try {
+    act(() => renderer.update(<VoiceShortcutDock {...props} tone="xun" />));
+    hold();
+    move(0, -80);
+    release(0, -80);
+    await act(async () =>
+      reject(
+        Object.assign(new Error('permission denied'), {
+          code: 'speech_denied',
+        }),
+      ),
+    );
+    expect(text()).toContain('打开系统设置');
+    act(() => action('打开系统设置').props.onPress());
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(prepareSpeech).not.toHaveBeenCalled();
+    expect(startSpeech).toHaveBeenCalledTimes(1);
+  } finally {
+    settings.mockRestore();
+  }
 });
 
 test('xun ready card can restart recognition without closing the card', async () => {

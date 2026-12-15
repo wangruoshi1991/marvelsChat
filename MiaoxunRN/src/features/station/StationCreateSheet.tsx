@@ -8,16 +8,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { choose, confirm, notify } from '../../shared/dialog';
+import { confirm, notify } from '../../shared/dialog';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
-import {
-  ChevronRight,
-  ImagePlus,
-  LockKeyhole,
-  Users,
-  Globe2,
-  X,
-} from 'lucide-react-native';
+import { ImagePlus, X } from 'lucide-react-native';
 
 import { StationVisibility } from '../../models/api';
 import {
@@ -35,7 +28,10 @@ import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { SegmentedControl, SheetHeader } from '../../shared/ui';
 import { Language } from '../session/useMiaoxunSession';
-import { StationContentEditorHeader } from './StationContentEditorUi';
+import {
+  StationContentEditorHeader,
+  StationVisibilityRow,
+} from './StationContentEditorUi';
 import { StationCreateKind, type StationOutfitPayload } from './stationTypes';
 import type { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
 
@@ -180,27 +176,6 @@ export function StationCreateSheet({
       : kind === 'album'
       ? title.trim().length > 0 && albumMedia.length > 0
       : true;
-
-  const openVisibilityMenu = () => {
-    choose({
-      title: textFor(language, '谁可以看', 'Visibility'),
-      buttons: [
-        {
-          text: textFor(language, '仅自己可见', 'Only Me'),
-          onPress: () => setVisibility('private'),
-        },
-        {
-          text: textFor(language, '好友可见', 'Friends'),
-          onPress: () => setVisibility('friends'),
-        },
-        {
-          text: textFor(language, '公开', 'Public'),
-          onPress: () => setVisibility('public'),
-        },
-        { text: textFor(language, '取消', 'Cancel'), style: 'cancel' },
-      ],
-    });
-  };
 
   const addAlbumImages = async () => {
     const remaining = 9 - albumMedia.length;
@@ -434,41 +409,17 @@ export function StationCreateSheet({
               </>
             )}
           </View>
-          <Pressable
-            accessibilityRole="button"
+          <StationVisibilityRow
             disabled={isSaving}
-            onPress={openVisibilityMenu}
+            language={language}
+            onChange={setVisibility}
+            palette={palette}
             style={[
               styles.stationCreateVisibilityRow,
               { backgroundColor: palette.surface },
             ]}
-          >
-            <VisibilityIcon
-              color={palette.secondaryText}
-              visibility={visibility}
-            />
-            <Text
-              style={[
-                styles.stationCreateVisibilityTitle,
-                { color: palette.text },
-              ]}
-            >
-              {textFor(language, '谁可以看', 'Visibility')}
-            </Text>
-            <Text
-              style={[
-                styles.stationCreateVisibilityValue,
-                { color: palette.secondaryText },
-              ]}
-            >
-              {visibilityLabel(visibility, language)}
-            </Text>
-            <ChevronRight
-              color={palette.secondaryText}
-              size={17}
-              strokeWidth={1.8}
-            />
-          </Pressable>
+            visibility={visibility}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     );
@@ -565,27 +516,6 @@ export function StationCreateSheet({
 }
 
 export type { StationCreatePayload };
-
-function VisibilityIcon({
-  color,
-  visibility,
-}: {
-  color: string;
-  visibility: StationVisibility;
-}) {
-  if (visibility === 'public')
-    return <Globe2 color={color} size={18} strokeWidth={1.9} />;
-  if (visibility === 'friends')
-    return <Users color={color} size={18} strokeWidth={1.9} />;
-  return <LockKeyhole color={color} size={18} strokeWidth={1.9} />;
-}
-
-const visibilityLabel = (visibility: StationVisibility, language: Language) =>
-  ({
-    private: textFor(language, '仅自己', 'Only Me'),
-    friends: textFor(language, '好友可见', 'Friends'),
-    public: textFor(language, '公开', 'Public'),
-  }[visibility]);
 
 const isDiaryOrAlbumDraft = (
   kind: StationCreateKind,

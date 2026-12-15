@@ -9,7 +9,7 @@ import {
   ThreadDTO,
 } from '../../models/api';
 
-export type Language = 'zh' | 'en';
+export type { Language } from '../../models/language';
 
 export type ChatMessage = {
   id: string;

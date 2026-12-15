@@ -284,6 +284,14 @@ bundle exec pod install
 3. 合同变更同步后端、迁移、客户端和测试；不增加旧接口静默兜底。
 4. 以真实数据和显式状态验收，保留现有用户内容。
 
+## 移动端架构检查
+
+在仓库根目录安装锁定的开发依赖后运行 `./scripts/check-architecture.sh`。规则正反例用 `node --test __tests__/architecture/*.test.mjs` 单独验证。两条命令独立于主 CI。
+
+- [dependency-cruiser](../.dependency-cruiser.js) 先检查转译后的运行时环，再由[源码检查](../scripts/architecture/source.mjs)核对含类型依赖的完整图。模型避开功能、应用与服务实现，共享层和 API 避开功能域，跨功能域只经对方根目录的 `index.ts` 或 `public.ts`。应用与功能域由[独立 ESLint 规则](../scripts/architecture/native-modules.mjs)检查 `NativeModules` 的引用，新适配器放在 `src/services/native/`。
+- 运行时环、越界引用和过期例外会使脚本返回 1。清理旧引用时同步删除[依赖基线](../scripts/architecture/dependencies.json)中对应的规则、类别、来源和目标四元组。类型引用转为运行时引用需要重新审查。
+- 含类型依赖的环和文件行数供人工审查。以首轮清理后的 [400 个源码文件](../scripts/architecture/lines.json)为基线，统计 `src/` 下非声明、非测试目录的 TS 和 TSX 物理行数。存量文件增长标记 `GROW`，新文件超过 600 行标记 `NEW`，超过 800 行标记 `WARN`。
+
 ## 结构化页面与完整预览
 
 2026-10-12：新建站页面通过 `features/site-document` 的同一RN渲染器完成草稿和当前保存页面的全屏查看，合同共用仓库 `shared/site-document.js`。Metro只额外纳入shared目录，并显式从移动端node_modules解析共享代码的转换运行库。生成/确认先检查会话的 `siteDocuments:2`，资源通过本人文档接口精确读取，预览双hash匹配才允许保存。

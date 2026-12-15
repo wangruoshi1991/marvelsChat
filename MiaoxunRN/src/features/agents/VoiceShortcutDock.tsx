@@ -698,6 +698,43 @@ export function VoiceShortcutDock({
     phase === 'permissionReady'
       ? textFor(language, '开始说话', 'Start speaking')
       : textFor(language, '重新说', 'Speak again');
+  const permissionLabel =
+    permissionAction === 'prepare'
+      ? textFor(language, '开启语音权限', 'Enable voice permissions')
+      : textFor(language, '打开系统设置', 'Open system settings');
+  const permissionButton = permissionAction ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={permissionLabel}
+      onPress={() => {
+        if (permissionAction === 'prepare') {
+          authorize();
+          return;
+        }
+        Linking.openSettings().catch(cause =>
+          setError(
+            appErrorText(
+              language,
+              cause,
+              '无法打开系统设置',
+              'Unable to open system settings',
+            ),
+          ),
+        );
+      }}
+      style={tone === 'xun' ? s.xunPermissionAction : s.permissionAction}
+    >
+      <Text
+        style={
+          tone === 'xun'
+            ? s.xunPermissionLabel
+            : [s.permissionLabel, { color: statusColors.text }]
+        }
+      >
+        {permissionLabel}
+      </Text>
+    </Pressable>
+  ) : null;
   const dock = (
     <Animated.View
       animatedProps={overlayTouch}
@@ -802,47 +839,7 @@ export function VoiceShortcutDock({
                   'AI identifies the target, content, and audience. You confirm before execution.',
                 )}
               </Text>
-              {permissionAction ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={textFor(
-                    language,
-                    permissionAction === 'prepare'
-                      ? '开启语音权限'
-                      : '打开系统设置',
-                    permissionAction === 'prepare'
-                      ? 'Enable voice permissions'
-                      : 'Open system settings',
-                  )}
-                  onPress={() => {
-                    if (permissionAction === 'prepare') authorize();
-                    else
-                      Linking.openSettings().catch(cause =>
-                        setError(
-                          appErrorText(
-                            language,
-                            cause,
-                            '无法打开系统设置',
-                            'Unable to open system settings',
-                          ),
-                        ),
-                      );
-                  }}
-                  style={s.xunPermissionAction}
-                >
-                  <Text style={s.xunPermissionLabel}>
-                    {textFor(
-                      language,
-                      permissionAction === 'prepare'
-                        ? '开启语音权限'
-                        : '打开系统设置',
-                      permissionAction === 'prepare'
-                        ? 'Enable voice permissions'
-                        : 'Open system settings',
-                    )}
-                  </Text>
-                </Pressable>
-              ) : null}
+              {permissionButton}
               <View style={s.xunStatusAction}>
                 <Text style={s.xunStatusActionTitle}>
                   {textFor(
@@ -965,49 +962,7 @@ export function VoiceShortcutDock({
                   {draft}
                 </Text>
               ) : null}
-              {permissionAction ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={textFor(
-                    language,
-                    permissionAction === 'prepare'
-                      ? '开启语音权限'
-                      : '打开系统设置',
-                    permissionAction === 'prepare'
-                      ? 'Enable voice permissions'
-                      : 'Open system settings',
-                  )}
-                  onPress={() => {
-                    if (permissionAction === 'prepare') authorize();
-                    else
-                      Linking.openSettings().catch(cause =>
-                        setError(
-                          appErrorText(
-                            language,
-                            cause,
-                            '无法打开系统设置',
-                            'Unable to open system settings',
-                          ),
-                        ),
-                      );
-                  }}
-                  style={s.permissionAction}
-                >
-                  <Text
-                    style={[s.permissionLabel, { color: statusColors.text }]}
-                  >
-                    {textFor(
-                      language,
-                      permissionAction === 'prepare'
-                        ? '开启语音权限'
-                        : '打开系统设置',
-                      permissionAction === 'prepare'
-                        ? 'Enable voice permissions'
-                        : 'Open system settings',
-                    )}
-                  </Text>
-                </Pressable>
-              ) : null}
+              {permissionButton}
               {!retryWithHold &&
               (phase === 'permissionReady' ||
                 (phase === 'error' && !permissionAction)) ? (

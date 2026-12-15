@@ -1,4 +1,4 @@
-import { Language } from '../features/session/useMiaoxunSession';
+import type { Language } from '../models/language';
 import { getVoiceCallConflict } from '../services/voiceCall/voiceCallResources';
 import { PublicPresenceStatus } from '../models/api';
 

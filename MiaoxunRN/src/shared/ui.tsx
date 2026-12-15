@@ -19,7 +19,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { contactIconAssets } from '../assets/icons';
-import { Language } from '../features/session/useMiaoxunSession';
+import type { Language } from '../models/language';
 import { textFor } from './i18n';
 import { styles } from './styles';
 import { isLightPalette, ThemeColors, workspaceColors } from './theme';
