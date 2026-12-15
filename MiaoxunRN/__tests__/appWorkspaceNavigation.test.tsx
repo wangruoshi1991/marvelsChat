@@ -35,6 +35,10 @@ import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
 import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
+import {
+  resumeReceipts,
+  suspendReceipts,
+} from '../src/features/messages/timeline/receiptVisibility';
 import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
 import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
 import { PublicProfileScreen } from '../src/features/profile/PublicProfileScreen';
@@ -1139,6 +1143,88 @@ test('opening a conversation from the thread list acknowledges the displayed rea
     expect.any(Function),
   );
   AppState.currentState = previousAppState;
+});
+
+test('the live chat defers background and covered messages until its receipt scope resumes', async () => {
+  const previousSession = mockSession;
+  const previousAppState = AppState.currentState;
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((event, handler) => {
+      if (event === 'change') listeners.add(handler);
+      return { remove: () => listeners.delete(handler) };
+    });
+  const changeState = (state: AppStateStatus) => {
+    AppState.currentState = state;
+    listeners.forEach(handler => handler(state));
+  };
+  const thread: ChatThread = {
+    id: 'suspended-thread',
+    title: 'Chat',
+    kind: 'direct',
+    peerUserId: 'peer',
+    pinned: false,
+    avatarText: 'C',
+    lastContent: '',
+    unreadCount: 0,
+    unreadSequence: 0,
+    readSequence: 0,
+    messages: [],
+  };
+  const markThreadRead = jest.fn();
+  mockSession = { ...previousSession, threads: [thread], markThreadRead };
+  AppState.currentState = 'active';
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(<App />);
+    });
+    await act(async () =>
+      renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+    );
+    await act(async () =>
+      renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+    );
+    const chat = renderer.root.findByType(ChatScreen);
+    const scope = chat.props.receiptScope;
+    expect(scope).toBeTruthy();
+    const receive = async (sequence: number) => {
+      mockSession = {
+        ...mockSession,
+        threads: [
+          { ...thread, unreadSequence: sequence, unreadCount: sequence },
+        ],
+      };
+      await act(async () => renderer.update(<App />));
+      const message = { id: `message-${sequence}`, unreadSequence: sequence };
+      await act(async () =>
+        chat.findByType(FlatList).props.onViewableItemsChanged({
+          viewableItems: [{ item: { kind: 'message', message } }],
+        }),
+      );
+    };
+    await act(async () => changeState('background'));
+    await receive(1);
+    expect(markThreadRead).not.toHaveBeenCalled();
+    await act(async () => suspendReceipts(scope));
+    try {
+      await act(async () => changeState('active'));
+      expect(markThreadRead).not.toHaveBeenCalled();
+      await receive(2);
+      expect(markThreadRead).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => resumeReceipts(scope));
+    }
+    expect(markThreadRead).toHaveBeenCalledTimes(1);
+    expect(markThreadRead).toHaveBeenCalledWith(
+      thread.id,
+      2,
+      expect.any(Function),
+    );
+  } finally {
+    AppState.currentState = previousAppState;
+    mockSession = previousSession;
+  }
 });
 
 test('authoritative history recovery closes an active conversation omitted by the server', async () => {

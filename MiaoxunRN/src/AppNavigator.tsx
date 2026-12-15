@@ -61,6 +61,7 @@ import {
 } from './app/AppStackScreens';
 import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
 import { MessageActionsOverlay } from './features/messages/MessageActionSheet';
+import { createReceiptScope } from './features/messages/timeline/receiptVisibility';
 import type { ConversationManagement } from './features/messages/ConversationActionsSheet';
 import { isGroupJoinNotice } from './features/messages/groupJoinNotice';
 import type { GroupJoinTasks } from './features/messages/GroupJoinTaskNotices';
@@ -2514,82 +2515,93 @@ export function AppNavigator(): React.JSX.Element {
   const manualUnreadOnEntry =
     session.chatConversationManagementEnabled &&
     openedThread?.manualUnread === true;
-  const readEntry = useRef<string | null>(null);
+  const receiptScope = useMemo(createReceiptScope, [
+    workspaceOwner,
+    openedThreadId,
+  ]);
+  const readEntry = useRef<typeof receiptScope | null>(null);
   const useViewportRead = Boolean(
     openedThread && isOrdinaryConversation(openedThread),
   );
-  const ordinaryChatInFront =
-    routeName === 'Chat' &&
+  const [overlayBlocking, setOverlayBlocking] = useState(false);
+  const chatVisible =
+    chatFocused &&
     !callExpanded &&
     !secondFloorOpen &&
     !isPostComposerOpen &&
     !requestComposerOpen &&
     !miaoTask &&
-    !agentWorkspace &&
-    launchDismissed;
+    !agentWorkspace;
+  const receiptActive = Boolean(
+    chatVisible &&
+      launchDismissed &&
+      sessionToken &&
+      sessionUserId &&
+      openedThreadId &&
+      activeThreadOwner === sessionUserId,
+  );
   const readScope = useMemo(
     () => ({
-      workspaceOwner,
-      routeName,
-      openedThreadId,
-      callExpanded,
+      receiptScope,
+      routeKey: focusedRoute?.key,
       openedUnreadMention,
-      ordinaryChatInFront,
+      receiptActive,
     }),
-    [
-      workspaceOwner,
-      routeName,
-      openedThreadId,
-      callExpanded,
-      openedUnreadMention,
-      ordinaryChatInFront,
-    ],
+    [receiptScope, focusedRoute?.key, openedUnreadMention, receiptActive],
   );
   const isCurrentReadScreen = useCurrentScope(readScope);
+  const canReadOnRoute = useCallback(
+    () =>
+      readScope.receiptActive &&
+      isCurrentReadScreen() &&
+      !receiptScope.isSuspended() &&
+      navigationRef.isReady() &&
+      navigationRef.getCurrentRoute()?.key === readScope.routeKey,
+    [isCurrentReadScreen, readScope, receiptScope],
+  );
+  useEffect(() => {
+    if (!openedThreadId || !chatFocused) readEntry.current = null;
+  }, [openedThreadId, chatFocused]);
+
   const readVisibleMessages = useCallback(
     (readThrough: number) => {
       if (
         !openedThreadId ||
-        !ordinaryChatInFront ||
         openedUnreadMention ||
-        !isCurrentReadScreen() ||
+        !canReadOnRoute() ||
         readThrough <= readSequence
       )
         return;
-      const entry = `${workspaceOwner}:${openedThreadId}`;
       const clearManualUnread =
-        readEntry.current !== entry && manualUnreadOnEntry;
-      readEntry.current = entry;
+        readEntry.current !== receiptScope && manualUnreadOnEntry;
+      readEntry.current = receiptScope;
       if (clearManualUnread)
-        markThreadRead(openedThreadId, readThrough, isCurrentReadScreen, {
+        markThreadRead(openedThreadId, readThrough, canReadOnRoute, {
           clearManualUnread: true,
         });
-      else markThreadRead(openedThreadId, readThrough, isCurrentReadScreen);
+      else markThreadRead(openedThreadId, readThrough, canReadOnRoute);
     },
     [
-      isCurrentReadScreen,
+      canReadOnRoute,
       manualUnreadOnEntry,
       markThreadRead,
       openedThreadId,
       openedUnreadMention,
-      ordinaryChatInFront,
       readSequence,
-      workspaceOwner,
+      receiptScope,
     ],
   );
   const acknowledgeUnreadMention = useCallback(
     async (readThrough: number) => {
-      if (!openedUnreadMention || !isCurrentReadScreen()) return;
+      if (!openedUnreadMention || !canReadOnRoute()) return;
       await markThreadRead(
         openedUnreadMention.threadId,
         readThrough,
-        isCurrentReadScreen,
-        {
-          requireReceipt: true,
-        },
+        canReadOnRoute,
+        { requireReceipt: true },
       );
     },
-    [isCurrentReadScreen, markThreadRead, openedUnreadMention],
+    [canReadOnRoute, markThreadRead, openedUnreadMention],
   );
   const returnFromUnreadMention = useCallback(() => {
     if (!isCurrentReadScreen()) return;
@@ -2597,45 +2609,36 @@ export function AppNavigator(): React.JSX.Element {
       entry === openedUnreadMention ? null : entry,
     );
   }, [isCurrentReadScreen, openedUnreadMention]);
-  useEffect(() => {
-    if (!openedThreadId || !chatFocused) {
-      readEntry.current = null;
-      return;
-    }
-    if (callExpanded || openedUnreadMention) return;
-    const entry = `${workspaceOwner}:${openedThreadId}`;
-    const firstRead = readEntry.current !== entry;
-    const clearManualUnread = firstRead && manualUnreadOnEntry;
-    if (useViewportRead) {
-      if (ordinaryChatInFront && clearManualUnread) {
-        readEntry.current = entry;
-        markThreadRead(openedThreadId, readSequence, isCurrentReadScreen, {
+  const onTimelineReadable = useCallback(
+    (canReadNow: () => boolean) => {
+      if (!openedThreadId || openedUnreadMention) return;
+      const canRead = () => canReadOnRoute() && canReadNow();
+      if (!canRead()) return;
+      const clearManualUnread =
+        readEntry.current !== receiptScope && manualUnreadOnEntry;
+      // Ordinary chats must wait for a real viewport before advancing the cursor.
+      if (useViewportRead && !clearManualUnread) return;
+      readEntry.current = receiptScope;
+      const through = useViewportRead ? readSequence : readableSequence;
+      if (clearManualUnread)
+        markThreadRead(openedThreadId, through, canRead, {
           clearManualUnread: true,
         });
-      }
-      return;
-    }
-    readEntry.current = entry;
-    if (readableSequence <= readSequence && !clearManualUnread) return;
-    if (clearManualUnread)
-      markThreadRead(openedThreadId, readableSequence, isCurrentReadScreen, {
-        clearManualUnread: true,
-      });
-    else markThreadRead(openedThreadId, readableSequence, isCurrentReadScreen);
-  }, [
-    callExpanded,
-    isCurrentReadScreen,
-    markThreadRead,
-    manualUnreadOnEntry,
-    chatFocused,
-    openedUnreadMention,
-    openedThreadId,
-    ordinaryChatInFront,
-    readableSequence,
-    readSequence,
-    useViewportRead,
-    workspaceOwner,
-  ]);
+      else if (through > readSequence)
+        markThreadRead(openedThreadId, through, canRead);
+    },
+    [
+      canReadOnRoute,
+      manualUnreadOnEntry,
+      markThreadRead,
+      openedThreadId,
+      openedUnreadMention,
+      readableSequence,
+      readSequence,
+      receiptScope,
+      useViewportRead,
+    ],
+  );
 
   const copyFriendCode = () => {
     const friendCode = session.user?.friendCode;
@@ -2803,17 +2806,10 @@ export function AppNavigator(): React.JSX.Element {
       : isV6Scheme(rootThemeScheme)
       ? '#FFFFFF'
       : palette.surface;
-  const chatVisible =
-    routeName === 'Chat' &&
-    !callExpanded &&
-    !secondFloorOpen &&
-    !isPostComposerOpen &&
-    !requestComposerOpen &&
-    !miaoTask &&
-    !agentWorkspace;
   const typingThreadId =
     session.chatTypingEnabled &&
     session.user &&
+    routeName === 'Chat' &&
     chatVisible &&
     !launchOverlayVisible &&
     openedThread &&
@@ -4022,7 +4018,10 @@ export function AppNavigator(): React.JSX.Element {
         openUnreadMention={Boolean(openedUnreadMention)}
         onUnreadMentionRead={acknowledgeUnreadMention}
         onUnreadMentionReturnToLatest={returnFromUnreadMention}
-        receiptActive={chatVisible}
+        receiptActive={receiptActive}
+        receiptObscured={appCallLayerBlocking || overlayBlocking}
+        receiptScope={receiptScope}
+        onTimelineReadable={onTimelineReadable}
         onReadVisibleMessages={
           useViewportRead ? readVisibleMessages : undefined
         }
@@ -5171,7 +5170,10 @@ export function AppNavigator(): React.JSX.Element {
                   />
                 </ThemeProvider>
               ) : null}
-              <OverlayHost handleAndroidBack={!appCallLayerBlocking}>
+              <OverlayHost
+                onBlockingChange={setOverlayBlocking}
+                handleAndroidBack={!appCallLayerBlocking}
+              >
                 {toast}
               </OverlayHost>
             </OverlayProvider>

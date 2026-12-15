@@ -51,7 +51,6 @@ import React, {
 import {
   AccessibilityInfo,
   ActivityIndicator,
-  AppState,
   BackHandler,
   FlatList,
   Keyboard,
@@ -196,6 +195,11 @@ import {
 } from './useChatHistory';
 import { ChatHistoryHeader, ChatHistoryReturn } from './ChatHistoryControls';
 import { ChatUnreadMentionStatus } from './ChatUnreadMentionStatus';
+import {
+  createReceiptScope,
+  type ReceiptScope,
+  useReceiptVisibility,
+} from './timeline/receiptVisibility';
 import { useUnreadMentionNavigation } from './useUnreadMentionNavigation';
 import {
   ChatHistoryCell,
@@ -311,6 +315,9 @@ export function ChatScreen({
   onUnreadMentionRead,
   onUnreadMentionReturnToLatest,
   receiptActive = true,
+  receiptObscured = false,
+  receiptScope,
+  onTimelineReadable,
   onReadVisibleMessages,
   typingActive = true,
   typingParticipants = [],
@@ -405,6 +412,9 @@ export function ChatScreen({
   onUnreadMentionRead?: (readThrough: number) => Promise<void>;
   onUnreadMentionReturnToLatest?: () => void;
   receiptActive?: boolean;
+  receiptObscured?: boolean;
+  receiptScope?: ReceiptScope;
+  onTimelineReadable?: (canReadNow: () => boolean) => void;
   onReadVisibleMessages?: (readThrough: number) => void;
   typingActive?: boolean;
   typingParticipants?: readonly { userId: string; displayName: string }[];
@@ -1570,10 +1580,63 @@ export function ChatScreen({
     if (showMeasuredCell(mentionMessageKey))
       positionedMention.current = listScope;
   }, [listScope, mentionMessageKey, showMeasuredCell]);
+  const [callOptionsScope, setCallOptionsScope] = useState<string>();
   const [openChatPages, setOpenChatPages] = useState(0);
   const reportChatPageVisibility = useCallback((change: 1 | -1) => {
     setOpenChatPages(current => current + change);
   }, []);
+  const activeReceiptScope = useMemo(
+    () => receiptScope ?? createReceiptScope(),
+    [receiptScope],
+  );
+  const [observedPlacement, setObservedPlacement] =
+    useState<typeof latestPlacement>();
+  const receiptInteractive =
+    !receiptObscured &&
+    !isThreadSettingsOpen &&
+    !hasLeftGroup &&
+    openChatPages === 0 &&
+    !groupPin.intent &&
+    !isChatInteractionBlocked &&
+    !referencePreview &&
+    !attachmentReviewScope &&
+    !forwardSelection &&
+    !deleteSelection &&
+    !attachmentMessage &&
+    !photoAlbum &&
+    !albumPickerOpen &&
+    mediaPickerScope !== chatScope &&
+    callOptionsScope !== chatScope &&
+    comicPanel?.kind !== 'history' &&
+    comicPanel?.kind !== 'sources' &&
+    !(comicPanel?.kind === 'detail' && comicPanel.fromHistory);
+  const {
+    foreground: readForeground,
+    canRead,
+    canReadNow,
+  } = useReceiptVisibility({
+    scope: activeReceiptScope,
+    token,
+    currentUserId,
+    threadId: thread.id,
+    routeFocused: routeFocused && receiptActive,
+    interactive: receiptInteractive,
+    positioned:
+      !hideInitialTimeline &&
+      !showButlerTimelineLoading &&
+      (placedLatest === latestPlacement ||
+        observedPlacement === latestPlacement),
+  });
+  const readLiveChat =
+    canRead &&
+    !searchWindow &&
+    historyFocus?.scope !== historyScope &&
+    !historyRequest?.request.around &&
+    !workspaceContribution &&
+    !openUnreadMention;
+  useEffect(() => {
+    if (readLiveChat && canReadNow()) onTimelineReadable?.(canReadNow);
+  }, [canReadNow, onTimelineReadable, readLiveChat]);
   const groupViewportScope = useMemo(() => ({ listScope }), [listScope]);
   const reportGroupViewport = useRef<(ids: string[], scope: object) => void>(
     () => undefined,
@@ -1587,7 +1650,8 @@ export function ChatScreen({
     }: {
       viewableItems: Array<{ item: ChatTimelineItem }>;
     }) => {
-      if (initialTimelineHidden.current) return;
+      if (initialTimelineHidden.current || !isCurrentLatestPlacement()) return;
+      if (viewableItems.length) setObservedPlacement(latestPlacement);
       const ids = viewableItems.flatMap(({ item }) =>
         item.kind === 'message' ? [item.message.id] : [],
       );
@@ -1605,7 +1669,14 @@ export function ChatScreen({
       reportVisibleRead.current();
       if (visibleMentionWindow) setMentionViewport({ scope: listScope, ids });
     },
-    [canReadAlbumChanges, isComic, listScope, visibleMentionWindow],
+    [
+      canReadAlbumChanges,
+      isComic,
+      listScope,
+      visibleMentionWindow,
+      latestPlacement,
+      isCurrentLatestPlacement,
+    ],
   );
   reportUnreadViewport.current = viewability;
   const timelineRef = useRef(timeline);
@@ -1636,11 +1707,8 @@ export function ChatScreen({
     threadId: thread.id,
     token: openUnreadMention ? token : undefined,
     canLocate: Boolean(onLoadHistory),
-    isActive:
-      receiptActive &&
-      !isChatInteractionBlocked &&
-      !isThreadSettingsOpen &&
-      openChatPages === 0,
+    isActive: canRead,
+    canReadNow,
     targetIsVisible: id =>
       visibleMentionWindow &&
       searchWindow.messageId === id &&
@@ -1714,21 +1782,6 @@ export function ChatScreen({
   const canRefreshAlbumThread = Boolean(onRefreshThread);
   const refreshAlbumThread = useRef(onRefreshThread);
   refreshAlbumThread.current = onRefreshThread;
-  const [readForeground, setReadForeground] = useState(
-    AppState.currentState === 'active',
-  );
-  const tracksVisibleRead =
-    Boolean(onReadVisibleMessages) || chatGroupMessageReceipts?.version === 1;
-  const tracksForeground =
-    tracksVisibleRead || pendingAlbumReply || canReadAlbumChanges;
-  useEffect(() => {
-    if (!tracksForeground) return;
-    setReadForeground(AppState.currentState === 'active');
-    const listener = AppState.addEventListener('change', state =>
-      setReadForeground(state === 'active'),
-    );
-    return () => listener.remove();
-  }, [tracksForeground]);
   const albumPollingScope = useMemo(createMobileQueryScope, [chatScope]);
   useMobilePolling({
     queryKey: ['workspace-chat', thread.id, albumPollingScope],
@@ -1743,31 +1796,11 @@ export function ChatScreen({
       await refreshAlbumThread.current?.(signal).catch(() => undefined);
     },
   });
-  const readLiveChat =
-    receiptActive &&
-    readForeground &&
-    !hideInitialTimeline &&
-    !isThreadSettingsOpen &&
-    !searchWindow &&
-    !(historyFocus?.scope === historyScope) &&
-    !historyRequest?.request.around &&
-    !openUnreadMention &&
-    openChatPages === 0 &&
-    !groupPin.intent &&
-    !isChatInteractionBlocked &&
-    !referencePreview &&
-    !attachmentReviewScope &&
-    !forwardSelection &&
-    !deleteSelection &&
-    !attachmentMessage &&
-    comicPanel?.kind !== 'history' &&
-    comicPanel?.kind !== 'sources' &&
-    !(comicPanel?.kind === 'detail' && comicPanel.fromHistory);
   reportVisibleRead.current = () => {
     const visible = visibleRead.current;
     if (
       readLiveChat &&
-      AppState.currentState === 'active' &&
+      canReadNow() &&
       visible?.scope === listScope &&
       visible.sequence > (thread.readSequence ?? 0)
     )
@@ -1784,6 +1817,7 @@ export function ChatScreen({
     availability: chatGroupMessageReceipts,
     active: receiptActive || isThreadSettingsOpen,
     timelineActive: readLiveChat,
+    canReadNow,
     viewportScope: groupViewportScope,
     activeMembership: groupMembership === 'active',
   });
@@ -2242,7 +2276,6 @@ export function ChatScreen({
     onBack: () => closeChatRef.current(),
   });
   const composerHandle = useRef<ChatComposerHandle>(null);
-  const [callOptionsScope, setCallOptionsScope] = useState<string>();
   const canOpenCallOptions =
     routeFocused &&
     showVoiceCallEntry &&
@@ -4494,6 +4527,12 @@ export function ChatScreen({
                     onScrollToIndexFailed={onScrollToIndexFailed}
                     onLayout={event => {
                       if (!isCurrentLatestPlacement()) return;
+                      if (
+                        !timeline.length &&
+                        !showButlerTimelineLoading &&
+                        event?.nativeEvent.layout.height > 0
+                      )
+                        setObservedPlacement(latestPlacement);
                       const following = followLayout(
                         event?.nativeEvent.layout.height,
                       );
