@@ -80,7 +80,7 @@ import { AITaskInbox } from '../ai/AITaskInbox';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { messageTextPreview } from './messageTextPresentation';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 import {
   secondFloorGestureMinimum,
   type SecondFloorPullPreview,

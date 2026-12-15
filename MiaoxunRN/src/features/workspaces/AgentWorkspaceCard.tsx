@@ -18,7 +18,7 @@ import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { Language } from '../session/sessionTypes';
 import { MiaoTaskCard } from '../miao/MiaoTaskCard';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 import { MiaoTaskAgent, taskAgentDisplayName } from '../miao/MiaoTaskAgent';
 import {
   workspaceCardPresentation,

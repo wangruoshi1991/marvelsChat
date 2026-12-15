@@ -23,7 +23,7 @@ import {
 import { MiaoTaskAgent } from './MiaoTaskAgent';
 import type { MiaoCardViewState } from './miaoCardState';
 import { useMiaoCardGesture } from './useMiaoCardGesture';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 import {
   componentUIPreference,
   gestureUIPreference,

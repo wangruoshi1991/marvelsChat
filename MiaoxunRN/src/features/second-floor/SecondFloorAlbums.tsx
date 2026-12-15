@@ -10,7 +10,7 @@ import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { SecondFloorAlbumList } from './SecondFloorAlbumList';
 import { SecondFloorAlbumDetail } from './SecondFloorAlbumDetail';
-import type { UIComponentPreference } from '../ui/uiPreferenceTypes';
+import type { UIComponentPreference } from '../../models/uiPreferences';
 import { StationContentManageSheet } from '../station/StationContentManageSheet';
 import {
   StationCreatePayload,

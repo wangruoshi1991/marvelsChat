@@ -8,7 +8,7 @@ import {
   describeUIPreferenceChanges,
   formatUIPreferenceValue,
 } from '../ui/uiPreferenceDiff';
-import { UIPreferencePreviewDTO } from '../ui/uiPreferenceTypes';
+import type { UIPreferencePreviewDTO } from '../../models/uiPreferences';
 
 export function UIPreferenceChatCard({
   token,

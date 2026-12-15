@@ -3,7 +3,7 @@ import {
   describeUIPreferenceChanges,
   formatUIPreferenceValue,
 } from '../src/features/ui/uiPreferenceDiff';
-import type { UIPreferencePreviewDTO } from '../src/features/ui/uiPreferenceTypes';
+import type { UIPreferencePreviewDTO } from '../src/models/uiPreferences';
 
 const previewFor = (
   patch: UIPreferencePreviewDTO['patch'],

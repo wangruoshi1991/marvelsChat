@@ -35,7 +35,7 @@ import {
 } from '../../services/stationFilePicker';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
-import type { UIComponentPreference } from '../ui/uiPreferenceTypes';
+import type { UIComponentPreference } from '../../models/uiPreferences';
 import { uiFontSize, uiRowGap } from '../ui/uiPreferences';
 
 /**

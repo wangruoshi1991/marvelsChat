@@ -1,5 +1,5 @@
 import type { AIContextReference, AITaskDTO } from './aiTask';
-import type { UIPreferences } from '../features/ui/uiPreferenceTypes';
+import type { UIPreferences } from './uiPreferences';
 
 export type APIEnvelope<T> = {
   data: T;

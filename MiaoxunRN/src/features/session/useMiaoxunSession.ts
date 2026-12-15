@@ -78,7 +78,7 @@ import {
 } from '../agents/agentAccess';
 import { assertAgentDirectoryIdentity } from '../messages/agentIdentity';
 import { defaultUIPreferences } from '../ui/uiPreferences';
-import type { UIPreferences } from '../ui/uiPreferenceTypes';
+import type { UIPreferences } from '../../models/uiPreferences';
 
 export type { ChatMessage, ChatThread, Language } from './sessionTypes';
 

@@ -1,7 +1,7 @@
-import {
+import type {
   UIPreferencePreviewDTO,
   UIPreferences,
-} from '../../features/ui/uiPreferenceTypes';
+} from '../../models/uiPreferences';
 import {
   assertUIPreferencesContract,
   uiPreferencesHeaders,

@@ -30,7 +30,7 @@ import { BlockedUsersList } from '../profile/BlockedUsersList';
 import type {
   UIPreferencePreviewDTO,
   UIPreferences,
-} from '../ui/uiPreferenceTypes';
+} from '../../models/uiPreferences';
 import {
   describeUIPreferenceChanges,
   formatUIPreferenceValue,

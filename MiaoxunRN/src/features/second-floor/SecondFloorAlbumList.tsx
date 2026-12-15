@@ -28,7 +28,7 @@ import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import type {
   UIComponentPreference,
   UIPreferences,
-} from '../ui/uiPreferenceTypes';
+} from '../../models/uiPreferences';
 import { uiFontSize, uiRowGap } from '../ui/uiPreferences';
 import { MediaViewportItem } from '../station/MediaViewportItem';
 import { useMediaViewport } from '../station/useMediaViewport';
