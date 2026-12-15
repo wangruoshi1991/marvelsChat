@@ -5,6 +5,11 @@ import type {
 } from './messageReceipts';
 import type { AIContextReference, AITaskDTO } from './aiTask';
 import type { UIPreferences } from './uiPreferences';
+import type {
+  AlbumChangePreviewRef,
+  ContentPreviewContext,
+  ContentPreviewRef,
+} from './messagePreview';
 
 export type APIEnvelope<T> = {
   data: T;
@@ -287,12 +292,12 @@ export type MessageDTO = {
     mentionedCurrentUser?: true;
     groupModeratedRecall?: true;
     mergedForward?: { itemCount: number };
-    contentPreview?: import('./chatContentPreview').ContentPreviewRef;
-    contentPreviewContext?: import('./chatContentPreview').ContentPreviewContext;
+    contentPreview?: ContentPreviewRef;
+    contentPreviewContext?: ContentPreviewContext;
     contextRefs?: AIContextReference[];
     agentWorkspace?: { id: string };
     albumAssistant?: { outcome: AlbumAssistantOutcome };
-    albumChangePreview?: import('./albumChangePreview').AlbumChangePreviewRef;
+    albumChangePreview?: AlbumChangePreviewRef;
     agentDispatch?: {
       version: 1;
       kind:

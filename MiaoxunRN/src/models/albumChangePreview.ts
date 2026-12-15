@@ -1,6 +1,7 @@
 import type { MessageDTO, StationVisibility } from './api';
+import type { AlbumChangePreviewRef } from './messagePreview';
 
-export type AlbumChangePreviewRef = { version: 1; id: string };
+export type { AlbumChangePreviewRef } from './messagePreview';
 export type AlbumChangeDecision = 'confirm' | 'reject';
 
 type RenameSnapshot = {

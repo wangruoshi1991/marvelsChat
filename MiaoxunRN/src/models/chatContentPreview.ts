@@ -1,8 +1,11 @@
 import type { MessageDTO, StationComicDiaryDTO } from './api';
 import { ComicRenderTaskDTO, parseComicRenderTask } from './comicRender';
+import type { ContentPreviewRef } from './messagePreview';
 
-export type ContentPreviewRef = { version: 1; id: string };
-export type ContentPreviewContext = { id: string; revision: number };
+export type {
+  ContentPreviewContext,
+  ContentPreviewRef,
+} from './messagePreview';
 export type ComicFrame = {
   index: number;
   title: string;

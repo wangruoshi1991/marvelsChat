@@ -4,6 +4,10 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-15 移动端架构第三阶段
+
+- [PR #36](https://github.com/wangruoshi1991/marvelsChat/pull/36) 的 38 项检查均通过，合并基线 `a527227`。第三阶段分支 `codex/architecture-phase3`。消息元数据与相册、内容预览共同使用 `models/messagePreview.ts` 的引用类型。`node scripts/architecture/report.mjs` 类型循环 2 → 0，架构例外 72 条。预览定向测试 3 套 23 项通过。下一步提取会话行摘要与按 ID 分发的动作。
+
 #### 2026-12-15 移动端架构第二阶段
 
 - [PR #34](https://github.com/wangruoshi1991/marvelsChat/pull/34) 的 38 项检查通过后合入 `main`，合并基线 `b5294ba`。第二阶段分支 `codex/architecture-phase2`。前五个提交前后均通过整仓和完整架构检查，RN 每次 171 套、2,283 项通过。[移动端检查说明](../../MiaoxunRN/README.md#移动端架构检查)
