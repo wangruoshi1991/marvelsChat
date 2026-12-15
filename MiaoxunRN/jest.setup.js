@@ -16,6 +16,9 @@ ReactNative.NativeModules.MiaoxunHapticsModule = {
 ReactNative.NativeModules.MiaoxunOverlayKeys = {
   setEscapeOwner: jest.fn(),
 };
+ReactNative.NativeModules.MiaoxunThreadListBridge = {
+  enabled: false,
+};
 
 require('react-native-gesture-handler/jestSetup');
 require('@shopify/flash-list/jestSetup');

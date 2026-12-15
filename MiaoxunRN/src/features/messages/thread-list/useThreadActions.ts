@@ -38,6 +38,15 @@ export function useThreadActions({ isCurrent, ...actions }: ThreadActions) {
         .find(item => item.id === id);
       if (!thread) return;
       if (!open) {
+        // Sync can change the query between rendering the button and dispatch.
+        // A toggle must still mean what the displayed label promised.
+        if (action === 'pin' && row.pinned !== thread.pinned) return;
+        if (action === 'unread') {
+          const displayed = row.unread > 0 || row.manualUnread;
+          const currentUnread =
+            thread.unreadCount > 0 || thread.manualUnread === true;
+          if (displayed !== currentUnread) return;
+        }
         current.onManage(thread, action);
         return;
       }

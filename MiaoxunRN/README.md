@@ -284,6 +284,12 @@ bundle exec pod install
 3. 合同变更同步后端、迁移、客户端和测试；不增加旧接口静默兜底。
 4. 以真实数据和显式状态验收，保留现有用户内容。
 
+## iOS 会话列表对照试点
+
+默认入口使用 RN FlashList。安装锁定的 JS 依赖后，在 `MiaoxunRN/ios` 运行 `pod install --deployment` 生成 Fabric 组件，再打开 `MiaoxunRN.xcworkspace`。在本地 Run 的启动参数里加入 `-MiaoxunSwiftThreadList` 并重新启动可选择 Swift，移除该参数后重启即使用 RN。两个入口共享 `ThreadListViewProps`。在 MiaoxunRN scheme 的 Test 动作中运行 `MiaoxunRNTests/ThreadListTests`。
+
+行摘要、动作权限、账号校验、路由和读写请求由 TypeScript 管理。原生适配器向已挂载的实例发送带版本号的展示快照，Swift 负责布局、复用、手势和差量更新。动作回传带实例、版本、请求序号与行 ID。切账号和卸载时重置对应实例，旧事件失效。Swift 头像使用文字标识和色板，图形头像仍需补齐。[对照记录](../docs/performance-comparison-swift-2026-12.md)
+
 ## 移动端架构检查
 
 在仓库根目录安装锁定的开发依赖后运行 `./scripts/check-architecture.sh` 获取完整报告。规则正反例用 `node --test __tests__/architecture/*.test.mjs` 单独验证。CI 在整仓检查通过后运行 `MIAOXUN_ARCHITECTURE_MODE=runtime-cycles ./scripts/check-architecture.sh`，只拦截运行时环，发现环时返回 1。

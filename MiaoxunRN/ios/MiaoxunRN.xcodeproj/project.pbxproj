@@ -7,8 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		046FCC986733C8A94F29D0C8 /* ThreadListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F174A48AE3E6087B9ABC97A /* ThreadListTests.swift */; };
 		0C80B921A6F3F58F76C31292 /* libPods-MiaoxunRN.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
+		33025C0DD2F5AF2D189B87B5 /* ThreadCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5E939A51AF5748FED541C1 /* ThreadCell.swift */; };
+		48974B6255EE7489B61DC600 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7234175910A323AA9650F9BF /* Foundation.framework */; };
+		5417C47F79EE5A23677C266C /* ThreadListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */; };
+		62411FBAA46537190E177587 /* libPods-MiaoxunRNTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A8C3D045593DC76020ED2028 /* libPods-MiaoxunRNTests.a */; };
+		69D4017990CC54482676ED5F /* ThreadListBridgeModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = D38BEBF373790452B2CC5338 /* ThreadListBridgeModule.swift */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
 		761780EF2CA45674006654EE /* QRCodeScannerModule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EE2CA45674006654EE /* QRCodeScannerModule.swift */; };
 		761780F12CA45674006654EE /* QRCodeScannerViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780F02CA45674006654EE /* QRCodeScannerViewController.swift */; };
@@ -29,9 +35,23 @@
 		C703A0032CA45674006654EE /* MiaoxunChatCameraModuleBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C703A0022CA45674006654EE /* MiaoxunChatCameraModuleBridge.m */; };
 		C704A0012CA45674006654EE /* MiaoxunChatPhotoLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C704A0002CA45674006654EE /* MiaoxunChatPhotoLibrary.swift */; };
 		C704A0032CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = C704A0022CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m */; };
+		C8ABD1AF722DE7FBBF4A8CF5 /* MiaoxunThreadListComponentView.mm in Sources */ = {isa = PBXBuildFile; fileRef = 8BFBC31FD98534DF1921B0C1 /* MiaoxunThreadListComponentView.mm */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		711F9E15139C4DFAEB251BA3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 13B07F861A680F5B00A75B9A;
+			remoteInfo = MiaoxunRN;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
+		006765A00DA8BA10D25224B9 /* Pods-MiaoxunRNTests.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRNTests.debug.xcconfig"; path = "Target Support Files/Pods-MiaoxunRNTests/Pods-MiaoxunRNTests.debug.xcconfig"; sourceTree = "<group>"; };
+		067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadListViewController.swift; sourceTree = "<group>"; };
+		1074FDFDA9859AC1B8465F1E /* Pods-MiaoxunRNTests.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRNTests.release.xcconfig"; path = "Target Support Files/Pods-MiaoxunRNTests/Pods-MiaoxunRNTests.release.xcconfig"; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* MiaoxunRN.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MiaoxunRN.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = MiaoxunRN/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = MiaoxunRN/Info.plist; sourceTree = "<group>"; };
@@ -39,6 +59,7 @@
 		3B4392A12AC88292D35C810B /* Pods-MiaoxunRN.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRN.debug.xcconfig"; path = "Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN.debug.xcconfig"; sourceTree = "<group>"; };
 		5709B34CF0A7D63546082F79 /* Pods-MiaoxunRN.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRN.release.xcconfig"; path = "Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MiaoxunRN.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7234175910A323AA9650F9BF /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = MiaoxunRN/AppDelegate.swift; sourceTree = "<group>"; };
 		761780EE2CA45674006654EE /* QRCodeScannerModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QRCodeScannerModule.swift; path = MiaoxunRN/QRCodeScannerModule.swift; sourceTree = "<group>"; };
 		761780F02CA45674006654EE /* QRCodeScannerViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = QRCodeScannerViewController.swift; path = MiaoxunRN/QRCodeScannerViewController.swift; sourceTree = "<group>"; };
@@ -46,6 +67,10 @@
 		761780F42CA45674006654EE /* MiaoxunHapticsModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunHapticsModule.swift; path = MiaoxunRN/MiaoxunHapticsModule.swift; sourceTree = "<group>"; };
 		761780F62CA45674006654EE /* MiaoxunHapticsModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunHapticsModuleBridge.m; path = MiaoxunRN/MiaoxunHapticsModuleBridge.m; sourceTree = "<group>"; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = MiaoxunRN/LaunchScreen.storyboard; sourceTree = "<group>"; };
+		8BFBC31FD98534DF1921B0C1 /* MiaoxunThreadListComponentView.mm */ = {isa = PBXFileReference; includeInIndex = 1; path = MiaoxunThreadListComponentView.mm; sourceTree = "<group>"; };
+		9CCC11AFBD539F55C3E49887 /* MiaoxunRNTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MiaoxunRNTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		9F174A48AE3E6087B9ABC97A /* ThreadListTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadListTests.swift; sourceTree = "<group>"; };
+		A8C3D045593DC76020ED2028 /* libPods-MiaoxunRNTests.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MiaoxunRNTests.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		AA1780F42CA45674006654EE /* MiaoxunDocumentPickerModule.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunDocumentPickerModule.swift; path = MiaoxunRN/MiaoxunDocumentPickerModule.swift; sourceTree = "<group>"; };
 		AA1780F62CA45674006654EE /* MiaoxunDocumentPickerModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunDocumentPickerModuleBridge.m; path = MiaoxunRN/MiaoxunDocumentPickerModuleBridge.m; sourceTree = "<group>"; };
 		AB1234560000001100000002 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = MiaoxunRN/SceneDelegate.swift; sourceTree = "<group>"; };
@@ -58,7 +83,9 @@
 		C703A0022CA45674006654EE /* MiaoxunChatCameraModuleBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunChatCameraModuleBridge.m; path = MiaoxunRN/MiaoxunChatCameraModuleBridge.m; sourceTree = "<group>"; };
 		C704A0002CA45674006654EE /* MiaoxunChatPhotoLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = MiaoxunChatPhotoLibrary.swift; path = MiaoxunRN/MiaoxunChatPhotoLibrary.swift; sourceTree = "<group>"; };
 		C704A0022CA45674006654EE /* MiaoxunChatPhotoLibraryBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = MiaoxunChatPhotoLibraryBridge.m; path = MiaoxunRN/MiaoxunChatPhotoLibraryBridge.m; sourceTree = "<group>"; };
+		D38BEBF373790452B2CC5338 /* ThreadListBridgeModule.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadListBridgeModule.swift; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
+		ED5E939A51AF5748FED541C1 /* ThreadCell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadCell.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -67,6 +94,15 @@
 			buildActionMask = 2147483647;
 			files = (
 				0C80B921A6F3F58F76C31292 /* libPods-MiaoxunRN.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B9F270F3501A642539038D9E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				48974B6255EE7489B61DC600 /* Foundation.framework in Frameworks */,
+				62411FBAA46537190E177587 /* libPods-MiaoxunRNTests.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,6 +134,7 @@
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
+				C724A2888A5F85CE0EDFCEF3 /* ThreadList */,
 			);
 			name = MiaoxunRN;
 			sourceTree = "<group>";
@@ -107,8 +144,27 @@
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */,
+				711B40B8A2EC71A7C1B7939C /* iOS */,
+				A8C3D045593DC76020ED2028 /* libPods-MiaoxunRNTests.a */,
 			);
 			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		502721D06C6C5D966D5AFD2C /* MiaoxunRNTests */ = {
+			isa = PBXGroup;
+			children = (
+				9F174A48AE3E6087B9ABC97A /* ThreadListTests.swift */,
+			);
+			name = MiaoxunRNTests;
+			path = MiaoxunRNTests;
+			sourceTree = "<group>";
+		};
+		711B40B8A2EC71A7C1B7939C /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				7234175910A323AA9650F9BF /* Foundation.framework */,
+			);
+			name = iOS;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -126,6 +182,7 @@
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
 				BBD78D7AC51CEA395F1C20DB /* Pods */,
+				502721D06C6C5D966D5AFD2C /* MiaoxunRNTests */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -136,6 +193,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* MiaoxunRN.app */,
+				9CCC11AFBD539F55C3E49887 /* MiaoxunRNTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -145,13 +203,46 @@
 			children = (
 				3B4392A12AC88292D35C810B /* Pods-MiaoxunRN.debug.xcconfig */,
 				5709B34CF0A7D63546082F79 /* Pods-MiaoxunRN.release.xcconfig */,
+				1074FDFDA9859AC1B8465F1E /* Pods-MiaoxunRNTests.release.xcconfig */,
+				006765A00DA8BA10D25224B9 /* Pods-MiaoxunRNTests.debug.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		C724A2888A5F85CE0EDFCEF3 /* ThreadList */ = {
+			isa = PBXGroup;
+			children = (
+				D38BEBF373790452B2CC5338 /* ThreadListBridgeModule.swift */,
+				ED5E939A51AF5748FED541C1 /* ThreadCell.swift */,
+				067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */,
+				8BFBC31FD98534DF1921B0C1 /* MiaoxunThreadListComponentView.mm */,
+			);
+			name = ThreadList;
+			path = MiaoxunRN/Features/ThreadList;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0C42502CD0E1A140B31D97DE /* MiaoxunRNTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F92545E3A353C598DEE9662C /* Build configuration list for PBXNativeTarget "MiaoxunRNTests" */;
+			buildPhases = (
+				4AC5FB0BF20CE4AFFA0AC9A7 /* [CP] Check Pods Manifest.lock */,
+				278B3F2AC920A45BE557B8BA /* Sources */,
+				B9F270F3501A642539038D9E /* Frameworks */,
+				E39F7F2A72DA86FC1EDA9DF6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5E31297069FD3C670A77C0AD /* PBXTargetDependency */,
+			);
+			name = MiaoxunRNTests;
+			productName = MiaoxunRNTests;
+			productReference = 9CCC11AFBD539F55C3E49887 /* MiaoxunRNTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		13B07F861A680F5B00A75B9A /* MiaoxunRN */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "MiaoxunRN" */;
@@ -201,6 +292,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* MiaoxunRN */,
+				0C42502CD0E1A140B31D97DE /* MiaoxunRNTests */,
 			);
 		};
 /* End PBXProject section */
@@ -213,6 +305,13 @@
 				81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				A5BA25080721E5EE847639B7 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E39F7F2A72DA86FC1EDA9DF6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -252,6 +351,28 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN-frameworks.sh\"\n";
+			showEnvVarsInLog = 0;
+		};
+		4AC5FB0BF20CE4AFFA0AC9A7 /* [CP] Check Pods Manifest.lock */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"${PODS_PODFILE_DIR_PATH}/Podfile.lock",
+				"${PODS_ROOT}/Manifest.lock",
+			);
+			name = "[CP] Check Pods Manifest.lock";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/Pods-MiaoxunRNTests-checkManifestLockResult.txt",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "diff \"${PODS_PODFILE_DIR_PATH}/Podfile.lock\" \"${PODS_ROOT}/Manifest.lock\" > /dev/null\nif [ $? != 0 ] ; then\n    # print error to STDERR\n    echo \"error: The sandbox is not in sync with the Podfile.lock. Run 'pod install' or update your CocoaPods installation.\" >&2\n    exit 1\nfi\n# This output is used by Xcode 'outputs' to avoid re-running this script phase.\necho \"SUCCESS\" > \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 			showEnvVarsInLog = 0;
 		};
 		A7D8F2B92EF64E0A8E2C4B90 /* Validate release API base URL */ = {
@@ -337,10 +458,31 @@
 				761780F32CA45674006654EE /* QRCodeScannerModuleBridge.m in Sources */,
 				761780EF2CA45674006654EE /* QRCodeScannerModule.swift in Sources */,
 				761780F12CA45674006654EE /* QRCodeScannerViewController.swift in Sources */,
+				69D4017990CC54482676ED5F /* ThreadListBridgeModule.swift in Sources */,
+				33025C0DD2F5AF2D189B87B5 /* ThreadCell.swift in Sources */,
+				5417C47F79EE5A23677C266C /* ThreadListViewController.swift in Sources */,
+				C8ABD1AF722DE7FBBF4A8CF5 /* MiaoxunThreadListComponentView.mm in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		278B3F2AC920A45BE557B8BA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				046FCC986733C8A94F29D0C8 /* ThreadListTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5E31297069FD3C670A77C0AD /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = MiaoxunRN;
+			target = 13B07F861A680F5B00A75B9A /* MiaoxunRN */;
+			targetProxy = 711F9E15139C4DFAEB251BA3 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
@@ -565,6 +707,43 @@
 			};
 			name = Release;
 		};
+		AF762F8E83DFCB2297AFBB28 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 006765A00DA8BA10D25224B9 /* Pods-MiaoxunRNTests.debug.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				DEVELOPMENT_TEAM = R8K5DUTWB6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wangruoshi.miaoxun.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MiaoxunRN.app/MiaoxunRN";
+			};
+			name = Debug;
+		};
+		D5BE61E75562DC1897EB85B1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 1074FDFDA9859AC1B8465F1E /* Pods-MiaoxunRNTests.release.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				DEVELOPMENT_TEAM = R8K5DUTWB6;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wangruoshi.miaoxun.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MiaoxunRN.app/MiaoxunRN";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -582,6 +761,15 @@
 			buildConfigurations = (
 				83CBBA201A601CBA00E9B192 /* Debug */,
 				83CBBA211A601CBA00E9B192 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F92545E3A353C598DEE9662C /* Build configuration list for PBXNativeTarget "MiaoxunRNTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D5BE61E75562DC1897EB85B1 /* Release */,
+				AF762F8E83DFCB2297AFBB28 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

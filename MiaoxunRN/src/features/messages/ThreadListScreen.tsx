@@ -23,7 +23,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { FlashList, type ListRenderItem } from '@shopify/flash-list';
+import type { ListRenderItem } from '@shopify/flash-list';
 import {
   GestureDetector,
   GestureStateManager,
@@ -84,6 +84,7 @@ import {
   type ThreadRowModel,
 } from './thread-list/threadRowModel';
 import { useThreadListRows } from './thread-list/useThreadListRows';
+import { ThreadListView } from './thread-list/ThreadListView';
 import {
   useThreadActions,
   type DispatchThreadAction,
@@ -130,8 +131,6 @@ const swipeSettleDuration = 220;
 const swipeSettleCurveStart = 0.42;
 const conversationSwipeActions = ['pin', 'unread', 'more'] as const;
 const swipeActionIconSize = 18;
-const threadKey = (thread: ThreadRowModel) => thread.stableId;
-const threadListContentPosition = { disabled: true };
 
 type SwipePoint = { x: number; y: number };
 type ListTouchState = { generation: number; blocked: boolean };
@@ -1107,6 +1106,9 @@ export function ThreadListScreen({
     [token, active, selectedMessageTab],
   );
   const isCurrent = useCurrentScope(scope);
+  // Keep the list mounted across navigation, but retire it on account changes.
+  const account = useMemo(() => ({ threadList, token }), [threadList, token]);
+  const isCurrentAccount = useCurrentScope(account);
   const { revision, rows, unread } = useThreadListRows(
     threadList,
     agents,
@@ -1259,6 +1261,15 @@ export function ThreadListScreen({
   const newButton = useRef<View>(null);
   const scrollOffset = useSharedValue(0);
   const recyclerOffset = useSharedValue(0);
+  const onAtTopChange = useCallback(
+    (atTop: boolean) => {
+      // The second-floor gesture only needs the boundary, not every pixel.
+      const offset = atTop ? 0 : Number.POSITIVE_INFINITY;
+      scrollOffset.value = offset;
+      recyclerOffset.value = offset;
+    },
+    [recyclerOffset, scrollOffset],
+  );
   const localProgress = useSharedValue(0);
   const progress = secondFloorProgress ?? localProgress;
   const scrollGesture = useNativeGesture();
@@ -1728,19 +1739,27 @@ export function ThreadListScreen({
         ) : null}
         {selectedMessageTab === 'chat' &&
         isUIModuleVisible(uiPreferences, 'messages', 'threadList') ? (
-          <FlashList
+          <ThreadListView
             // Visibility changes retain the native list and its scroll offset;
             // rows cancel their own gestures while this surface is inactive.
             key={`chat-list:${selectedMessageTab}`}
+            isCurrentAccount={isCurrentAccount}
+            active={active}
+            busy={busy}
+            reduceMotion={reduceMotion}
+            language={language}
+            theme={colors}
+            rowGap={messageRowGap}
+            cardRadius={uiPreferences?.surfaces.messages.cardRadius ?? 7}
+            scrollGesture={scrollGesture}
+            onAtTopChange={onAtTopChange}
+            onReveal={setRevealedThread}
+            onAction={dispatch}
+            onMenu={openMenu}
             renderScrollComponent={renderScroll}
             onScroll={onListScroll}
-            onScrollBeginDrag={() => setRevealedThread(null)}
-            scrollEventThrottle={16}
-            showsVerticalScrollIndicator={false}
-            data={rows}
-            extraData={revision}
-            keyExtractor={threadKey}
-            maintainVisibleContentPosition={threadListContentPosition}
+            rows={rows}
+            revision={revision}
             contentContainerStyle={xunTheme ? s.xunList : s.list}
             ItemSeparatorComponent={messageRowGap ? renderSeparator : undefined}
             style={s.screen}
