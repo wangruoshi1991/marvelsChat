@@ -7,7 +7,7 @@ import { parseGroupJoinQRCode } from '../../services/groupJoinQRCode';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { Language } from '../session/useMiaoxunSession';
 
-const miaoxunScanPayloadPattern =
+export const miaoxunScanPayloadPattern =
   /^(miaoxun:\/\/ai\/[A-Za-z0-9]{12}(?:[?&][^#\s]+)?|[A-Za-z0-9]{12})$/;
 
 export type PersonalQRCodeRequest = {

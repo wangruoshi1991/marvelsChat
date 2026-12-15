@@ -7,6 +7,7 @@ import {
   BackHandler,
   DeviceEventEmitter,
   FlatList,
+  Linking,
   Modal,
   NativeModules,
   Platform,
@@ -624,6 +625,94 @@ test.each([false, true])(
     }
   },
 );
+
+test.each([false, true])(
+  'the initial profile link waits for login and ignores a late account result (switch: %s)',
+  async switchAccount => {
+    const previous = mockSession;
+    const user = { id: 'peer', aiId: 'A12345678901', displayName: 'Peer' };
+    const url = `miaoxun://ai/${user.aiId}?e=2123456789`;
+    jest.mocked(Linking.getInitialURL).mockResolvedValueOnce(url);
+    let finish!: () => void;
+    const request = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const resolveScanPayload = jest.fn(async () => {
+      await request;
+      return {
+        user,
+        profile: {
+          ...emptyProfile,
+          userId: user.id,
+          nickname: user.displayName,
+        },
+        relation: { isSelf: false, isFollowing: false, isFriend: false },
+      };
+    });
+    try {
+      mockSession = { ...previous, token: '', isRestoring: true };
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      expect(resolveScanPayload).not.toHaveBeenCalled();
+      mockSession = Object.assign({}, previous, { resolveScanPayload });
+      await act(async () => renderer.update(<App />));
+      expect(resolveScanPayload).not.toHaveBeenCalled();
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      expect(resolveScanPayload).toHaveBeenCalledTimes(1);
+      expect(resolveScanPayload).toHaveBeenCalledWith(url);
+      if (switchAccount) {
+        mockSession = { ...mockSession, user: { id: 'other-account' } };
+        await act(async () => renderer.update(<App />));
+      }
+      await act(async () => finish());
+      const navigation = appNavigation(renderer);
+      expect(navigation.getCurrentRoute()?.name).toBe(
+        switchAccount ? 'Root' : 'PublicProfile',
+      );
+      if (!switchAccount) {
+        expect(
+          renderer.root.findByType(PublicProfileScreen).props.profile.user,
+        ).toEqual(user);
+      }
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
+
+test('a live group link opens the existing join preview only for a valid code', async () => {
+  const previous = mockSession;
+  const code = 'a'.repeat(43);
+  const listeners = jest.mocked(Linking.addEventListener).mockClear();
+  const preview = jest
+    .spyOn(groupChatJoinApi, 'preview')
+    .mockResolvedValue({ groupTitle: '周末小组' });
+  const sendURL = (url: string) =>
+    act(async () => {
+      for (const [event, receive] of listeners.mock.calls) {
+        if (event === 'url') receive({ url });
+      }
+    });
+  try {
+    mockSession = { ...previous, chatGroupJoinApprovalEnabled: true };
+    await renderAppForMessageMenu();
+    const navigation = appNavigation(renderer);
+    await sendURL(groupJoinQRCodePayload(code) + '?other=1');
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(preview).not.toHaveBeenCalled();
+    await sendURL(groupJoinQRCodePayload(code));
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    expect(preview).toHaveBeenCalledWith(code, mockSession.token);
+    expect(renderer.root.findByType(ApplicantGroupJoinSheet).props.code).toBe(
+      code,
+    );
+  } finally {
+    mockSession = previous;
+  }
+});
 
 test.each(['PublicProfile', 'GroupJoin'] as const)(
   'a successful iOS scan replaces the scanner with %s and returns directly to the root',
