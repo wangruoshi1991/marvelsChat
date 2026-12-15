@@ -61,7 +61,7 @@ import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type {
   ChatHistoryPage,
   ChatHistoryRequest,
-} from '../src/features/messages/useChatHistory';
+} from '../src/features/messages/chat/useChatHistory';
 import {
   emptyProfile,
   emptyRelationships,
