@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import type { ChatMessageReceiptAvailability } from '../../models/messageReceipts';
 import {
   acknowledgeDirectMessageDelivery,
-  ChatMessageReceiptAvailability,
   DirectMessageReceiptStatus,
   loadDirectMessageReceipts,
 } from '../../services/api/messageReceiptApi';

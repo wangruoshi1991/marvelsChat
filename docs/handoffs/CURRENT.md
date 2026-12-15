@@ -9,6 +9,7 @@
 - [PR #34](https://github.com/wangruoshi1991/marvelsChat/pull/34) 的 38 项检查通过后合入 `main`，合并基线 `b5294ba`。第二阶段在 `codex/architecture-phase2` 进行。CI 整仓检查后单独执行运行时环检测，完整依赖报告和规则样例见[移动端检查说明](../../MiaoxunRN/README.md#移动端架构检查)。下一步用临时草稿 PR 验证运行时环会阻止通过，并分批消除反向依赖。
 - 媒体检索响应类型和校验集中在 `models/mediaRetrieval.ts`，HTTP 与检索共享模型层的 `MiaoxunApiError`。对照原错误类与断言实现一致，HTTP、检索、相册助手 4 套 65 项通过。依赖例外 356 → 353，下一步迁移 UI 偏好类型。
 - `819b676` 检索合约提交前后双检通过。UI 偏好类型集中在 `models/uiPreferences.ts`，16 个引用方完成迁移，偏好、会话同步 7 套 137 项通过，类型检查零诊断。依赖例外 353 → 340，底层到功能域的反向依赖已清零。下一步移出 API 层的通话与回执能力类型。
+- `b0694cd` 偏好类型提交前后双检通过。通话、私聊送达和群回执能力现由 `models/voiceCall.ts` 与 `models/messageReceipts.ts` 定义，bootstrap 与 sync 共用。9 套 204 项通过，模型到服务依赖 3 → 0，含类型依赖的环 5 → 2，剩余 337 条例外均为跨域深层引用。下一步按来源域统计前五并迁移公开入口。
 
 #### 2026-12-14 移动端架构第一阶段
 

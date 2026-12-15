@@ -1,7 +1,5 @@
 import { request } from './http';
 
-export type GroupMessageReceiptAvailability = { version: 1 };
-
 export type GroupMessageReceipt = {
   messageId: string;
   recipientCount: number;

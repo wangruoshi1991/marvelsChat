@@ -23,10 +23,12 @@ import type { ChatBatchDeleteResult } from '../../services/api/messageApi';
 import type { GroupChatDetailsDTO } from '../../services/api/groupChatApi';
 import { useDirectMessageReceipts } from './useDirectMessageReceipts';
 import { useGroupMessageReceipts } from './useGroupMessageReceipts';
-import type { GroupMessageReceiptAvailability } from '../../services/api/groupMessageReceiptApi';
+import type {
+  ChatMessageReceiptAvailability,
+  GroupMessageReceiptAvailability,
+} from '../../models/messageReceipts';
 import { useChatTyping } from './useChatTyping';
 import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
-import type { ChatMessageReceiptAvailability } from '../../services/api/messageReceiptApi';
 import type { AssistMessageSource } from '../assist/assistMessageSource';
 import {
   isContextReference,

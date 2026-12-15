@@ -92,6 +92,7 @@ import * as http from '../src/services/api/http';
 import { stationContentApi } from '../src/services/api/stationContentApi';
 import * as chatAttachmentsApi from '../src/services/api/chatAttachmentApi';
 import * as chatPhotoLibrary from '../src/services/chatPhotoLibrary';
+import type { GroupMessageReceiptAvailability } from '../src/models/messageReceipts';
 import * as groupReceiptsApi from '../src/services/api/groupMessageReceiptApi';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
 import {
@@ -289,7 +290,7 @@ const sessionDefaults = {
   chatImageHistoryEnabled: false,
   chatGroupManagementEnabled: false,
   chatGroupMessageReceipts: undefined as
-    | groupReceiptsApi.GroupMessageReceiptAvailability
+    | GroupMessageReceiptAvailability
     | undefined,
   chatGroupAnnouncementReadEnabled: false,
   groupAnnouncementSyncVersion: 0,

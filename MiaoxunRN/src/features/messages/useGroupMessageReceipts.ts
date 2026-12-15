@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import type { GroupMessageReceiptAvailability } from '../../models/messageReceipts';
 import {
   acknowledgeGroupReceipts,
   groupReceiptBatchSize,
@@ -7,7 +8,6 @@ import {
   loadGroupReceiptPreference,
   updateGroupReceiptPreference,
   type GroupMessageReceipt,
-  type GroupMessageReceiptAvailability,
   type GroupReceiptPreference,
 } from '../../services/api/groupMessageReceiptApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';

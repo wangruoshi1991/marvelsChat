@@ -1,10 +1,5 @@
 import { request } from './http';
 
-export type ChatMessageReceiptAvailability = {
-  directDelivery: 1;
-  readDisclosure: false;
-};
-
 export type DirectMessageReceiptStatus = 'accepted' | 'delivered';
 export type DirectMessageReceipt = {
   messageId: string;

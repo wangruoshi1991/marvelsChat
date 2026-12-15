@@ -335,8 +335,5 @@
   ["feature-public-api","type","features/workspaces/WorkspacePlanSummary.tsx","features/session/sessionTypes.ts"],
   ["feature-public-api","type","features/workspaces/WorkspaceSubmission.tsx","features/session/sessionTypes.ts"],
   ["feature-public-api","type","features/workspaces/WorkspaceTextResult.tsx","features/session/sessionTypes.ts"],
-  ["feature-public-api","type","features/workspaces/workspacePresentation.ts","features/session/sessionTypes.ts"],
-  ["models-independent","type","models/api.ts","services/api/groupMessageReceiptApi.ts"],
-  ["models-independent","type","models/api.ts","services/api/messageReceiptApi.ts"],
-  ["models-independent","type","models/api.ts","services/api/voiceCallApi.ts"]
+  ["feature-public-api","type","features/workspaces/workspacePresentation.ts","features/session/sessionTypes.ts"]
 ]

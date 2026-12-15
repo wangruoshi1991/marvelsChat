@@ -1,3 +1,8 @@
+import type { VoiceCallCapability } from './voiceCall';
+import type {
+  ChatMessageReceiptAvailability,
+  GroupMessageReceiptAvailability,
+} from './messageReceipts';
 import type { AIContextReference, AITaskDTO } from './aiTask';
 import type { UIPreferences } from './uiPreferences';
 
@@ -909,9 +914,9 @@ export type BootstrapDTO = {
   chatHistoryFiltersEnabled?: boolean;
   chatImageHistoryEnabled?: boolean;
   chatTypingEnabled?: boolean;
-  chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
-  chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
-  chatGroupMessageReceipts?: import('../services/api/groupMessageReceiptApi').GroupMessageReceiptAvailability;
+  chatVoiceCalls?: VoiceCallCapability;
+  chatMessageReceipts?: ChatMessageReceiptAvailability;
+  chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
   products: ProductCatalogProductDTO[];
   entitlements: ProductEntitlementDTO[];
   catalogRevision: string;
@@ -963,9 +968,9 @@ export type AppSyncDTO = {
   chatHistoryFiltersEnabled?: boolean;
   chatImageHistoryEnabled?: boolean;
   chatTypingEnabled?: boolean;
-  chatVoiceCalls?: import('../services/api/voiceCallApi').VoiceCallCapability;
-  chatMessageReceipts?: import('../services/api/messageReceiptApi').ChatMessageReceiptAvailability;
-  chatGroupMessageReceipts?: import('../services/api/groupMessageReceiptApi').GroupMessageReceiptAvailability;
+  chatVoiceCalls?: VoiceCallCapability;
+  chatMessageReceipts?: ChatMessageReceiptAvailability;
+  chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
   threads: ThreadDTO[];
   messagesByThread: Record<string, MessageDTO[]>;
   deletedMessageIdsByThread?: Record<string, string[]>;
