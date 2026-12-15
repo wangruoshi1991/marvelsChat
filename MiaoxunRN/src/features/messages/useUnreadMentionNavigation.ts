@@ -22,6 +22,7 @@ export function useUnreadMentionNavigation({
   token,
   canLocate,
   isActive,
+  canReadNow,
   targetIsVisible,
   isUnavailable,
   openTarget,
@@ -33,6 +34,7 @@ export function useUnreadMentionNavigation({
   token?: string;
   canLocate: boolean;
   isActive: boolean;
+  canReadNow?: () => boolean;
   targetIsVisible: (id: string) => boolean;
   isUnavailable: (id: string) => boolean;
   openTarget: (id: string, isAvailable: () => boolean) => Promise<boolean>;
@@ -112,6 +114,7 @@ export function useUnreadMentionNavigation({
     if (
       !token ||
       !isActive ||
+      (canReadNow && !canReadNow()) ||
       !foreground ||
       AppState.currentState !== 'active' ||
       !target ||
@@ -135,6 +138,7 @@ export function useUnreadMentionNavigation({
       if (pending.current === scope) pending.current = null;
     }
   }, [
+    canReadNow,
     foreground,
     isActive,
     isCurrent,

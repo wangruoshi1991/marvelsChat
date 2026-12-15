@@ -12,6 +12,7 @@ import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { WorkspaceContextCard } from '../src/features/messages/WorkspaceContextCard';
 import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatScreen } from '../src/features/messages/MessagesScreen';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { VoiceShortcutDock } from '../src/features/agents/VoiceShortcutDock';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
@@ -37,7 +38,10 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 jest.mock('../src/features/session/useMiaoxunSession', () => ({
-  useMiaoxunSession: () => mockSession,
+  useMiaoxunSession: () => ({
+    ...mockSession,
+    threadList: mockThreadList(mockSession.threads),
+  }),
 }));
 jest.mock('../src/features/ai/useAITasks', () => ({
   useAITasks: () => ({

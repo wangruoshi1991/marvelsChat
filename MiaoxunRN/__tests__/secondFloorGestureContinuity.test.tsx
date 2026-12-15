@@ -26,6 +26,7 @@ import {
   floorGestureIds,
   secondFloorGestureHarness,
 } from '../__fixtures__/secondFloorDrag';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ThemedSecondFloor } from '../__fixtures__/themedSecondFloor';
 import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
@@ -152,7 +153,7 @@ test.each([false, true])(
         <ThreadListScreen
           palette={palettes.light}
           language="zh"
-          threads={[]}
+          threadList={mockThreadList([])}
           agents={[]}
           notices={[]}
           unreadNoticeCount={0}

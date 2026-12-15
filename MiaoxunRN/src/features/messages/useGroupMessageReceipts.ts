@@ -36,6 +36,7 @@ export function useGroupMessageReceipts({
   availability,
   active,
   timelineActive,
+  canReadNow,
   viewportScope,
   activeMembership,
 }: {
@@ -46,6 +47,7 @@ export function useGroupMessageReceipts({
   availability?: GroupMessageReceiptAvailability;
   active: boolean;
   timelineActive: boolean;
+  canReadNow?: () => boolean;
   viewportScope: object;
   activeMembership: boolean;
 }) {
@@ -237,6 +239,7 @@ export function useGroupMessageReceipts({
       clearTimeout(timer);
       if (
         !isCurrentTimeline() ||
+        (canReadNow && !canReadNow()) ||
         !isCurrentViewport() ||
         AppState.currentState !== 'active' ||
         currentRevision.current !== readRevision ||
@@ -298,6 +301,7 @@ export function useGroupMessageReceipts({
     };
   }, [
     canAcknowledge,
+    canReadNow,
     isCurrentTimeline,
     isCurrentViewport,
     readRevision,
@@ -319,6 +323,7 @@ export function useGroupMessageReceipts({
       if (
         cancelled ||
         !isCurrentTimeline() ||
+        (canReadNow && !canReadNow()) ||
         busy ||
         timer ||
         AppState.currentState !== 'active'
@@ -403,6 +408,7 @@ export function useGroupMessageReceipts({
   }, [
     acceptPreference,
     canAcknowledge,
+    canReadNow,
     isCurrentTimeline,
     scope,
     thread.id,

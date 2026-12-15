@@ -7,6 +7,7 @@ import {
   BackHandler,
   DeviceEventEmitter,
   FlatList,
+  Linking,
   Modal,
   NativeModules,
   Platform,
@@ -33,7 +34,12 @@ import { VoiceShortcutDock } from '../src/features/agents/VoiceShortcutDock';
 import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
+import {
+  resumeReceipts,
+  suspendReceipts,
+} from '../src/features/messages/timeline/receiptVisibility';
 import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
 import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
 import { PublicProfileScreen } from '../src/features/profile/PublicProfileScreen';
@@ -88,7 +94,10 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 jest.mock('../src/features/session/useMiaoxunSession', () => ({
-  useMiaoxunSession: () => mockSession,
+  useMiaoxunSession: () => ({
+    ...mockSession,
+    threadList: mockThreadList(mockSession.threads),
+  }),
 }));
 jest.mock('../src/features/ai/useAITasks', () => ({
   useAITasks: () => ({
@@ -617,6 +626,94 @@ test.each([false, true])(
   },
 );
 
+test.each([false, true])(
+  'the initial profile link waits for login and ignores a late account result (switch: %s)',
+  async switchAccount => {
+    const previous = mockSession;
+    const user = { id: 'peer', aiId: 'A12345678901', displayName: 'Peer' };
+    const url = `miaoxun://ai/${user.aiId}?e=2123456789`;
+    jest.mocked(Linking.getInitialURL).mockResolvedValueOnce(url);
+    let finish!: () => void;
+    const request = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const resolveScanPayload = jest.fn(async () => {
+      await request;
+      return {
+        user,
+        profile: {
+          ...emptyProfile,
+          userId: user.id,
+          nickname: user.displayName,
+        },
+        relation: { isSelf: false, isFollowing: false, isFriend: false },
+      };
+    });
+    try {
+      mockSession = { ...previous, token: '', isRestoring: true };
+      await act(async () => {
+        renderer = TestRenderer.create(<App />);
+      });
+      expect(resolveScanPayload).not.toHaveBeenCalled();
+      mockSession = Object.assign({}, previous, { resolveScanPayload });
+      await act(async () => renderer.update(<App />));
+      expect(resolveScanPayload).not.toHaveBeenCalled();
+      await act(async () =>
+        renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+      );
+      expect(resolveScanPayload).toHaveBeenCalledTimes(1);
+      expect(resolveScanPayload).toHaveBeenCalledWith(url);
+      if (switchAccount) {
+        mockSession = { ...mockSession, user: { id: 'other-account' } };
+        await act(async () => renderer.update(<App />));
+      }
+      await act(async () => finish());
+      const navigation = appNavigation(renderer);
+      expect(navigation.getCurrentRoute()?.name).toBe(
+        switchAccount ? 'Root' : 'PublicProfile',
+      );
+      if (!switchAccount) {
+        expect(
+          renderer.root.findByType(PublicProfileScreen).props.profile.user,
+        ).toEqual(user);
+      }
+    } finally {
+      mockSession = previous;
+    }
+  },
+);
+
+test('a live group link opens the existing join preview only for a valid code', async () => {
+  const previous = mockSession;
+  const code = 'a'.repeat(43);
+  const listeners = jest.mocked(Linking.addEventListener).mockClear();
+  const preview = jest
+    .spyOn(groupChatJoinApi, 'preview')
+    .mockResolvedValue({ groupTitle: '周末小组' });
+  const sendURL = (url: string) =>
+    act(async () => {
+      for (const [event, receive] of listeners.mock.calls) {
+        if (event === 'url') receive({ url });
+      }
+    });
+  try {
+    mockSession = { ...previous, chatGroupJoinApprovalEnabled: true };
+    await renderAppForMessageMenu();
+    const navigation = appNavigation(renderer);
+    await sendURL(groupJoinQRCodePayload(code) + '?other=1');
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(preview).not.toHaveBeenCalled();
+    await sendURL(groupJoinQRCodePayload(code));
+    expect(navigation.getCurrentRoute()?.name).toBe('GroupJoin');
+    expect(preview).toHaveBeenCalledWith(code, mockSession.token);
+    expect(renderer.root.findByType(ApplicantGroupJoinSheet).props.code).toBe(
+      code,
+    );
+  } finally {
+    mockSession = previous;
+  }
+});
+
 test.each(['PublicProfile', 'GroupJoin'] as const)(
   'a successful iOS scan replaces the scanner with %s and returns directly to the root',
   async destination => {
@@ -1135,6 +1232,88 @@ test('opening a conversation from the thread list acknowledges the displayed rea
     expect.any(Function),
   );
   AppState.currentState = previousAppState;
+});
+
+test('the live chat defers background and covered messages until its receipt scope resumes', async () => {
+  const previousSession = mockSession;
+  const previousAppState = AppState.currentState;
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest
+    .spyOn(AppState, 'addEventListener')
+    .mockImplementation((event, handler) => {
+      if (event === 'change') listeners.add(handler);
+      return { remove: () => listeners.delete(handler) };
+    });
+  const changeState = (state: AppStateStatus) => {
+    AppState.currentState = state;
+    listeners.forEach(handler => handler(state));
+  };
+  const thread: ChatThread = {
+    id: 'suspended-thread',
+    title: 'Chat',
+    kind: 'direct',
+    peerUserId: 'peer',
+    pinned: false,
+    avatarText: 'C',
+    lastContent: '',
+    unreadCount: 0,
+    unreadSequence: 0,
+    readSequence: 0,
+    messages: [],
+  };
+  const markThreadRead = jest.fn();
+  mockSession = { ...previousSession, threads: [thread], markThreadRead };
+  AppState.currentState = 'active';
+  try {
+    await act(async () => {
+      renderer = TestRenderer.create(<App />);
+    });
+    await act(async () =>
+      renderer.root.findByType(LaunchAnimation).props.onDismiss(),
+    );
+    await act(async () =>
+      renderer.root.findByType(ThreadListScreen).props.onOpenThread(thread),
+    );
+    const chat = renderer.root.findByType(ChatScreen);
+    const scope = chat.props.receiptScope;
+    expect(scope).toBeTruthy();
+    const receive = async (sequence: number) => {
+      mockSession = {
+        ...mockSession,
+        threads: [
+          { ...thread, unreadSequence: sequence, unreadCount: sequence },
+        ],
+      };
+      await act(async () => renderer.update(<App />));
+      const message = { id: `message-${sequence}`, unreadSequence: sequence };
+      await act(async () =>
+        chat.findByType(FlatList).props.onViewableItemsChanged({
+          viewableItems: [{ item: { kind: 'message', message } }],
+        }),
+      );
+    };
+    await act(async () => changeState('background'));
+    await receive(1);
+    expect(markThreadRead).not.toHaveBeenCalled();
+    await act(async () => suspendReceipts(scope));
+    try {
+      await act(async () => changeState('active'));
+      expect(markThreadRead).not.toHaveBeenCalled();
+      await receive(2);
+      expect(markThreadRead).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => resumeReceipts(scope));
+    }
+    expect(markThreadRead).toHaveBeenCalledTimes(1);
+    expect(markThreadRead).toHaveBeenCalledWith(
+      thread.id,
+      2,
+      expect.any(Function),
+    );
+  } finally {
+    AppState.currentState = previousAppState;
+    mockSession = previousSession;
+  }
 });
 
 test('authoritative history recovery closes an active conversation omitted by the server', async () => {
@@ -1708,7 +1887,7 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
         <ThreadListScreen
           palette={palettes.light}
           language="zh"
-          threads={[]}
+          threadList={mockThreadList([])}
           agents={[]}
           notices={[]}
           unreadNoticeCount={0}
@@ -1824,7 +2003,7 @@ test('retained conversation surface clears an interrupted pull when leaving and 
         active={active}
         palette={palettes.light}
         language="zh"
-        threads={[]}
+        threadList={mockThreadList([])}
         agents={[]}
         notices={[]}
         unreadNoticeCount={0}

@@ -4,7 +4,7 @@ import {
   useChatHistory,
   type ChatHistoryPage,
   type ChatHistoryRequest,
-} from '../src/features/messages/useChatHistory';
+} from '../src/features/messages/chat/useChatHistory';
 import type {
   ChatMessage,
   ChatThread,

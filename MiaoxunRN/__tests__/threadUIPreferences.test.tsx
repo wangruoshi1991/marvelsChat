@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import Renderer, { act } from 'react-test-renderer';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { NoticeList } from '../src/features/messages/NoticeList';
 import { AITaskInbox } from '../src/features/ai/AITaskInbox';
@@ -21,7 +22,7 @@ let tree: Renderer.ReactTestRenderer;
 const props = {
   palette: palettes.light,
   language: 'zh' as const,
-  threads: [],
+  threadList: mockThreadList([]),
   agents: [],
   notices: [],
   unreadNoticeCount: 0,
