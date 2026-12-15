@@ -5,6 +5,12 @@ import type { ChatThread } from '../../session';
 import { agentReplyPresentation } from '../agentReplyPresentation';
 import { messageTextPreview } from '../messageTextPresentation';
 
+export type ThreadRowCapabilities = {
+  manage: boolean;
+  mention: boolean;
+  announcement: boolean;
+};
+
 type ThreadRowAction =
   | 'open'
   | 'mention'
@@ -67,7 +73,7 @@ export function toThreadRowModel(
   thread: ChatThread,
   language: Language,
   identity: AgentIdentityDTO | null | undefined,
-  capabilities: { manage: boolean; mention: boolean; announcement: boolean },
+  capabilities: ThreadRowCapabilities,
 ): ThreadRowModel {
   const accessibilityTitle = displayText(language, thread.title);
   const unread = Math.max(0, thread.unreadCount);

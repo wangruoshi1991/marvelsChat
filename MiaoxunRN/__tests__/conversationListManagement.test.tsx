@@ -21,6 +21,7 @@ import {
   floorGestureIds,
   secondFloorGestureHarness,
 } from '../__fixtures__/secondFloorDrag';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type { ChatThread } from '../src/features/session/sessionTypes';
 import {
@@ -91,7 +92,7 @@ function screen(
           token="test-session"
           palette={palette}
           language="zh"
-          threads={threads}
+          threadList={mockThreadList(threads)}
           agents={[]}
           notices={[]}
           unreadNoticeCount={0}

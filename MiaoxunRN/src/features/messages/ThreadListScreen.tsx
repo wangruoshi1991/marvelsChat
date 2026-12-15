@@ -67,7 +67,7 @@ import { appErrorText, textFor } from '../../shared/i18n';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
 import {
-  isDisbandedGroupThread,
+  type ThreadListSource,
   type ChatThread,
   type useMiaoxunSession,
 } from '../session';
@@ -81,9 +81,9 @@ import { AITaskInbox } from '../ai';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import {
   sameThreadRow,
-  toThreadRowModel,
   type ThreadRowModel,
 } from './thread-list/threadRowModel';
+import { useThreadListRows } from './thread-list/useThreadListRows';
 import {
   useThreadActions,
   type DispatchThreadAction,
@@ -650,11 +650,7 @@ function SwipeRow({
             const label =
               action === 'more'
                 ? textFor(language, '更多', 'More')
-                : conversationActionLabel(
-                    { ...thread, unreadCount: thread.unread },
-                    action,
-                    language,
-                  );
+                : conversationActionLabel(thread, action, language);
             return (
               <SwipeActionSlot
                 key={action}
@@ -951,7 +947,7 @@ export function ThreadListScreen({
   active = true,
   palette,
   language,
-  threads,
+  threadList,
   agents,
   notices,
   chatSyncFailed,
@@ -983,7 +979,7 @@ export function ThreadListScreen({
   active?: boolean;
   palette: ThemeColors;
   language: Language;
-  threads: ChatThread[];
+  threadList: ThreadListSource;
   agents: AgentDTO[];
   notices: ReturnType<typeof useMiaoxunSession>['notices'];
   chatSyncFailed?: boolean;
@@ -1111,53 +1107,22 @@ export function ThreadListScreen({
     [token, active, selectedMessageTab],
   );
   const isCurrent = useCurrentScope(scope);
-  const visibleThreads = useMemo(
-    () =>
-      threads.filter(
-        thread =>
-          thread.agentId !== 'media-retrieval' &&
-          !thread.hidden &&
-          !isDisbandedGroupThread(thread),
-      ),
-    [threads],
-  );
-  const managementEnabled = Boolean(onManageConversation);
-  const mentionEnabled = Boolean(onOpenUnreadMention);
-  const announcementEnabled = Boolean(onOpenGroupAnnouncement);
-  const rows = useMemo(() => {
-    const identities = new Map(
-      agents.map(agent => [agent.key, agent.identity]),
-    );
-    const capabilities = {
-      manage: managementEnabled,
-      mention: mentionEnabled,
-      announcement: announcementEnabled,
-    };
-    return visibleThreads.map(thread =>
-      toThreadRowModel(
-        thread,
-        language,
-        thread.agentId ? identities.get(thread.agentId) : null,
-        capabilities,
-      ),
-    );
-  }, [
+  const { revision, rows, unread } = useThreadListRows(
+    threadList,
     agents,
-    announcementEnabled,
     language,
-    managementEnabled,
-    mentionEnabled,
-    visibleThreads,
-  ]);
-  const getThread = useCallback(
-    (id: string) => visibleThreads.find(thread => thread.id === id),
-    [visibleThreads],
+    {
+      manage: Boolean(onManageConversation),
+      mention: Boolean(onOpenUnreadMention),
+      announcement: Boolean(onOpenGroupAnnouncement),
+    },
   );
-  const menuThread =
-    menuId &&
-    rows.find(item => item.stableId === menuId)?.allowedActions.includes('more')
-      ? getThread(menuId)
-      : undefined;
+  const menuThread = menuId
+    ? rows.find(
+        item =>
+          item.stableId === menuId && item.allowedActions.includes('more'),
+      )
+    : undefined;
   const closeMenu = () => {
     if (running.current) return;
     setActionError('');
@@ -1220,8 +1185,8 @@ export function ThreadListScreen({
     running.current = null;
     menuFocus.current = null;
   }, [scope]);
-  const revealedThreadVisible = visibleThreads.some(
-    thread => thread.id === revealedThread,
+  const revealedThreadVisible = rows.some(
+    thread => thread.stableId === revealedThread,
   );
   useEffect(() => {
     if (menuId && !menuThread) {
@@ -1338,10 +1303,6 @@ export function ThreadListScreen({
       onPreview: onSecondFloorPreviewChange,
     });
   const pageGesture = useSimultaneousGestures(touchObserver, pan);
-  const unread = visibleThreads.reduce(
-    (total, thread) => total + thread.unreadCount,
-    0,
-  );
   const taskInboxVisible = isUIModuleVisible(
     uiPreferences,
     'messages',
@@ -1356,7 +1317,7 @@ export function ThreadListScreen({
   const busy = Boolean(busyThread);
   const dispatch = useThreadActions({
     rows,
-    getThread,
+    threadList,
     active,
     isCurrent,
     onReveal: setRevealedThread,
@@ -1777,6 +1738,7 @@ export function ThreadListScreen({
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
             data={rows}
+            extraData={revision}
             keyExtractor={threadKey}
             maintainVisibleContentPosition={threadListContentPosition}
             contentContainerStyle={xunTheme ? s.xunList : s.list}
@@ -1884,7 +1846,7 @@ export function ThreadListScreen({
         <ConversationActionsSheet
           thread={menuThread}
           confirmation={confirmation}
-          busy={busyThread === menuThread.id}
+          busy={busyThread === menuThread.stableId}
           error={actionError}
           language={language}
           palette={colors}
@@ -1895,10 +1857,10 @@ export function ThreadListScreen({
             if (action === 'hide' || action === 'clear') {
               setActionError('');
               setConfirmation(action);
-            } else runAction(menuThread, action);
+            } else dispatch(menuThread.stableId, action);
           }}
           onConfirm={() => {
-            if (confirmation) runAction(menuThread, confirmation);
+            if (confirmation) dispatch(menuThread.stableId, confirmation);
           }}
         />
       ) : null}

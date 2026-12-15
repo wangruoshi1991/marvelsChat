@@ -56,6 +56,7 @@ import { ChatMessageItem } from '../src/features/messages/ChatMessageItem';
 import { ChatComposer } from '../src/features/messages/ChatComposer';
 import { ChatAttachmentViewer } from '../src/features/messages/ChatAttachmentViewer';
 import { RetrievalResultCard } from '../src/features/media-retrieval/RetrievalResultCard';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type {
   ChatHistoryPage,
@@ -109,7 +110,10 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 jest.mock('../src/features/session/useMiaoxunSession', () => ({
-  useMiaoxunSession: () => mockSession,
+  useMiaoxunSession: () => ({
+    ...mockSession,
+    threadList: mockThreadList(mockSession.threads),
+  }),
 }));
 jest.mock('../src/features/ai/useAITasks', () => ({
   useAITasks: () => ({

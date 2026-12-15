@@ -10,10 +10,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { displayText, textFor } from '../../shared/i18n';
+import { textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import type { ThemeColors } from '../../shared/theme';
 import type { ChatThread } from '../session';
+import type { ThreadRowModel } from './thread-list/threadRowModel';
 import type { Language } from '../../models/language';
 
 export type ConversationAction = 'pin' | 'unread' | 'mute' | 'hide' | 'clear';
@@ -23,7 +24,7 @@ export type ConversationManagement = (
 ) => Promise<void>;
 
 export function conversationActionLabel(
-  thread: Pick<ChatThread, 'pinned' | 'muted' | 'unreadCount' | 'manualUnread'>,
+  thread: ThreadRowModel,
   action: ConversationAction,
   language: Language,
 ) {
@@ -33,7 +34,7 @@ export function conversationActionLabel(
         ? textFor(language, '取消置顶', 'Unpin')
         : textFor(language, '置顶', 'Pin');
     case 'unread':
-      return thread.unreadCount || thread.manualUnread
+      return thread.unread || thread.manualUnread
         ? textFor(language, '标为已读', 'Mark read')
         : textFor(language, '标为未读', 'Mark unread');
     case 'mute':
@@ -60,7 +61,7 @@ export function ConversationActionsSheet({
   onConfirm,
   onDismiss,
 }: {
-  thread: ChatThread;
+  thread: ThreadRowModel;
   confirmation?: 'hide' | 'clear';
   busy: boolean;
   error: string;
@@ -75,7 +76,7 @@ export function ConversationActionsSheet({
   const titleRef = useRef<Text>(null);
   const title = confirmation
     ? conversationActionLabel(thread, confirmation, language)
-    : displayText(language, thread.title);
+    : thread.accessibilityTitle;
   return (
     <Sheet
       id="conversation-actions"

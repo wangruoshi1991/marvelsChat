@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ChatMessage, ChatThread } from '../src/features/session/sessionTypes';
 import { palettes } from '../src/shared/theme';
@@ -106,7 +107,7 @@ test.each([
         <ThreadListScreen
           palette={palettes.light}
           language="zh"
-          threads={[thread]}
+          threadList={mockThreadList([thread])}
           agents={[]}
           notices={[]}
           unreadNoticeCount={0}
@@ -167,7 +168,7 @@ test('Xun highlights any pinned conversation and clears the highlight when unpin
     <ThreadListScreen
       palette={xunV3Palette(palettes.light)}
       language="zh"
-      threads={items}
+      threadList={mockThreadList(items)}
       agents={[]}
       notices={[]}
       unreadNoticeCount={0}

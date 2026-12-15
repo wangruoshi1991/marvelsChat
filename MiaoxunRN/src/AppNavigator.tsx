@@ -3529,7 +3529,7 @@ export function AppNavigator(): React.JSX.Element {
                           }
                           palette={conversationPalette}
                           language={session.language}
-                          threads={session.threads}
+                          threadList={session.threadList}
                           agents={session.agents}
                           notices={conversationNotices}
                           groupJoinTasks={groupJoinTasks}

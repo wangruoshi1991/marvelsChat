@@ -1,20 +1,21 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
-import type { ChatThread } from '../../session';
+import type { ChatThread, ThreadListSource } from '../../session';
+import type { ConversationAction } from '../ConversationActionsSheet';
 import type { ThreadRowModel } from './threadRowModel';
 
-type ThreadAction = Exclude<ThreadRowModel['allowedActions'][number], 'more'>;
+type ThreadAction = 'open' | 'mention' | 'announcement' | ConversationAction;
 export type DispatchThreadAction = (id: string, action: ThreadAction) => void;
 
 type ThreadActions = {
   rows: readonly ThreadRowModel[];
-  getThread: (id: string) => ChatThread | undefined;
+  threadList: ThreadListSource;
   active: boolean;
   isCurrent: () => boolean;
   onReveal: (id: string | null) => void;
   onOpenThread: (thread: ChatThread) => void;
   onOpenUnreadMention?: (thread: ChatThread) => void;
   onOpenGroupAnnouncement?: (thread: ChatThread) => void;
-  onManage: (thread: ChatThread, action: 'pin' | 'unread') => void;
+  onManage: (thread: ChatThread, action: ConversationAction) => void;
 };
 
 export function useThreadActions({ isCurrent, ...actions }: ThreadActions) {
@@ -29,10 +30,14 @@ export function useThreadActions({ isCurrent, ...actions }: ThreadActions) {
       const current = latest.current;
       if (!isCurrent() || !current.active) return;
       const row = current.rows.find(item => item.stableId === id);
-      if (!row?.allowedActions.includes(action)) return;
-      const thread = current.getThread(id);
+      const open =
+        action === 'open' || action === 'mention' || action === 'announcement';
+      if (!row?.allowedActions.includes(open ? action : 'more')) return;
+      const thread = current.threadList
+        .getSnapshot()
+        .find(item => item.id === id);
       if (!thread) return;
-      if (action === 'pin' || action === 'unread') {
+      if (!open) {
         current.onManage(thread, action);
         return;
       }

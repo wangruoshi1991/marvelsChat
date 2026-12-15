@@ -33,6 +33,7 @@ import { VoiceShortcutDock } from '../src/features/agents/VoiceShortcutDock';
 import { AIRequestComposer } from '../src/features/ai/AIRequestComposer';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
+import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import { ApplicantGroupJoinSheet } from '../src/features/messages/ApplicantGroupJoinSheet';
 import { MessageActionSheet } from '../src/features/messages/MessageActionSheet';
@@ -88,7 +89,10 @@ jest.mock('react-native-safe-area-context', () => {
   };
 });
 jest.mock('../src/features/session/useMiaoxunSession', () => ({
-  useMiaoxunSession: () => mockSession,
+  useMiaoxunSession: () => ({
+    ...mockSession,
+    threadList: mockThreadList(mockSession.threads),
+  }),
 }));
 jest.mock('../src/features/ai/useAITasks', () => ({
   useAITasks: () => ({
@@ -1708,7 +1712,7 @@ test('pull-down opens only from the top, and short or horizontal gestures preser
         <ThreadListScreen
           palette={palettes.light}
           language="zh"
-          threads={[]}
+          threadList={mockThreadList([])}
           agents={[]}
           notices={[]}
           unreadNoticeCount={0}
@@ -1824,7 +1828,7 @@ test('retained conversation surface clears an interrupted pull when leaving and 
         active={active}
         palette={palettes.light}
         language="zh"
-        threads={[]}
+        threadList={mockThreadList([])}
         agents={[]}
         notices={[]}
         unreadNoticeCount={0}
