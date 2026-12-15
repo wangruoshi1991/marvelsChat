@@ -3,8 +3,9 @@ import { Text, View } from 'react-native';
 
 import { appErrorText, textFor } from '../../shared/i18n';
 import type { SecondFloorTheme } from './secondFloorTheme';
-import { SettingsScreen } from '../settings/SettingsScreen';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import { SettingsScreen } from '../settings';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 

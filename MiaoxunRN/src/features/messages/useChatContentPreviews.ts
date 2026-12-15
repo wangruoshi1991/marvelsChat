@@ -15,7 +15,7 @@ import { supportsChatContent } from '../../services/aiContract';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../shared/query/useMobilePolling';
-import { ChatMessage } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
 
 export type PreviewEntry = {
   preview?: ContentPreview;

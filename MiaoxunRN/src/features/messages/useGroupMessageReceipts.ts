@@ -11,7 +11,7 @@ import {
   type GroupReceiptPreference,
 } from '../../services/api/groupMessageReceiptApi';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { ChatMessage, ChatThread } from '../session/sessionTypes';
+import type { ChatMessage, ChatThread } from '../session';
 
 const identifier = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const refreshMs = 5000;

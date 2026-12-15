@@ -1,4 +1,5 @@
-import { ChatMessage, Language } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
+import type { Language } from '../../models/language';
 import { textFor } from '../../shared/i18n';
 import { isAgentDispatch } from '../../models/agentDispatch';
 

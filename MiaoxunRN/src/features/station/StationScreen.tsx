@@ -31,9 +31,10 @@ import type { Avatar3DBootstrapDTO } from '../../models/api';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { PageGradient } from '../../shared/PageGradient';
-import { useAIAssist } from '../assist/AIAssistProvider';
-import { UserAvatarRenderer } from '../messages/messageTypes';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import { useAIAssist } from '../assist';
+import type { UserAvatarRenderer } from '../messages';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { MiaoPointsScreen } from './MiaoPointsScreen';
 import {
   STATION_COLLAPSE_SCROLL_DISTANCE,

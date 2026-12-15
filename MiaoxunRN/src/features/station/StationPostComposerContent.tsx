@@ -22,8 +22,8 @@ import { composerIconAssets } from '../../assets/icons';
 import { StationVisibility } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
-import { Language } from '../session/useMiaoxunSession';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
+import type { Language } from '../../models/language';
+import { AgentGlyphAvatar } from '../messages';
 import {
   maxStationPostImageCount,
   useStationPostComposer,

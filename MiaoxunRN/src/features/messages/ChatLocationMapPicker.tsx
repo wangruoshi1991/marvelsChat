@@ -36,7 +36,7 @@ import {
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   chatMapLatitudeLimit,
   chatMapMaxZoom,

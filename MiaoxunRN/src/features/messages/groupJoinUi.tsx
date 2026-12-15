@@ -13,7 +13,7 @@ import type { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { messageTimeText } from './messageUtils';
 
 export function useGroupJoinAction(scope: unknown, language: Language) {

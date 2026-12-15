@@ -22,7 +22,7 @@ import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 const statusRow = { kind: 'status' } as const;
 type SenderListItem = ChatHistorySearchSender | typeof statusRow;

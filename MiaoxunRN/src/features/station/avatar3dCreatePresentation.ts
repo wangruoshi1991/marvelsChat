@@ -1,6 +1,6 @@
 import { Avatar3DJobDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 
 export type BodyShape = 'balanced' | 'slender' | 'athletic';
 export type Outfit =

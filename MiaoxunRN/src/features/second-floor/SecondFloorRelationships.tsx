@@ -21,7 +21,8 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import {
   secondFloorXunStyles,
   type SecondFloorTheme,

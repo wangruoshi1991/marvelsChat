@@ -1,10 +1,7 @@
 import { isXunScheme } from '../../shared/theme/schemes';
 import type { AIContextReference } from '../../models/aiTask';
-import type { AssistMessageSource } from '../assist/assistMessageSource';
-import {
-  ContextReference,
-  type OpenContextReference,
-} from '../ai/AIInteraction';
+import type { AssistMessageSource } from '../assist';
+import { ContextReference, type OpenContextReference } from '../ai';
 import React from 'react';
 import {
   AccessibilityInfo,
@@ -29,7 +26,8 @@ import {
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors, productColors } from '../../shared/theme';
-import { ChatMessage, Language } from '../session/useMiaoxunSession';
+import type { ChatMessage } from '../session';
+import type { Language } from '../../models/language';
 import type { CustomStickerDTO, GroupMentionInput } from '../../models/api';
 import { chatLayoutStyles } from './chatLayoutStyles';
 import type { ChatAttachmentDraft } from './useChatAttachments';

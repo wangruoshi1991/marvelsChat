@@ -24,9 +24,8 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { singleTouch } from '../../shared/gestures/singleTouch';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import { aiAssistLongPressDelayMs } from '../assist/AIAssistGestureSurface';
-import type { AIAssistPoint } from '../assist/aiAssistTypes';
-import type { Language } from '../session/sessionTypes';
+import { aiAssistLongPressDelayMs, type AIAssistPoint } from '../assist';
+import type { Language } from '../../models/language';
 import { chatMessageToolsPressProps } from './chatMessageTools';
 
 const emptyTrack = Array<number>(32).fill(0);

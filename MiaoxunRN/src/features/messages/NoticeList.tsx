@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 
 import { notificationIconAssets } from '../../assets/icons';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors } from '../../shared/theme';

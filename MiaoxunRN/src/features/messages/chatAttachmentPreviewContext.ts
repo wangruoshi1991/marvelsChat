@@ -1,7 +1,7 @@
 import { createContext } from 'react';
 import type { ChatAttachmentDTO } from '../../models/api';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export type ChatImagePreviewSource = {
   getSnapshot: () => (onClose: () => void) => React.ReactNode;

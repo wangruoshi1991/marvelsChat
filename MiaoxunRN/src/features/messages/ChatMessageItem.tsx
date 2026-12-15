@@ -4,10 +4,7 @@ import {
   ChatMergedForward,
   type MergedForwardEntry,
 } from './ChatMergedForward';
-import {
-  ContextReference,
-  type OpenContextReference,
-} from '../ai/AIInteraction';
+import { ContextReference, type OpenContextReference } from '../ai';
 import type { AIContextReference } from '../../models/aiTask';
 import React, { useRef } from 'react';
 import {
@@ -45,20 +42,15 @@ import { styles } from '../../shared/styles';
 import { ThemeColors, productColors } from '../../shared/theme';
 import {
   AIAssistGestureSurface,
-  AIAssistGestureHandle,
-  AIAssistGestureTarget,
-} from '../assist/AIAssistGestureSurface';
-import { useAIAssist } from '../assist/AIAssistProvider';
-import {
-  AIAssistAction,
-  AIAssistObjectReference,
-  AIAssistPoint,
-} from '../assist/aiAssistTypes';
-import {
-  ChatMessage,
-  ChatThread,
-  Language,
-} from '../session/useMiaoxunSession';
+  type AIAssistGestureHandle,
+  type AIAssistGestureTarget,
+  useAIAssist,
+  type AIAssistAction,
+  type AIAssistObjectReference,
+  type AIAssistPoint,
+} from '../assist';
+import type { ChatMessage, ChatThread } from '../session';
+import type { Language } from '../../models/language';
 import { UserAvatarRenderer } from './messageTypes';
 import { AgentIconAvatar } from './AgentIconAvatar';
 import { chatLayoutStyles } from './chatLayoutStyles';

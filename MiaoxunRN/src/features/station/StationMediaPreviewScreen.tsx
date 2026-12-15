@@ -24,9 +24,9 @@ import { saveComicImageToLibrary } from '../../services/comicMediaLibrary';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { Header } from '../../shared/ui';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 
-import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
+import { useVoiceCallActivity } from '../voiceCalls';
 import { voiceCallConflictCopy } from '../../services/voiceCall/voiceCallResources';
 
 export function StationMediaPreviewScreen({

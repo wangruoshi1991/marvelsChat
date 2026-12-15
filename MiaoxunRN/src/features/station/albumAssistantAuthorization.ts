@@ -1,6 +1,6 @@
 import { mediaRetrievalApi } from '../../services/api/mediaRetrievalApi';
 import { textFor } from '../../shared/i18n';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export const albumAIConsentVersion = 'media-retrieval-consent-v1' as const;
 export type AlbumAIConsentVersion = typeof albumAIConsentVersion;

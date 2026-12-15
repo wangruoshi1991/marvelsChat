@@ -1,6 +1,5 @@
 import { WorkspaceContribution } from '../../models/agentWorkspace';
-import { compareChatMessages } from '../session/sessionMappers';
-import { ChatMessage } from '../session/sessionTypes';
+import { compareChatMessages, type ChatMessage } from '../session';
 
 export type ChatTimelineItem =
   | { kind: 'message'; key: string; message: ChatMessage }

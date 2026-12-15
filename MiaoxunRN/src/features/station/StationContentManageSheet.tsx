@@ -10,7 +10,8 @@ import {
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import {
   StationContentDetailView,
   StationContentEditView,

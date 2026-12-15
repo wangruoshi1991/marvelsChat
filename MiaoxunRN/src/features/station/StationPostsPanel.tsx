@@ -22,12 +22,12 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 
 import { stationPostIconAssets } from '../../assets/icons';
-import { AIAssistGestureSurface } from '../assist/AIAssistGestureSurface';
-import { useAIAssist } from '../assist/AIAssistProvider';
 import {
-  AIAssistAction,
-  AIAssistObjectReference,
-} from '../assist/aiAssistTypes';
+  AIAssistGestureSurface,
+  useAIAssist,
+  type AIAssistAction,
+  type AIAssistObjectReference,
+} from '../assist';
 import {
   AgentDTO,
   OwnedAgentDTO,
@@ -39,10 +39,9 @@ import {
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
-import { UserAvatarRenderer } from '../messages/messageTypes';
+import type { Language } from '../../models/language';
+import { type UserAvatarRenderer, AgentGlyphAvatar } from '../messages';
 import { resolveStationColors } from './stationTheme';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 import { StationMediaGridImage } from './StationMediaGridImage';
 import { type MediaViewport, useMediaVisibility } from './useMediaViewport';
 

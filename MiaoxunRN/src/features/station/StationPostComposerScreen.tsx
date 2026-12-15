@@ -23,7 +23,8 @@ import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { StationPostComposerContent } from './StationPostComposerContent';
 import {
   StationPostInitialDraft,

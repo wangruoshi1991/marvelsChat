@@ -20,18 +20,18 @@ import {
   StationMediaAssetDTO,
 } from '../../models/api';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
+import { AgentGlyphAvatar } from '../messages';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { AIAssistGestureSurface } from '../assist/AIAssistGestureSurface';
-import { AlbumContextActions } from '../assist/AlbumContextActions';
-import { useAIAssist } from '../assist/AIAssistProvider';
 import {
-  AIAssistAction,
-  AIAssistObjectReference,
-} from '../assist/aiAssistTypes';
-import { Language } from '../session/useMiaoxunSession';
+  AIAssistGestureSurface,
+  AlbumContextActions,
+  useAIAssist,
+  type AIAssistAction,
+  type AIAssistObjectReference,
+} from '../assist';
+import type { Language } from '../../models/language';
 import { resolveStationColors } from './stationTheme';
 
 export function StationModule({

@@ -1,7 +1,7 @@
 import { createMobileQueryScope } from '../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../shared/query/useMobilePolling';
 import { ChatDeleteSheet } from './ChatDeleteSheet';
-import { ReportReasonSheet } from '../profile/ReportReasonSheet';
+import { ReportReasonSheet } from '../profile';
 import { reportApi } from '../../services/api/reportApi';
 import { getCurrentLocation } from '../../services/location';
 import { isChatLocation } from '../../services/chatLocation';
@@ -29,13 +29,17 @@ import type {
 } from '../../models/messageReceipts';
 import { useChatTyping } from './useChatTyping';
 import { groupMuteNotice, useActiveGroupMute } from './groupMemberMute';
-import type { AssistMessageSource } from '../assist/assistMessageSource';
+import {
+  type AssistMessageSource,
+  useAIAssist,
+  type AIAssistObjectReference,
+  type AIAssistPoint,
+} from '../assist';
 import {
   isContextReference,
   type AIContextReference,
 } from '../../models/aiTask';
-import { AITaskCard, Artifact } from '../ai/AIInteraction';
-import { useAITasks } from '../ai/useAITasks';
+import { AITaskCard, Artifact, useAITasks, missingContextScopes } from '../ai';
 import React, {
   useCallback,
   useEffect,
@@ -111,20 +115,13 @@ import { displayText, publicPresenceText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
-import { useAIAssist } from '../assist/AIAssistProvider';
 import {
   groupMembershipForThread,
   isDisbandedGroupThread,
-} from '../session/sessionMappers';
-import {
-  AIAssistObjectReference,
-  AIAssistPoint,
-} from '../assist/aiAssistTypes';
-import {
-  ChatMessage,
-  ChatThread,
-  Language,
-} from '../session/useMiaoxunSession';
+  type ChatMessage,
+  type ChatThread,
+} from '../session';
+import type { Language } from '../../models/language';
 import { ThreadListScreen } from './ThreadListScreen';
 import { MessageTab, UserAvatarRenderer } from './messageTypes';
 import {
@@ -164,7 +161,7 @@ import {
   type MessageMenuFrame,
 } from './messageMenuGeometry';
 import { AlbumAssistantStatus } from './AlbumAssistantStatus';
-import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
+import { StationMediaPreviewScreen } from '../station';
 import { useChatKeyboard } from './useChatKeyboard';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { useCurrentScope } from '../../shared/useCurrentScope';
@@ -182,8 +179,7 @@ import type {
   CustomStickerDTO,
 } from '../../models/api';
 import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
-import { missingContextScopes } from '../ai/assistContext';
-import { agentScopeListLabel } from '../agents/agentPresentation';
+import { agentScopeListLabel } from '../agents';
 import { agentReplyPresentation } from './agentReplyPresentation';
 import { pendingConversationClarification } from './butlerClarification';
 import { usesAgentDispatch } from '../../models/agentDispatch';

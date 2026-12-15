@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 import { textFor } from '../../shared/i18n';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 function activeGroupMute(value?: string | null) {
   return value && Date.parse(value) > Date.now() ? value : undefined;

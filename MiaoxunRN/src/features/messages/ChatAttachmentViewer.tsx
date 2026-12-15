@@ -37,7 +37,7 @@ import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import { Ellipsis, RotateCcw, X } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { ChatPageSurface } from './ChatPageSurface';
 
 type ViewerPhotoItem = { id: string; filename: string };

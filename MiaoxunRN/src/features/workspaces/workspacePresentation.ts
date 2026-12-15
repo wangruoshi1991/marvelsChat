@@ -4,7 +4,7 @@ import {
   WorkspaceStep,
 } from '../../models/agentWorkspace';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 const labels: Record<WorkspaceStatus, [string, string]> = {
   queued: ['等待执行', 'Queued'],
   running: ['协作中', 'Working'],

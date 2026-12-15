@@ -14,7 +14,7 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { SecondFloorTheme } from './secondFloorTheme';
 import { SecondFloorXunSourceIcon } from './SecondFloorSourceIcon';
 import { SecondFloorScrollView } from './SecondFloorScrollView';

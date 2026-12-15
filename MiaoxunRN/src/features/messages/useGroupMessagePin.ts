@@ -8,7 +8,8 @@ import {
 import { MiaoxunApiError } from '../../services/api/http';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { ChatMessage, Language } from '../session/sessionTypes';
+import type { ChatMessage } from '../session';
+import type { Language } from '../../models/language';
 
 type PinIntent = {
   scope: object;

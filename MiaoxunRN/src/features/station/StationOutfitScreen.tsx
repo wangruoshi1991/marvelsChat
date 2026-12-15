@@ -13,7 +13,8 @@ import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { styles } from '../../shared/styles';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { StationCreateSheet } from './StationCreateSheet';
 import type { StationOutfitPayload } from './stationTypes';
 

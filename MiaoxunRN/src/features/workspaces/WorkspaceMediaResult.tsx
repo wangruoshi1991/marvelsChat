@@ -15,7 +15,7 @@ import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 type MediaSelection = Extract<WorkspaceArtifact, { kind: 'media_selection' }>;
 type Props = {

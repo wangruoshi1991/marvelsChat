@@ -25,7 +25,7 @@ import {
 import { saveChatImageToLibrary } from '../../services/chatMediaLibrary';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { ChatAttachmentViewer } from './ChatAttachmentViewer';
 import { ChatPageSurface } from './ChatPageSurface';
 

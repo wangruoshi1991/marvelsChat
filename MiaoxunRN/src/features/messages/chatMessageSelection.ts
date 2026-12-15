@@ -1,9 +1,9 @@
-import type {
-  ChatMessage,
-  ChatThread,
-  Language,
-} from '../session/sessionTypes';
-import { groupMembershipForThread } from '../session/sessionMappers';
+import {
+  type ChatMessage,
+  type ChatThread,
+  groupMembershipForThread,
+} from '../session';
+import type { Language } from '../../models/language';
 import { textFor } from '../../shared/i18n';
 
 export const maxForwardSelection = 20;

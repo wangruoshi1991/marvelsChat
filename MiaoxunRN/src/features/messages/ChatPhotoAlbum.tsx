@@ -62,7 +62,7 @@ import type { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { ChatHeader } from '../../shared/ui';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   ChatPageStatusBar,
   ChatPageSurface,

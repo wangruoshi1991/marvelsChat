@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { mergeMessages } from '../session/sessionMappers';
-import type { ChatMessage, ChatThread } from '../session/sessionTypes';
+import { mergeMessages, type ChatMessage, type ChatThread } from '../session';
 
 type HistoryDestination = {
   origin: 'pin' | 'mention' | 'quote';

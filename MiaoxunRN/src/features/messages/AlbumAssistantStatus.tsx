@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { mediaRetrievalApi } from '../../services/api/mediaRetrievalApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function AlbumAssistantStatus({
   token,

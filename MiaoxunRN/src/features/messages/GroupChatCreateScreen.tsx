@@ -31,7 +31,7 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import { displayText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { ChatHeader } from '../../shared/ui';
 
 export function GroupChatCreateScreen({

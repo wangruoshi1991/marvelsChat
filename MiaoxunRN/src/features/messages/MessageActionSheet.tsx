@@ -18,7 +18,7 @@ import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { IconComponent } from '../../shared/ui';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { iosModalEasing, Sheet } from '../../shared/overlay/OverlayHost';
 
 export function resolveMessageMenuAnchor(

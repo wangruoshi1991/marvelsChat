@@ -15,7 +15,7 @@ import type {
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
 import { WorkspaceButton, workspaceTokens } from '../../shared/workspaceUi';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 type GroupJoinApprovals = {
   requests: GroupJoinTaskApprovalDTO[];

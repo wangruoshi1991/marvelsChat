@@ -18,7 +18,7 @@ import { ChatHeader } from '../../shared/ui';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { GroupChatMembersSection } from './GroupChatMembersSection';
 import { GroupChatManagementScreen } from './GroupChatManagementScreen';
 import type { GroupChatDetailsDTO } from '../../services/api/groupChatApi';

@@ -1,4 +1,4 @@
-import { ChatMessage, ChatThread } from '../session/useMiaoxunSession';
+import type { ChatMessage, ChatThread } from '../session';
 import { AgentDTO } from '../../models/api';
 
 export const isThreadOnline = (thread: ChatThread, agent: AgentDTO | null) => {

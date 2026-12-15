@@ -7,8 +7,8 @@ import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { ChatAttachmentViewer } from '../messages/ChatAttachmentViewer';
-import type { Language } from '../session/sessionTypes';
+import { ChatAttachmentViewer } from '../messages';
+import type { Language } from '../../models/language';
 
 type Photo = { id: string; filename: string };
 

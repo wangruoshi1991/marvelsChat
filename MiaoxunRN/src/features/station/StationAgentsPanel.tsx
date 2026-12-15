@@ -10,19 +10,19 @@ import {
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import {
   AgentList,
   AgentMark,
   moduleBindingForAgent,
 } from './StationAgentCards';
 import { resolveStationColors } from './stationTheme';
-import { useAgentAccessConfirmation } from '../agents/useAgentAccessConfirmation';
 import {
+  useAgentAccessConfirmation,
   agentAccessMatchesDeclaration,
-  AgentProductAccessState,
+  type AgentProductAccessState,
   resolveAgentProductAccess,
-} from '../agents/agentAccess';
+} from '../agents';
 import type { AlbumAIConsentVersion } from './albumAssistantAuthorization';
 
 export function StationAgentsPanel({

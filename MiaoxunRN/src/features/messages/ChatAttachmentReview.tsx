@@ -56,8 +56,8 @@ import { ChatPageStatusBar, ChatPageSurface } from './ChatPageSurface';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import { ChatLocationMapPicker } from './ChatLocationMapPicker';
 import { androidKeyboardOverlap } from './keyboardGeometry';
-import type { Language } from '../session/sessionTypes';
-import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
+import type { Language } from '../../models/language';
+import { useVoiceCallActivity } from '../voiceCalls';
 import type { ChatAttachmentDraft } from './useChatAttachments';
 
 export type ChatAttachmentReviewProps = {

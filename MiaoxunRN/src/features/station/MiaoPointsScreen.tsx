@@ -22,7 +22,7 @@ import { MiaoPointLedgerEntryDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 
 export function MiaoPointsScreen({
   palette,

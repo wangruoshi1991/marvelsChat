@@ -1,7 +1,7 @@
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { AvatarConfigDTO, StationContentDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 type OutcomeTarget =
   | { kind: 'workspace'; workspace: AgentWorkspace }

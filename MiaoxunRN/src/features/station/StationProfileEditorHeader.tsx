@@ -3,7 +3,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { resolveStationColors } from './stationTheme';
 import { profileEditStyles as styles } from './stationProfileEditStyles';
 

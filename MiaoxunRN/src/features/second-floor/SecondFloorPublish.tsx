@@ -4,13 +4,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { appErrorText, textFor } from '../../shared/i18n';
 import type { SecondFloorTheme } from './secondFloorTheme';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
-import {
-  StationCreatePayload,
-  StationCreateSheet,
-} from '../station/StationCreateSheet';
+import { type StationCreatePayload, StationCreateSheet } from '../station';
 
 /**
  * The publish entry lives on the second floor by the user's decision — the

@@ -6,16 +6,17 @@ import { pickStationPhotoFromLibrary } from '../../services/stationMediaPicker';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { SecondFloorTheme } from './secondFloorTheme';
-import { Language, useMiaoxunSession } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { useMiaoxunSession } from '../session';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import { SecondFloorAlbumList } from './SecondFloorAlbumList';
 import { SecondFloorAlbumDetail } from './SecondFloorAlbumDetail';
 import type { UIComponentPreference } from '../../models/uiPreferences';
-import { StationContentManageSheet } from '../station/StationContentManageSheet';
 import {
-  StationCreatePayload,
+  StationContentManageSheet,
+  type StationCreatePayload,
   StationCreateSheet,
-} from '../station/StationCreateSheet';
+} from '../station';
 
 type AlbumPhotos = {
   scope: object;

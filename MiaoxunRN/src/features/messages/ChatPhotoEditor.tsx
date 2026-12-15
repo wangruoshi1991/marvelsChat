@@ -19,7 +19,7 @@ import {
   type ChatPhotoExport,
 } from '../../services/chatPhotoLibrary';
 import { textFor } from '../../shared/i18n';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 const fullPhoto: ChatPhotoEdit = { turns: 0, x: 0, y: 0, width: 1, height: 1 };
 

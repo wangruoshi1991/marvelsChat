@@ -20,18 +20,16 @@ import {
 } from '../../shared/workspaceUi';
 import type { SecondFloorTheme } from './secondFloorTheme';
 import { v6Colors } from '../../shared/v6Palette';
-import { AlbumContextActions } from '../assist/AlbumContextActions';
-import { AIAssistScene } from '../assist/aiAssistTypes';
-import { Language } from '../session/sessionTypes';
+import { AlbumContextActions, type AIAssistScene } from '../assist';
+import type { Language } from '../../models/language';
 import { SecondFloorScrollView } from './SecondFloorScrollView';
 import { SecondFloorPageScrollProps } from './secondFloorScroll';
 import type {
   UIComponentPreference,
   UIPreferences,
 } from '../../models/uiPreferences';
-import { uiFontSize, uiRowGap } from '../ui/uiPreferences';
-import { MediaViewportItem } from '../station/MediaViewportItem';
-import { useMediaViewport } from '../station/useMediaViewport';
+import { uiFontSize, uiRowGap } from '../ui';
+import { MediaViewportItem, useMediaViewport } from '../station';
 
 function AlbumCover({
   album,

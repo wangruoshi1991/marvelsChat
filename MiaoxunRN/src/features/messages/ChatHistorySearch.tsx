@@ -34,7 +34,7 @@ import { textFor } from '../../shared/i18n';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { ChatHeader } from '../../shared/ui';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   ChatHistoryDateFilter,
   historyDateBounds,

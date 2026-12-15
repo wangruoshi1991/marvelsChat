@@ -20,7 +20,7 @@ import { displayText, textFor } from '../../shared/i18n';
 import { SettingsActionButton } from '../../shared/settingsUi';
 import type { ThemeColors } from '../../shared/theme';
 import { ChatHeader } from '../../shared/ui';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 const pageSize = 40;
 const paginationRow = { kind: 'pagination' } as const;

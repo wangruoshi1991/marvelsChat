@@ -4,7 +4,7 @@ import { AIContextReference } from '../../models/aiTask';
 import { StationAlbumDTO, StationMediaAssetDTO } from '../../models/api';
 import { ThemeColors } from '../../shared/theme';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { Action } from './ContentPreviewMessageCard';
 import { PrivateReferenceImage } from './PrivateReferenceImage';
 export function ComicSourcePickerSheet({

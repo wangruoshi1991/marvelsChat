@@ -14,9 +14,9 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { taskPhaseLabel, taskStatusLabel } from './taskPresentation';
-import { PrivateReferenceImage } from '../messages/PrivateReferenceImage';
+import { PrivateReferenceImage } from '../messages';
 
 type Appearance = { palette: ThemeColors; language: Language };
 export type OpenContextReference = (

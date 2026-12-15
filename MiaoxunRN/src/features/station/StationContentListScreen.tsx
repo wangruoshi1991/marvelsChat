@@ -36,7 +36,7 @@ import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import type {
   StationContentListKind,
   StationManageTarget,

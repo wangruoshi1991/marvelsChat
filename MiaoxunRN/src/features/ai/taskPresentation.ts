@@ -1,6 +1,6 @@
 import { AITaskStatus } from '../../models/aiTask';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 const statusLabels: Record<AITaskStatus, [string, string]> = {
   queued: ['已排队', 'Queued'],

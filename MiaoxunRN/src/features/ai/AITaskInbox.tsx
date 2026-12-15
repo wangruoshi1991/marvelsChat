@@ -12,18 +12,18 @@ import { ChevronRight, RefreshCw } from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO, canRetryAITask } from '../../models/aiTask';
 import { AgentWorkspace } from '../../models/agentWorkspace';
-import { useAgentWorkspaces } from '../workspaces/useAgentWorkspaces';
-import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
 import {
+  useAgentWorkspaces,
+  AgentWorkspaceCard,
   workspaceCardPresentation,
   workspaceStatusLabel,
-} from '../workspaces/workspacePresentation';
-import { workspaceAssistContext } from '../assist/workspaceAssistContext';
+} from '../workspaces';
+import { workspaceAssistContext } from '../assist';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { AgentIconAvatar } from '../messages/AgentIconAvatar';
-import { Language } from '../session/sessionTypes';
-import { taskAgentDisplayName } from '../miao/MiaoTaskAgent';
+import { AgentIconAvatar } from '../messages';
+import type { Language } from '../../models/language';
+import { taskAgentDisplayName } from '../miao';
 import { TaskStatus } from './AIInteraction';
 import { AITaskRetryAction } from './AITaskRetryAction';
 import { taskPhaseLabel, taskStatusLabel } from './taskPresentation';

@@ -14,7 +14,7 @@ import {
 } from '../../services/api/stationContentApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { Action } from './ContentPreviewMessageCard';
 
 export function AlbumScopePickerSheet({

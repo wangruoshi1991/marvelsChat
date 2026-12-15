@@ -51,13 +51,12 @@ import {
   workspaceStyles,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { ContextReference } from '../ai/AIInteraction';
-import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
-import { Language } from '../session/sessionTypes';
-import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
-import { useStationPhotoPreview } from '../station/StationPhotoPreview';
-import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
-import { agentScopeListLabel } from '../agents/agentPresentation';
+import { ContextReference } from '../ai';
+import { MiaoTaskAgent } from '../miao';
+import type { Language } from '../../models/language';
+import { SiteDocumentPreview } from '../site-document';
+import { useStationPhotoPreview, StationMediaPreviewScreen } from '../station';
+import { agentScopeListLabel } from '../agents';
 import { workspaceStatusLabel } from './workspacePresentation';
 import { WorkspaceMediaResult } from './WorkspaceMediaResult';
 import { WorkspaceTextResult } from './WorkspaceTextResult';

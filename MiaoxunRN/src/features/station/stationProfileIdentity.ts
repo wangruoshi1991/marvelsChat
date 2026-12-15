@@ -5,7 +5,7 @@ import {
   ProfileLanguageCode,
 } from '../../models/api';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 
 export const profileLanguageOptions: {
   code: ProfileLanguageCode;

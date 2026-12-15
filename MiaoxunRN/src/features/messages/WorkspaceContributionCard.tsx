@@ -13,10 +13,9 @@ import { agentWorkspaceApi } from '../../services/api/agentWorkspaceApi';
 import { WorkspaceButton, WorkspaceState } from '../../shared/workspaceUi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/sessionTypes';
-import { MiaoTaskAgent } from '../miao/MiaoTaskAgent';
-import { workspaceStatusLabel } from '../workspaces/workspacePresentation';
-import { WorkspaceTextResult } from '../workspaces/WorkspaceTextResult';
+import type { Language } from '../../models/language';
+import { MiaoTaskAgent } from '../miao';
+import { workspaceStatusLabel, WorkspaceTextResult } from '../workspaces';
 
 export type { WorkspaceContribution } from '../../models/agentWorkspace';
 

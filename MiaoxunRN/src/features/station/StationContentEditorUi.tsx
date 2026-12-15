@@ -15,7 +15,7 @@ import { choose } from '../../shared/dialog';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export const visibilityLabel = (
   visibility: StationVisibility,
