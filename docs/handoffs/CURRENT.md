@@ -4,6 +4,14 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-15 iOS 会话列表对照试点
+
+- [PR #37](https://github.com/wangruoshi1991/marvelsChat/pull/37) 在 38 项检查通过后合并，`origin/main` 合并提交 `07b663fb9776e8196ed8a6987758b052f41a3a5c`，第二父提交 `1de3804`。试点分支 `codex/swift-threadlist-pilot` 从该合并提交建立。
+- 默认 RN FlashList，iOS 本地启动参数 `-MiaoxunSwiftThreadList` 选择 UICollectionView。两端共用只读行摘要、权限与 JS 动作分发。Fabric 管理视图，原生模块按实例和版本发送快照与离散事件。账号切换、卸载、行复用和按压期间的状态反转均有回归测试。[运行方式](../../MiaoxunRN/README.md#ios-会话列表对照试点)
+- 整仓检查通过，RN Jest 175 套 2,314 项通过。架构检查 72 条存量例外，新增错误、运行时环和类型环均为 0。补齐 iOS scheme 原缺失的测试 target，iOS 26.5 模拟器 11 项 XCTest 全部通过。独立临时入口验证 Fabric 实例就绪、单行展示、动作回传、清空与卸载，并分别核验默认与带启动参数的渲染路径。
+- 试点代码 `4a5b6ac` 已在 iPhone 14 Pro（iOS 17.6.1）完成 A/B/C/D 各 10 对交替采样。修复初版左滑误进聊天后，Swift 三个滑动场景共 0 / 960 卡顿帧，摘要就绪至首行可交互中位数从 RN 的 185.15 ms 降至 137.27 ms。真机 A → B → A 无旧账号内容，进出 010 共 11 次均回到原位，现场未见闪白。临时 QA 包已移除，隔离服务已关闭。[取样与结论](../performance-comparison-swift-2026-12.md)
+- **保留 RN 默认入口。** Swift 置顶重排在历史范围内，快滚卡顿帧占比峰值 8.33% 超过历史 3.33%，3 个完整留存窗口中首次增量 +11.84 MiB 超过历史 +7.50 MiB。下一步补测快滚、用 Allocations 核对往返后的内存留存，补齐图形头像和真机未读会话首次已读写入验证。下一候选为图片大图缩放。
+
 #### 2026-12-15 移动端架构第三阶段
 
 - [PR #36](https://github.com/wangruoshi1991/marvelsChat/pull/36) 的 38 项检查均通过，合并基线 `a527227`。第三阶段分支 `codex/architecture-phase3`。消息元数据与相册、内容预览共同使用 `models/messagePreview.ts` 的引用类型。`node scripts/architecture/report.mjs` 类型循环 2 → 0，架构例外 72 条。预览定向测试 3 套 23 项通过。下一步提取会话行摘要与按 ID 分发的动作。
