@@ -1,49 +1,21 @@
 import { createMobileQueryScope } from '../../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../../shared/query/useMobilePolling';
-import { ChatDeleteSheet } from '../ChatDeleteSheet';
-import { ReportReasonSheet } from '../../profile';
-import { reportApi } from '../../../services/api/reportApi';
 import { getCurrentLocation } from '../../../services/location';
 import { isChatLocation } from '../../../services/chatLocation';
 import { ChatPageVisibility } from '../ChatPageSurface';
-import {
-  ChatSelectionBar,
-  SelectableChatMessage,
-} from '../ChatSelectionControls';
-import {
-  canSelectDeleteMessage,
-  canSelectForwardMessage,
-  forwardMessageLabel,
-  maxForwardSelection,
-  selectableChatMessages,
-  selectableForwardTargets,
-  selectedForwardMessages,
-} from '../chatMessageSelection';
-import type { ChatBatchDeleteResult } from '../../../services/api/messageApi';
-import type { GroupChatDetailsDTO } from '../../../services/api/groupChatApi';
 import { useChatReceipts } from './useChatReceipts';
-import type {
-  ChatMessageReceiptAvailability,
-  GroupMessageReceiptAvailability,
-} from '../../../models/messageReceipts';
 import { useChatTyping } from '../useChatTyping';
 import { groupMuteNotice, useActiveGroupMute } from '../groupMemberMute';
 import {
   type AssistMessageSource,
   useAIAssist,
   type AIAssistObjectReference,
-  type AIAssistPoint,
 } from '../../assist';
 import {
   isContextReference,
   type AIContextReference,
 } from '../../../models/aiTask';
-import {
-  AITaskCard,
-  Artifact,
-  useAITasks,
-  missingContextScopes,
-} from '../../ai';
+import { useAITasks, missingContextScopes } from '../../ai';
 import React, {
   useCallback,
   useEffect,
@@ -54,13 +26,10 @@ import React, {
 } from 'react';
 import {
   AccessibilityInfo,
-  ActivityIndicator,
   BackHandler,
-  FlatList,
   Keyboard,
   Platform,
   Pressable,
-  Share,
   Text,
   StyleSheet,
   useWindowDimensions,
@@ -72,45 +41,27 @@ import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
-  AgentDTO,
-  AvatarConfigDTO,
   ChatAttachmentDTO,
-  MessageDTO,
   GroupMentionInput,
-  StationAlbumDTO,
   StationMediaAssetDTO,
 } from '../../../models/api';
 import {
   ContentPreview,
   ContentPreviewContext,
-  ComicPublishDraft,
-  contentPreviewReference,
 } from '../../../models/chatContentPreview';
 import { useChatContentPreviews } from '../useChatContentPreviews';
-import { AlbumChangeMessageCard } from '../AlbumChangeMessageCard';
 import { AlbumScopePickerSheet } from '../AlbumScopePickerSheet';
 import { AlbumPhotoPickerSheet } from '../AlbumPhotoPickerSheet';
 import { ChatFullScreenSheet } from '../ChatFullScreenSheet';
-import {
-  albumChangePreviewReference,
-  albumChangeReferenceTitle,
-} from '../../../models/albumChangePreview';
+import { albumChangeReferenceTitle } from '../../../models/albumChangePreview';
 import {
   supportsAlbumChangeAdmission,
   supportsAlbumChanges,
 } from '../../../services/aiContract';
-import {
-  ContentPreviewMessageCard,
-  Action,
-} from '../ContentPreviewMessageCard';
 import { ComicDetailScreen } from '../ComicDetailScreen';
 import { MyComicsScreen } from '../MyComicsScreen';
 import { ComicSourcePickerSheet } from '../ComicSourcePickerSheet';
-import { AgentWorkspace } from '../../../models/agentWorkspace';
-import {
-  WorkspaceContinuationDraft,
-  WorkspaceDiscussionContext,
-} from '../../../models/workspaceContext';
+import { WorkspaceDiscussionContext } from '../../../models/workspaceContext';
 import { WorkspaceContextCard } from '../WorkspaceContextCard';
 import { useChatSpeech } from '../useChatSpeech';
 import { useChatVoice } from '../useChatVoice';
@@ -119,16 +70,13 @@ import { voiceCallConflictCopy } from '../../../services/voiceCall/voiceCallReso
 import { chatVoiceMessageContent } from '../../../services/chatVoiceAudio';
 import { displayText, publicPresenceText, textFor } from '../../../shared/i18n';
 import { styles } from '../../../shared/styles';
-import { isLightPalette, ThemeColors } from '../../../shared/theme';
+import { isLightPalette } from '../../../shared/theme';
 import { ChatHeader } from '../../../shared/ui';
 import {
   groupMembershipForThread,
   isDisbandedGroupThread,
   type ChatMessage,
-  type ChatThread,
 } from '../../session';
-import type { Language } from '../../../models/language';
-import { MessageTab, UserAvatarRenderer } from '../messageTypes';
 import {
   ChatComposer,
   type ChatComposerHandle,
@@ -136,36 +84,20 @@ import {
 } from '../ChatComposer';
 import { ChatCallOptionsSheet } from '../ChatCallOptionsSheet';
 import { groupMentionsForSend, rebaseGroupMentions } from '../groupMentions';
-import { ChatMessageItem } from '../ChatMessageItem';
-import {
-  mergedForwardItemCount,
-  type MergedForwardEntry,
-} from '../ChatMergedForward';
+import { mergedForwardItemCount } from '../ChatMergedForward';
 import { ChatConversationImageViewer } from '../ChatConversationImageViewer';
 import { ChatImagePreviewRegistration } from '../ChatImagePreview';
-import { ChatMessageMenu } from '../ChatMessageMenu';
-import { ChatGroupPinBanner, ChatGroupPinSheet } from '../ChatGroupMessagePin';
-import type { GroupAnnouncementState } from '../../../services/api/groupAnnouncementApi';
-import { ChevronRight, Megaphone } from 'lucide-react-native';
+import { ChatGroupPinSheet } from '../ChatGroupMessagePin';
 import { useGroupMessagePin } from '../useGroupMessagePin';
 import { useGroupModeratedRecall } from '../useGroupModeratedRecall';
-import { ChatForwardRegistration } from '../ChatForwardRegistration';
 import { useChatMessageText } from '../useChatMessageText';
-import { ChatMessageTextResult } from '../ChatMessageTextResult';
 import { ChatAttachmentReviewRegistration } from '../ChatAttachmentReviewRegistration';
 import { ChatPhotoAlbum } from '../ChatPhotoAlbum';
 import { ChatPhotoAlbumRegistration } from '../ChatPhotoAlbumRegistration';
 import type { ChatPhotoExport } from '../../../services/chatPhotoLibrary';
 import type { ChatMessageAttachmentAction } from '../ChatMessageAttachments';
 import { resolveMessagePalette } from '../messagePalette';
-import type { ThreadSettingsProps } from '../ThreadSettingsSheet';
 import { isThreadOnline } from '../messageUtils';
-import {
-  messageMenuGeometry,
-  type MeasureMessageMenuSource,
-  type MessageMenuFrame,
-} from '../messageMenuGeometry';
-import { AlbumAssistantStatus } from '../AlbumAssistantStatus';
 import { StationMediaPreviewScreen } from '../../station';
 import { useChatKeyboard } from '../useChatKeyboard';
 import { useReduceMotion } from '../../../shared/useReduceMotion';
@@ -176,34 +108,15 @@ import { useChatBackGesture } from '../useChatBackGesture';
 import { saveComicImageToLibrary } from '../../../services/comicMediaLibrary';
 import { stationContentApi } from '../../../services/api/stationContentApi';
 import { customStickerApi } from '../../../services/api/customStickerApi';
-import { messageApi } from '../../../services/api/messageApi';
-import type {
-  ChatMessageRecallMode,
-  ChatMessageTextAvailabilityDTO,
-  CustomStickerDTO,
-} from '../../../models/api';
+import type { CustomStickerDTO } from '../../../models/api';
 import { createIdempotencyKey } from '../../../shared/createIdempotencyKey';
 import { agentScopeListLabel } from '../../agents';
 import { agentReplyPresentation } from '../agentReplyPresentation';
 import { pendingConversationClarification } from '../butlerClarification';
 import { usesAgentDispatch } from '../../../models/agentDispatch';
-import { WorkspaceContributionCard } from '../WorkspaceContributionCard';
-import { useWorkspaceContributions } from '../useWorkspaceContributions';
-import type { WorkspaceContribution } from '../WorkspaceContributionCard';
-import { buildChatTimeline, ChatTimelineItem } from '../chatTimeline';
 import { useChatScroll } from './useChatScroll';
-import {
-  useTimelineHistory,
-  useHistoryNavigation,
-  type ChatHistoryPage,
-  type ChatHistoryRequest,
-} from './useChatHistory';
-import { ChatHistoryHeader, ChatHistoryReturn } from '../ChatHistoryControls';
-import { ChatUnreadMentionStatus } from '../ChatUnreadMentionStatus';
-import type { ReceiptScope } from '../timeline/receiptVisibility';
+import { useTimelineHistory, useHistoryNavigation } from './useChatHistory';
 import { useUnreadMentionNavigation } from '../useUnreadMentionNavigation';
-import { ChatHistoryCell, ChatHistoryLayout } from '../useChatHistoryAnchor';
-import { WorkspaceContributionNotice } from '../WorkspaceContributionNotice';
 import { useChatAttachments } from '../useChatAttachments';
 import { failedAttachmentSendBlockReason } from '../chatAttachmentSendState';
 import {
@@ -217,32 +130,22 @@ import {
   releaseStationFile,
 } from '../../../services/stationFilePicker';
 
-export type { MessageTab, UserAvatarRenderer };
+import type { ChatScreenProps, ComposerToolTarget } from './chatScreenTypes';
+import { ChatTimeline, useChatTimeline } from './ChatTimeline';
+import { ChatTimelineHeader } from './ChatTimelineSections';
+import { ChatTimelineMenu, useTimelineMenu } from './ChatTimelineMenu';
+import {
+  TimelineSelectionBar,
+  TimelineSelectionSheets,
+  useTimelineSelection,
+} from './ChatTimelineSelection';
 
-export type ComposerPreparationResult =
-  | AIContextReference
-  | { reference?: AIContextReference; draftText?: string }
-  | null;
-export type ComposerToolTarget = {
-  threadId: string;
-  kind: ChatThread['kind'];
-  agentId?: string;
-};
-
-export type ChatDraftSnapshot = {
-  text: string;
-  groupMentions?: GroupMentionInput[];
-  references: AIContextReference[];
-  source?: AssistMessageSource;
-  replyTarget?: ChatMessage;
-  butlerContextReset?: boolean;
-  agentContextReset?: boolean;
-  workspaceContext?: WorkspaceDiscussionContext;
-  contentPreviewContext?: ContentPreviewContext;
-};
-
-const recallWindowMs = 60 * 1000;
-const chatVisiblePosition = { minIndexForVisible: 1 };
+export type { MessageTab, UserAvatarRenderer } from '../messageTypes';
+export type {
+  ComposerPreparationResult,
+  ComposerToolTarget,
+  ChatDraftSnapshot,
+} from './chatScreenTypes';
 
 function messageWithAttachments(
   messages: ChatMessage[],
@@ -371,132 +274,7 @@ export function ChatScreen({
   onPrepareComposerTool,
   workspaceContribution,
   onConfirmUIPreferences,
-}: {
-  token?: string;
-  chatMessageText?: ChatMessageTextAvailabilityDTO;
-  chatVideoEnabled?: boolean;
-  chatLocationEnabled?: boolean;
-  chatOriginalImageEnabled?: boolean;
-  chatImageAIEnabled?: boolean;
-  onStartVoiceCall?: () => void;
-  showVoiceCallEntry?: boolean;
-  voiceCallUnavailableReason?: string;
-  voiceCallOpen?: boolean;
-  chatMessageReceipts?: ChatMessageReceiptAvailability;
-  chatGroupMessageReceipts?: GroupMessageReceiptAvailability;
-  chatHistoryFiltersEnabled?: boolean;
-  chatImageHistoryEnabled?: boolean;
-  chatGroupManagementEnabled?: boolean;
-  groupJoinApprovalEnabled?: boolean;
-  groupMentionsEnabled?: boolean;
-  groupMentionAllEnabled?: boolean;
-  groupModeratedRecallEnabled?: boolean;
-  groupMemberMuteEnabled?: boolean;
-  onGroupMuteRejection?: (threadId: string, issue: unknown) => void;
-  groupMessagePinEnabled?: boolean;
-  groupMessagePinSyncVersion?: number;
-  groupAnnouncementReadEnabled?: boolean;
-  groupAnnouncementSyncVersion?: number;
-  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
-  onGroupAnnouncementChanged?: (state: GroupAnnouncementState) => void;
-  openUnreadMention?: boolean;
-  onUnreadMentionRead?: (readThrough: number) => Promise<void>;
-  onUnreadMentionReturnToLatest?: () => void;
-  receiptActive?: boolean;
-  receiptObscured?: boolean;
-  receiptScope?: ReceiptScope;
-  onTimelineReadable?: (canReadNow: () => boolean) => void;
-  onReadVisibleMessages?: (readThrough: number) => void;
-  typingActive?: boolean;
-  typingParticipants?: readonly { userId: string; displayName: string }[];
-  onTypingChange?: (active: boolean) => void;
-  onAuthorizeAlbumAI?: () => Promise<unknown>;
-  palette: ThemeColors;
-  language: Language;
-  currentUserId: string;
-  currentUserName: string;
-  currentUserAvatarConfig?: AvatarConfigDTO;
-  thread: ChatThread;
-  agents: AgentDTO[];
-  renderUserAvatar: UserAvatarRenderer;
-  onBack: () => void;
-  routeFocused?: boolean;
-  renderBackGuard?: (onBack: () => void) => React.ReactNode;
-  mergedForwardEntry?: MergedForwardEntry;
-  onOpenMergedForward?: (entry: MergedForwardEntry) => void;
-  onInvalidateMergedForward?: () => void;
-  onSend: (
-    content: string,
-    retryMessageId?: string,
-    replyToMessageId?: string | null,
-    contextRefs?: AIContextReference[],
-    assistSource?: AssistMessageSource,
-    butlerContextReset?: boolean,
-    workspaceContext?: WorkspaceDiscussionContext,
-    agentContextReset?: boolean,
-    contentPreviewContext?: ContentPreviewContext,
-    attachmentIds?: string[],
-    stickerId?: string,
-    mentions?: GroupMentionInput[],
-  ) => void | Promise<void | boolean>;
-  onDeleteMessage: (messageId: string) => void | Promise<void>;
-  onBatchDeleteMessages?: (
-    messageIds: string[],
-  ) => Promise<ChatBatchDeleteResult[]>;
-  getDeletedMessageIds?: (threadId: string) => ReadonlySet<string> | undefined;
-  onRecallMessage: (
-    messageId: string,
-    mode?: ChatMessageRecallMode,
-  ) => void | Promise<void>;
-  onSetMuted: (muted: boolean) => Promise<void>;
-  onClearHistory?: () => Promise<void>;
-  onGroupLeft?: (revision?: number) => void | Promise<void>;
-  onGroupChanged?: (details?: GroupChatDetailsDTO) => void | Promise<void>;
-  onActionError: (message: string) => void;
-  onOpenPeerProfile?: () => void;
-  threadSettingsOpen?: boolean;
-  onOpenThreadSettings?: () => void;
-  onCloseThreadSettings?: () => void;
-  renderThreadSettings?: (props: ThreadSettingsProps) => React.ReactNode;
-  initialDraft?: string;
-  initialGroupMentions?: GroupMentionInput[];
-  initialContextRefs?: AIContextReference[];
-  initialAssistSource?: AssistMessageSource;
-  initialReplyToMessageId?: string;
-  initialReplyTarget?: ChatMessage;
-  initialButlerContextReset?: boolean;
-  initialAgentContextReset?: boolean;
-  initialWorkspaceContext?: WorkspaceDiscussionContext;
-  initialContentPreviewContext?: ContentPreviewContext;
-  agentGrantedScopes?: string[];
-  onOpenAgentAccess?: () => void;
-  onPublishComic?: (draft: ComicPublishDraft) => void;
-  albums?: StationAlbumDTO[];
-  mediaAssets?: StationMediaAssetDTO[];
-  onOpenWorkspace?: (
-    workspace: AgentWorkspace,
-    draft?: WorkspaceContinuationDraft,
-  ) => void;
-  onPreserveDraftForAccess?: (draft: ChatDraftSnapshot) => void;
-  onRefreshThread?: (signal?: AbortSignal) => Promise<void>;
-  onAlbumChangeApplied?: () => void;
-  onLoadHistory?: (request?: ChatHistoryRequest) => Promise<ChatHistoryPage>;
-  forwardTargets?: ChatThread[];
-  chatMergedForwardEnabled?: boolean;
-  onForwardComplete?: (destination: ChatThread, messages: MessageDTO[]) => void;
-  onForwardSuccess?: () => void;
-  onInitialDraftConsumed?: () => void;
-  /** Runs a real picker/upload and returns a server-backed context reference. */
-  onPrepareComposerTool?: (
-    tool: ComposerTool,
-    target: ComposerToolTarget,
-  ) => Promise<ComposerPreparationResult>;
-  workspaceContribution?: WorkspaceContribution;
-  onConfirmUIPreferences?: (
-    id: string,
-    baseRevision: number,
-  ) => Promise<unknown>;
-}) {
+}: ChatScreenProps) {
   const assist = useAIAssist();
   const professional = usesAgentDispatch(thread.agentId);
   const isComic = thread.agentId === 'comic-diary' && thread.kind !== 'group';
@@ -535,7 +313,7 @@ export function ChatScreen({
   const comicPanelRef = useRef(comicPanel);
   comicPanelRef.current = comicPanel;
   const comicTitle = useRef<Text>(null);
-  const myComicsButton = useRef<View>(null);
+
   const setComicPanel = (next?: ComicPanel) => {
     comicPanelRef.current = next;
     setRequestedComicPanel(next);
@@ -602,12 +380,11 @@ export function ChatScreen({
     getDeletedMessageIds,
     language,
   });
+
   const {
     historyRevision,
     historyRevisionRef,
     historyScope,
-    historyError,
-    cursor: historyCursor,
     searchWindow,
     status: historyRequest,
     historyFocus,
@@ -633,39 +410,24 @@ export function ChatScreen({
     visibleMessageIds: visibleMessages,
     active: isComic && !comicPanel,
   });
-  const contributionAgentId =
-    thread.kind !== 'group' &&
-    (professional || thread.agentId === 'miaoxun-butler')
-      ? thread.agentId || undefined
-      : undefined;
-  const contributions = useWorkspaceContributions(
+
+  const timelineData = useChatTimeline({
     token,
+    thread,
+    professional,
+    workspaceContribution,
+    history,
+  });
+  const {
+    timeline,
+    historyIndex,
     contributionAgentId,
-    contributionAgentId && workspaceContribution
-      ? {
-          id: workspaceContribution.workspace.id,
-          nodeId: workspaceContribution.step.id,
-        }
-      : undefined,
-  );
-  const butlerTimelineLoading =
-    contributionAgentId === 'miaoxun-butler' &&
-    !workspaceContribution &&
-    contributions.initialLoading;
-  const timeline = useMemo(
-    () =>
-      butlerTimelineLoading
-        ? []
-        : buildChatTimeline(
-            history.visibleMessages,
-            contributions.contributions,
-          ),
-    [
-      butlerTimelineLoading,
-      history.visibleMessages,
-      contributions.contributions,
-    ],
-  );
+    butlerTimelineLoading,
+    contributions,
+    visibleMentionWindow,
+    mentionMessageKey,
+  } = timelineData;
+
   const initialContextReset = professional
     ? initialAgentContextReset
     : initialButlerContextReset;
@@ -943,16 +705,7 @@ export function ChatScreen({
   const [selectedMessage, setSelectedMessage] = useState<ChatMessage | null>(
     null,
   );
-  const [menuAttachmentId, setMenuAttachmentId] = useState<string>();
-  const [reportTarget, setReportTarget] = useState<{
-    scope: string;
-    id: string;
-  }>();
-  const activeReportTarget =
-    routeFocused && reportTarget?.scope === historyScope
-      ? reportTarget
-      : undefined;
-  const isCurrentReport = useCurrentScope(activeReportTarget);
+
   const messageText = useChatMessageText({
     scope: chatScope,
     thread,
@@ -1067,20 +820,7 @@ export function ChatScreen({
       token,
     ],
   );
-  const [messageMenuPosition, setMessageMenuPosition] = useState<ReturnType<
-    typeof messageMenuGeometry
-  > | null>(null);
-  const menuAnchor = useRef<{
-    scope: string;
-    point: AIAssistPoint;
-    frame: MessageMenuFrame;
-    measureSource?: MeasureMessageMenuSource;
-    isMine: boolean;
-    item: ChatMessage;
-    attachmentId?: string;
-  } | null>(null);
-  const menuMeasurement = useRef(0);
-  const menuFrameTask = useRef<number | null>(null);
+
   const [selectedReply, setReplyTarget] = useState<ChatMessage | null>(null);
   const recalledHistoryMessageIds = useMemo(() => {
     const recalled = new Set<string>();
@@ -1422,67 +1162,34 @@ export function ChatScreen({
       cancelChatSpeech();
     }
   }, [cancelChatSpeech, mutedUntil]);
-  const historyIndex = historyTarget
-    ? timeline.findIndex(
-        item =>
-          item.kind === 'message' &&
-          item.message.id === historyTarget.messageId &&
-          !item.message.deletedAt &&
-          !item.message.recalledAt,
-      )
-    : -1;
-  const [messageSelection, setMessageSelection] = useState<{
-    scope: string;
-    ids: Set<string>;
-  }>();
-  const [requestedForwardSelection, setForwardSelection] = useState<{
-    scope: string;
-    messages: ChatMessage[];
-    fromSelection: boolean;
-  }>();
-  const canSearchHistory =
-    Boolean(token) && ordinaryAttachmentTarget && !thread.agentId;
-  const forwardSelection =
-    requestedForwardSelection?.scope === historyScope &&
-    canSearchHistory &&
-    onForwardComplete
-      ? requestedForwardSelection
-      : undefined;
-  const isCurrentForwardHistory = useCurrentScope(forwardSelection?.scope);
-  useLayoutEffect(() => {
-    if (requestedForwardSelection && !forwardSelection)
-      setForwardSelection(undefined);
-  }, [forwardSelection, requestedForwardSelection]);
-  const batchDelete = canSearchHistory ? onBatchDeleteMessages : undefined;
-  const [requestedDeleteSelection, setDeleteSelection] = useState<{
-    scope: string;
-    messages: ChatMessage[];
-    batch: boolean;
-  }>();
-  const deleteScope = routeFocused ? historyScope : undefined;
-  const isCurrentDeleteScope = useCurrentScope(deleteScope);
-  const deleteSelection =
-    requestedDeleteSelection?.scope === deleteScope &&
-    (!requestedDeleteSelection?.batch || batchDelete)
-      ? requestedDeleteSelection
-      : undefined;
-  useLayoutEffect(() => {
-    if (requestedDeleteSelection && !deleteSelection)
-      setDeleteSelection(undefined);
-  }, [deleteSelection, requestedDeleteSelection]);
-  const deleteButton = useRef<View>(null);
+
+  const selectionActions = useTimelineSelection({
+    history,
+    token,
+    thread,
+    language,
+    onForwardComplete,
+    onBatchDeleteMessages,
+    onActionError,
+    routeFocused,
+    ordinaryAttachmentTarget,
+  });
+  const {
+    selection,
+    closeSelection,
+    canSearchHistory,
+    forwardSelection,
+    deleteSelection,
+    setMessageSelection,
+    resetSelection,
+    selectedMessages,
+  } = selectionActions;
   const chatBackButton = useRef<View>(null);
   const requestCloseSheet = useRequestCloseSheet();
-  const selection =
-    messageSelection?.scope === historyScope ? messageSelection : undefined;
-  const closeSelection = useCallback(() => setMessageSelection(undefined), []);
-  const forwardKeys = useRef(new Map<string, string>());
+
   const isChatInteractionBlocked =
     assist.isActive || Boolean(selectedMessage) || Boolean(selection);
-  const visibleMentionWindow = searchWindow?.origin === 'mention';
-  const mentionMessageKey = visibleMentionWindow
-    ? `message:${searchWindow.messageId}`
-    : undefined;
+
   const scroll = useChatScroll({
     token,
     currentUserId,
@@ -1502,12 +1209,12 @@ export function ChatScreen({
     butlerTimelineLoading,
     contributionHistoryLoaded: contributions.historyLoaded,
   });
+
   const {
     listRef,
     listScope,
     latestPlacement,
     placedLatest,
-    trackInitialLatest,
     awaitingInitialContent,
     hideInitialTimeline,
     showButlerTimelineLoading,
@@ -1515,21 +1222,11 @@ export function ChatScreen({
     isCurrentLatestPlacement,
     historyAnchor,
     liveScrollIntent,
-    nearLatest,
     prepareLayoutChange,
     follow,
     pauseFollowing,
     scrollToBottom,
-    recordVisibleHistoryCell,
-    onScrollToIndexFailed,
-    onTimelineScroll,
-    onTimelineDrag,
-    onChatScrollEndDrag,
-    onTimelineLayout,
-    onTimelineContentSizeChange,
   } = scroll;
-  const menuScope = routeFocused ? listScope : undefined;
-  const isCurrentMenuScope = useCurrentScope(menuScope);
   const [mentionViewport, setMentionViewport] = useState<{
     scope: string;
     ids: string[];
@@ -1553,19 +1250,7 @@ export function ChatScreen({
     comicPanel?.kind !== 'history' &&
     comicPanel?.kind !== 'sources' &&
     !(comicPanel?.kind === 'detail' && comicPanel.fromHistory);
-  const {
-    openChatPages,
-    reportChatPageVisibility,
-    setObservedPlacement,
-    readForeground,
-    canRead,
-    canReadNow,
-    viewability,
-    visibleReadConfig,
-    groupViewability,
-    groupReceipts,
-    deliveryReceipts,
-  } = useChatReceipts({
+  const receipts = useChatReceipts({
     thread,
     messages: history.visibleMessages,
     token,
@@ -1597,6 +1282,14 @@ export function ChatScreen({
       isComic || canReadAlbumChanges ? setVisibleMessages : undefined,
     onMentionViewport: visibleMentionWindow ? setMentionViewport : undefined,
   });
+  const {
+    openChatPages,
+    reportChatPageVisibility,
+    readForeground,
+    canRead,
+    canReadNow,
+    groupReceipts,
+  } = receipts;
   const unreadMention = useUnreadMentionNavigation({
     historyScope,
     historyRevision,
@@ -1607,7 +1300,7 @@ export function ChatScreen({
     canReadNow,
     targetIsVisible: id =>
       visibleMentionWindow &&
-      searchWindow.messageId === id &&
+      searchWindow?.messageId === id &&
       mentionViewport?.scope === listScope &&
       mentionViewport.ids.includes(id),
     isUnavailable: isPinTargetUnavailable,
@@ -1650,7 +1343,7 @@ export function ChatScreen({
       await refreshAlbumThread.current?.(signal).catch(() => undefined);
     },
   });
-  const messageAreaRef = useRef<View>(null);
+
   const windowSize = useWindowDimensions();
   const messagePalette = useMemo(
     () => resolveMessagePalette(palette),
@@ -1677,48 +1370,7 @@ export function ChatScreen({
     )
       setConversationImages(undefined);
   }, [canBrowseConversationImages, conversationImages, historyScope]);
-  const sourceCanForward = (source: ChatMessage) =>
-    canSearchHistory &&
-    source.threadId === thread.id &&
-    canSelectForwardMessage(source);
-  const forwardingAvailable = canSearchHistory && Boolean(onForwardComplete);
-  const canSelectMessage = batchDelete
-    ? canSelectDeleteMessage
-    : canSelectForwardMessage;
-  const selectableMessages = selection
-    ? selectableChatMessages(
-        history.visibleMessages,
-        thread.id,
-        canSelectMessage,
-      )
-    : [];
-  const selectableIds = new Set(selectableMessages.map(message => message.id));
-  const selectedMessages = selection
-    ? selectedForwardMessages(selectableMessages, selection.ids)
-    : [];
-  const selectedIds = new Set(selectedMessages.map(message => message.id));
-  const toggleSelection = (id: string) => {
-    if (!selection || !selectableIds.has(id)) return;
-    if (!selectedIds.has(id) && selectedIds.size >= maxForwardSelection) {
-      onActionError(
-        textFor(
-          language,
-          `最多选择 ${maxForwardSelection} 条消息。`,
-          `Select up to ${maxForwardSelection} messages.`,
-        ),
-      );
-      return;
-    }
-    setMessageSelection(current => {
-      if (current?.scope !== historyScope) return current;
-      const ids = new Set(
-        [...current.ids].filter(key => selectableIds.has(key)),
-      );
-      if (ids.has(id)) ids.delete(id);
-      else if (ids.size < maxForwardSelection) ids.add(id);
-      return { scope: historyScope, ids };
-    });
-  };
+
   const startSelection = (source: ChatMessage) => {
     stopTyping();
     Keyboard.dismiss();
@@ -1726,13 +1378,7 @@ export function ChatScreen({
     if (isReplyDeleted(source.id, source.historyRevision)) return;
     setMessageSelection({ scope: historyScope, ids: new Set([source.id]) });
   };
-  const {
-    requestOlderHistory,
-    loadHistory,
-    openHistoryMessage,
-    openLatest,
-    returnToLatest,
-  } = useHistoryNavigation({
+  const navigation = useHistoryNavigation({
     history,
     historyIndex,
     threadId: thread.id,
@@ -1750,6 +1396,7 @@ export function ChatScreen({
     openUnreadMention,
     onUnreadMentionReturnToLatest,
   });
+  const { openHistoryMessage, returnToLatest } = navigation;
   const threadAgent = thread.agentId
     ? agents.find(agent => agent.key === thread.agentId) || null
     : null;
@@ -1786,42 +1433,18 @@ export function ChatScreen({
         `${typingParticipants.length} group members typing…`,
       );
   }
-  const isSelectedMessageMine = Boolean(messageMenuPosition?.isMine);
-  const closeMessageMenu = useCallback(() => {
-    menuAnchor.current = null;
-    menuMeasurement.current += 1;
-    if (menuFrameTask.current !== null) {
-      cancelAnimationFrame(menuFrameTask.current);
-      menuFrameTask.current = null;
-    }
-    setMenuAttachmentId(undefined);
-    setSelectedMessage(null);
-    setMessageMenuPosition(null);
-  }, []);
-  useLayoutEffect(() => {
-    closeMessageMenu();
-    return () => {
-      menuAnchor.current = null;
-      menuMeasurement.current += 1;
-      if (menuFrameTask.current !== null)
-        cancelAnimationFrame(menuFrameTask.current);
-      menuFrameTask.current = null;
-    };
-  }, [closeMessageMenu, menuScope]);
-  useEffect(() => {
-    if (
-      selectedMessage &&
-      (isReplyDeleted(selectedMessage.id, selectedMessage.historyRevision) ||
-        recalledHistoryMessageIds.has(selectedMessage.id))
-    ) {
-      closeMessageMenu();
-    }
-  }, [
-    closeMessageMenu,
+  const menu = useTimelineMenu({
+    chatScope,
+    chatScopeActive,
+    chatScopeRef,
+    menuScope: routeFocused ? listScope : undefined,
+    selectedMessage,
+    setSelectedMessage,
     isReplyDeleted,
     recalledHistoryMessageIds,
-    selectedMessage,
-  ]);
+    fontScale: windowSize.fontScale,
+  });
+  const { closeMessageMenu } = menu;
   const closeChatRef = useRef(closeChat);
   closeChatRef.current =
     (searchWindow || historyFocus?.scope === historyScope) && !openUnreadMention
@@ -1911,135 +1534,7 @@ export function ChatScreen({
     requestCloseSheet,
     routeFocused,
   ]);
-  const positionMessageMenu = () => {
-    const anchor = menuAnchor.current;
-    const area = messageAreaRef.current;
-    if (!anchor || !area || anchor.scope !== menuScope) return;
-    const revision = ++menuMeasurement.current;
-    const current = () =>
-      menuAnchor.current === anchor &&
-      menuMeasurement.current === revision &&
-      messageAreaRef.current === area &&
-      isCurrentMenuScope() &&
-      chatScopeActive.current &&
-      chatScopeRef.current === chatScope;
-    const position = (message: MessageMenuFrame | null) => {
-      if (!current()) return;
-      if (!message) {
-        closeMessageMenu();
-        return;
-      }
-      area.measureInWindow((x, y, width, height) => {
-        if (!current() || width <= 0 || height <= 0) return;
-        if (message.y + message.height <= y || message.y >= y + height) {
-          closeMessageMenu();
-          return;
-        }
-        const point = {
-          x: message.x + anchor.point.x * message.width,
-          y: message.y + anchor.point.y * message.height,
-        };
-        setMessageMenuPosition(
-          messageMenuGeometry(
-            point,
-            anchor.isMine,
-            message,
-            { x, y, width, height },
-            windowSize.fontScale,
-          ),
-        );
-        setMenuAttachmentId(anchor.attachmentId);
-        setSelectedMessage(anchor.item);
-      });
-    };
-    if (anchor.measureSource) anchor.measureSource(position);
-    else position(anchor.frame);
-  };
-  const positionMenuRef = useRef(positionMessageMenu);
-  positionMenuRef.current = positionMessageMenu;
-  const repositionMessageMenu = useCallback(() => {
-    if (!menuAnchor.current || menuFrameTask.current !== null) return;
-    menuFrameTask.current = requestAnimationFrame(() => {
-      menuFrameTask.current = null;
-      positionMenuRef.current();
-    });
-  }, []);
-  useEffect(repositionMessageMenu, [
-    repositionMessageMenu,
-    windowSize.fontScale,
-  ]);
-  const openMessageMenu = (
-    item: ChatMessage,
-    isMine: boolean,
-    point: AIAssistPoint,
-    messageFrame: MessageMenuFrame,
-    attachmentId?: string,
-    measureSource?: MeasureMessageMenuSource,
-  ) => {
-    if (
-      !menuScope ||
-      !isCurrentMenuScope() ||
-      messageFrame.width <= 0 ||
-      messageFrame.height <= 0
-    )
-      return;
-    const fraction = (value: number) => Math.max(0, Math.min(1, value));
-    menuAnchor.current = {
-      scope: menuScope,
-      point: {
-        x: fraction((point.x - messageFrame.x) / messageFrame.width),
-        y: fraction((point.y - messageFrame.y) / messageFrame.height),
-      },
-      frame: messageFrame,
-      item,
-      attachmentId,
-      measureSource,
-      isMine,
-    };
-    positionMessageMenu();
-  };
-  const showAnnouncementBanner = Boolean(
-    announcementGroupId &&
-      onOpenGroupAnnouncement &&
-      thread.groupAnnouncementUnread &&
-      !selection &&
-      !openUnreadMention,
-  );
-  const showPinBanner =
-    !selection &&
-    !openUnreadMention &&
-    Boolean(
-      groupPin.pin || groupPin.hiddenClearAvailable || groupPin.readFailed,
-    );
-  const pairGroupBanners = showAnnouncementBanner && showPinBanner;
-  const selectedTextAction = selectedMessage
-    ? messageText.availableAction(selectedMessage)
-    : undefined;
-  const selectedPinAction = selectedMessage
-    ? groupPin.messageAction(selectedMessage)
-    : undefined;
-  const selectedTextOutput = selectedMessage
-    ? messageText.outputFor(selectedMessage)
-    : undefined;
-  const canRecallSelectedMessage = (() => {
-    if (
-      !selectedMessage ||
-      !isSelectedMessageMine ||
-      selectedMessage.id.startsWith('local-') ||
-      !selectedMessage.createdAt
-    ) {
-      return false;
-    }
-    const createdAt = Date.parse(selectedMessage.createdAt);
-    return !Number.isNaN(createdAt) && Date.now() - createdAt <= recallWindowMs;
-  })();
-  const visibleMessageMenu =
-    menuScope &&
-    selectedMessage &&
-    !isReplyDeleted(selectedMessage.id, selectedMessage.historyRevision) &&
-    !recalledHistoryMessageIds.has(selectedMessage.id)
-      ? messageMenuPosition
-      : null;
+
   const moderatedRecall = useGroupModeratedRecall({
     scope: historyScope,
     groupId:
@@ -2153,386 +1648,170 @@ export function ChatScreen({
     Keyboard.dismiss();
     setAlbumPicker({ scope: chatScope, kind });
   };
-  const renderMessage = ({
-    item,
-    index,
-  }: {
-    item: ChatTimelineItem;
-    index: number;
-  }) => {
-    if (item.kind === 'contribution')
-      return (
-        <WorkspaceContributionCard
-          contribution={item.contribution}
-          agents={agents}
-          token={token}
-          palette={messagePalette}
-          language={language}
-          agentId={thread.agentId || undefined}
-          onDiscuss={restoreWorkspaceContext}
-          onOpenWorkspace={onOpenWorkspace}
-        />
-      );
-    const timelineMessage = item.message;
-    const previous = timeline[index - 1];
-    const albumChange = canReadAlbumChanges
-      ? albumChangePreviewReference(timelineMessage, thread.id)
-      : null;
-    const albumChangeCard =
-      albumChange && token ? (
-        <AlbumChangeMessageCard
-          key={`${chatScope}:${timelineMessage.id}:${albumChange.id}`}
-          token={token}
-          threadId={thread.id}
-          messageId={timelineMessage.id}
-          previewId={albumChange.id}
-          active={
-            receiptActive &&
-            !albumPickerOpen &&
-            readForeground &&
-            visibleMessages.includes(timelineMessage.id)
-          }
-          blocked={isSending || isChatInteractionBlocked}
-          palette={messagePalette}
-          language={language}
-          onApplied={onAlbumChangeApplied}
-        />
-      ) : null;
-    const reference = isComic
-      ? contentPreviewReference(timelineMessage, thread.id, thread.agentId)
-      : null;
-    const entry = reference ? previews.entries[reference.id] : undefined;
-    const contentPreviewCard =
-      reference && token ? (
-        <ContentPreviewMessageCard
-          key={`${chatScope}:${timelineMessage.id}:${reference.id}`}
-          token={token}
-          palette={messagePalette}
-          language={language}
-          viewerActive={routeFocused}
-          {...entry}
-          busy={Boolean(entry?.busy) || isSending}
-          loading={!entry || entry.loading}
-          onConfirm={() => {
-            if (submitting.current) return;
-            previews.confirm(reference.id).catch(onActionError);
-          }}
-          onReject={() => {
-            if (submitting.current) return;
-            previews.reject(reference.id).catch(onActionError);
-          }}
-          onRefresh={() => {
-            previews.refresh(reference.id).catch(onActionError);
-          }}
-          onOpen={restoreFocus => {
-            if (entry?.preview)
-              openComicPanel({
-                scope: chatScope,
-                kind: 'detail',
-                restoreFocus,
-                preview: entry.preview,
-                ...(entry.preview.kind === 'comic' && entry.preview.result
-                  ? { comicId: entry.preview.result.comicDiaryId }
-                  : {}),
-              });
-          }}
-          onOpenSource={(mediaAssetId, restoreFocus) => {
-            openContextReference(
+
+  const selectPreviewContext = (preview: ContentPreview) => {
+    draftEdited.current = true;
+    contextGeneration.current += 1;
+    setContentContext({
+      id: preview.id,
+      revision: preview.revision,
+    });
+    setContentContextTitle(preview.snapshot.title);
+    setReplyTarget(null);
+    setWorkspaceContext(undefined);
+    contextReset.current = false;
+    setContextResetNotice(false);
+    setContextRefs(
+      preview.sources.flatMap(source =>
+        source.type === 'station-photo' ||
+        source.type === 'station-diary' ||
+        source.type === 'chat-message'
+          ? [
               {
-                kind: 'station-photo',
-                id: mediaAssetId,
-                title: textFor(language, '参考图片', 'Reference image'),
-              },
-              restoreFocus,
-            ).catch(() => undefined);
-          }}
-          onSelectContext={() => {
-            if (submitting.current || !entry?.preview) return;
-            if (!['pending', 'confirmed'].includes(entry.preview.status))
-              return;
-            draftEdited.current = true;
-            contextGeneration.current += 1;
-            setContentContext({
-              id: entry.preview.id,
-              revision: entry.preview.revision,
-            });
-            setContentContextTitle(entry.preview.snapshot.title);
-            setReplyTarget(null);
-            setWorkspaceContext(undefined);
-            contextReset.current = false;
-            setContextResetNotice(false);
-            setContextRefs(
-              entry.preview.sources.flatMap(source =>
-                source.type === 'station-photo' ||
-                source.type === 'station-diary' ||
-                source.type === 'chat-message'
-                  ? [
-                      {
-                        kind: source.type,
-                        id: source.id,
-                        title: source.title,
-                      } as AIContextReference,
-                    ]
-                  : [],
-              ),
-            );
-          }}
-          onSaveImage={async (_frameIndex, mediaAssetId) => {
-            await saveComicImageToLibrary({ token, mediaAssetId });
-          }}
-        />
-      ) : undefined;
-    const textAction = messageText.availableAction(timelineMessage);
-    const textOutput = messageText.outputFor(timelineMessage);
-    const bubble = (
-      <ChatMessageItem
-        chatImageAIEnabled={chatImageAIEnabled}
-        token={token}
-        reduceMotion={reduceMotion}
-        item={timelineMessage}
-        focused={historyTarget?.messageId === timelineMessage.id}
-        messageEnhancement={
-          textAction && textOutput ? (
-            <ChatMessageTextResult
-              action={textAction}
-              output={textOutput}
-              translation={messageText.translationFor(timelineMessage)}
-              language={language}
-              palette={messagePalette}
-              onRetry={() => {
-                messageText.toggle(timelineMessage);
-              }}
-              onTranslateTranscript={
-                messageText.canTranslateTranscript(timelineMessage)
-                  ? () => {
-                      messageText.translateTranscript(timelineMessage);
-                    }
-                  : undefined
-              }
-              onTranscribeAgain={() => {
-                messageText.retranscribe(timelineMessage);
-              }}
-            />
-          ) : undefined
-        }
-        deliveryStatus={deliveryReceipts.statuses[timelineMessage.id]}
-        groupReceipt={groupReceipts.receipts[timelineMessage.id]}
-        previousMessage={previous?.kind === 'message' ? previous.message : null}
-        palette={messagePalette}
-        language={language}
-        currentUserId={currentUserId}
-        currentUserName={currentUserName}
-        currentUserAvatarConfig={currentUserAvatarConfig}
-        thread={thread}
-        agents={agents}
-        isDarkPalette={isDarkPalette}
-        renderUserAvatar={renderUserAvatar}
-        onOpenMessageMenu={openMessageMenu}
-        onOpenMergedForward={onOpenMergedForward}
-        onOpenReplyMessage={
-          canSearchHistory && !openUnreadMention
-            ? id => {
-                Keyboard.dismiss();
-                openHistoryMessage({ id, historyRevision }, 'quote');
-              }
-            : undefined
-        }
-        isReplySourceDeleted={isPinTargetUnavailable}
-        attachmentAction={
-          attachmentAction?.messageId === timelineMessage.id
-            ? attachmentAction.action
-            : undefined
-        }
-        onOpenConversationImage={
-          canBrowseConversationImages &&
-          !selection &&
-          timelineMessage.senderType !== 'agent'
-            ? (photo, images) => {
-                Keyboard.dismiss();
-                setConversationImages({
-                  scope: historyScope,
-                  messageId: timelineMessage.id,
-                  attachmentId: photo.id,
-                  attachment: photo,
-                  images,
-                });
-              }
-            : undefined
-        }
-        onAttachmentActionConsumed={consumeAttachmentAction}
-        onActionMessage={onActionError}
-        onOpenContextReference={openContextReference}
-        albumResultPreviewActive={routeFocused}
-        onConfirmUIPreferences={onConfirmUIPreferences}
-        contentPreviewCard={contentPreviewCard || albumChangeCard}
-        onSelectAlbumResultPhoto={
-          canRequestAlbumChanges && receiptActive && !isChatInteractionBlocked
-            ? resultPhoto => selectAlbumOperationSource(resultPhoto)
-            : undefined
-        }
-        onOpenAgentAccess={openAgentAccess}
-        onOpenWorkspace={onOpenWorkspace}
-        onRestoreWorkspaceContext={restoreWorkspaceContext}
-        onEditWorkspaceDiscussion={message => {
-          const context = message.metadata?.workspaceContext;
-          if (!context || draft.trim() || contextRefs.length || replyTarget) {
-            onActionError(
-              textFor(
-                language,
-                '请先处理当前输入，再重新编辑这条讨论。',
-                'Finish the current draft before editing this discussion.',
-              ),
-            );
-            return;
-          }
-          draftEdited.current = true;
-          continuingClarification.current = false;
-          contextReset.current = false;
-          contextGeneration.current += 1;
-          setContextResetNotice(false);
-          setWorkspaceContext(context);
-          setDraft(message.content);
-        }}
-        onEditAgentMessage={message => {
-          if (
-            draft.trim() ||
-            contextRefs.length ||
-            replyTarget ||
-            workspaceContext ||
-            contentContext
-          ) {
-            onActionError(
-              textFor(
-                language,
-                '请先处理当前输入，再编辑这条消息。',
-                'Finish the current draft before editing this message.',
-              ),
-            );
-            return;
-          }
-          draftEdited.current = true;
-          continuingClarification.current = false;
-          contextReset.current = true;
-          contextGeneration.current += 1;
-          setContextResetNotice(true);
-          setAssistSource(undefined);
-          setDraft(message.content);
-        }}
-        onEditFailedMention={
-          mentionContext
-            ? message => {
-                if (draft.length || replyTarget || submitting.current) {
-                  onActionError(
-                    textFor(
-                      language,
-                      '请先处理当前草稿，再编辑失败消息。',
-                      'Finish the current draft before editing the failed message.',
-                    ),
-                  );
-                  return;
-                }
-                draftEdited.current = true;
-                setComposerDraft({ text: message.content, mentions: [] });
-              }
-            : undefined
-        }
-        onRetrySend={message => {
-          if (hasLeftGroup || groupMuteBlockReason) {
-            onActionError(groupMuteBlockReason ?? groupCannotSend);
-            return;
-          }
-          if (
-            message.localStatus !== 'failed' ||
-            isReplyDeleted(message.id, message.historyRevision) ||
-            submitting.current ||
-            mediaPicker.current?.scope === chatScope ||
-            chatVoice.isBusy()
-          ) {
-            return;
-          }
-          const warning = contextWarning(message.metadata?.contextRefs || []);
-          if (warning) {
-            onActionError(warning);
-            openAgentAccess?.();
-            return;
-          }
-          const replyToMessageId = message.metadata?.replyTo;
-          const replyId =
-            replyToMessageId &&
-            typeof replyToMessageId === 'object' &&
-            'messageId' in replyToMessageId &&
-            typeof replyToMessageId.messageId === 'string'
-              ? replyToMessageId.messageId
-              : null;
-          const retryScope = chatScopeRef.current;
-          const attempt = ++sendAttempt.current;
-          submitting.current = true;
-          setIsSending(true);
-          Promise.resolve()
-            .then(() =>
-              onSend(
-                message.content,
-                message.id,
-                replyId,
-                message.metadata?.contextRefs || [],
-                message.metadata?.assistSource,
-                message.metadata?.butlerContextReset === true
-                  ? true
-                  : undefined,
-                message.metadata?.workspaceContext,
-                message.metadata?.agentContextReset === true ? true : undefined,
-                message.metadata?.contentPreviewContext,
-                message.metadata?.attachmentIds,
-                message.metadata?.sticker?.id,
-                ...(message.metadata?.groupMentions?.length
-                  ? [message.metadata.groupMentions]
-                  : []),
-              ),
-            )
-            .then(result => {
-              if (chatScopeRef.current !== retryScope) return;
-              if (result === true)
-                chatAttachments
-                  .removeMany(
-                    chatAttachments.items
-                      .filter(attachmentItem =>
-                        message.metadata?.attachmentIds?.includes(
-                          attachmentItem.id || '',
-                        ),
-                      )
-                      .map(attachmentItem => attachmentItem.clientKey),
-                  )
-                  .catch(() => undefined);
-            })
-            .catch(() => undefined)
-            .finally(() => {
-              if (
-                chatScopeRef.current !== retryScope ||
-                sendAttempt.current !== attempt
-              )
-                return;
-              submitting.current = false;
-              setIsSending(false);
-            });
-        }}
-      />
+                kind: source.type,
+                id: source.id,
+                title: source.title,
+              } as AIContextReference,
+            ]
+          : [],
+      ),
     );
-    if (!selection) return bubble;
-    return (
-      <SelectableChatMessage
-        checked={selectedIds.has(timelineMessage.id)}
-        disabled={!selectableIds.has(timelineMessage.id)}
-        id={timelineMessage.id}
-        label={`${timelineMessage.senderName}：${forwardMessageLabel(
-          timelineMessage,
+  };
+  const editWorkspaceDiscussion = (message: ChatMessage) => {
+    const context = message.metadata?.workspaceContext;
+    if (!context || draft.trim() || contextRefs.length || replyTarget) {
+      onActionError(
+        textFor(
           language,
-        )}`}
-        onPress={() => toggleSelection(timelineMessage.id)}
-        palette={messagePalette}
-      >
-        {bubble}
-      </SelectableChatMessage>
-    );
+          '请先处理当前输入，再重新编辑这条讨论。',
+          'Finish the current draft before editing this discussion.',
+        ),
+      );
+      return;
+    }
+    draftEdited.current = true;
+    continuingClarification.current = false;
+    contextReset.current = false;
+    contextGeneration.current += 1;
+    setContextResetNotice(false);
+    setWorkspaceContext(context);
+    setDraft(message.content);
+  };
+  const editAgentMessage = (message: ChatMessage) => {
+    if (
+      draft.trim() ||
+      contextRefs.length ||
+      replyTarget ||
+      workspaceContext ||
+      contentContext
+    ) {
+      onActionError(
+        textFor(
+          language,
+          '请先处理当前输入，再编辑这条消息。',
+          'Finish the current draft before editing this message.',
+        ),
+      );
+      return;
+    }
+    draftEdited.current = true;
+    continuingClarification.current = false;
+    contextReset.current = true;
+    contextGeneration.current += 1;
+    setContextResetNotice(true);
+    setAssistSource(undefined);
+    setDraft(message.content);
+  };
+  const editFailedMention = (message: ChatMessage) => {
+    if (draft.length || replyTarget || submitting.current) {
+      onActionError(
+        textFor(
+          language,
+          '请先处理当前草稿，再编辑失败消息。',
+          'Finish the current draft before editing the failed message.',
+        ),
+      );
+      return;
+    }
+    draftEdited.current = true;
+    setComposerDraft({ text: message.content, mentions: [] });
+  };
+  const retrySend = (message: ChatMessage) => {
+    if (hasLeftGroup || groupMuteBlockReason) {
+      onActionError(groupMuteBlockReason ?? groupCannotSend);
+      return;
+    }
+    if (
+      message.localStatus !== 'failed' ||
+      isReplyDeleted(message.id, message.historyRevision) ||
+      submitting.current ||
+      mediaPicker.current?.scope === chatScope ||
+      chatVoice.isBusy()
+    ) {
+      return;
+    }
+    const warning = contextWarning(message.metadata?.contextRefs || []);
+    if (warning) {
+      onActionError(warning);
+      openAgentAccess?.();
+      return;
+    }
+    const replyToMessageId = message.metadata?.replyTo;
+    const replyId =
+      replyToMessageId &&
+      typeof replyToMessageId === 'object' &&
+      'messageId' in replyToMessageId &&
+      typeof replyToMessageId.messageId === 'string'
+        ? replyToMessageId.messageId
+        : null;
+    const retryScope = chatScopeRef.current;
+    const attempt = ++sendAttempt.current;
+    submitting.current = true;
+    setIsSending(true);
+    Promise.resolve()
+      .then(() =>
+        onSend(
+          message.content,
+          message.id,
+          replyId,
+          message.metadata?.contextRefs || [],
+          message.metadata?.assistSource,
+          message.metadata?.butlerContextReset === true ? true : undefined,
+          message.metadata?.workspaceContext,
+          message.metadata?.agentContextReset === true ? true : undefined,
+          message.metadata?.contentPreviewContext,
+          message.metadata?.attachmentIds,
+          message.metadata?.sticker?.id,
+          ...(message.metadata?.groupMentions?.length
+            ? [message.metadata.groupMentions]
+            : []),
+        ),
+      )
+      .then(result => {
+        if (chatScopeRef.current !== retryScope) return;
+        if (result === true)
+          chatAttachments
+            .removeMany(
+              chatAttachments.items
+                .filter(attachmentItem =>
+                  message.metadata?.attachmentIds?.includes(
+                    attachmentItem.id || '',
+                  ),
+                )
+                .map(attachmentItem => attachmentItem.clientKey),
+            )
+            .catch(() => undefined);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (
+          chatScopeRef.current !== retryScope ||
+          sendAttempt.current !== attempt
+        )
+          return;
+        submitting.current = false;
+        setIsSending(false);
+      });
   };
 
   useEffect(() => {
@@ -2556,13 +1835,11 @@ export function ChatScreen({
     setContentContextTitle(undefined);
     setRequestedComicPanel(undefined);
     setReplyTarget(null);
-    setMessageSelection(undefined);
-    setForwardSelection(undefined);
-    setDeleteSelection(undefined);
+    resetSelection();
     contextReset.current = false;
     contextGeneration.current += 1;
     setContextResetNotice(false);
-  }, [token, currentUserId, thread.id]);
+  }, [token, currentUserId, thread.id, resetSelection]);
 
   useEffect(() => {
     setVisibleMessages(thread.messages.slice(-12).map(message => message.id));
@@ -3620,573 +2897,168 @@ export function ChatScreen({
                     : undefined
                 }
               />
-              {showAnnouncementBanner || showPinBanner ? (
-                <View
-                  style={
-                    pairGroupBanners
-                      ? [
-                          taskStyles.pairedGroupBanners,
-                          {
-                            backgroundColor: messagePalette.surface,
-                            borderColor: messagePalette.border,
-                          },
-                        ]
-                      : undefined
-                  }
-                >
-                  {showAnnouncementBanner ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={textFor(
-                        language,
-                        '群公告更新',
-                        'New announcement',
-                      )}
-                      accessibilityHint={textFor(
-                        language,
-                        '查看并确认群公告',
-                        'View and confirm the group announcement',
-                      )}
-                      testID="chat-group-announcement-banner"
-                      onPress={() => onOpenGroupAnnouncement?.(thread)}
-                      style={({ pressed }) => [
-                        taskStyles.announcementBanner,
-                        pairGroupBanners && taskStyles.pairedAnnouncement,
-                        {
-                          backgroundColor: pressed
-                            ? messagePalette.soft
-                            : messagePalette.surface,
-                          borderColor: messagePalette.border,
-                        },
-                      ]}
-                    >
-                      <Megaphone size={16} color={messagePalette.text} />
-                      <Text
-                        numberOfLines={pairGroupBanners ? 2 : 1}
-                        style={[
-                          taskStyles.announcementLabel,
-                          { color: messagePalette.text },
-                        ]}
-                      >
-                        {textFor(language, '群公告更新', 'New announcement')}
-                      </Text>
-                      {!pairGroupBanners ? (
-                        <ChevronRight
-                          size={16}
-                          color={messagePalette.secondaryText}
-                        />
-                      ) : null}
-                    </Pressable>
-                  ) : null}
-                  {showPinBanner ? (
-                    <ChatGroupPinBanner
-                      palette={messagePalette}
-                      language={language}
-                      pin={groupPin.pin}
-                      readFailed={groupPin.readFailed}
-                      busy={groupPin.busy}
-                      compact={pairGroupBanners}
-                      clearButtonRef={pinClearButton}
-                      onOpen={() => {
-                        if (!groupPin.pin) return;
+
+              <ChatTimelineHeader
+                thread={thread}
+                language={language}
+                token={token}
+                onOpenGroupAnnouncement={onOpenGroupAnnouncement}
+                onAuthorizeAlbumAI={onAuthorizeAlbumAI}
+                onActionError={onActionError}
+                messagePalette={messagePalette}
+                announcementGroupId={announcementGroupId}
+                selection={Boolean(selection)}
+                groupPin={groupPin}
+                pinClearButton={pinClearButton}
+                history={history}
+                openHistoryMessage={openHistoryMessage}
+                preserveDraftForAccess={preserveDraftForAccess}
+                openUnreadMention={openUnreadMention}
+                unreadMention={unreadMention}
+                onOpenComics={
+                  isComic
+                    ? restoreFocus =>
+                        openComicPanel({
+                          scope: chatScope,
+                          kind: 'history',
+                          restoreFocus,
+                        })
+                    : undefined
+                }
+              />
+
+              <ChatTimeline
+                palette={palette}
+                onLoadHistory={onLoadHistory}
+                onRefreshThread={onRefreshThread}
+                onAlbumChangeApplied={onAlbumChangeApplied}
+                data={timelineData}
+                history={history}
+                navigation={navigation}
+                scroll={scroll}
+                receipts={receipts}
+                menu={menu}
+                actions={selectionActions}
+                tasks={tasks}
+                previews={previews}
+                messageText={messageText}
+                chatScope={chatScope}
+                isComic={isComic}
+                isSending={isSending}
+                submitting={submitting}
+                receiptActive={receiptActive}
+                canReadAlbumChanges={canReadAlbumChanges}
+                albumPickerOpen={albumPickerOpen}
+                visibleMessages={visibleMessages}
+                isChatInteractionBlocked={isChatInteractionBlocked}
+                assistActive={assist.isActive}
+                openUnreadMention={openUnreadMention}
+                onOpenComic={(preview, restoreFocus) =>
+                  openComicPanel({
+                    scope: chatScope,
+                    kind: 'detail',
+                    restoreFocus,
+                    preview,
+                    ...(preview.kind === 'comic' && preview.result
+                      ? { comicId: preview.result.comicDiaryId }
+                      : {}),
+                  })
+                }
+                onSelectContext={selectPreviewContext}
+                openContextReference={openContextReference}
+                attachmentAction={attachmentAction}
+                onOpenImage={
+                  canBrowseConversationImages
+                    ? (messageId, photo, images) => {
                         Keyboard.dismiss();
-                        openHistoryMessage(
-                          { id: groupPin.pin.messageId, historyRevision },
-                          'pin',
-                        );
-                      }}
-                      onClear={
-                        groupPin.canClear
-                          ? () => {
-                              Keyboard.dismiss();
-                              groupPin.confirmClear();
-                            }
-                          : undefined
+                        setConversationImages({
+                          scope: historyScope,
+                          messageId,
+                          attachmentId: photo.id,
+                          attachment: photo,
+                          images,
+                        });
                       }
-                      onRetry={groupPin.refresh}
-                    />
-                  ) : null}
-                </View>
-              ) : null}
-              {thread.agentId === 'album-manager' &&
-              token &&
-              onAuthorizeAlbumAI ? (
-                <AlbumAssistantStatus
-                  token={token}
-                  palette={messagePalette}
-                  language={language}
-                  onAuthorize={async () => {
-                    preserveDraftForAccess();
-                    return onAuthorizeAlbumAI();
-                  }}
-                  onError={onActionError}
-                />
-              ) : null}
-              {openUnreadMention && !selection ? (
-                <ChatUnreadMentionStatus
-                  palette={messagePalette}
-                  language={language}
-                  status={unreadMention.status}
-                  hasMore={(thread.unreadMentionCount ?? 0) > 0}
-                  onLocate={unreadMention.locate}
-                  onRetryRead={
-                    unreadMention.canRetryRead
-                      ? unreadMention.confirmRead
-                      : undefined
-                  }
-                />
-              ) : null}
-              {historyRequest?.request.around &&
-              historyRequest.request.destination?.origin !== 'mention' ? (
-                <ChatHistoryHeader
-                  palette={messagePalette}
-                  language={language}
-                  atStart={false}
-                  loading={historyRequest.kind === 'loading'}
-                  error={historyError}
-                  locating
-                  onLoad={() => history.retry()}
-                />
-              ) : null}
-              {isComic ? (
-                <View style={taskStyles.comicEntry}>
-                  <Action
-                    buttonRef={myComicsButton}
-                    label={textFor(language, '我的漫画', 'My comics')}
-                    palette={messagePalette}
-                    onPress={() =>
-                      openComicPanel({
-                        scope: chatScope,
-                        kind: 'history',
-                        restoreFocus: () => {
-                          if (myComicsButton.current)
-                            AccessibilityInfo.sendAccessibilityEvent(
-                              myComicsButton.current,
-                              'focus',
-                            );
-                        },
-                      })
-                    }
-                  />
-                </View>
-              ) : null}
-              <View
-                ref={messageAreaRef}
-                collapsable={false}
-                onLayout={repositionMessageMenu}
-                style={styles.chatMessageArea}
+                    : undefined
+                }
+                messageProps={{
+                  palette: messagePalette,
+                  language,
+                  thread,
+                  agents,
+                  token,
+                  currentUserId,
+                  currentUserName,
+                  currentUserAvatarConfig,
+                  isDarkPalette,
+                  reduceMotion,
+                  renderUserAvatar,
+                  chatImageAIEnabled,
+                  onOpenMergedForward,
+                  isReplySourceDeleted: isPinTargetUnavailable,
+                  onAttachmentActionConsumed: consumeAttachmentAction,
+                  onActionMessage: onActionError,
+                  albumResultPreviewActive: routeFocused,
+                  onConfirmUIPreferences,
+                  onSelectAlbumResultPhoto:
+                    canRequestAlbumChanges &&
+                    receiptActive &&
+                    !isChatInteractionBlocked
+                      ? selectAlbumOperationSource
+                      : undefined,
+                  onOpenAgentAccess: openAgentAccess,
+                  onOpenWorkspace,
+                  onRestoreWorkspaceContext: restoreWorkspaceContext,
+                  onEditWorkspaceDiscussion: editWorkspaceDiscussion,
+                  onEditAgentMessage: editAgentMessage,
+                  onEditFailedMention: mentionContext
+                    ? editFailedMention
+                    : undefined,
+                  onRetrySend: retrySend,
+                }}
               >
-                <ChatHistoryLayout.Provider value={recordVisibleHistoryCell}>
-                  <FlatList
-                    ref={listRef}
-                    key={
-                      groupReceipts.supported
-                        ? `group-receipts:${listScope}`
-                        : onLoadHistory
-                        ? listScope
-                        : undefined
+                <ChatTimelineMenu
+                  token={token}
+                  language={language}
+                  currentUserId={currentUserId}
+                  onActionError={onActionError}
+                  onRecallMessage={onRecallMessage}
+                  messagePalette={messagePalette}
+                  menu={menu}
+                  actions={selectionActions}
+                  groupPin={groupPin}
+                  moderatedRecall={moderatedRecall}
+                  messageText={messageText}
+                  ordinaryAttachmentTarget={ordinaryAttachmentTarget}
+                  startSelection={startSelection}
+                  stopTyping={stopTyping}
+                  setAttachmentAction={setAttachmentAction}
+                  onReply={message => {
+                    if (groupMuteBlockReason) {
+                      onActionError(groupMuteBlockReason);
+                      return;
                     }
-                    CellRendererComponent={
-                      onLoadHistory || trackInitialLatest
-                        ? ChatHistoryCell
-                        : undefined
+                    if (workspaceContext) {
+                      onActionError(
+                        textFor(
+                          language,
+                          '请先移除任务关联，再回复其他消息。',
+                          'Remove the task context before replying to another message.',
+                        ),
+                      );
+                      return;
                     }
-                    testID={onLoadHistory ? 'chat-history-list' : undefined}
-                    style={[
-                      styles.chatMessageList,
-                      hideInitialTimeline && taskStyles.pendingTimeline,
-                    ]}
-                    pointerEvents={hideInitialTimeline ? 'none' : 'auto'}
-                    data={timeline}
-                    extraData={groupReceipts.receipts}
-                    keyExtractor={item => item.key}
-                    contentContainerStyle={styles.messages}
-                    initialNumToRender={visibleMentionWindow ? 17 : 12}
-                    onViewableItemsChanged={
-                      groupReceipts.supported ? undefined : viewability
+                    if (
+                      !isReplyDeleted(message.id, message.historyRevision) &&
+                      !isReplyRecalled(message.id)
+                    ) {
+                      setReplyTarget(message);
+                      if (searchWindow) returnToLatest();
+                      setComposerFocusRequest(request => request + 1);
                     }
-                    viewabilityConfig={
-                      groupReceipts.supported ? undefined : visibleReadConfig
-                    }
-                    viewabilityConfigCallbackPairs={
-                      groupReceipts.supported ? groupViewability : undefined
-                    }
-                    maintainVisibleContentPosition={
-                      onLoadHistory
-                        ? { minIndexForVisible: 0 }
-                        : chatVisiblePosition
-                    }
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode="interactive"
-                    accessibilityElementsHidden={
-                      hideInitialTimeline || Boolean(visibleMessageMenu)
-                    }
-                    importantForAccessibility={
-                      hideInitialTimeline || visibleMessageMenu
-                        ? 'no-hide-descendants'
-                        : 'auto'
-                    }
-                    scrollEnabled={!assist.isActive && !selectedMessage}
-                    onScroll={event =>
-                      onTimelineScroll(event, repositionMessageMenu)
-                    }
-                    onScrollBeginDrag={onTimelineDrag}
-                    onScrollEndDrag={onChatScrollEndDrag}
-                    onStartReached={
-                      onLoadHistory ? requestOlderHistory : undefined
-                    }
-                    onStartReachedThreshold={0.1}
-                    scrollEventThrottle={16}
-                    ListHeaderComponent={
-                      <View>
-                        {onLoadHistory ? (
-                          <ChatHistoryHeader
-                            palette={messagePalette}
-                            language={language}
-                            atStart={historyCursor === null}
-                            loading={
-                              historyRequest?.kind === 'loading' &&
-                              !historyRequest.request.around
-                            }
-                            error={
-                              historyRequest?.request.around
-                                ? undefined
-                                : historyError
-                            }
-                            onLoad={loadHistory}
-                          />
-                        ) : null}
-                        {contributions.error ? (
-                          <Text
-                            accessibilityRole="alert"
-                            style={{ color: palette.rose }}
-                          >
-                            {contributions.error}
-                          </Text>
-                        ) : null}
-                        {contributions.hasMore || contributions.error ? (
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityState={{
-                              disabled: contributions.loading,
-                            }}
-                            disabled={contributions.loading}
-                            onPress={() => {
-                              contributions.error
-                                ? contributions.retry()
-                                : contributions.loadMore();
-                            }}
-                            style={taskStyles.refresh}
-                          >
-                            <Text style={{ color: palette.text }}>
-                              {contributions.loading
-                                ? textFor(language, '正在加载', 'Loading')
-                                : contributions.error
-                                ? textFor(
-                                    language,
-                                    '重试协作贡献',
-                                    'Retry contributions',
-                                  )
-                                : textFor(
-                                    language,
-                                    '加载更早的协作贡献',
-                                    'Load older contributions',
-                                  )}
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                        <WorkspaceContributionNotice
-                          reasons={contributions.unavailableReasons}
-                          palette={messagePalette}
-                          language={language}
-                          loading={contributions.loading}
-                          onRetry={contributions.retry}
-                          onOpenAgentAccess={openAgentAccess}
-                        />
-                      </View>
-                    }
-                    ListFooterComponent={
-                      <View>
-                        {tasks.error || tasks.decisionError ? (
-                          <View>
-                            <Text
-                              accessibilityRole="alert"
-                              style={{ color: palette.rose }}
-                            >
-                              {tasks.error || tasks.decisionError}
-                            </Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              onPress={() => {
-                                tasks.refresh();
-                              }}
-                              style={taskStyles.refresh}
-                            >
-                              <Text style={{ color: palette.text }}>
-                                {textFor(language, '刷新任务', 'Refresh tasks')}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        ) : null}
-                        {tasks.tasks.map(task => (
-                          <AITaskCard
-                            key={task.id}
-                            task={task}
-                            token={token}
-                            palette={messagePalette}
-                            language={language}
-                            busy={tasks.pendingTaskId !== null}
-                            onDecision={operation => {
-                              tasks.decide(task, operation);
-                            }}
-                            renderArtifact={artifact => (
-                              <Artifact
-                                artifact={artifact}
-                                palette={messagePalette}
-                                language={language}
-                                onPreview={() => {
-                                  const index = timeline.findIndex(
-                                    item =>
-                                      item.kind === 'message' &&
-                                      item.message.id === artifact.id,
-                                  );
-                                  if (index >= 0)
-                                    listRef.current?.scrollToIndex({
-                                      index,
-                                      animated: true,
-                                    });
-                                  else {
-                                    onRefreshThread?.().catch(error =>
-                                      onActionError(error.message),
-                                    );
-                                    onActionError(
-                                      textFor(
-                                        language,
-                                        '正在刷新对话成果，请稍后查看。',
-                                        'Refreshing conversation results. Please check again.',
-                                      ),
-                                    );
-                                  }
-                                }}
-                              />
-                            )}
-                          />
-                        ))}
-                        <View style={styles.messageFooterSpacer} />
-                      </View>
-                    }
-                    onScrollToIndexFailed={onScrollToIndexFailed}
-                    onLayout={event => {
-                      if (!isCurrentLatestPlacement()) return;
-                      if (
-                        !timeline.length &&
-                        !showButlerTimelineLoading &&
-                        event?.nativeEvent.layout.height > 0
-                      )
-                        setObservedPlacement(latestPlacement);
-                      onTimelineLayout(event?.nativeEvent.layout.height);
-                    }}
-                    onContentSizeChange={(_width, height) =>
-                      onTimelineContentSizeChange(height, repositionMessageMenu)
-                    }
-                    renderItem={renderMessage}
-                  />
-                </ChatHistoryLayout.Provider>
-                {showButlerTimelineLoading ? (
-                  <View
-                    accessible
-                    accessibilityRole="progressbar"
-                    accessibilityLabel={textFor(
-                      language,
-                      '正在加载管家对话',
-                      'Loading Butler conversation',
-                    )}
-                    pointerEvents="box-none"
-                    style={taskStyles.butlerTimelineLoading}
-                    testID="butler-timeline-loading"
-                  >
-                    <ActivityIndicator
-                      accessible={false}
-                      color={messagePalette.secondaryText}
-                    />
-                    <Text
-                      accessible={false}
-                      style={{ color: messagePalette.secondaryText }}
-                    >
-                      {textFor(
-                        language,
-                        '正在加载管家对话',
-                        'Loading Butler conversation',
-                      )}
-                    </Text>
-                  </View>
-                ) : null}
-                {onLoadHistory &&
-                !hideInitialTimeline &&
-                !selection &&
-                !selectedMessage &&
-                (openUnreadMention ||
-                  searchWindow ||
-                  historyFocus?.scope === historyScope ||
-                  !nearLatest) ? (
-                  <ChatHistoryReturn
-                    palette={messagePalette}
-                    language={language}
-                    searchWindow={Boolean(historyTarget)}
-                    fromGroupPin={historyTarget?.origin === 'pin'}
-                    fromUnreadMention={visibleMentionWindow}
-                    fromQuote={historyTarget?.origin === 'quote'}
-                    onPress={openLatest}
-                  />
-                ) : null}
-                {visibleMessageMenu && selectedMessage ? (
-                  <ChatMessageMenu
-                    palette={messagePalette}
-                    language={language}
-                    selectedMessage={selectedMessage}
-                    position={visibleMessageMenu}
-                    arrowLeft={visibleMessageMenu.arrowLeft}
-                    canRecall={canRecallSelectedMessage}
-                    pinAction={selectedPinAction}
-                    onGroupPin={message => {
-                      Keyboard.dismiss();
-                      groupPin.begin(message);
-                    }}
-                    onModerateRecall={
-                      moderatedRecall.canModerate(selectedMessage.id)
-                        ? moderatedRecall.confirm
-                        : undefined
-                    }
-                    onForward={
-                      forwardingAvailable && sourceCanForward(selectedMessage)
-                        ? source => {
-                            setForwardSelection({
-                              scope: historyScope,
-                              messages: [source],
-                              fromSelection: false,
-                            });
-                          }
-                        : undefined
-                    }
-                    onReport={
-                      token &&
-                      ordinaryAttachmentTarget &&
-                      selectedMessage.senderType === 'user' &&
-                      typeof selectedMessage.metadata?.senderUserId ===
-                        'string' &&
-                      selectedMessage.metadata.senderUserId !== currentUserId
-                        ? message =>
-                            setReportTarget({
-                              scope: historyScope,
-                              id: message.id,
-                            })
-                        : undefined
-                    }
-                    onSelectMessages={
-                      (forwardingAvailable &&
-                        sourceCanForward(selectedMessage)) ||
-                      (batchDelete && canSelectDeleteMessage(selectedMessage))
-                        ? startSelection
-                        : undefined
-                    }
-                    translationVisible={
-                      selectedTextAction === 'translate' &&
-                      selectedTextOutput?.status === 'ready' &&
-                      selectedTextOutput.visible
-                    }
-                    transcriptionVisible={
-                      selectedTextAction === 'transcribe' &&
-                      selectedTextOutput?.status === 'ready' &&
-                      selectedTextOutput.visible
-                    }
-                    onTranslate={
-                      selectedTextAction === 'translate'
-                        ? messageText.toggle
-                        : undefined
-                    }
-                    onTranscribe={
-                      selectedTextAction === 'transcribe'
-                        ? messageText.toggle
-                        : undefined
-                    }
-                    attachmentId={menuAttachmentId}
-                    onShare={
-                      messageText.canShareText(selectedMessage)
-                        ? message => {
-                            Share.share({ message: message.content }).catch(
-                              () =>
-                                onActionError(
-                                  textFor(
-                                    language,
-                                    '分享失败，请重试。',
-                                    'Could not share. Try again.',
-                                  ),
-                                ),
-                            );
-                          }
-                        : undefined
-                    }
-                    onClose={closeMessageMenu}
-                    onReply={message => {
-                      if (groupMuteBlockReason) {
-                        onActionError(groupMuteBlockReason);
-                        return;
-                      }
-                      if (workspaceContext) {
-                        onActionError(
-                          textFor(
-                            language,
-                            '请先移除任务关联，再回复其他消息。',
-                            'Remove the task context before replying to another message.',
-                          ),
-                        );
-                        return;
-                      }
-                      if (
-                        !isReplyDeleted(message.id, message.historyRevision) &&
-                        !isReplyRecalled(message.id)
-                      ) {
-                        setReplyTarget(message);
-                        if (searchWindow) returnToLatest();
-                        setComposerFocusRequest(request => request + 1);
-                      }
-                    }}
-                    onDeleteMessage={() => {
-                      stopTyping();
-                      Keyboard.dismiss();
-                      setDeleteSelection({
-                        scope: historyScope,
-                        messages: [selectedMessage],
-                        batch: false,
-                      });
-                    }}
-                    onRecallMessage={onRecallMessage}
-                    onActionMessage={onActionError}
-                    onViewAttachments={(message, attachmentId) => {
-                      setAttachmentAction({
-                        messageId: message.id,
-                        action: { type: 'image', attachmentId },
-                      });
-                    }}
-                    onPreviewAttachment={attachment => {
-                      setAttachmentAction({
-                        messageId: selectedMessage.id,
-                        action: { type: 'file', attachmentId: attachment.id },
-                      });
-                    }}
-                    onSaveAttachment={attachment => {
-                      setAttachmentAction({
-                        messageId: selectedMessage.id,
-                        action: {
-                          type: 'image',
-                          attachmentId: attachment.id,
-                          save: true,
-                        },
-                      });
-                    }}
-                  />
-                ) : null}
-              </View>
+                  }}
+                />
+              </ChatTimeline>
             </View>
             {isSending &&
             directPhotoSending.current === chatScope &&
@@ -4232,35 +3104,10 @@ export function ChatScreen({
               </Text>
             ) : null}
             {selection ? (
-              <ChatSelectionBar
-                palette={messagePalette}
+              <TimelineSelectionBar
+                actions={selectionActions}
                 language={language}
-                count={selectedMessages.length}
-                forwardBlocked={
-                  !selectedMessages.length ||
-                  !selectedMessages.every(canSelectForwardMessage)
-                }
-                onForward={
-                  forwardingAvailable
-                    ? () =>
-                        setForwardSelection({
-                          scope: historyScope,
-                          fromSelection: true,
-                          messages: selectedMessages,
-                        })
-                    : undefined
-                }
-                onDelete={
-                  batchDelete
-                    ? () =>
-                        setDeleteSelection({
-                          scope: historyScope,
-                          batch: true,
-                          messages: selectedMessages,
-                        })
-                    : undefined
-                }
-                deleteButtonRef={deleteButton}
+                messagePalette={messagePalette}
               />
             ) : searchWindow || openUnreadMention ? null : hasLeftGroup ? (
               <View
@@ -4964,136 +3811,25 @@ export function ChatScreen({
             }}
           />
         ) : null}
-        {token && activeReportTarget ? (
-          <ReportReasonSheet
-            key={activeReportTarget.id}
-            palette={messagePalette}
-            language={language}
-            onClose={() =>
-              setReportTarget(current =>
-                current === activeReportTarget ? undefined : current,
-              )
-            }
-            onSubmit={async reason => {
-              if (!isCurrentReport()) return;
-              const receipt = await reportApi.submit(
-                'message',
-                activeReportTarget.id,
-                reason,
-                token,
-              );
-              if (receipt?.ok !== true)
-                throw new Error(
-                  textFor(
-                    language,
-                    '未确认举报成功，请重试。',
-                    'Report not confirmed. Try again.',
-                  ),
-                );
-              if (isCurrentReport())
-                onActionError(
-                  textFor(language, '举报已提交', 'Report submitted'),
-                );
-            }}
-          />
-        ) : null}
-        {deleteSelection ? (
-          <ChatDeleteSheet
-            key={historyScope}
-            scope={historyScope}
-            messages={deleteSelection.messages}
-            palette={messagePalette}
-            language={language}
-            reduceMotion={reduceMotion}
-            onClose={() =>
-              setDeleteSelection(current =>
-                current === deleteSelection ? undefined : current,
-              )
-            }
-            onDismiss={() => {
-              if (!isCurrentDeleteScope()) return;
-              const target =
-                (deleteSelection.batch && deleteButton.current) ||
-                chatBackButton.current;
-              if (target)
-                AccessibilityInfo.sendAccessibilityEvent(target, 'focus');
-            }}
-            onComplete={deletedIds => {
-              if (!deleteSelection.batch) return;
-              setMessageSelection(current => {
-                if (current?.scope !== historyScope) return current;
-                const ids = new Set(current.ids);
-                deletedIds.forEach(id => ids.delete(id));
-                return ids.size ? { scope: historyScope, ids } : undefined;
-              });
-            }}
-            onDelete={async ids => {
-              if (deleteSelection.batch) return batchDelete?.(ids) ?? [];
-              await onDeleteMessage(ids[0]);
-              return [{ messageId: ids[0], status: 'deleted' }];
-            }}
-          />
-        ) : null}
-        {forwardSelection && token && onForwardComplete ? (
-          <ChatForwardRegistration
-            key={historyScope}
-            scope={historyScope}
-            messages={forwardSelection.messages}
-            sourcesAvailable={forwardSelection.messages.every(
-              source =>
-                !isReplyDeleted(source.id, source.historyRevision) &&
-                !isReplyRecalled(source.id),
-            )}
-            threads={selectableForwardTargets(forwardTargets, thread.id)}
-            requestKeys={forwardKeys.current}
-            palette={messagePalette}
-            language={language}
-            onClose={(didForward, remainingMessageIds) => {
-              setForwardSelection(current =>
-                current === forwardSelection ? undefined : current,
-              );
-              if (!didForward || !forwardSelection.fromSelection) return;
-              if (remainingMessageIds?.length) {
-                setMessageSelection(current =>
-                  current?.scope === historyScope
-                    ? {
-                        scope: historyScope,
-                        ids: new Set(remainingMessageIds),
-                      }
-                    : current,
-                );
-              } else closeSelection();
-            }}
-            onSuccess={onForwardSuccess}
-            onGroupMuteRejection={onGroupMuteRejection}
-            onForward={async (source, destination, clientMessageId) => {
-              const result = await messageApi.forwardMessage(
-                thread.id,
-                source.id,
-                token,
-                destination.id,
-                clientMessageId,
-              );
-              if (isCurrentForwardHistory())
-                onForwardComplete(destination, result.messages);
-            }}
-            onForwardMerged={
-              chatMergedForwardEnabled
-                ? async (sources, destination, clientMessageId) => {
-                    const result = await messageApi.forwardMergedMessages(
-                      thread.id,
-                      sources.map(message => message.id),
-                      token,
-                      destination.id,
-                      clientMessageId,
-                    );
-                    if (isCurrentForwardHistory())
-                      onForwardComplete(destination, result.messages);
-                  }
-                : undefined
-            }
-          />
-        ) : null}
+
+        <TimelineSelectionSheets
+          actions={selectionActions}
+          language={language}
+          messagePalette={messagePalette}
+          token={token}
+          thread={thread}
+          onForwardSuccess={onForwardSuccess}
+          onForwardComplete={onForwardComplete}
+          onDeleteMessage={onDeleteMessage}
+          onActionError={onActionError}
+          onGroupMuteRejection={onGroupMuteRejection}
+          chatMergedForwardEnabled={chatMergedForwardEnabled}
+          forwardTargets={forwardTargets}
+          reduceMotion={reduceMotion}
+          chatBackButton={chatBackButton}
+          isReplyDeleted={isReplyDeleted}
+          isReplyRecalled={isReplyRecalled}
+        />
         {canBrowseConversationImages &&
         conversationImages?.scope === historyScope &&
         token ? (
@@ -5126,52 +3862,14 @@ export function ChatScreen({
 }
 
 const taskStyles = StyleSheet.create({
-  pendingTimeline: { opacity: 0 },
-  butlerTimelineLoading: {
-    ...StyleSheet.absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-  },
   composerStatusText: { paddingHorizontal: 16, paddingVertical: 6 },
-  pairedGroupBanners: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  pairedAnnouncement: {
-    width: '43%',
-    minWidth: 44,
-    paddingHorizontal: 8,
-    gap: 6,
-    borderBottomWidth: 0,
-    borderEndWidth: StyleSheet.hairlineWidth,
-  },
-  announcementBanner: {
-    minHeight: 44,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  announcementLabel: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '700' },
+
   groupReadonlyNotice: {
     minHeight: 56,
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-  refresh: { minHeight: 44, padding: 12 },
-  comicEntry: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    paddingLeft: 16,
-    paddingRight: 4,
-    gap: 8,
-  },
+
   comicContextChip: {
     minHeight: 36,
     marginHorizontal: 12,
