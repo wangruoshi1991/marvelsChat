@@ -1,25 +1,14 @@
 import { createMobileQueryScope } from '../../../shared/query/mobileQuerySession';
 import { useMobilePolling } from '../../../shared/query/useMobilePolling';
-import { getCurrentLocation } from '../../../services/location';
-import { isChatLocation } from '../../../services/chatLocation';
 import { ChatPageVisibility } from '../ChatPageSurface';
 import { useChatReceipts } from './useChatReceipts';
 import { useChatTyping } from '../useChatTyping';
 import { groupMuteNotice, useActiveGroupMute } from '../groupMemberMute';
-import {
-  type AssistMessageSource,
-  useAIAssist,
-  type AIAssistObjectReference,
-} from '../../assist';
-import {
-  isContextReference,
-  type AIContextReference,
-} from '../../../models/aiTask';
-import { useAITasks, missingContextScopes } from '../../ai';
+import { useAIAssist, type AIAssistObjectReference } from '../../assist';
+import { useAITasks } from '../../ai';
 import React, {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -29,7 +18,6 @@ import {
   BackHandler,
   Keyboard,
   Platform,
-  Pressable,
   Text,
   StyleSheet,
   useWindowDimensions,
@@ -40,32 +28,13 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import Reanimated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  ChatAttachmentDTO,
-  GroupMentionInput,
-  StationMediaAssetDTO,
-} from '../../../models/api';
-import {
-  ContentPreview,
-  ContentPreviewContext,
-} from '../../../models/chatContentPreview';
-import { useChatContentPreviews } from '../useChatContentPreviews';
-import { AlbumScopePickerSheet } from '../AlbumScopePickerSheet';
-import { AlbumPhotoPickerSheet } from '../AlbumPhotoPickerSheet';
-import { ChatFullScreenSheet } from '../ChatFullScreenSheet';
-import { albumChangeReferenceTitle } from '../../../models/albumChangePreview';
+import type { GroupMentionInput } from '../../../models/api';
 import {
   supportsAlbumChangeAdmission,
   supportsAlbumChanges,
 } from '../../../services/aiContract';
-import { ComicDetailScreen } from '../ComicDetailScreen';
-import { MyComicsScreen } from '../MyComicsScreen';
-import { ComicSourcePickerSheet } from '../ComicSourcePickerSheet';
-import { WorkspaceDiscussionContext } from '../../../models/workspaceContext';
-import { WorkspaceContextCard } from '../WorkspaceContextCard';
 import { useChatSpeech } from '../useChatSpeech';
 import { useChatVoice } from '../useChatVoice';
-import { appErrorText } from '../../../shared/i18n';
 import { voiceCallConflictCopy } from '../../../services/voiceCall/voiceCallResources';
 import { chatVoiceMessageContent } from '../../../services/chatVoiceAudio';
 import { displayText, publicPresenceText, textFor } from '../../../shared/i18n';
@@ -77,60 +46,37 @@ import {
   isDisbandedGroupThread,
   type ChatMessage,
 } from '../../session';
-import {
-  ChatComposer,
-  type ChatComposerHandle,
-  type ComposerTool,
-} from '../ChatComposer';
+import { ChatComposer, type ChatComposerHandle } from '../ChatComposer';
 import { ChatCallOptionsSheet } from '../ChatCallOptionsSheet';
 import { groupMentionsForSend, rebaseGroupMentions } from '../groupMentions';
 import { mergedForwardItemCount } from '../ChatMergedForward';
-import { ChatConversationImageViewer } from '../ChatConversationImageViewer';
-import { ChatImagePreviewRegistration } from '../ChatImagePreview';
 import { ChatGroupPinSheet } from '../ChatGroupMessagePin';
 import { useGroupMessagePin } from '../useGroupMessagePin';
 import { useGroupModeratedRecall } from '../useGroupModeratedRecall';
 import { useChatMessageText } from '../useChatMessageText';
-import { ChatAttachmentReviewRegistration } from '../ChatAttachmentReviewRegistration';
-import { ChatPhotoAlbum } from '../ChatPhotoAlbum';
-import { ChatPhotoAlbumRegistration } from '../ChatPhotoAlbumRegistration';
-import type { ChatPhotoExport } from '../../../services/chatPhotoLibrary';
-import type { ChatMessageAttachmentAction } from '../ChatMessageAttachments';
 import { resolveMessagePalette } from '../messagePalette';
 import { isThreadOnline } from '../messageUtils';
-import { StationMediaPreviewScreen } from '../../station';
 import { useChatKeyboard } from '../useChatKeyboard';
 import { useReduceMotion } from '../../../shared/useReduceMotion';
-import { useCurrentScope } from '../../../shared/useCurrentScope';
 import { useRequestCloseSheet } from '../../../shared/overlay/OverlayHost';
 import { iosBackEdge } from '../../../shared/gestures/useIOSBackGesture';
 import { useChatBackGesture } from '../useChatBackGesture';
-import { saveComicImageToLibrary } from '../../../services/comicMediaLibrary';
-import { stationContentApi } from '../../../services/api/stationContentApi';
-import { customStickerApi } from '../../../services/api/customStickerApi';
-import type { CustomStickerDTO } from '../../../models/api';
-import { createIdempotencyKey } from '../../../shared/createIdempotencyKey';
-import { agentScopeListLabel } from '../../agents';
-import { agentReplyPresentation } from '../agentReplyPresentation';
-import { pendingConversationClarification } from '../butlerClarification';
 import { usesAgentDispatch } from '../../../models/agentDispatch';
 import { useChatScroll } from './useChatScroll';
 import { useTimelineHistory, useHistoryNavigation } from './useChatHistory';
 import { useUnreadMentionNavigation } from '../useUnreadMentionNavigation';
-import { useChatAttachments } from '../useChatAttachments';
-import { failedAttachmentSendBlockReason } from '../chatAttachmentSendState';
+import { useChatAttachments } from './useChatAttachments';
+import { useChatDraftReferences } from './useChatDraftReferences';
+import { useChatAttachmentActions } from './useChatAttachmentActions';
+import { useChatAttachmentTools } from './useChatAttachmentTools';
+import { useChatSourcePicker, ChatSourceSheets } from './ChatSourcePicker';
 import {
-  pickStationPhotoFromLibrary,
-  releaseChatCameraPhoto,
-  takeChatPhoto,
-} from '../../../services/stationMediaPicker';
-import {
-  pickChatVideo,
-  pickStationFile,
-  releaseStationFile,
-} from '../../../services/stationFilePicker';
+  ChatAttachmentReviewSheet,
+  ChatImagePreview,
+} from './ChatAttachmentSheets';
+import { renderChatReferenceActions } from './ChatReferenceActions';
 
-import type { ChatScreenProps, ComposerToolTarget } from './chatScreenTypes';
+import type { ChatScreenProps } from './chatScreenTypes';
 import { ChatTimeline, useChatTimeline } from './ChatTimeline';
 import { ChatTimelineHeader } from './ChatTimelineSections';
 import { ChatTimelineMenu, useTimelineMenu } from './ChatTimelineMenu';
@@ -147,134 +93,87 @@ export type {
   ChatDraftSnapshot,
 } from './chatScreenTypes';
 
-function messageWithAttachments(
-  messages: ChatMessage[],
-  attachmentIds: string[],
-) {
-  if (!attachmentIds.length) return undefined;
-  return messages.find(message =>
-    attachmentIds.every(
-      id =>
-        message.metadata?.attachmentIds?.includes(id) ||
-        message.metadata?.attachments?.some(item => item.id === id),
-    ),
-  );
-}
-
-type ComicPanel = { scope: string; restoreFocus?: () => void } & (
-  | { kind: 'history' | 'sources' }
-  | {
-      kind: 'detail';
-      comicId?: string;
-      preview?: ContentPreview;
-      fromHistory?: boolean;
-    }
-);
-
-type ReferencePreview = {
-  scope: string;
-  asset: Pick<StationMediaAssetDTO, 'id' | 'kind' | 'status'>;
-  restoreFocus?: () => void;
-};
-
-export function ChatScreen({
-  token,
-  chatMessageText,
-  chatVideoEnabled = false,
-  chatLocationEnabled = false,
-  chatOriginalImageEnabled = false,
-  chatImageAIEnabled = false,
-  onStartVoiceCall,
-  showVoiceCallEntry = false,
-  voiceCallUnavailableReason,
-  voiceCallOpen = false,
-  chatMessageReceipts,
-  chatGroupMessageReceipts,
-  chatHistoryFiltersEnabled = false,
-  chatImageHistoryEnabled = false,
-  chatGroupManagementEnabled = false,
-  groupJoinApprovalEnabled = false,
-  groupMentionsEnabled = false,
-  groupMentionAllEnabled = false,
-  groupModeratedRecallEnabled = false,
-  groupMemberMuteEnabled = false,
-  onGroupMuteRejection,
-  groupMessagePinEnabled = false,
-  groupMessagePinSyncVersion,
-  groupAnnouncementReadEnabled = false,
-  groupAnnouncementSyncVersion,
-  onOpenGroupAnnouncement,
-  onGroupAnnouncementChanged,
-  openUnreadMention = false,
-  onUnreadMentionRead,
-  onUnreadMentionReturnToLatest,
-  receiptActive = true,
-  receiptObscured = false,
-  receiptScope,
-  onTimelineReadable,
-  onReadVisibleMessages,
-  typingActive = true,
-  typingParticipants = [],
-  onTypingChange,
-  onAuthorizeAlbumAI,
-  palette,
-  language,
-  currentUserId,
-  currentUserName,
-  currentUserAvatarConfig,
-  thread,
-  agents,
-  renderUserAvatar,
-  onBack,
-  routeFocused = true,
-  renderBackGuard,
-  mergedForwardEntry,
-  onOpenMergedForward,
-  onInvalidateMergedForward,
-  onSend,
-  onDeleteMessage,
-  onBatchDeleteMessages,
-  getDeletedMessageIds,
-  onRecallMessage,
-  onSetMuted,
-  onClearHistory,
-  onGroupLeft,
-  onGroupChanged,
-  onActionError,
-  onOpenPeerProfile,
-  threadSettingsOpen: isThreadSettingsOpen = false,
-  onOpenThreadSettings,
-  onCloseThreadSettings = () => {},
-  renderThreadSettings,
-  initialDraft,
-  initialGroupMentions,
-  initialContextRefs,
-  initialAssistSource,
-  initialReplyToMessageId,
-  initialReplyTarget,
-  initialButlerContextReset,
-  initialAgentContextReset,
-  initialWorkspaceContext,
-  agentGrantedScopes,
-  onOpenAgentAccess,
-  onPublishComic,
-  albums = [],
-  mediaAssets = [],
-  initialContentPreviewContext,
-  onOpenWorkspace,
-  onPreserveDraftForAccess,
-  onRefreshThread,
-  onAlbumChangeApplied,
-  onLoadHistory,
-  forwardTargets = [],
-  chatMergedForwardEnabled = false,
-  onForwardComplete,
-  onForwardSuccess,
-  onInitialDraftConsumed,
-  onPrepareComposerTool,
-  workspaceContribution,
-  onConfirmUIPreferences,
-}: ChatScreenProps) {
+export function ChatScreen(screen: ChatScreenProps) {
+  const {
+    token,
+    chatMessageText,
+    chatVideoEnabled = false,
+    chatLocationEnabled = false,
+    chatImageAIEnabled = false,
+    onStartVoiceCall,
+    showVoiceCallEntry = false,
+    voiceCallUnavailableReason,
+    voiceCallOpen = false,
+    chatMessageReceipts,
+    chatGroupMessageReceipts,
+    chatHistoryFiltersEnabled = false,
+    chatGroupManagementEnabled = false,
+    groupJoinApprovalEnabled = false,
+    groupMentionsEnabled = false,
+    groupMentionAllEnabled = false,
+    groupModeratedRecallEnabled = false,
+    groupMemberMuteEnabled = false,
+    onGroupMuteRejection,
+    groupMessagePinEnabled = false,
+    groupMessagePinSyncVersion,
+    groupAnnouncementReadEnabled = false,
+    groupAnnouncementSyncVersion,
+    onOpenGroupAnnouncement,
+    onGroupAnnouncementChanged,
+    openUnreadMention = false,
+    onUnreadMentionRead,
+    onUnreadMentionReturnToLatest,
+    receiptActive = true,
+    receiptObscured = false,
+    receiptScope,
+    onTimelineReadable,
+    onReadVisibleMessages,
+    typingActive = true,
+    typingParticipants = [],
+    onTypingChange,
+    onAuthorizeAlbumAI,
+    palette,
+    language,
+    currentUserId,
+    currentUserName,
+    currentUserAvatarConfig,
+    thread,
+    agents,
+    renderUserAvatar,
+    onBack,
+    routeFocused = true,
+    renderBackGuard,
+    mergedForwardEntry,
+    onOpenMergedForward,
+    onInvalidateMergedForward,
+    onSend,
+    onDeleteMessage,
+    onBatchDeleteMessages,
+    getDeletedMessageIds,
+    onRecallMessage,
+    onSetMuted,
+    onClearHistory,
+    onGroupLeft,
+    onGroupChanged,
+    onActionError,
+    onOpenPeerProfile,
+    threadSettingsOpen: isThreadSettingsOpen = false,
+    onOpenThreadSettings,
+    onCloseThreadSettings = () => {},
+    renderThreadSettings,
+    onOpenAgentAccess,
+    onOpenWorkspace,
+    onRefreshThread,
+    onAlbumChangeApplied,
+    onLoadHistory,
+    forwardTargets = [],
+    chatMergedForwardEnabled = false,
+    onForwardComplete,
+    onForwardSuccess,
+    onPrepareComposerTool,
+    workspaceContribution,
+    onConfirmUIPreferences,
+  } = screen;
   const assist = useAIAssist();
   const professional = usesAgentDispatch(thread.agentId);
   const isComic = thread.agentId === 'comic-diary' && thread.kind !== 'group';
@@ -284,95 +183,16 @@ export function ChatScreen({
     isAlbumAssistant && supportsAlbumChanges(token || '');
   const canRequestAlbumChanges =
     isAlbumAssistant && supportsAlbumChangeAdmission(token || '');
-  const [requestedComicPanel, setRequestedComicPanel] = useState<ComicPanel>();
+
   const [locallyLeftGroupScope, setLocallyLeftGroupScope] = useState<
     string | null
   >(null);
-  const [contentContext, setContentContext] = useState<ContentPreviewContext>();
-  const [contentContextTitle, setContentContextTitle] = useState<string>();
-  const [customStickers, setCustomStickers] = useState<CustomStickerDTO[]>([]);
-  const [customStickerState, setCustomStickerState] = useState<
-    'idle' | 'loading' | 'uploading' | 'error'
-  >('idle');
-  const [customStickerDeletingIds, setCustomStickerDeletingIds] = useState<
-    string[]
-  >([]);
-  const [customStickerReload, setCustomStickerReload] = useState(0);
-  const customStickerErrorReporter = useRef(onActionError);
-  customStickerErrorReporter.current = onActionError;
+
   const [visibleMessages, setVisibleMessages] = useState<string[]>(() =>
     thread.messages.slice(-12).map(message => message.id),
   );
   const chatScope = `${token || ''}:${currentUserId}:${thread.id}`;
-  const chatScopeRef = useRef(chatScope);
-  chatScopeRef.current = chatScope;
-  const comicPanel =
-    routeFocused && isComic && token && requestedComicPanel?.scope === chatScope
-      ? requestedComicPanel
-      : undefined;
-  const comicPanelRef = useRef(comicPanel);
-  comicPanelRef.current = comicPanel;
-  const comicTitle = useRef<Text>(null);
 
-  const setComicPanel = (next?: ComicPanel) => {
-    comicPanelRef.current = next;
-    setRequestedComicPanel(next);
-  };
-  const openComicPanel = (next: ComicPanel) => {
-    if (
-      !routeFocused ||
-      !isComic ||
-      !token ||
-      chatScopeRef.current !== next.scope
-    )
-      return;
-    Keyboard.dismiss();
-    setComicPanel(next);
-  };
-  const closeComicPanel = () => {
-    if (!comicPanel || comicPanelRef.current !== comicPanel) return;
-    setComicPanel(
-      comicPanel.kind === 'detail' && comicPanel.fromHistory
-        ? {
-            scope: comicPanel.scope,
-            kind: 'history',
-            restoreFocus: comicPanel.restoreFocus,
-          }
-        : undefined,
-    );
-  };
-  useLayoutEffect(() => {
-    if (requestedComicPanel && !comicPanel) setRequestedComicPanel(undefined);
-  }, [comicPanel, requestedComicPanel]);
-  useEffect(() => {
-    if (!comicPanel || !receiptActive) return;
-    const frame = requestAnimationFrame(() => {
-      if (comicPanelRef.current === comicPanel && comicTitle.current)
-        AccessibilityInfo.sendAccessibilityEvent(comicTitle.current, 'focus');
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [comicPanel, receiptActive]);
-  const [albumPicker, setAlbumPicker] = useState<{
-    scope: string;
-    kind: 'station-album' | 'station-photo';
-  }>();
-  const albumPickerOpen =
-    routeFocused && canRequestAlbumChanges && albumPicker?.scope === chatScope;
-  const albumPickerRef = useRef(albumPicker);
-  const albumPickerTitle = useRef<Text>(null);
-  albumPickerRef.current = albumPicker;
-  const closeAlbumOperationPicker = () => {
-    albumPickerRef.current = undefined;
-    setAlbumPicker(undefined);
-  };
-  const closeCurrentAlbumPicker = () => {
-    if (albumPickerRef.current === albumPicker) closeAlbumOperationPicker();
-  };
-  useLayoutEffect(() => {
-    if (albumPickerOpen || !albumPickerRef.current) return;
-    albumPickerRef.current = undefined;
-    setAlbumPicker(undefined);
-  }, [albumPicker, albumPickerOpen]);
   const history = useTimelineHistory({
     thread,
     chatScope,
@@ -383,7 +203,6 @@ export function ChatScreen({
 
   const {
     historyRevision,
-    historyRevisionRef,
     historyScope,
     searchWindow,
     status: historyRequest,
@@ -391,25 +210,6 @@ export function ChatScreen({
     setHistoryFocus,
     historyTarget,
   } = history;
-  const pickerEpoch = useRef(0);
-  const chatScopeActive = useRef(true);
-  useEffect(() => {
-    chatScopeActive.current = true;
-    setCustomStickerDeletingIds([]);
-    return () => {
-      chatScopeActive.current = false;
-      pickerEpoch.current += 1;
-    };
-  }, [chatScope]);
-  const previews = useChatContentPreviews({
-    token: token || '',
-    userId: currentUserId,
-    threadId: thread.id,
-    agentId: thread.agentId,
-    messages: thread.messages,
-    visibleMessageIds: visibleMessages,
-    active: isComic && !comicPanel,
-  });
 
   const timelineData = useChatTimeline({
     token,
@@ -428,9 +228,6 @@ export function ChatScreen({
     mentionMessageKey,
   } = timelineData;
 
-  const initialContextReset = professional
-    ? initialAgentContextReset
-    : initialButlerContextReset;
   const [composerDraft, setComposerDraft] = useState<{
     text: string;
     mentions: GroupMentionInput[];
@@ -450,7 +247,7 @@ export function ChatScreen({
     },
     [],
   );
-  const [contextRefs, setContextRefs] = useState<AIContextReference[]>([]);
+
   const ordinaryAttachmentTarget =
     !thread.agentId && (thread.kind === 'direct' || thread.kind === 'group');
   const groupMembership =
@@ -511,142 +308,101 @@ export function ChatScreen({
       ? onTypingChange
       : undefined,
   );
-  const ordinaryAttachmentsEnabledRef = useRef(ordinaryAttachmentsEnabled);
-  ordinaryAttachmentsEnabledRef.current = ordinaryAttachmentsEnabled;
-  const chatAttachments = useChatAttachments({
-    userId: currentUserId,
-    threadId: thread.id,
-    token: token || '',
-    enabled: canUseOrdinaryAttachments,
-    onCleanupError: onActionError,
-    onUploadError: reportGroupMuteRejection,
-  });
-  const attachmentMessage = messageWithAttachments(
-    thread.messages,
-    chatAttachments.attachmentIds.length === chatAttachments.items.length
-      ? chatAttachments.attachmentIds
-      : [],
-  );
-  useEffect(() => {
-    if (!token || !ordinaryAttachmentTarget || hasLeftGroup) {
-      setCustomStickers([]);
-      setCustomStickerState('idle');
-      return;
-    }
-    let active = true;
-    setCustomStickers([]);
-    setCustomStickerState('loading');
-    customStickerApi
-      .list(token)
-      .then(items => {
-        if (active) {
-          setCustomStickers(items);
-          setCustomStickerState('idle');
-        }
-      })
-      .catch(error => {
-        if (active) {
-          setCustomStickerState('error');
-          customStickerErrorReporter.current(
-            error instanceof Error
-              ? error.message
-              : '自定义表情读取失败，请重试。',
-          );
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    chatScope,
-    currentUserId,
-    customStickerReload,
-    hasLeftGroup,
-    ordinaryAttachmentTarget,
+  const selectionActions = useTimelineSelection({
+    history,
     token,
-  ]);
-  const failedAttachmentBlockReason = failedAttachmentSendBlockReason(
-    chatAttachments.attachmentIds,
-    thread.messages,
-  );
-  const attachmentSendBlockReason = chatAttachments.items.some(
-    item => item.status === 'uploading',
-  )
-    ? chatAttachments.sendBlockReason
-    : failedAttachmentBlockReason;
-  const [attachmentReviewScope, setAttachmentReviewScope] = useState<string>();
-  const attachmentReviewScopeRef = useRef(attachmentReviewScope);
-  attachmentReviewScopeRef.current = attachmentReviewScope;
-  const [attachmentSendError, setAttachmentSendError] = useState('');
-  const [photoCaption, setPhotoCaption] = useState('');
-  const [photoReplyId, setPhotoReplyId] = useState<string>();
-  const mediaDraft = useRef<{
-    scope: string;
-    text: string;
-    replyId: string | null;
-  } | null>(null);
-  const [mediaPickerScope, setMediaPickerScope] = useState<string>();
-  const mediaPicker = useRef<{ scope: string; epoch: number } | null>(null);
-  const [photoAlbum, setPhotoAlbum] = useState<{
-    scope: string;
-    epoch: number;
-    limit: number;
-    close: () => void;
-    send: (photos: ChatPhotoExport[]) => boolean;
-  }>();
-  const embeddedAlbumBack = useRef<(() => void) | undefined>(undefined);
-  useEffect(() => {
-    if (
-      photoAlbum &&
-      (photoAlbum.scope !== chatScope || !ordinaryAttachmentsEnabled)
-    )
-      photoAlbum.close();
-  }, [chatScope, ordinaryAttachmentsEnabled, photoAlbum]);
-  const [imageSource, setImageSource] = useState<'相册' | '拍摄'>();
-  const previewAttachments = chatAttachments.items;
-  const removeAttachments = chatAttachments.removeMany;
-  const photoSelection =
-    previewAttachments.length > 0 &&
-    previewAttachments.every(item => item.kind === 'image');
-  const locationSelection = previewAttachments[0]?.kind === 'location';
-  const contextRefsRef = useRef(contextRefs);
-  contextRefsRef.current = contextRefs;
-  const [assistSource, setAssistSource] = useState<AssistMessageSource>();
-  const [workspaceContext, setWorkspaceContext] =
-    useState<WorkspaceDiscussionContext>();
-  const [contextResetNotice, setContextResetNotice] = useState(false);
+    thread,
+    language,
+    onForwardComplete,
+    onBatchDeleteMessages,
+    onActionError,
+    routeFocused,
+    ordinaryAttachmentTarget,
+  });
+  const {
+    selection,
+    closeSelection,
+    canSearchHistory,
+    forwardSelection,
+    deleteSelection,
+    setMessageSelection,
+    resetSelection,
+    selectedMessages,
+  } = selectionActions;
+
+  const attachments = useChatAttachments({
+    screen,
+    chatScope,
+    history,
+    canSearchHistory,
+    routeFocused,
+    canUseOrdinaryAttachments,
+    ordinaryAttachmentsEnabled,
+    reportGroupMuteRejection,
+    setDraft,
+  });
+  const { chatScopeRef, chatScopeActive, ordinaryAttachmentsEnabledRef } =
+    attachments.scope;
+  const { mediaPicker, mediaPickerScope, photoAlbum, cancelPicker } =
+    attachments.picker;
+  const {
+    attachmentReviewScope,
+    attachmentReviewScopeRef,
+    attachmentMessage,
+    previewAttachments,
+    directPhotoSending,
+  } = attachments.review;
+  const {
+    replyTarget,
+    setReplyTarget,
+    isReplyDeleted,
+    isReplyRecalled,
+    isPinTargetUnavailable,
+    recalledHistoryMessageIds,
+  } = attachments.reply;
+  const { referencePreview, closeReferencePreview, openContextReference } =
+    attachments.preview;
+  const { attachmentAction, setAttachmentAction, consumeAttachmentAction } =
+    attachments;
+
   const submitting = useRef(false);
   const sendAttempt = useRef(0);
-  const directPhotoSending = useRef<string | undefined>(undefined);
-  const clarification = useMemo(
-    () =>
-      pendingConversationClarification(
-        thread,
-        agents.find(agent => agent.key === thread.agentId)?.version,
-      ),
-    [thread, agents],
-  );
-  const handledClarification = useRef<string | null>(null);
-  const draftEdited = useRef(false);
-  const continuingClarification = useRef(false);
-  const contextReset = useRef(false);
-  const contextGeneration = useRef(0);
-  const contextWarning = (references: AIContextReference[]) => {
-    const missingScopes = agentGrantedScopes
-      ? missingContextScopes(references, agentGrantedScopes)
-      : [];
-    return missingScopes.length
-      ? textFor(
-          language,
-          `读取所选内容需要${agentScopeListLabel(missingScopes, language)}授权`,
-          `Selected content requires access: ${agentScopeListLabel(
-            missingScopes,
-            language,
-          )}`,
-        )
-      : undefined;
-  };
-  const contextAccessWarning = contextWarning(contextRefs);
+
+  const draftContext = useChatDraftReferences({
+    screen,
+    attachments,
+    professional,
+    isAlbumAssistant,
+    submitting,
+    draft,
+    draftMentions,
+    setComposerDraft,
+    setDraft,
+  });
+  const {
+    contentContext,
+    setContentContext,
+    setContentContextTitle,
+    contextRefs,
+    setContextRefs,
+    contextRefsRef,
+    assistSource,
+    setAssistSource,
+    workspaceContext,
+    setContextResetNotice,
+    draftEdited,
+    continuingClarification,
+    contextReset,
+    contextGeneration,
+    contextAccessWarning,
+    preserveDraftForAccess,
+    restoreWorkspaceContext,
+    selectPreviewContext,
+    editWorkspaceDiscussion,
+    editAgentMessage,
+    editFailedMention,
+  } = draftContext;
+
   const tasks = useAITasks({
     token: token || '',
     active: Boolean(thread.agentId),
@@ -713,171 +469,7 @@ export function ChatScreen({
     language,
     availability: chatMessageText,
   });
-  const [attachmentAction, setAttachmentAction] = useState<{
-    messageId: string;
-    action: ChatMessageAttachmentAction;
-  } | null>(null);
-  const referencePreviewScope = routeFocused && token ? chatScope : undefined;
-  const isCurrentReferenceScope = useCurrentScope(referencePreviewScope);
-  const [requestedReferencePreview, setRequestedReferencePreview] =
-    useState<ReferencePreview>();
-  const referencePreview =
-    requestedReferencePreview?.scope === referencePreviewScope
-      ? requestedReferencePreview
-      : undefined;
-  const referencePreviewRef = useRef(referencePreview);
-  referencePreviewRef.current = referencePreview;
-  const referencePreviewTitle = useRef<Text>(null);
-  const referencePreviewRequest = useRef<symbol | null>(null);
-  useLayoutEffect(
-    () => () => {
-      referencePreviewRequest.current = null;
-    },
-    [referencePreviewScope],
-  );
-  useLayoutEffect(() => {
-    if (requestedReferencePreview && !referencePreview)
-      setRequestedReferencePreview(undefined);
-  }, [referencePreview, requestedReferencePreview]);
-  const hasCurrentReferencePreview = () =>
-    Boolean(referencePreview) &&
-    referencePreviewRef.current === referencePreview &&
-    isCurrentReferenceScope();
-  const closeReferencePreview = () => {
-    if (!hasCurrentReferencePreview()) return false;
-    referencePreviewRef.current = undefined;
-    setRequestedReferencePreview(undefined);
-    return true;
-  };
-  const consumeAttachmentAction = useCallback(
-    (consumed: ChatMessageAttachmentAction) => {
-      setAttachmentAction(current =>
-        current?.action === consumed ? null : current,
-      );
-    },
-    [],
-  );
-  const openContextReference = useCallback(
-    async (reference: AIContextReference, restoreFocus?: () => void) => {
-      if (
-        reference.kind !== 'station-photo' ||
-        !token ||
-        !referencePreviewScope ||
-        !isCurrentReferenceScope() ||
-        referencePreviewRequest.current ||
-        referencePreviewRef.current
-      )
-        return;
-      const request = Symbol();
-      referencePreviewRequest.current = request;
-      const isCurrentRequest = () =>
-        referencePreviewRequest.current === request &&
-        isCurrentReferenceScope();
-      try {
-        const asset = await stationContentApi.stationMediaAsset(
-          token,
-          reference.id,
-        );
-        if (!isCurrentRequest()) return;
-        if (asset.kind !== 'image' || asset.status !== 'uploaded') {
-          throw new Error(
-            textFor(
-              language,
-              '这张素材已不可用，请重新选择。',
-              'This media is unavailable. Choose it again.',
-            ),
-          );
-        }
-        const preview = {
-          scope: referencePreviewScope,
-          asset: { id: asset.id, kind: asset.kind, status: asset.status },
-          restoreFocus,
-        };
-        Keyboard.dismiss();
-        referencePreviewRef.current = preview;
-        setRequestedReferencePreview(preview);
-      } catch (error) {
-        if (!isCurrentRequest()) return;
-        onActionError(
-          error instanceof Error
-            ? error.message
-            : textFor(
-                language,
-                '素材读取失败，请重试。',
-                'Unable to read this media. Try again.',
-              ),
-        );
-      } finally {
-        if (referencePreviewRequest.current === request)
-          referencePreviewRequest.current = null;
-      }
-    },
-    [
-      isCurrentReferenceScope,
-      language,
-      onActionError,
-      referencePreviewScope,
-      token,
-    ],
-  );
 
-  const [selectedReply, setReplyTarget] = useState<ChatMessage | null>(null);
-  const recalledHistoryMessageIds = useMemo(() => {
-    const recalled = new Set<string>();
-    for (const message of history.visibleMessages) {
-      if (message.recalledAt) recalled.add(message.id);
-    }
-    for (const message of thread.messages) {
-      if (message.recalledAt) recalled.add(message.id);
-    }
-    thread.historyCorrections?.forEach(message => {
-      if (message.recalledAt) recalled.add(message.id);
-    });
-    return recalled;
-  }, [history.visibleMessages, thread.historyCorrections, thread.messages]);
-  const recalledHistoryMessageIdsRef = useRef(recalledHistoryMessageIds);
-  recalledHistoryMessageIdsRef.current = recalledHistoryMessageIds;
-  const isReplyRecalled = useCallback(
-    (messageId: string) => recalledHistoryMessageIdsRef.current.has(messageId),
-    [],
-  );
-  const consumeMediaDraft = useCallback(() => {
-    const submitted = mediaDraft.current;
-    if (submitted?.scope !== chatScope) return;
-    mediaDraft.current = null;
-    setDraft(current => (current === submitted.text ? '' : current));
-    setReplyTarget(current =>
-      current?.id === submitted.replyId ? null : current,
-    );
-  }, [chatScope, setDraft]);
-  useEffect(() => {
-    if (!attachmentMessage || attachmentMessage.localStatus === 'sending')
-      return;
-    // The original message retains the exact payload for any later retry.
-    consumeMediaDraft();
-    setAttachmentReviewScope(undefined);
-    removeAttachments(previewAttachments.map(item => item.clientKey)).catch(
-      () => undefined,
-    );
-  }, [
-    attachmentMessage,
-    consumeMediaDraft,
-    previewAttachments,
-    removeAttachments,
-  ]);
-  const isReplyDeleted = useCallback(
-    (messageId: string, messageHistoryRevision = 0) => {
-      const deletedIds = getDeletedMessageIds?.(thread.id);
-      return (
-        messageHistoryRevision < historyRevisionRef.current ||
-        deletedIds?.has(messageId) === true ||
-        deletedIds?.has(messageId.toLowerCase()) === true
-      );
-    },
-    [getDeletedMessageIds, historyRevisionRef, thread.id],
-  );
-  const isPinTargetUnavailable = (id: string) =>
-    isReplyDeleted(id, historyRevision) || isReplyRecalled(id);
   useEffect(() => {
     if (!mergedForwardEntry) return;
     const { threadId, messageId, count } = mergedForwardEntry;
@@ -919,25 +511,6 @@ export function ChatScreen({
     onError: onActionError,
   });
   const pinClearButton = useRef<View>(null);
-  const unavailableReplyId =
-    selectedReply &&
-    (isReplyDeleted(selectedReply.id, selectedReply.historyRevision) ||
-      recalledHistoryMessageIds.has(selectedReply.id))
-      ? selectedReply.id
-      : null;
-  const replyTarget = unavailableReplyId ? null : selectedReply;
-  useEffect(() => {
-    if (attachmentReviewScope !== chatScope) {
-      setPhotoCaption('');
-      setPhotoReplyId(undefined);
-    }
-  }, [attachmentReviewScope, chatScope]);
-  useEffect(() => {
-    if (unavailableReplyId)
-      setReplyTarget(current =>
-        current?.id === unavailableReplyId ? null : current,
-      );
-  }, [unavailableReplyId]);
 
   const broadcastConfirmation = useRef<object | null>(null);
   const broadcastState = useRef({
@@ -1020,48 +593,8 @@ export function ChatScreen({
     });
   };
 
-  const initialReplyId = initialReplyTarget?.id ?? initialReplyToMessageId;
-  const preserveDraftForAccess = useCallback(
-    () =>
-      onPreserveDraftForAccess?.({
-        ...(contentContext
-          ? { contentPreviewContext: { ...contentContext } }
-          : {}),
-        text: draft,
-        ...(draftMentions.length ? { groupMentions: draftMentions } : {}),
-        references: contextRefs.map(reference => ({ ...reference })),
-        ...(assistSource ? { source: { ...assistSource } } : {}),
-        ...(replyTarget &&
-        !isReplyDeleted(replyTarget.id, replyTarget.historyRevision)
-          ? { replyTarget: { ...replyTarget } }
-          : {}),
-        ...(contextReset.current
-          ? professional
-            ? { agentContextReset: true }
-            : { butlerContextReset: true }
-          : {}),
-        ...(workspaceContext
-          ? { workspaceContext: { ...workspaceContext } }
-          : {}),
-      }),
-    [
-      assistSource,
-      contextRefs,
-      draft,
-      draftMentions,
-      isReplyDeleted,
-      onPreserveDraftForAccess,
-      replyTarget,
-      workspaceContext,
-      professional,
-      contentContext,
-    ],
-  );
   const closeChat = useCallback(() => {
-    pickerEpoch.current += 1;
-    mediaPicker.current = null;
-    setMediaPickerScope(undefined);
-    setPhotoAlbum(undefined);
+    cancelPicker();
     stopTyping();
     Keyboard.dismiss();
     cancelChatSpeech();
@@ -1077,6 +610,8 @@ export function ChatScreen({
       preserveDraftForAccess();
     onBack();
   }, [
+    cancelPicker,
+    contextReset,
     onBack,
     preserveDraftForAccess,
     cancelChatSpeech,
@@ -1163,27 +698,6 @@ export function ChatScreen({
     }
   }, [cancelChatSpeech, mutedUntil]);
 
-  const selectionActions = useTimelineSelection({
-    history,
-    token,
-    thread,
-    language,
-    onForwardComplete,
-    onBatchDeleteMessages,
-    onActionError,
-    routeFocused,
-    ordinaryAttachmentTarget,
-  });
-  const {
-    selection,
-    closeSelection,
-    canSearchHistory,
-    forwardSelection,
-    deleteSelection,
-    setMessageSelection,
-    resetSelection,
-    selectedMessages,
-  } = selectionActions;
   const chatBackButton = useRef<View>(null);
   const requestCloseSheet = useRequestCloseSheet();
 
@@ -1227,6 +741,29 @@ export function ChatScreen({
     pauseFollowing,
     scrollToBottom,
   } = scroll;
+
+  const sources = useChatSourcePicker({
+    screen,
+    attachments,
+    draftContext,
+    isComic,
+    canRequestAlbumChanges,
+    receiptActive,
+    routeFocused,
+    visibleMessages,
+    submitting,
+    isChatInteractionBlocked,
+    prepareLayoutChange,
+  });
+  const {
+    comicPanel,
+    openComicPanel,
+    closeComicPanel,
+    albumPickerOpen,
+    previews,
+    selectAlbumOperationSource,
+    openAlbumOperationPicker,
+  } = sources;
   const [mentionViewport, setMentionViewport] = useState<{
     scope: string;
     ids: string[];
@@ -1352,24 +889,6 @@ export function ChatScreen({
   const isDarkPalette = !isLightPalette(messagePalette);
   const canConfigureThread =
     Boolean(thread.peerUserId) || thread.kind === 'group';
-  const canBrowseConversationImages =
-    chatImageHistoryEnabled &&
-    canSearchHistory &&
-    Boolean(thread.peerUserId || thread.groupId);
-  const [conversationImages, setConversationImages] = useState<
-    React.ComponentProps<typeof ChatConversationImageViewer>['origin'] & {
-      scope: string;
-      attachment: ChatAttachmentDTO;
-    }
-  >();
-  useEffect(() => {
-    if (
-      conversationImages &&
-      (!canBrowseConversationImages ||
-        conversationImages.scope !== historyScope)
-    )
-      setConversationImages(undefined);
-  }, [canBrowseConversationImages, conversationImages, historyScope]);
 
   const startSelection = (source: ChatMessage) => {
     stopTyping();
@@ -1561,258 +1080,6 @@ export function ChatScreen({
     onRecall: onRecallMessage,
     onError: onActionError,
   });
-  const restoreWorkspaceContext = (context: WorkspaceDiscussionContext) => {
-    if (contextRefs.length || replyTarget) {
-      onActionError(
-        textFor(
-          language,
-          '请先移除其他素材或取消回复，再讨论原任务。',
-          'Remove other references or the reply before discussing this task.',
-        ),
-      );
-      return;
-    }
-    draftEdited.current = true;
-    continuingClarification.current = false;
-    contextReset.current = false;
-    contextGeneration.current += 1;
-    setContextResetNotice(false);
-    setWorkspaceContext(context);
-  };
-  const canSelectAlbumOperationSource = () => {
-    if (
-      !canRequestAlbumChanges ||
-      !receiptActive ||
-      !chatScopeActive.current ||
-      chatScopeRef.current !== chatScope ||
-      submitting.current ||
-      mediaPicker.current?.scope === chatScope ||
-      isChatInteractionBlocked
-    )
-      return false;
-    if (
-      workspaceContext ||
-      contextRefsRef.current.some(
-        ref => ref.kind !== 'station-album' && ref.kind !== 'station-photo',
-      )
-    ) {
-      onActionError(
-        textFor(
-          language,
-          '请先移除其他引用，再选择小站相册或照片。',
-          'Remove other references before choosing a Station album or photo.',
-        ),
-      );
-      return false;
-    }
-    return true;
-  };
-  const selectAlbumOperationSource = (reference: AIContextReference) => {
-    if (!canSelectAlbumOperationSource()) return;
-    const previous = contextRefsRef.current;
-    const matching = previous.find(
-      item => item.kind === reference.kind && item.id === reference.id,
-    );
-    const remaining = previous.filter(item => item.kind !== reference.kind);
-    if (
-      continuingClarification.current &&
-      previous.some(item => item.kind === reference.kind) &&
-      !matching
-    ) {
-      continuingClarification.current = false;
-      contextReset.current = true;
-      contextGeneration.current += 1;
-      handledClarification.current = clarification?.messageId || null;
-      setAssistSource(undefined);
-      setContextResetNotice(true);
-    }
-    draftEdited.current = true;
-    contextRefsRef.current = [
-      ...remaining,
-      {
-        ...reference,
-        ...(reference.title
-          ? { title: albumChangeReferenceTitle(reference.title) }
-          : {}),
-        ...(matching?.version ? { version: matching.version } : {}),
-      },
-    ];
-    prepareLayoutChange();
-    setContextRefs(contextRefsRef.current);
-    closeAlbumOperationPicker();
-  };
-  const openAlbumOperationPicker = (
-    kind: 'station-album' | 'station-photo',
-  ) => {
-    if (!routeFocused || !canSelectAlbumOperationSource()) return;
-    Keyboard.dismiss();
-    setAlbumPicker({ scope: chatScope, kind });
-  };
-
-  const selectPreviewContext = (preview: ContentPreview) => {
-    draftEdited.current = true;
-    contextGeneration.current += 1;
-    setContentContext({
-      id: preview.id,
-      revision: preview.revision,
-    });
-    setContentContextTitle(preview.snapshot.title);
-    setReplyTarget(null);
-    setWorkspaceContext(undefined);
-    contextReset.current = false;
-    setContextResetNotice(false);
-    setContextRefs(
-      preview.sources.flatMap(source =>
-        source.type === 'station-photo' ||
-        source.type === 'station-diary' ||
-        source.type === 'chat-message'
-          ? [
-              {
-                kind: source.type,
-                id: source.id,
-                title: source.title,
-              } as AIContextReference,
-            ]
-          : [],
-      ),
-    );
-  };
-  const editWorkspaceDiscussion = (message: ChatMessage) => {
-    const context = message.metadata?.workspaceContext;
-    if (!context || draft.trim() || contextRefs.length || replyTarget) {
-      onActionError(
-        textFor(
-          language,
-          '请先处理当前输入，再重新编辑这条讨论。',
-          'Finish the current draft before editing this discussion.',
-        ),
-      );
-      return;
-    }
-    draftEdited.current = true;
-    continuingClarification.current = false;
-    contextReset.current = false;
-    contextGeneration.current += 1;
-    setContextResetNotice(false);
-    setWorkspaceContext(context);
-    setDraft(message.content);
-  };
-  const editAgentMessage = (message: ChatMessage) => {
-    if (
-      draft.trim() ||
-      contextRefs.length ||
-      replyTarget ||
-      workspaceContext ||
-      contentContext
-    ) {
-      onActionError(
-        textFor(
-          language,
-          '请先处理当前输入，再编辑这条消息。',
-          'Finish the current draft before editing this message.',
-        ),
-      );
-      return;
-    }
-    draftEdited.current = true;
-    continuingClarification.current = false;
-    contextReset.current = true;
-    contextGeneration.current += 1;
-    setContextResetNotice(true);
-    setAssistSource(undefined);
-    setDraft(message.content);
-  };
-  const editFailedMention = (message: ChatMessage) => {
-    if (draft.length || replyTarget || submitting.current) {
-      onActionError(
-        textFor(
-          language,
-          '请先处理当前草稿，再编辑失败消息。',
-          'Finish the current draft before editing the failed message.',
-        ),
-      );
-      return;
-    }
-    draftEdited.current = true;
-    setComposerDraft({ text: message.content, mentions: [] });
-  };
-  const retrySend = (message: ChatMessage) => {
-    if (hasLeftGroup || groupMuteBlockReason) {
-      onActionError(groupMuteBlockReason ?? groupCannotSend);
-      return;
-    }
-    if (
-      message.localStatus !== 'failed' ||
-      isReplyDeleted(message.id, message.historyRevision) ||
-      submitting.current ||
-      mediaPicker.current?.scope === chatScope ||
-      chatVoice.isBusy()
-    ) {
-      return;
-    }
-    const warning = contextWarning(message.metadata?.contextRefs || []);
-    if (warning) {
-      onActionError(warning);
-      openAgentAccess?.();
-      return;
-    }
-    const replyToMessageId = message.metadata?.replyTo;
-    const replyId =
-      replyToMessageId &&
-      typeof replyToMessageId === 'object' &&
-      'messageId' in replyToMessageId &&
-      typeof replyToMessageId.messageId === 'string'
-        ? replyToMessageId.messageId
-        : null;
-    const retryScope = chatScopeRef.current;
-    const attempt = ++sendAttempt.current;
-    submitting.current = true;
-    setIsSending(true);
-    Promise.resolve()
-      .then(() =>
-        onSend(
-          message.content,
-          message.id,
-          replyId,
-          message.metadata?.contextRefs || [],
-          message.metadata?.assistSource,
-          message.metadata?.butlerContextReset === true ? true : undefined,
-          message.metadata?.workspaceContext,
-          message.metadata?.agentContextReset === true ? true : undefined,
-          message.metadata?.contentPreviewContext,
-          message.metadata?.attachmentIds,
-          message.metadata?.sticker?.id,
-          ...(message.metadata?.groupMentions?.length
-            ? [message.metadata.groupMentions]
-            : []),
-        ),
-      )
-      .then(result => {
-        if (chatScopeRef.current !== retryScope) return;
-        if (result === true)
-          chatAttachments
-            .removeMany(
-              chatAttachments.items
-                .filter(attachmentItem =>
-                  message.metadata?.attachmentIds?.includes(
-                    attachmentItem.id || '',
-                  ),
-                )
-                .map(attachmentItem => attachmentItem.clientKey),
-            )
-            .catch(() => undefined);
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        if (
-          chatScopeRef.current !== retryScope ||
-          sendAttempt.current !== attempt
-        )
-          return;
-        submitting.current = false;
-        setIsSending(false);
-      });
-  };
 
   useEffect(() => {
     if (assist.isActive) {
@@ -1824,145 +1091,13 @@ export function ChatScreen({
   useEffect(() => {
     sendAttempt.current += 1;
     submitting.current = false;
-    directPhotoSending.current = undefined;
-    mediaDraft.current = null;
     setIsSending(false);
-    setComposerDraft({ text: '', mentions: [] });
-    setContextRefs([]);
-    setAssistSource(undefined);
-    setWorkspaceContext(undefined);
-    setContentContext(undefined);
-    setContentContextTitle(undefined);
-    setRequestedComicPanel(undefined);
-    setReplyTarget(null);
     resetSelection();
-    contextReset.current = false;
-    contextGeneration.current += 1;
-    setContextResetNotice(false);
   }, [token, currentUserId, thread.id, resetSelection]);
 
   useEffect(() => {
     setVisibleMessages(thread.messages.slice(-12).map(message => message.id));
   }, [token, currentUserId, thread.id, thread.messages]);
-
-  useEffect(() => {
-    if (
-      !initialDraft &&
-      !initialContextRefs?.length &&
-      !initialAssistSource &&
-      !initialReplyId &&
-      !initialContextReset &&
-      !initialWorkspaceContext &&
-      !initialContentPreviewContext
-    ) {
-      return;
-    }
-    const restoredReply =
-      (initialReplyId &&
-        thread.messages.find(message => message.id === initialReplyId)) ||
-      (initialReplyTarget?.threadId === thread.id ? initialReplyTarget : null);
-    const availableReply =
-      restoredReply &&
-      !initialWorkspaceContext &&
-      !isReplyDeleted(restoredReply.id, restoredReply.historyRevision) &&
-      !restoredReply.recalledAt &&
-      !isReplyRecalled(restoredReply.id)
-        ? restoredReply
-        : null;
-    draftEdited.current = Boolean(
-      initialDraft?.trim() ||
-        initialContextRefs?.length ||
-        availableReply ||
-        initialContextReset ||
-        initialWorkspaceContext,
-    );
-    contextReset.current =
-      !initialWorkspaceContext && initialContextReset === true;
-    contextGeneration.current += 1;
-    if (contextReset.current)
-      handledClarification.current = clarification?.messageId || null;
-    setContextResetNotice(
-      !initialWorkspaceContext && initialContextReset === true,
-    );
-    continuingClarification.current = Boolean(
-      !initialWorkspaceContext &&
-        clarification &&
-        initialContextRefs?.length === clarification.references.length &&
-        initialContextRefs.every((reference, index) => {
-          const original = clarification.references[index];
-          return (
-            reference.kind === original.kind &&
-            reference.id === original.id &&
-            reference.version === original.version
-          );
-        }),
-    );
-    setComposerDraft({
-      text: initialDraft || '',
-      mentions: initialGroupMentions || [],
-    });
-    setContextRefs(initialWorkspaceContext ? [] : initialContextRefs || []);
-    setWorkspaceContext(initialWorkspaceContext);
-    setContentContext(initialContentPreviewContext);
-    setAssistSource(initialAssistSource);
-    setReplyTarget(
-      availableReply
-        ? {
-            ...availableReply,
-            content: displayText(
-              language,
-              agentReplyPresentation(availableReply, thread.agentId, language),
-            ),
-          }
-        : null,
-    );
-    onInitialDraftConsumed?.();
-  }, [
-    clarification,
-    initialContextRefs,
-    initialDraft,
-    initialGroupMentions,
-    initialAssistSource,
-    initialReplyId,
-    initialReplyTarget,
-    initialContextReset,
-    initialWorkspaceContext,
-    initialContentPreviewContext,
-    onInitialDraftConsumed,
-    isReplyDeleted,
-    isReplyRecalled,
-    thread.messages,
-    thread.id,
-    thread.agentId,
-    language,
-  ]);
-
-  useEffect(() => {
-    if (workspaceContext || initialWorkspaceContext || contextReset.current)
-      return;
-    if (!clarification) {
-      if (continuingClarification.current && !draftEdited.current) {
-        setContextRefs([]);
-        setAssistSource(undefined);
-        continuingClarification.current = false;
-        contextReset.current = false;
-      }
-      return;
-    }
-    if (handledClarification.current === clarification.messageId) return;
-    handledClarification.current = clarification.messageId;
-    if (draftEdited.current) return;
-    setContextRefs(clarification.references);
-    setAssistSource(clarification.source);
-    continuingClarification.current = true;
-    contextReset.current = false;
-    setContextResetNotice(false);
-  }, [
-    clarification,
-    contextResetNotice,
-    initialWorkspaceContext,
-    workspaceContext,
-  ]);
 
   const { surfaceStyle: keyboardSurfaceStyle } = useChatKeyboard({
     safeAreaBottom: safeAreaInsets.bottom,
@@ -2155,77 +1290,6 @@ export function ChatScreen({
       });
   };
 
-  const uploadCustomSticker = useCallback(async () => {
-    if (!token || !ordinaryAttachmentTarget || hasLeftGroup) return;
-    const origin = chatScope;
-    const epoch = ++pickerEpoch.current;
-    const scopeIsCurrent = () =>
-      chatScopeActive.current &&
-      ordinaryAttachmentsEnabledRef.current &&
-      chatScopeRef.current === origin;
-    try {
-      const picked = await pickStationPhotoFromLibrary();
-      if (!scopeIsCurrent() || pickerEpoch.current !== epoch) return;
-      if (!picked) return;
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(picked.mimeType))
-        throw new Error('仅支持 JPEG、PNG 或 WebP 图片。');
-      setCustomStickerState('uploading');
-      const sticker = await customStickerApi.upload({
-        token,
-        uri: picked.uri,
-        mimeType: picked.mimeType,
-        idempotencyKey: createIdempotencyKey(),
-      });
-      if (!scopeIsCurrent()) return;
-      setCustomStickers(current => [
-        sticker,
-        ...current.filter(item => item.id !== sticker.id),
-      ]);
-      setCustomStickerState('idle');
-    } catch (error) {
-      if (!scopeIsCurrent()) return;
-      setCustomStickerState('error');
-      onActionError(
-        error instanceof Error ? error.message : '自定义表情上传失败，请重试。',
-      );
-    }
-  }, [chatScope, hasLeftGroup, onActionError, ordinaryAttachmentTarget, token]);
-
-  const deleteCustomSticker = useCallback(
-    async (stickerId: string) => {
-      if (!token) return;
-      const origin = chatScope;
-      const scopeIsCurrent = () =>
-        chatScopeActive.current &&
-        ordinaryAttachmentsEnabledRef.current &&
-        chatScopeRef.current === origin;
-      if (!scopeIsCurrent()) return;
-      setCustomStickerDeletingIds(current =>
-        current.includes(stickerId) ? current : [...current, stickerId],
-      );
-      try {
-        await customStickerApi.delete(stickerId, token);
-        if (!scopeIsCurrent()) return;
-        setCustomStickers(current =>
-          current.filter(item => item.id !== stickerId),
-        );
-      } catch (error) {
-        if (!scopeIsCurrent()) return;
-        onActionError(
-          error instanceof Error
-            ? error.message
-            : '自定义表情删除失败，请重试。',
-        );
-      } finally {
-        if (scopeIsCurrent())
-          setCustomStickerDeletingIds(ids =>
-            ids.filter(item => item !== stickerId),
-          );
-      }
-    },
-    [chatScope, onActionError, token],
-  );
-
   const reportCallMicrophone = useCallback(() => {
     onActionError(textFor(language, ...voiceCallConflictCopy.microphone));
   }, [language, onActionError]);
@@ -2323,515 +1387,38 @@ export function ChatScreen({
     assist.askButler(object);
   }, [assist, language, thread.id, thread.title]);
 
-  const submitAttachments = async (
-    confirmedBroadcast = false,
-    directPhotoKeys?: string[],
-  ) => {
-    if (
-      !chatScopeActive.current ||
-      chatScopeRef.current !== chatScope ||
-      (directPhotoKeys
-        ? !directPhotoKeys.length
-        : !previewAttachments.length ||
-          attachmentReviewScopeRef.current !== chatScope) ||
-      attachmentMessage ||
-      attachmentSendBlockReason ||
-      (!directPhotoKeys &&
-        !photoSelection &&
-        !locationSelection &&
-        contextAccessWarning) ||
-      submitting.current ||
-      mediaPicker.current?.scope === chatScope ||
-      chatVoice.isBusy() ||
-      !ordinaryAttachmentsEnabledRef.current
-    )
-      return;
+  const attachmentActions = useChatAttachmentActions({
+    screen,
+    attachments,
+    draftContext,
+    draft,
+    draftMentions,
+    hasLeftGroup,
+    groupMuteBlockReason,
+    groupCannotSend,
+    stopTyping,
+    submitting,
+    sendAttempt,
+    setIsSending,
+    chatVoice,
+    confirmMentionEveryone,
+    openAgentAccess,
+    scroll,
+  });
+  const { retrySend, pickChatAttachment } = attachmentActions;
+  const { stickers, handleComposerTool } = useChatAttachmentTools({
+    screen,
+    attachments,
+    draftContext,
+    pickChatAttachment,
+    isAlbumAssistant,
+    setDraft,
+    ordinaryAttachmentTarget,
+    hasLeftGroup,
+    submitting,
+    openConversationAssistant,
+  });
 
-    const submittedText = locationSelection
-      ? textFor(language, '[位置]', '[Location]')
-      : directPhotoKeys
-      ? ''
-      : photoSelection
-      ? photoCaption.trim()
-      : draft.trim();
-    const replyId =
-      directPhotoKeys || locationSelection
-        ? null
-        : photoSelection
-        ? photoReplyId ?? null
-        : replyTarget?.id ?? null;
-    const mentions =
-      thread.kind === 'group' &&
-      !directPhotoKeys &&
-      !photoSelection &&
-      !locationSelection
-        ? groupMentionsForSend(draft, draft, draftMentions)
-        : undefined;
-    if (
-      !confirmedBroadcast &&
-      mentions?.some(mention => mention.userId === 'all')
-    ) {
-      confirmMentionEveryone(() => submitAttachments(true));
-      return;
-    }
-    const validateReply = () => {
-      if (!replyId) return true;
-      const recalled = isReplyRecalled(replyId);
-      if (
-        !recalled &&
-        !isReplyDeleted(
-          replyId,
-          selectedReply?.historyRevision ?? historyRevision,
-        )
-      )
-        return true;
-      if (photoSelection) setPhotoReplyId(undefined);
-      else
-        setReplyTarget(current => (current?.id === replyId ? null : current));
-      setAttachmentSendError(
-        recalled
-          ? textFor(
-              language,
-              '引用的消息已撤回，已保留输入内容。请重新确认发送。',
-              'The quoted message was recalled. Your draft was kept. Confirm again to send.',
-            )
-          : textFor(
-              language,
-              '引用的消息已删除，已保留输入内容。请重新确认发送。',
-              'The quoted message was deleted. Your draft was kept. Confirm again to send.',
-            ),
-      );
-      return false;
-    };
-    if (!validateReply()) return;
-
-    const keys =
-      directPhotoKeys ?? previewAttachments.map(item => item.clientKey);
-    const attempt = ++sendAttempt.current;
-    const isCurrent = () =>
-      chatScopeActive.current &&
-      chatScopeRef.current === chatScope &&
-      sendAttempt.current === attempt;
-    stopTyping();
-    setAttachmentSendError('');
-    submitting.current = true;
-    if (directPhotoKeys) directPhotoSending.current = chatScope;
-    setIsSending(true);
-    const sendFailure = textFor(
-      language,
-      '附件消息未确认发送，请重试。',
-      'The attachment message was not confirmed. Try again.',
-    );
-    const reportFailure = (message: string) => {
-      setAttachmentSendError(message);
-      if (directPhotoKeys) {
-        attachmentReviewScopeRef.current = chatScope;
-        setAttachmentReviewScope(chatScope);
-      }
-    };
-    try {
-      const uploads = await chatAttachments.uploadSelectedAttachments(keys);
-      if (!isCurrent()) return;
-      if (!ordinaryAttachmentsEnabledRef.current) {
-        if (directPhotoKeys) setAttachmentReviewScope(chatScope);
-        return;
-      }
-      const ids = uploads.flatMap(item =>
-        item.status === 'ready' && item.id ? [item.id] : [],
-      );
-      if (ids.length !== keys.length) {
-        reportFailure(
-          textFor(
-            language,
-            '部分附件未能上传，请重试或移除。',
-            'Some attachments did not upload. Retry or remove them.',
-          ),
-        );
-        return;
-      }
-      if (!validateReply()) return;
-
-      mediaDraft.current =
-        directPhotoKeys || photoSelection || locationSelection
-          ? null
-          : { scope: chatScope, text: draft, replyId };
-      historyAnchor.cancel();
-      follow();
-      scrollToBottom(true);
-      const args: Parameters<typeof onSend> = [
-        submittedText,
-        undefined,
-        replyId,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        ids,
-      ];
-      if (mentions) args.push(undefined, mentions);
-      const sent = await onSend(...args);
-      if (!isCurrent()) return;
-      if (sent === true) {
-        consumeMediaDraft();
-        setAttachmentReviewScope(undefined);
-        await removeAttachments(keys);
-      } else {
-        reportFailure(sendFailure);
-      }
-    } catch (error) {
-      if (isCurrent())
-        reportFailure(appErrorText(language, error, sendFailure, sendFailure));
-    } finally {
-      if (
-        chatScopeActive.current &&
-        chatScopeRef.current === chatScope &&
-        sendAttempt.current === attempt
-      ) {
-        submitting.current = false;
-        if (directPhotoKeys) directPhotoSending.current = undefined;
-        setIsSending(false);
-      }
-    }
-  };
-  const submitAttachmentsRef = useRef(submitAttachments);
-  submitAttachmentsRef.current = submitAttachments;
-
-  const pickChatAttachment = useCallback(
-    (
-      tool: '相册' | '拍摄' | '文件' | '视频' | '位置',
-      replacingKey?: string,
-    ) => {
-      if (
-        !chatScopeActive.current ||
-        chatScopeRef.current !== chatScope ||
-        !ordinaryAttachmentsEnabledRef.current ||
-        submitting.current ||
-        mediaPicker.current?.scope === chatScope ||
-        (!chatAttachments.remainingSlots && !replacingKey)
-      )
-        return;
-      const request = { scope: chatScope, epoch: ++pickerEpoch.current };
-      mediaPicker.current = request;
-      setMediaPickerScope(chatScope);
-      const valid = () =>
-        chatScopeActive.current &&
-        ordinaryAttachmentsEnabledRef.current &&
-        chatScopeRef.current === request.scope &&
-        mediaPicker.current === request &&
-        pickerEpoch.current === request.epoch;
-      const finishPicking = () => {
-        if (mediaPicker.current !== request) return;
-        mediaPicker.current = null;
-        if (chatScopeActive.current && chatScopeRef.current === request.scope)
-          setMediaPickerScope(undefined);
-      };
-      const sendDirectly =
-        !replacingKey && attachmentReviewScopeRef.current !== chatScope;
-      const stagePhotos = (
-        picked: Parameters<typeof chatAttachments.stageImages>[0],
-        source: '相册' | '拍摄',
-      ) => {
-        if (
-          !valid() ||
-          picked.length > (replacingKey ? 1 : chatAttachments.remainingSlots)
-        )
-          return false;
-        const staged = chatAttachments.stageImages(
-          picked,
-          source,
-          replacingKey,
-        );
-        if (!staged.length) return false;
-        setAttachmentSendError('');
-        setImageSource(source);
-        if (sendDirectly) {
-          finishPicking();
-          submitAttachmentsRef
-            .current(
-              false,
-              staged.map(item => item.clientKey),
-            )
-            .catch(() => undefined);
-        } else {
-          setAttachmentReviewScope(request.scope);
-        }
-        return true;
-      };
-      if (tool === '相册') {
-        const close = () => {
-          setPhotoAlbum(current =>
-            current?.epoch === request.epoch ? undefined : current,
-          );
-          finishPicking();
-        };
-        setPhotoAlbum({
-          scope: request.scope,
-          epoch: request.epoch,
-          limit: chatAttachments.remainingSlots,
-          close,
-          send: picked => {
-            if (!stagePhotos(picked, '相册')) return false;
-            close();
-            return true;
-          },
-        });
-        return;
-      }
-      const select = async () => {
-        if (tool === '位置') {
-          const location = await getCurrentLocation();
-          if (!valid()) return;
-          if (!isChatLocation(location))
-            throw new Error('位置数据无效，请重新定位。');
-          if (chatAttachments.stageLocation(location)) {
-            setAttachmentSendError('');
-            setImageSource(undefined);
-            setAttachmentReviewScope(request.scope);
-          }
-          return;
-        }
-        if (tool === '拍摄') {
-          const photo = await takeChatPhoto(language, sendDirectly);
-          if (!photo) return;
-          let staged = false;
-          try {
-            staged = stagePhotos([photo], '拍摄');
-          } finally {
-            const cameraKey = photo.chatCameraKey;
-            if (!staged && cameraKey)
-              await releaseChatCameraPhoto(cameraKey).catch(error => {
-                if (valid()) onActionError(error.message);
-              });
-          }
-          return;
-        }
-        const picked =
-          tool === '视频' ? await pickChatVideo() : await pickStationFile();
-        if (!picked) return;
-        if (!valid()) {
-          await releaseStationFile(picked);
-          return;
-        }
-        const staged =
-          tool === '视频'
-            ? await chatAttachments.stageVideo(picked)
-            : await chatAttachments.stageFile(picked);
-        if (valid() && staged) {
-          setAttachmentSendError('');
-          setImageSource(undefined);
-          setAttachmentReviewScope(request.scope);
-        }
-      };
-      select()
-        .catch(error => {
-          if (!valid()) return;
-          const message = appErrorText(
-            language,
-            error,
-            '附件处理失败，请重试。',
-            'Could not process the attachment. Try again.',
-          );
-          if (attachmentReviewScope === request.scope)
-            setAttachmentSendError(message);
-          else onActionError(message);
-        })
-        .finally(finishPicking);
-    },
-    [
-      attachmentReviewScope,
-      chatAttachments,
-      chatScope,
-      language,
-      onActionError,
-    ],
-  );
-
-  const handleComposerTool = useCallback(
-    (tool: ComposerTool) => {
-      if (
-        !chatScopeActive.current ||
-        chatScopeRef.current !== chatScope ||
-        submitting.current ||
-        mediaPicker.current?.scope === chatScope
-      )
-        return;
-      if (tool === '妙猜猜') {
-        openConversationAssistant();
-        return;
-      }
-      const target: ComposerToolTarget = {
-        threadId: thread.id,
-        kind: thread.kind,
-        agentId:
-          thread.kind === 'agent' ? thread.agentId || undefined : undefined,
-      };
-      if (
-        ordinaryAttachmentTarget &&
-        (tool === '相册' ||
-          tool === '拍摄' ||
-          tool === '文件' ||
-          tool === '视频' ||
-          (tool === '位置' && chatLocationEnabled))
-      ) {
-        if (previewAttachments.length) setAttachmentReviewScope(chatScope);
-        else pickChatAttachment(tool);
-        return;
-      }
-      if (
-        isAlbumAssistant &&
-        tool !== '位置' &&
-        contextRefsRef.current.some(ref => ref.kind === 'station-album')
-      ) {
-        onActionError(
-          textFor(
-            language,
-            '已限定检索相册，请先移除相册引用再添加其他素材。',
-            'An album is selected for search. Remove its reference before adding other material.',
-          ),
-        );
-        return;
-      }
-      if (!onPrepareComposerTool) {
-        onActionError(
-          textFor(
-            language,
-            `“${tool}”功能暂未接通，请使用已提供的入口。`,
-            `“${tool}” is not connected yet. Please use an available entry point.`,
-          ),
-        );
-        return;
-      }
-      if (tool !== '位置' && contextRefsRef.current.length >= 6) {
-        onActionError(
-          textFor(
-            language,
-            '最多选择6份素材，请先移除一份。',
-            'Select at most six sources. Remove one first.',
-          ),
-        );
-        return;
-      }
-      const request = { scope: chatScope, epoch: ++pickerEpoch.current };
-      const isCurrent = () =>
-        chatScopeActive.current &&
-        chatScopeRef.current === request.scope &&
-        mediaPicker.current === request &&
-        pickerEpoch.current === request.epoch;
-      mediaPicker.current = request;
-      setMediaPickerScope(chatScope);
-      const prepare = async () => {
-        try {
-          const result = await onPrepareComposerTool(tool, target);
-          if (!isCurrent() || !result) return;
-          const reference = 'kind' in result ? result : result.reference;
-          if (reference && !isContextReference(reference)) {
-            throw new Error('附件引用无效，请重试。');
-          }
-          if ('draftText' in result && result.draftText?.trim()) {
-            draftEdited.current = true;
-            const addition = result.draftText.trim();
-            setDraft(current =>
-              current.trim() ? `${current.trim()}\n${addition}` : addition,
-            );
-          }
-          if (!reference) return;
-          draftEdited.current = true;
-          const current = contextRefsRef.current;
-          if (
-            current.some(
-              item => item.kind === reference.kind && item.id === reference.id,
-            )
-          )
-            return;
-          if (current.length >= 6) {
-            onActionError(
-              textFor(
-                language,
-                '最多选择6份素材，请先移除一份。',
-                'Select at most six sources. Remove one first.',
-              ),
-            );
-            return;
-          }
-          contextRefsRef.current = [...current, { ...reference }];
-          setContextRefs(contextRefsRef.current);
-        } catch (error) {
-          if (!isCurrent()) return;
-          onActionError(
-            error instanceof Error
-              ? error.message
-              : textFor(
-                  language,
-                  '附件处理失败，请重试。',
-                  'Attachment failed. Try again.',
-                ),
-          );
-        } finally {
-          if (mediaPicker.current === request) {
-            mediaPicker.current = null;
-            if (
-              chatScopeActive.current &&
-              chatScopeRef.current === request.scope
-            )
-              setMediaPickerScope(undefined);
-          }
-        }
-      };
-      prepare();
-    },
-    [
-      language,
-      onActionError,
-      onPrepareComposerTool,
-      openConversationAssistant,
-      thread.id,
-      thread.kind,
-      thread.agentId,
-      isAlbumAssistant,
-      ordinaryAttachmentTarget,
-      chatScope,
-      chatLocationEnabled,
-      pickChatAttachment,
-      previewAttachments.length,
-      setDraft,
-    ],
-  );
-
-  const activePhotoAlbum =
-    photoAlbum?.scope === chatScope && ordinaryAttachmentsEnabled
-      ? photoAlbum
-      : undefined;
-  const attachmentReviewOpen =
-    canUseOrdinaryAttachments &&
-    attachmentReviewScope === chatScope &&
-    !attachmentMessage &&
-    previewAttachments.length > 0;
-  const photoAlbumProps = activePhotoAlbum && {
-    palette: messagePalette,
-    language,
-    limit: activePhotoAlbum.limit,
-    originalEnabled: chatOriginalImageEnabled,
-    onClose: activePhotoAlbum.close,
-    onSend: activePhotoAlbum.send,
-  };
-  const photoAlbumElement =
-    activePhotoAlbum && photoAlbumProps ? (
-      attachmentReviewOpen ? (
-        <ChatPhotoAlbum
-          {...photoAlbumProps}
-          key={activePhotoAlbum.epoch}
-          embeddedBack={embeddedAlbumBack}
-        />
-      ) : (
-        <ChatPhotoAlbumRegistration
-          {...photoAlbumProps}
-          key={activePhotoAlbum.epoch}
-          active={routeFocused}
-        />
-      )
-    ) : null;
   return (
     <ChatPageVisibility.Provider value={reportChatPageVisibility}>
       <View
@@ -2953,34 +1540,11 @@ export function ChatScreen({
                 isChatInteractionBlocked={isChatInteractionBlocked}
                 assistActive={assist.isActive}
                 openUnreadMention={openUnreadMention}
-                onOpenComic={(preview, restoreFocus) =>
-                  openComicPanel({
-                    scope: chatScope,
-                    kind: 'detail',
-                    restoreFocus,
-                    preview,
-                    ...(preview.kind === 'comic' && preview.result
-                      ? { comicId: preview.result.comicDiaryId }
-                      : {}),
-                  })
-                }
+                onOpenComic={sources.openComicPreview}
                 onSelectContext={selectPreviewContext}
                 openContextReference={openContextReference}
                 attachmentAction={attachmentAction}
-                onOpenImage={
-                  canBrowseConversationImages
-                    ? (messageId, photo, images) => {
-                        Keyboard.dismiss();
-                        setConversationImages({
-                          scope: historyScope,
-                          messageId,
-                          attachmentId: photo.id,
-                          attachment: photo,
-                          images,
-                        });
-                      }
-                    : undefined
-                }
+                onOpenImage={attachments.images.openImage}
                 messageProps={{
                   palette: messagePalette,
                   language,
@@ -3168,181 +1732,25 @@ export function ChatScreen({
                 }
                 onTypingEdit={editTyping}
                 onTypingStop={stopTyping}
-                customStickers={customStickers}
-                customStickerState={customStickerState}
-                customStickerDeletingIds={customStickerDeletingIds}
-                onRetryCustomStickers={() => {
-                  if (customStickerState === 'error')
-                    setCustomStickerReload(current => current + 1);
-                }}
-                onUploadCustomSticker={() => {
-                  uploadCustomSticker().catch(() => undefined);
-                }}
-                onDeleteCustomSticker={stickerId =>
-                  deleteCustomSticker(stickerId).catch(() => undefined)
-                }
+                {...stickers}
                 quickCommands={
                   thread.agentId === 'miaoxun-butler'
                     ? ['生成今日待办', '今晚只提醒紧急事项', '同步相关 Agent']
                     : undefined
                 }
-                workspaceActions={
-                  isComic && contentContext ? (
-                    <View
-                      testID="chat-comic-context-chip"
-                      style={[
-                        taskStyles.comicContextChip,
-                        { backgroundColor: messagePalette.soft },
-                      ]}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={[
-                          taskStyles.comicContextTitle,
-                          { color: messagePalette.text },
-                        ]}
-                      >
-                        {textFor(language, '基于', 'Based on')}{' '}
-                        {contentContextTitle ||
-                          textFor(
-                            language,
-                            '当前漫画提案',
-                            'current comic proposal',
-                          )}
-                      </Text>
-                      <Pressable
-                        testID="chat-comic-context-chip-remove"
-                        accessibilityRole="button"
-                        accessibilityLabel={textFor(
-                          language,
-                          '移除漫画提案引用',
-                          'Remove comic proposal reference',
-                        )}
-                        onPress={() => {
-                          draftEdited.current = true;
-                          contextGeneration.current += 1;
-                          setContentContext(undefined);
-                          setContentContextTitle(undefined);
-                          setContextRefs([]);
-                        }}
-                        style={taskStyles.comicContextChipRemove}
-                      >
-                        <Text style={{ color: messagePalette.secondaryText }}>
-                          ×
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ) : workspaceContext && token && onOpenWorkspace ? (
-                    <WorkspaceContextCard
-                      key={`${token}:${currentUserId}:${thread.id}:${
-                        workspaceContext.id
-                      }:${workspaceContext.revision}:${
-                        workspaceContext.currentRound
-                      }:${workspaceContext.nodeId || ''}`}
-                      token={token}
-                      context={workspaceContext}
-                      agentId={thread.agentId}
-                      palette={messagePalette}
-                      language={language}
-                      draft={draft}
-                      onOpenWorkspace={onOpenWorkspace}
-                      onChangeContext={context => {
-                        draftEdited.current = true;
-                        contextGeneration.current += 1;
-                        setWorkspaceContext(context);
-                      }}
-                      onRemove={() => {
-                        draftEdited.current = true;
-                        continuingClarification.current = false;
-                        contextReset.current = true;
-                        contextGeneration.current += 1;
-                        handledClarification.current =
-                          clarification?.messageId || null;
-                        setContextResetNotice(true);
-                        setContextRefs([]);
-                        setReplyTarget(null);
-                        setWorkspaceContext(undefined);
-                      }}
-                    />
-                  ) : contextResetNotice ? (
-                    <View
-                      testID="chat-context-reset-notice"
-                      style={taskStyles.contextResetNotice}
-                    >
-                      <Text style={{ color: palette.secondaryText }}>
-                        {textFor(
-                          language,
-                          '移除关联后将开始新的需求，不沿用之前的素材和待续需求。',
-                          'Removing this task link starts a new request without previous references or pending follow-ups.',
-                        )}
-                      </Text>
-                    </View>
-                  ) : professional && clarification ? (
-                    <Pressable
-                      testID="chat-agent-new-request"
-                      accessibilityRole="button"
-                      accessibilityLabel={textFor(
-                        language,
-                        '开始新的需求',
-                        'Start a new request',
-                      )}
-                      style={taskStyles.contextResetNotice}
-                      onPress={() => {
-                        draftEdited.current = true;
-                        continuingClarification.current = false;
-                        contextReset.current = true;
-                        contextGeneration.current += 1;
-                        handledClarification.current = clarification.messageId;
-                        setContextRefs([]);
-                        setAssistSource(undefined);
-                        setContextResetNotice(true);
-                      }}
-                    >
-                      <Text style={{ color: palette.secondaryText }}>
-                        {textFor(
-                          language,
-                          '正在补充上个需求 · 点击开始新的需求',
-                          'Following up on the previous request · Start a new request',
-                        )}
-                      </Text>
-                    </Pressable>
-                  ) : undefined
-                }
+                workspaceActions={renderChatReferenceActions({
+                  screen,
+                  professional,
+                  draft,
+                  messagePalette,
+                  isComic,
+                  draftContext,
+                  setReplyTarget,
+                })}
                 contextAccessWarning={contextAccessWarning}
                 onOpenAgentAccess={openAgentAccess}
                 onOpenContextReference={openContextReference}
-                onRemoveContextReference={index => {
-                  if (
-                    !chatScopeActive.current ||
-                    chatScopeRef.current !== chatScope ||
-                    submitting.current
-                  )
-                    return;
-                  const selected = contextRefs[index];
-                  const current = contextRefsRef.current;
-                  const next = current.filter(
-                    item =>
-                      item.kind !== selected?.kind || item.id !== selected.id,
-                  );
-                  if (next.length === current.length) return;
-                  draftEdited.current = true;
-                  if (continuingClarification.current) {
-                    if (
-                      isAlbumAssistant &&
-                      selected?.kind === 'station-album'
-                    ) {
-                      continuingClarification.current = false;
-                      handledClarification.current =
-                        clarification?.messageId || null;
-                      setAssistSource(undefined);
-                    }
-                    contextReset.current = true;
-                    contextGeneration.current += 1;
-                    setContextResetNotice(true);
-                  }
-                  contextRefsRef.current = next;
-                  setContextRefs(next);
-                }}
+                onRemoveContextReference={draftContext.removeContextReference}
                 mentionContext={mentionContext}
                 groupMentions={draftMentions}
                 onChangeDraft={(value, mentions) => {
@@ -3441,282 +1849,29 @@ export function ChatScreen({
             ) : null}
           </Reanimated.View>
         </Reanimated.View>
-        {attachmentReviewOpen ? (
-          <ChatAttachmentReviewRegistration
-            key={chatScope}
-            active={routeFocused}
-            photoSelection={photoSelection}
-            items={previewAttachments}
-            locationToken={locationSelection ? token : undefined}
-            onLocationChange={chatAttachments.updateLocation}
-            draft={photoSelection || locationSelection ? '' : draft}
-            replyName={
-              replyTarget && !locationSelection
-                ? displayText(language, replyTarget.senderName)
-                : undefined
-            }
-            photoCaption={photoCaption}
-            onChangePhotoCaption={setPhotoCaption}
-            photoReplySelected={Boolean(photoReplyId)}
-            onTogglePhotoReply={
-              replyTarget
-                ? () =>
-                    setPhotoReplyId(current =>
-                      current === replyTarget.id ? undefined : replyTarget.id,
-                    )
-                : undefined
-            }
-            palette={messagePalette}
-            language={language}
-            busy={isSending}
-            choosing={mediaPickerScope === chatScope}
-            sendBlockReason={
-              groupMuteBlockReason ||
-              attachmentSendBlockReason ||
-              (photoSelection || locationSelection
-                ? ''
-                : contextAccessWarning || '')
-            }
-            sendError={groupMuteBlockReason ? undefined : attachmentSendError}
-            chooseMoreLabel={
-              imageSource === '拍摄'
-                ? textFor(language, '继续拍照', 'Take another photo')
-                : textFor(language, '继续选择', 'Choose more')
-            }
-            onChooseMore={
-              ordinaryAttachmentsEnabled &&
-              photoSelection &&
-              imageSource &&
-              chatAttachments.remainingSlots
-                ? () => pickChatAttachment(imageSource)
-                : undefined
-            }
-            onRetakePhoto={
-              ordinaryAttachmentsEnabled && photoSelection
-                ? key => pickChatAttachment('拍摄', key)
-                : undefined
-            }
-            onClose={() => {
-              if (
-                submitting.current ||
-                mediaPicker.current?.scope === chatScope
-              )
-                return false;
-              mediaDraft.current = null;
-              setAttachmentReviewScope(undefined);
-              setAttachmentSendError('');
-              removeAttachments(
-                previewAttachments.map(item => item.clientKey),
-              ).catch(() => undefined);
-            }}
-            onRemove={key => {
-              if (
-                submitting.current ||
-                mediaPicker.current?.scope === chatScope
-              )
-                return;
-              if (previewAttachments.length === 1) {
-                mediaDraft.current = null;
-                setAttachmentReviewScope(undefined);
-              }
-              setAttachmentSendError('');
-              chatAttachments.remove(key).catch(() => undefined);
-            }}
-            onSend={() => submitAttachments()}
-            onOverlayBack={
-              activePhotoAlbum
-                ? () => (embeddedAlbumBack.current ?? activePhotoAlbum.close)()
-                : undefined
-            }
-          >
-            {photoAlbumElement}
-          </ChatAttachmentReviewRegistration>
-        ) : (
-          photoAlbumElement
-        )}
-        {albumPickerOpen && albumPicker && token ? (
-          <ChatFullScreenSheet
-            id="chat-album-operation"
-            backgroundColor={messagePalette.background}
-            onRequestClose={closeCurrentAlbumPicker}
-            onShow={() => {
-              if (albumPickerTitle.current)
-                AccessibilityInfo.sendAccessibilityEvent(
-                  albumPickerTitle.current,
-                  'focus',
-                );
-            }}
-            onDismiss={() => {
-              if (chatScopeActive.current && chatScopeRef.current === chatScope)
-                composerHandle.current?.focusToolsTrigger();
-            }}
-          >
-            {albumPicker.kind === 'station-album' ? (
-              <AlbumScopePickerSheet
-                key={chatScope}
-                titleRef={albumPickerTitle}
-                token={token}
-                userId={currentUserId}
-                currentAlbumId={
-                  contextRefs.find(ref => ref.kind === 'station-album')?.id
-                }
-                palette={messagePalette}
-                language={language}
-                withPhoto={contextRefs.some(
-                  ref => ref.kind === 'station-photo',
-                )}
-                onClose={closeCurrentAlbumPicker}
-                onSelect={album => {
-                  if (
-                    albumPickerRef.current !== albumPicker ||
-                    album.userId !== currentUserId
-                  )
-                    return;
-                  selectAlbumOperationSource({
-                    kind: 'station-album',
-                    id: album.id,
-                    title: album.title,
-                  });
-                }}
-              />
-            ) : (
-              <AlbumPhotoPickerSheet
-                key={chatScope}
-                titleRef={albumPickerTitle}
-                token={token}
-                userId={currentUserId}
-                currentPhotoId={
-                  contextRefs.find(ref => ref.kind === 'station-photo')?.id
-                }
-                palette={messagePalette}
-                language={language}
-                onClose={closeCurrentAlbumPicker}
-                onSelect={photo => {
-                  if (
-                    albumPickerRef.current !== albumPicker ||
-                    photo.userId !== currentUserId
-                  )
-                    return;
-                  selectAlbumOperationSource({
-                    kind: 'station-photo',
-                    id: photo.id,
-                    title:
-                      photo.originalFilename ||
-                      textFor(language, '所选照片', 'Selected photo'),
-                  });
-                }}
-              />
-            )}
-          </ChatFullScreenSheet>
-        ) : null}
-        {comicPanel && token ? (
-          <ChatFullScreenSheet
-            id="chat-comic-workspace"
-            backgroundColor={messagePalette.background}
-            onRequestClose={closeComicPanel}
-            onDismiss={comicPanel.restoreFocus}
-          >
-            {comicPanel.kind === 'detail' ? (
-              <ComicDetailScreen
-                key={`${chatScope}:${
-                  comicPanel.comicId || comicPanel.preview?.id
-                }`}
-                token={token}
-                titleRef={comicTitle}
-                comicId={comicPanel.comicId}
-                preview={comicPanel.preview}
-                palette={messagePalette}
-                language={language}
-                onBack={closeComicPanel}
-                onPublish={draftToPublish => {
-                  if (comicPanelRef.current !== comicPanel) return;
-                  setComicPanel(undefined);
-                  onPublishComic?.(draftToPublish);
-                }}
-                onSave={async (_frameIndex, mediaAssetId) => {
-                  if (comicPanelRef.current !== comicPanel) return;
-                  await saveComicImageToLibrary({ token, mediaAssetId });
-                }}
-              />
-            ) : comicPanel.kind === 'history' ? (
-              <MyComicsScreen
-                key={chatScope}
-                token={token}
-                titleRef={comicTitle}
-                palette={messagePalette}
-                language={language}
-                onBack={closeComicPanel}
-                onOpen={comicId => {
-                  if (comicPanelRef.current !== comicPanel) return;
-                  setComicPanel({
-                    scope: chatScope,
-                    kind: 'detail',
-                    comicId,
-                    fromHistory: true,
-                    restoreFocus: comicPanel.restoreFocus,
-                  });
-                }}
-              />
-            ) : (
-              <ComicSourcePickerSheet
-                key={chatScope}
-                token={token}
-                titleRef={comicTitle}
-                albums={albums}
-                mediaAssets={mediaAssets}
-                references={contextRefs}
-                palette={messagePalette}
-                language={language}
-                onClose={closeComicPanel}
-                onSelect={references => {
-                  if (comicPanelRef.current !== comicPanel) return;
-                  setContextRefs(references);
-                  setComicPanel(undefined);
-                }}
-              />
-            )}
-          </ChatFullScreenSheet>
-        ) : null}
-        {referencePreview && token ? (
-          <ChatFullScreenSheet
-            id="chat-reference-preview"
-            backgroundColor={messagePalette.background}
-            onRequestClose={closeReferencePreview}
-            onShow={() => {
-              if (hasCurrentReferencePreview() && referencePreviewTitle.current)
-                AccessibilityInfo.sendAccessibilityEvent(
-                  referencePreviewTitle.current,
-                  'focus',
-                );
-            }}
-            onDismiss={() => {
-              if (isCurrentReferenceScope()) referencePreview.restoreFocus?.();
-            }}
-          >
-            <StationMediaPreviewScreen
-              asset={referencePreview.asset}
-              token={token}
-              timestampMs={null}
-              palette={messagePalette}
-              language={language}
-              titleRef={referencePreviewTitle}
-              onBack={closeReferencePreview}
-              onUnavailable={() => {
-                if (closeReferencePreview())
-                  onActionError(
-                    textFor(
-                      language,
-                      '这张素材已不可用，请重新选择。',
-                      'This media is unavailable. Choose it again.',
-                    ),
-                  );
-              }}
-              onActionMessage={message => {
-                if (hasCurrentReferencePreview()) onActionError(message);
-              }}
-            />
-          </ChatFullScreenSheet>
-        ) : null}
+        <ChatAttachmentReviewSheet
+          screen={screen}
+          attachments={attachments}
+          actions={attachmentActions}
+          routeFocused={routeFocused}
+          draft={draft}
+          contextAccessWarning={contextAccessWarning}
+          groupMuteBlockReason={groupMuteBlockReason}
+          canUseOrdinaryAttachments={canUseOrdinaryAttachments}
+          ordinaryAttachmentsEnabled={ordinaryAttachmentsEnabled}
+          submitting={submitting}
+          isSending={isSending}
+          messagePalette={messagePalette}
+        />
+
+        <ChatSourceSheets
+          screen={screen}
+          attachments={attachments}
+          draftContext={draftContext}
+          sources={sources}
+          composerHandle={composerHandle}
+          messagePalette={messagePalette}
+        />
         {canOpenCallOptions && callOptionsScope === chatScope ? (
           <ChatCallOptionsSheet
             key={chatScope}
@@ -3830,32 +1985,14 @@ export function ChatScreen({
           isReplyDeleted={isReplyDeleted}
           isReplyRecalled={isReplyRecalled}
         />
-        {canBrowseConversationImages &&
-        conversationImages?.scope === historyScope &&
-        token ? (
-          <ChatImagePreviewRegistration
-            key={`${historyScope}:${conversationImages.messageId}:${conversationImages.attachmentId}`}
-            attachment={conversationImages.attachment}
-            token={token}
-            palette={messagePalette}
-            language={language}
-            reduceMotion={reduceMotion}
-            onRemoved={() => setConversationImages(undefined)}
-          >
-            {onClose => (
-              <ChatConversationImageViewer
-                threadId={thread.id}
-                historyRevision={historyRevision}
-                token={token}
-                origin={conversationImages}
-                language={language}
-                reduceMotion={reduceMotion}
-                isUnavailable={isPinTargetUnavailable}
-                onClose={onClose}
-              />
-            )}
-          </ChatImagePreviewRegistration>
-        ) : null}
+        <ChatImagePreview
+          screen={screen}
+          attachments={attachments}
+          historyScope={historyScope}
+          historyRevision={historyRevision}
+          reduceMotion={reduceMotion}
+          messagePalette={messagePalette}
+        />
       </View>
     </ChatPageVisibility.Provider>
   );
@@ -3869,25 +2006,4 @@ const taskStyles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
   },
-
-  comicContextChip: {
-    minHeight: 36,
-    marginHorizontal: 12,
-    marginBottom: 6,
-    paddingLeft: 12,
-    paddingRight: 6,
-    borderRadius: 18,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  comicContextChipRemove: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  comicContextTitle: { flex: 1 },
-  contextResetNotice: { paddingHorizontal: 16, paddingVertical: 8 },
 });
