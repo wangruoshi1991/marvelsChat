@@ -23,7 +23,7 @@ export type ConversationManagement = (
 ) => Promise<void>;
 
 export function conversationActionLabel(
-  thread: ChatThread,
+  thread: Pick<ChatThread, 'pinned' | 'muted' | 'unreadCount' | 'manualUnread'>,
   action: ConversationAction,
   language: Language,
 ) {

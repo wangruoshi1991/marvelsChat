@@ -75,6 +75,7 @@ const openFloor = jest.fn();
 const openUnreadMention = jest.fn();
 const openGroupAnnouncement = jest.fn();
 const manage = jest.fn(async () => undefined);
+const renderAvatar = jest.fn(() => <View />);
 function screen(
   threads = [first, second],
   active = true,
@@ -95,7 +96,7 @@ function screen(
           notices={[]}
           unreadNoticeCount={0}
           selectedMessageTab="chat"
-          renderUserAvatar={() => <View />}
+          renderUserAvatar={renderAvatar}
           onOpenThread={open}
           onOpenUnreadMention={mentionEnabled ? openUnreadMention : undefined}
           onOpenGroupAnnouncement={
@@ -274,6 +275,21 @@ beforeEach(async () => {
   await act(async () => {
     renderer = Renderer.create(screen());
   });
+});
+
+test('unrelated revisions skip row renders and opening uses the latest conversation', async () => {
+  expect(renderAvatar).toHaveBeenCalled();
+  renderAvatar.mockClear();
+  const updated = { ...first, historyRevision: 5 };
+  await act(async () => renderer.update(screen([updated, { ...second }])));
+  expect(renderAvatar).not.toHaveBeenCalled();
+  await press('conversation-row-first');
+  expect(open).toHaveBeenCalledWith(updated);
+
+  await act(async () =>
+    renderer.update(screen([{ ...updated, unreadCount: 1 }, second])),
+  );
+  expect(renderAvatar).toHaveBeenCalledTimes(1);
 });
 
 test('the announcement opens its own detail while the row and mention keep independent actions', async () => {

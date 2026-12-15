@@ -61,6 +61,7 @@ import {
 } from './app/AppStackScreens';
 import { PersonalQRCodeOverlay } from './features/qr/QRCodeSheet';
 import { MessageActionsOverlay } from './features/messages/MessageActionSheet';
+import type { ConversationManagement } from './features/messages/ConversationActionsSheet';
 import { isGroupJoinNotice } from './features/messages/groupJoinNotice';
 import type { GroupJoinTasks } from './features/messages/GroupJoinTaskNotices';
 import { useGroupJoinTasks } from './features/messages/useGroupJoinTasks';
@@ -1616,6 +1617,18 @@ export function AppNavigator(): React.JSX.Element {
     ),
     [palette],
   );
+  const sessionUserId = session.user?.id;
+  const threadOwner = useRef({ sessionUserId, historyRecoveryGeneration });
+  useLayoutEffect(() => {
+    threadOwner.current = { sessionUserId, historyRecoveryGeneration };
+  }, [sessionUserId, historyRecoveryGeneration]);
+  const {
+    setActiveThreadId,
+    clearConversationHistory,
+    hideConversation,
+    markConversationRead,
+    setConversationPreferences,
+  } = session;
   const openThread = useCallback(
     (thread: ChatThread, locateUnreadMention = false) => {
       if (
@@ -1628,10 +1641,11 @@ export function AppNavigator(): React.JSX.Element {
           ? { owner: workspaceOwner, threadId: thread.id }
           : null,
       );
-      activeThreadCaptureGeneration.current = historyRecoveryGeneration;
+      activeThreadCaptureGeneration.current =
+        threadOwner.current.historyRecoveryGeneration;
       setActiveThread(thread);
-      setActiveThreadOwner(session.user?.id || null);
-      session.setActiveThreadId(thread.id);
+      setActiveThreadOwner(threadOwner.current.sessionUserId || null);
+      setActiveThreadId(thread.id);
       const chatRoute = thread.agentId === 'miaoxun-butler' ? 'Butler' : 'Chat';
       const state = navigationRef.getRootState();
       if (!state) return;
@@ -1665,14 +1679,35 @@ export function AppNavigator(): React.JSX.Element {
         allowChatRemoval.current = false;
       }
     },
-    [historyRecoveryGeneration, session, workspaceOwner],
+    [setActiveThreadId, workspaceOwner],
   );
   const openUnreadMention = useCallback(
     (thread: ChatThread) => openThread(thread, true),
     [openThread],
   );
 
-  const { setActiveThreadId } = session;
+  const manageConversation = useCallback<ConversationManagement>(
+    async (thread, action) => {
+      if (action === 'hide') return hideConversation(thread.id);
+      if (action === 'clear') return clearConversationHistory(thread.id);
+      if (action === 'pin')
+        return setConversationPreferences(thread.id, {
+          pinned: !thread.pinned,
+        });
+      if (action === 'mute')
+        return setConversationPreferences(thread.id, { muted: !thread.muted });
+      return thread.unreadCount || thread.manualUnread
+        ? markConversationRead(thread.id)
+        : setConversationPreferences(thread.id, { manualUnread: true });
+    },
+    [
+      clearConversationHistory,
+      hideConversation,
+      markConversationRead,
+      setConversationPreferences,
+    ],
+  );
+
   const hadChatInStack = useRef(false);
   useEffect(() => {
     if (hadChatInStack.current && !chatInStack) {
@@ -2647,6 +2682,10 @@ export function AppNavigator(): React.JSX.Element {
       route.key === entry.rootKey
     );
   };
+  const openMessageSearch = useCallback(() => {
+    setSearchQuery('');
+    navigationRef.navigate('Search');
+  }, []);
   const handleMessageMenuAction = (
     entry: MessageMenuEntry,
     action: MessageMenuAction,
@@ -2667,8 +2706,7 @@ export function AppNavigator(): React.JSX.Element {
         dismissingMessageMenu.current = { entry, action };
         return;
       case 'search':
-        setSearchQuery('');
-        navigationRef.navigate('Search');
+        openMessageSearch();
         return;
       case 'create-group':
         navigationRef.navigate('CreateGroup');
@@ -2929,36 +2967,49 @@ export function AppNavigator(): React.JSX.Element {
       }
     };
   };
-  const openGroupAnnouncement = (thread: ChatThread) => {
-    if (
-      !session.token ||
-      !session.user ||
-      !session.chatGroupAnnouncementReadEnabled ||
-      workspaceOwnerRef.current !== workspaceOwner ||
-      !thread.groupId ||
-      callExpanded ||
-      appCallLayerBlocking ||
-      !navigationRef.isReady()
-    )
-      return;
-    const source = navigationRef.getCurrentRoute();
-    if (
-      !source ||
-      source.key !== focusedRoute?.key ||
-      (source.name === 'Root'
-        ? thread.groupMembershipStatus !== 'active' || thread.hidden
-        : source.name !== 'Chat' ||
-          thread.id !== openedThread?.id ||
-          groupMembershipForThread(thread) !== 'active')
-    )
-      return;
-    if (source.name === 'Chat') Keyboard.dismiss();
-    navigationRef.navigate('GroupAnnouncement', {
-      ownerId: session.user.id,
-      threadId: thread.id,
-      groupId: thread.groupId,
-    });
-  };
+  const { chatGroupAnnouncementReadEnabled } = session;
+  const openGroupAnnouncement = useCallback(
+    (thread: ChatThread) => {
+      if (
+        !sessionToken ||
+        !sessionUserId ||
+        !chatGroupAnnouncementReadEnabled ||
+        workspaceOwnerRef.current !== workspaceOwner ||
+        !thread.groupId ||
+        callExpanded ||
+        appCallLayerBlocking ||
+        !navigationRef.isReady()
+      )
+        return;
+      const source = navigationRef.getCurrentRoute();
+      if (
+        !source ||
+        source.key !== focusedRoute?.key ||
+        (source.name === 'Root'
+          ? thread.groupMembershipStatus !== 'active' || thread.hidden
+          : source.name !== 'Chat' ||
+            thread.id !== openedThreadId ||
+            groupMembershipForThread(thread) !== 'active')
+      )
+        return;
+      if (source.name === 'Chat') Keyboard.dismiss();
+      navigationRef.navigate('GroupAnnouncement', {
+        ownerId: sessionUserId,
+        threadId: thread.id,
+        groupId: thread.groupId,
+      });
+    },
+    [
+      appCallLayerBlocking,
+      callExpanded,
+      chatGroupAnnouncementReadEnabled,
+      focusedRoute?.key,
+      openedThreadId,
+      sessionToken,
+      sessionUserId,
+      workspaceOwner,
+    ],
+  );
   const openChatForward = (source: ChatForwardSource, sourceKey: string) => {
     const origin = navigationRef.isReady()
       ? navigationRef.getCurrentRoute()
@@ -3499,38 +3550,11 @@ export function AppNavigator(): React.JSX.Element {
                           }
                           onManageConversation={
                             session.chatConversationManagementEnabled
-                              ? async (thread, action) => {
-                                  if (action === 'hide')
-                                    return session.hideConversation(thread.id);
-                                  if (action === 'clear')
-                                    return session.clearConversationHistory(
-                                      thread.id,
-                                    );
-                                  if (action === 'pin')
-                                    return session.setConversationPreferences(
-                                      thread.id,
-                                      { pinned: !thread.pinned },
-                                    );
-                                  if (action === 'mute')
-                                    return session.setConversationPreferences(
-                                      thread.id,
-                                      { muted: !thread.muted },
-                                    );
-                                  return thread.unreadCount ||
-                                    thread.manualUnread
-                                    ? session.markConversationRead(thread.id)
-                                    : session.setConversationPreferences(
-                                        thread.id,
-                                        { manualUnread: true },
-                                      );
-                                }
+                              ? manageConversation
                               : undefined
                           }
                           onOpenMessageActions={openMessageMenu}
-                          onOpenSearch={() => {
-                            setSearchQuery('');
-                            navigationRef.navigate('Search');
-                          }}
+                          onOpenSearch={openMessageSearch}
                           onSelectMessageTab={setSelectedMessageTab}
                           onMarkNotificationRead={session.markNotificationRead}
                           onAcceptFriendRequest={async requestId => {

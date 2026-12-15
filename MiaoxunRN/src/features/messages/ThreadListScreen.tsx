@@ -11,6 +11,7 @@ import React, {
 import {
   AccessibilityInfo,
   BackHandler,
+  type GestureResponderEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Platform,
@@ -62,7 +63,7 @@ import {
 import Svg, { Circle, Path } from 'react-native-svg';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO } from '../../models/aiTask';
-import { appErrorText, displayText, textFor } from '../../shared/i18n';
+import { appErrorText, textFor } from '../../shared/i18n';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
 import { workspacePalette } from '../../shared/workspacePalette';
 import {
@@ -78,8 +79,15 @@ import { AgentIconAvatar } from './AgentIconAvatar';
 import { useAIAssist } from '../assist';
 import { AITaskInbox } from '../ai';
 import { AgentWorkspace } from '../../models/agentWorkspace';
-import { agentReplyPresentation } from './agentReplyPresentation';
-import { messageTextPreview } from './messageTextPresentation';
+import {
+  sameThreadRow,
+  toThreadRowModel,
+  type ThreadRowModel,
+} from './thread-list/threadRowModel';
+import {
+  useThreadActions,
+  type DispatchThreadAction,
+} from './thread-list/useThreadActions';
 import type { UIPreferences } from '../../models/uiPreferences';
 import {
   secondFloorGestureMinimum,
@@ -122,7 +130,7 @@ const swipeSettleDuration = 220;
 const swipeSettleCurveStart = 0.42;
 const conversationSwipeActions = ['pin', 'unread', 'more'] as const;
 const swipeActionIconSize = 18;
-const threadKey = (thread: ChatThread) => thread.id;
+const threadKey = (thread: ThreadRowModel) => thread.stableId;
 const threadListContentPosition = { disabled: true };
 
 type SwipePoint = { x: number; y: number };
@@ -228,8 +236,9 @@ function SwipeActionSlot({
   );
 }
 
-const ThreadSwipeRow = React.memo(function SwipeRow({
+function SwipeRow({
   active,
+  reduceMotion,
   managed,
   revealed,
   busy,
@@ -240,17 +249,14 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   thread,
   palette,
   language,
-  agents,
   renderUserAvatar,
-  onOpenThread,
-  onOpenUnreadMention,
-  onOpenGroupAnnouncement,
   onReveal,
   onMenu,
   onAction,
   uiPreferences,
 }: {
   active: boolean;
+  reduceMotion: boolean;
   managed: boolean;
   revealed: boolean;
   busy: boolean;
@@ -258,79 +264,70 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   listTouches: SharedValue<ListTouchState>;
   swipeOwner: SharedValue<string | null>;
   touchObserver: ManualGesture;
-  thread: ChatThread;
+  thread: ThreadRowModel;
   palette: ThemeColors;
   language: Language;
-  agents: AgentDTO[];
   renderUserAvatar: UserAvatarRenderer;
-  onOpenThread: (thread: ChatThread) => void;
-  onOpenUnreadMention?: (thread: ChatThread) => void;
-  onOpenGroupAnnouncement?: (thread: ChatThread) => void;
   onReveal: (id: string | null) => void;
   onMenu: (id: string, restoreFocus: () => void) => void;
-  onAction: (thread: ChatThread, action: ConversationAction) => void;
+  onAction: DispatchThreadAction;
   uiPreferences?: UIPreferences;
 }) {
   const row = useRef<View>(null);
-  const rowOwner = useCurrentScope(thread.id);
-  const openMenu = () => {
-    onMenu(thread.id, () => {
+  const rowOwner = useCurrentScope(thread.stableId);
+  const openMenu = useCallback(() => {
+    if (!active || !managed || !rowOwner()) return;
+    onMenu(thread.stableId, () => {
       if (row.current && rowOwner())
         AccessibilityInfo.sendAccessibilityEvent(row.current, 'focus');
     });
-  };
+  }, [active, managed, onMenu, rowOwner, thread.stableId]);
+  const pinThread = useCallback(() => {
+    if (rowOwner()) onAction(thread.stableId, 'pin');
+  }, [onAction, rowOwner, thread.stableId]);
+  const toggleUnread = useCallback(() => {
+    if (rowOwner()) onAction(thread.stableId, 'unread');
+  }, [onAction, rowOwner, thread.stableId]);
+  const swipeActions = { pin: pinThread, unread: toggleUnread, more: openMenu };
   const v6Theme = isV6Scheme(palette.scheme);
   const xunTheme = isXunScheme(palette.scheme);
   const badgeText = v6Theme ? '#092f32' : palette.surface;
-  const agent = agents.find(item => item.key === thread.agentId);
-  const latestMessage = thread.messages[thread.messages.length - 1];
-  const previewMessage =
-    latestMessage &&
-    !latestMessage.deletedAt &&
-    !latestMessage.recalledAt &&
-    latestMessage.content === thread.lastContent
-      ? latestMessage
-      : null;
-  const presentedContent = previewMessage
-    ? agentReplyPresentation(previewMessage, thread.agentId, language)
-    : thread.lastContent;
-  const preview =
-    previewMessage?.senderType === 'agent'
-      ? messageTextPreview(presentedContent)
-      : presentedContent;
-  const mentionedMe =
-    thread.kind === 'group' && (thread.unreadMentionCount ?? 0) > 0;
+  const mentionedMe = thread.mention;
   const mentionLabel = textFor(language, '有人 @ 我', 'Mentioned you');
-  const mentionAction =
-    mentionedMe &&
-    Boolean(thread.groupId && !thread.agentId && onOpenUnreadMention);
+  const mentionAction = thread.allowedActions.includes('mention');
   const mentionHint = textFor(
     language,
     '定位最早一条未读提及',
     'Find the first unread mention',
   );
-  const openMention = () => {
-    if (!active || !mentionAction) return;
-    if (revealed) onReveal(null);
-    else onOpenUnreadMention?.(thread);
-  };
-  const announcementAction = Boolean(
-    onOpenGroupAnnouncement &&
-      thread.kind === 'group' &&
-      thread.groupId &&
-      thread.groupMembershipStatus === 'active' &&
-      thread.groupAnnouncementUnread,
-  );
+  const announcementAction = thread.allowedActions.includes('announcement');
   const announcementLabel = textFor(language, '群公告更新', 'New announcement');
   const combinedPreviewActions = mentionAction && announcementAction;
-  const openAnnouncement = () => {
-    if (!active || !announcementAction) return;
-    if (revealed) onReveal(null);
-    else onOpenGroupAnnouncement?.(thread);
-  };
+  const openTarget = useCallback(
+    (target: 'open' | 'mention' | 'announcement') => {
+      if (!active || !rowOwner()) return;
+      if (revealed) onReveal(null);
+      else onAction(thread.stableId, target);
+    },
+    [active, onAction, onReveal, revealed, rowOwner, thread.stableId],
+  );
+  const openThread = useCallback(() => openTarget('open'), [openTarget]);
+  const openMention = useCallback(
+    (event?: GestureResponderEvent) => {
+      event?.stopPropagation();
+      openTarget('mention');
+    },
+    [openTarget],
+  );
+  const openAnnouncement = useCallback(
+    (event?: GestureResponderEvent) => {
+      event?.stopPropagation();
+      openTarget('announcement');
+    },
+    [openTarget],
+  );
   const { width, fontScale } = useWindowDimensions();
   const inlineUnreadBadge = xunTheme && fontScale >= unreadBadgeInlineFontScale;
-  const reduceMotion = useReduceMotion();
   const actionWidth = Math.min(76, Math.max(58, Math.floor(width * 0.2)));
   const revealWidth = actionWidth * conversationSwipeActions.length;
   const rowRadius = uiPreferences?.surfaces.messages.cardRadius ?? 7;
@@ -343,18 +340,23 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   const touchGeneration = useSharedValue(0);
   const activationPoint = useSharedValue<SwipePoint | null>(null);
   const drag = useSharedValue<RowDrag | null>(null);
-  const previousThreadId = useRef(thread.id);
+  const previousThreadId = useRef(thread.stableId);
   const revealScope = useMemo(
-    () => ({ listScope, gestureEnabled, settledOffset, threadId: thread.id }),
-    [gestureEnabled, listScope, settledOffset, thread.id],
+    () => ({
+      listScope,
+      gestureEnabled,
+      settledOffset,
+      threadId: thread.stableId,
+    }),
+    [gestureEnabled, listScope, settledOffset, thread.stableId],
   );
   const isCurrentReveal = useCurrentScope(revealScope);
   const reportReveal = useCallback(
     (next: boolean) => {
       if (gestureEnabled && isCurrentReveal())
-        onReveal(next ? thread.id : null);
+        onReveal(next ? thread.stableId : null);
     },
-    [gestureEnabled, isCurrentReveal, onReveal, thread.id],
+    [gestureEnabled, isCurrentReveal, onReveal, thread.stableId],
   );
   const snap = useCallback(
     (offset: number, releaseVelocity = 0) => {
@@ -398,7 +400,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     },
   );
   useAnimatedReaction(
-    () => swipeOwner.value === thread.id,
+    () => swipeOwner.value === thread.stableId,
     ownsSwipe => {
       // React can batch two native completions into one selected row change.
       // The losing row may keep the same props, so clear its preview here.
@@ -407,8 +409,8 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
   );
   // A recycled cell can still have a drag or animation from its previous row.
   useLayoutEffect(() => {
-    const recycled = previousThreadId.current !== thread.id;
-    previousThreadId.current = thread.id;
+    const recycled = previousThreadId.current !== thread.stableId;
+    previousThreadId.current = thread.stableId;
     scheduleOnUI(() => {
       'worklet';
       if (recycled) {
@@ -432,7 +434,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     settledOffset,
     snap,
     targetOffset,
-    thread.id,
+    thread.stableId,
     translateX,
   ]);
   const followTouch = (offset: number, dx: number) => {
@@ -450,7 +452,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     );
   };
   const rowSwipe = usePanGesture({
-    testID: `conversation-swipe-${thread.id}`,
+    testID: `conversation-swipe-${thread.stableId}`,
     enabled: gestureEnabled,
     activeOffsetX: revealed ? swipeStartDistance : -swipeStartDistance,
     failOffsetY: [-swipeVerticalSlop, swipeVerticalSlop],
@@ -545,7 +547,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
           (distance >= swipeFlingDistance && speed >= swipeFlingSpeed));
       // Begin the committed motion before JS updates the selected row.
       // The layout effect still reconciles recycled or covered rows.
-      if (commit) swipeOwner.value = revealed ? null : thread.id;
+      if (commit) swipeOwner.value = revealed ? null : thread.stableId;
       snap(
         commit ? (revealed ? 0 : -revealWidth) : settledOffset,
         event.canceled ? 0 : event.velocityX,
@@ -566,10 +568,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
       ),
     ),
   );
-  const isUnread = thread.unreadCount > 0 || thread.manualUnread === true;
-  const previewLabel =
-    displayText(language, preview) ||
-    textFor(language, '暂无消息', 'No messages yet');
+  const isUnread = thread.unread > 0 || thread.manualUnread === true;
   const previewStyle = [
     s.preview,
     xunTheme && s.xunPreview,
@@ -587,16 +586,16 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
         xunTheme ? s.xunTimeColor : { color: palette.secondaryText },
       ]}
     >
-      {relativeTimeText(thread.lastMessageAt)}
+      {relativeTimeText(thread.timestamp)}
     </Text>
   );
   const unreadBadge = isUnread ? (
     <View
-      testID={`conversation-unread-indicator-${thread.id}`}
+      testID={`conversation-unread-indicator-${thread.stableId}`}
       style={[
         s.badge,
         xunTheme && !inlineUnreadBadge && s.xunUnread,
-        !thread.unreadCount && s.manualUnread,
+        !thread.unread && s.manualUnread,
         {
           backgroundColor: thread.muted
             ? palette.secondaryText
@@ -608,7 +607,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
         },
       ]}
     >
-      {thread.unreadCount > 0 ? (
+      {thread.unread > 0 ? (
         <Text
           style={[
             s.badgeText,
@@ -616,7 +615,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
             { color: badgeText },
           ]}
         >
-          {thread.unreadCount > 99 ? '99+' : thread.unreadCount}
+          {thread.unreadLabel}
         </Text>
       ) : null}
     </View>
@@ -627,8 +626,8 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
     <View style={[s.swipeViewport, managed && { borderRadius: rowRadius }]}>
       {managed ? (
         <View
-          key={thread.id}
-          testID={`conversation-swipe-actions-${thread.id}`}
+          key={thread.stableId}
+          testID={`conversation-swipe-actions-${thread.stableId}`}
           pointerEvents={revealed ? 'auto' : 'none'}
           accessibilityElementsHidden={!revealed}
           importantForAccessibility={revealed ? 'auto' : 'no-hide-descendants'}
@@ -651,7 +650,11 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
             const label =
               action === 'more'
                 ? textFor(language, '更多', 'More')
-                : conversationActionLabel(thread, action, language);
+                : conversationActionLabel(
+                    { ...thread, unreadCount: thread.unread },
+                    action,
+                    language,
+                  );
             return (
               <SwipeActionSlot
                 key={action}
@@ -661,13 +664,10 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                 icon={<Icon size={swipeActionIconSize} color={palette.text} />}
                 index={index}
                 label={label}
-                onPress={() => {
-                  if (action === 'more') openMenu();
-                  else onAction(thread, action);
-                }}
+                onPress={swipeActions[action]}
                 palette={palette}
                 revealed={revealed}
-                threadId={thread.id}
+                threadId={thread.stableId}
                 visibleWidth={visibleActionWidth}
               />
             );
@@ -676,23 +676,23 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
       ) : null}
       <GestureDetector gesture={rowSwipe}>
         <Reanimated.View
-          testID={`conversation-gesture-${thread.id}`}
+          testID={`conversation-gesture-${thread.stableId}`}
           style={rowSwipeStyle}
         >
           <Pressable
-            key={thread.id}
+            key={thread.stableId}
             ref={row}
-            testID={`conversation-row-${thread.id}`}
+            testID={`conversation-row-${thread.stableId}`}
             accessibilityRole="button"
-            accessibilityLabel={displayText(language, thread.title)}
+            accessibilityLabel={thread.accessibilityTitle}
             accessibilityValue={{
               text: [
                 thread.pinned && textFor(language, '已置顶', 'Pinned'),
-                thread.unreadCount > 0
+                thread.unread > 0
                   ? textFor(
                       language,
-                      `${thread.unreadCount} 条未读`,
-                      `${thread.unreadCount} unread`,
+                      `${thread.unread} 条未读`,
+                      `${thread.unread} unread`,
                     )
                   : isUnread && textFor(language, '未读', 'Unread'),
                 mentionedMe && mentionLabel,
@@ -733,11 +733,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
             }}
             disabled={!active}
             onLongPress={managed ? openMenu : undefined}
-            onPress={() => {
-              if (!active) return;
-              if (revealed) onReveal(null);
-              else onOpenThread(thread);
-            }}
+            onPress={openThread}
             style={({ pressed }) => [
               s.thread,
               v6Theme && s.v6Thread,
@@ -769,7 +765,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                   <AgentIconAvatar
                     agentId={thread.agentId}
                     identity={
-                      agent?.identity || {
+                      thread.identity || {
                         status: 'unavailable',
                         code: 'AGENT_IDENTITY_CONTRACT_ERROR',
                         message: 'Agent identity contract unavailable.',
@@ -801,11 +797,11 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                     },
                   ]}
                 >
-                  {displayText(language, thread.title)}
+                  {thread.title}
                 </Text>
                 {thread.muted ? (
                   <BellOff
-                    testID={`conversation-muted-${thread.id}`}
+                    testID={`conversation-muted-${thread.stableId}`}
                     size={13}
                     color={palette.secondaryText}
                   />
@@ -813,7 +809,7 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                 {xunTheme ? time : null}
               </View>
               <View
-                testID={`conversation-preview-${thread.id}`}
+                testID={`conversation-preview-${thread.stableId}`}
                 style={[
                   s.previewLine,
                   combinedPreviewActions && s.combinedPreviewLine,
@@ -831,12 +827,9 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                     accessibilityRole="button"
                     accessibilityLabel={mentionLabel}
                     accessibilityHint={mentionHint}
-                    testID={`conversation-mention-${thread.id}`}
+                    testID={`conversation-mention-${thread.stableId}`}
                     disabled={!active}
-                    onPress={event => {
-                      event.stopPropagation();
-                      openMention();
-                    }}
+                    onPress={openMention}
                     style={({ pressed }) => [
                       s.previewAction,
                       combinedPreviewActions && s.combinedPreviewAction,
@@ -862,11 +855,8 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                     accessibilityRole="button"
                     accessibilityLabel={announcementLabel}
                     disabled={!active}
-                    testID={`conversation-announcement-${thread.id}`}
-                    onPress={event => {
-                      event.stopPropagation();
-                      openAnnouncement();
-                    }}
+                    testID={`conversation-announcement-${thread.stableId}`}
+                    onPress={openAnnouncement}
                     style={({ pressed }) => [
                       s.previewAction,
                       combinedPreviewActions && s.combinedPreviewAction,
@@ -904,14 +894,14 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
                 >
                   {mentionedMe && !mentionAction ? (
                     <Text
-                      testID={`conversation-mention-${thread.id}`}
+                      testID={`conversation-mention-${thread.stableId}`}
                       style={[s.mention, { color: palette.text }]}
                     >
                       {mentionLabel}
                       {' · '}
                     </Text>
                   ) : null}
-                  {previewLabel}
+                  {thread.preview}
                 </Text>
                 {inlineUnreadBadge ? unreadBadge : null}
               </View>
@@ -931,7 +921,30 @@ const ThreadSwipeRow = React.memo(function SwipeRow({
       </GestureDetector>
     </View>
   );
-});
+}
+
+const ThreadSwipeRow = React.memo(
+  SwipeRow,
+  (previous, next) =>
+    sameThreadRow(previous.thread, next.thread) &&
+    previous.active === next.active &&
+    previous.reduceMotion === next.reduceMotion &&
+    previous.managed === next.managed &&
+    previous.revealed === next.revealed &&
+    previous.busy === next.busy &&
+    previous.listScope === next.listScope &&
+    previous.listTouches === next.listTouches &&
+    previous.swipeOwner === next.swipeOwner &&
+    // Gesture Handler uses only this tag for the simultaneous relation.
+    previous.touchObserver.handlerTag === next.touchObserver.handlerTag &&
+    previous.palette === next.palette &&
+    previous.language === next.language &&
+    previous.renderUserAvatar === next.renderUserAvatar &&
+    previous.onReveal === next.onReveal &&
+    previous.onMenu === next.onMenu &&
+    previous.onAction === next.onAction &&
+    previous.uiPreferences === next.uiPreferences,
+);
 
 export function ThreadListScreen({
   token = '',
@@ -1108,18 +1121,43 @@ export function ThreadListScreen({
       ),
     [threads],
   );
-  const menuThread = visibleThreads.find(thread => thread.id === menuId);
   const managementEnabled = Boolean(onManageConversation);
-  const canManage = useCallback(
-    (thread: ChatThread) =>
-      Boolean(
-        managementEnabled &&
-          !thread.agentId &&
-          ((thread.kind === 'direct' && thread.peerUserId) ||
-            (thread.kind === 'group' && thread.groupId)),
+  const mentionEnabled = Boolean(onOpenUnreadMention);
+  const announcementEnabled = Boolean(onOpenGroupAnnouncement);
+  const rows = useMemo(() => {
+    const identities = new Map(
+      agents.map(agent => [agent.key, agent.identity]),
+    );
+    const capabilities = {
+      manage: managementEnabled,
+      mention: mentionEnabled,
+      announcement: announcementEnabled,
+    };
+    return visibleThreads.map(thread =>
+      toThreadRowModel(
+        thread,
+        language,
+        thread.agentId ? identities.get(thread.agentId) : null,
+        capabilities,
       ),
-    [managementEnabled],
+    );
+  }, [
+    agents,
+    announcementEnabled,
+    language,
+    managementEnabled,
+    mentionEnabled,
+    visibleThreads,
+  ]);
+  const getThread = useCallback(
+    (id: string) => visibleThreads.find(thread => thread.id === id),
+    [visibleThreads],
   );
+  const menuThread =
+    menuId &&
+    rows.find(item => item.stableId === menuId)?.allowedActions.includes('more')
+      ? getThread(menuId)
+      : undefined;
   const closeMenu = () => {
     if (running.current) return;
     setActionError('');
@@ -1316,33 +1354,24 @@ export function ThreadListScreen({
       (groupJoinTasks?.notices.filter(notice => !notice.readAt).length ?? 0)
     : 0;
   const busy = Boolean(busyThread);
-  const openThread = useCallback(
-    (target: ChatThread) => {
-      setRevealedThread(null);
-      onOpenThread(target);
-    },
-    [onOpenThread],
-  );
-  const openUnreadMention = useCallback(
-    (target: ChatThread) => {
-      setRevealedThread(null);
-      onOpenUnreadMention?.(target);
-    },
-    [onOpenUnreadMention],
-  );
-  const openGroupAnnouncement = useCallback(
-    (target: ChatThread) => {
-      setRevealedThread(null);
-      onOpenGroupAnnouncement?.(target);
-    },
-    [onOpenGroupAnnouncement],
-  );
-  const renderThread = useCallback<ListRenderItem<ChatThread>>(
+  const dispatch = useThreadActions({
+    rows,
+    getThread,
+    active,
+    isCurrent,
+    onReveal: setRevealedThread,
+    onOpenThread,
+    onOpenUnreadMention,
+    onOpenGroupAnnouncement,
+    onManage: runAction,
+  });
+  const renderThread = useCallback<ListRenderItem<ThreadRowModel>>(
     ({ item }) => (
       <ThreadSwipeRow
         active={active}
-        managed={canManage(item)}
-        revealed={revealedThread === item.id}
+        reduceMotion={reduceMotion}
+        managed={item.allowedActions.includes('more')}
+        revealed={revealedThread === item.stableId}
         busy={busy}
         listScope={scope}
         listTouches={listTouches}
@@ -1351,38 +1380,24 @@ export function ThreadListScreen({
         thread={item}
         palette={colors}
         language={language}
-        agents={agents}
         renderUserAvatar={renderUserAvatar}
-        onOpenThread={openThread}
-        onOpenUnreadMention={
-          onOpenUnreadMention ? openUnreadMention : undefined
-        }
-        onOpenGroupAnnouncement={
-          onOpenGroupAnnouncement ? openGroupAnnouncement : undefined
-        }
         onReveal={setRevealedThread}
         onMenu={openMenu}
-        onAction={runAction}
+        onAction={dispatch}
         uiPreferences={uiPreferences}
       />
     ),
     [
       active,
-      agents,
       busy,
-      canManage,
       colors,
+      dispatch,
       language,
       listTouches,
-      onOpenGroupAnnouncement,
-      onOpenUnreadMention,
-      openGroupAnnouncement,
       openMenu,
-      openThread,
-      openUnreadMention,
+      reduceMotion,
       renderUserAvatar,
       revealedThread,
-      runAction,
       scope,
       swipeOwner,
       touchObserver,
@@ -1761,7 +1776,7 @@ export function ThreadListScreen({
             onScrollBeginDrag={() => setRevealedThread(null)}
             scrollEventThrottle={16}
             showsVerticalScrollIndicator={false}
-            data={visibleThreads}
+            data={rows}
             keyExtractor={threadKey}
             maintainVisibleContentPosition={threadListContentPosition}
             contentContainerStyle={xunTheme ? s.xunList : s.list}
@@ -1865,7 +1880,7 @@ export function ThreadListScreen({
           </Reanimated.View>
         ) : null}
       </Reanimated.View>
-      {active && menuThread && canManage(menuThread) ? (
+      {active && menuThread ? (
         <ConversationActionsSheet
           thread={menuThread}
           confirmation={confirmation}
