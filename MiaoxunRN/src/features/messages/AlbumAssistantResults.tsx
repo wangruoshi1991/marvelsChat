@@ -22,8 +22,10 @@ import { Sheet } from '../../shared/overlay/OverlayHost';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { Language } from '../session/sessionTypes';
 import { RetrievalResultCard } from '../media-retrieval/RetrievalResultCard';
-import { MediaRetrievalSearchResult } from '../media-retrieval/mediaRetrievalTypes';
-import { assertRetrievalResults } from '../media-retrieval/mediaRetrievalContract';
+import {
+  assertRetrievalResults,
+  type MediaRetrievalSearchResult,
+} from '../../models/mediaRetrieval';
 import { useStationPhotoPreview } from '../station/StationPhotoPreview';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import type { AIContextReference } from '../../models/aiTask';

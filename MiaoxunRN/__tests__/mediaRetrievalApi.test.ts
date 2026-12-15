@@ -1,6 +1,9 @@
 import fixture from '../../shared/media-retrieval-public-contract.fixture.json';
 import { mediaRetrievalApi } from '../src/services/api/mediaRetrievalApi';
-import { setAuthSessionExpiredHandler } from '../src/services/api/http';
+import {
+  MiaoxunApiError,
+  setAuthSessionExpiredHandler,
+} from '../src/services/api/http';
 
 const response = (data: unknown, status = 200, error = false) =>
   ({
@@ -53,13 +56,15 @@ describe('media retrieval frozen API contract', () => {
     globalThis.fetch = jest.fn(async () =>
       response({ ...fixture.searchSuccess, provider: 'private' }),
     );
-    await expect(
-      mediaRetrievalApi.search(
-        'owner-token',
-        { query: 'dress' },
-        'search-operation-456',
-      ),
-    ).rejects.toMatchObject({ code: 'retrieval_contract_invalid' });
+    const invalidSearch = mediaRetrievalApi.search(
+      'owner-token',
+      { query: 'dress' },
+      'search-operation-456',
+    );
+    await expect(invalidSearch).rejects.toBeInstanceOf(MiaoxunApiError);
+    await expect(invalidSearch).rejects.toMatchObject({
+      code: 'retrieval_contract_invalid',
+    });
   });
   it('preserves the public error code and retryable boolean from the frozen fixture', async () => {
     globalThis.fetch = jest.fn(async () =>

@@ -1,5 +1,4 @@
 [
-  ["api-no-features","runtime","services/api/mediaRetrievalApi.ts","features/media-retrieval/mediaRetrievalContract.ts"],
   ["api-no-features","type","services/api/uiPreferencesApi.ts","features/ui/uiPreferenceTypes.ts"],
   ["feature-public-api","runtime","features/agents/VoiceShortcutDock.tsx","features/assist/assistHaptics.ts"],
   ["feature-public-api","runtime","features/agents/VoiceShortcutDock.tsx","features/miao/MiaoShortcutCard.tsx"],
@@ -22,7 +21,6 @@
   ["feature-public-api","runtime","features/assist/assistRequest.ts","features/workspaces/workspacePresentation.ts"],
   ["feature-public-api","runtime","features/media-retrieval/RetrievalResultCard.tsx","features/station/stationTheme.ts"],
   ["feature-public-api","runtime","features/messages/AlbumAssistantResults.tsx","features/media-retrieval/RetrievalResultCard.tsx"],
-  ["feature-public-api","runtime","features/messages/AlbumAssistantResults.tsx","features/media-retrieval/mediaRetrievalContract.ts"],
   ["feature-public-api","runtime","features/messages/AlbumAssistantResults.tsx","features/station/StationMediaPreviewScreen.tsx"],
   ["feature-public-api","runtime","features/messages/AlbumAssistantResults.tsx","features/station/StationPhotoPreview.ts"],
   ["feature-public-api","runtime","features/messages/ChatAttachmentReview.tsx","features/voiceCalls/useVoiceCallActivity.ts"],
@@ -157,7 +155,6 @@
   ["feature-public-api","type","features/assist/workspaceAssistContext.ts","features/session/sessionTypes.ts"],
   ["feature-public-api","type","features/auth/AuthScreen.tsx","features/session/useMiaoxunSession.ts"],
   ["feature-public-api","type","features/media-retrieval/RetrievalResultCard.tsx","features/session/useMiaoxunSession.ts"],
-  ["feature-public-api","type","features/messages/AlbumAssistantResults.tsx","features/media-retrieval/mediaRetrievalTypes.ts"],
   ["feature-public-api","type","features/messages/AlbumAssistantResults.tsx","features/session/sessionTypes.ts"],
   ["feature-public-api","type","features/messages/AlbumAssistantStatus.tsx","features/session/sessionTypes.ts"],
   ["feature-public-api","type","features/messages/AlbumChangeMessageCard.tsx","features/session/sessionTypes.ts"],
