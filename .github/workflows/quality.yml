@@ -61,6 +61,11 @@ jobs:
         run: npm ci
         working-directory: media-retrieval-web
 
+      - name: Create a temporary runtime cycle for CI verification
+        run: |
+          echo "import './runtimeCycleB';" > MiaoxunRN/src/models/runtimeCycleA.ts
+          echo "import './runtimeCycleA';" > MiaoxunRN/src/models/runtimeCycleB.ts
+
       - name: Run repository checks
         run: ./scripts/check-repository.sh
 
