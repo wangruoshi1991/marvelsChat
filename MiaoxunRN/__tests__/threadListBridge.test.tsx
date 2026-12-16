@@ -13,7 +13,8 @@ import {
   threadListNative,
   type NativeThreadListEvent,
 } from '../src/services/native/threadList';
-import { paletteForScheme } from '../src/shared/theme/tokens';
+import { ThemeProvider } from '../src/shared/theme/ThemeProvider';
+import { paletteForScheme, semanticColors } from '../src/shared/theme/tokens';
 
 jest.mock('../src/features/assist/AIAssistProvider', () => ({
   useAIAssist: () => ({ isActive: false }),
@@ -151,6 +152,29 @@ test('waits for Fabric and sends only the latest display snapshot', async () => 
   ).toBe(false);
   list.receive(event('openThread', 1));
   expect(open).not.toHaveBeenCalled();
+});
+
+test('switches the Swift theme on the mounted list when appearance changes', async () => {
+  const themed = (appearance: 'light' | 'dark') => (
+    <ThemeProvider scheme="xunV3" appearance={appearance}>
+      {screen()}
+    </ThemeProvider>
+  );
+  await act(async () => tree.update(themed('light')));
+  const list = host();
+  list.ready();
+  const [, light] = native.update.mock.calls.at(-1)!;
+  expect(light.theme).toStrictEqual({
+    scheme: 'xunV3',
+    ...semanticColors.light,
+  });
+
+  await act(async () => tree.update(themed('dark')));
+  const [scope, dark] = native.update.mock.calls.at(-1)!;
+  expect(scope).toBe(list.instanceId);
+  expect(dark.version).toBeGreaterThan(light.version);
+  expect(dark.theme).toStrictEqual({ scheme: 'xunV3', ...semanticColors.dark });
+  expect(dark.theme.surface).not.toBe(light.theme.surface);
 });
 
 test('retiring an account rejects delayed events even when the new account has the same thread ID', async () => {

@@ -1,4 +1,5 @@
 import { NativeEventEmitter, NativeModules } from 'react-native';
+import type { SemanticColors } from '../../shared/theme/tokens';
 
 export type NativeThreadListRow = Readonly<{
   stableId: string;
@@ -28,7 +29,7 @@ export type NativeThreadListSnapshot = Readonly<{
   busy: boolean;
   reduceMotion: boolean;
   language: string;
-  theme: Readonly<Record<string, string>>;
+  theme: SemanticColors & Readonly<{ scheme: string }>;
   rowGap: number;
   cardRadius: number;
 }>;

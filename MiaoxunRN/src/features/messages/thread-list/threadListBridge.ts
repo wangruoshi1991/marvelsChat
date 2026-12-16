@@ -5,7 +5,9 @@ import {
   type NativeThreadListRow,
   type NativeThreadListSnapshot,
 } from '../../../services/native/threadList';
-import { avatarPlateColor } from '../../../shared/theme';
+import { avatarPlateColor, isLightPalette } from '../../../shared/theme';
+import { useOptionalTheme } from '../../../shared/theme/ThemeProvider';
+import { semanticColors } from '../../../shared/theme/tokens';
 import { relativeTimeText } from '../messageUtils';
 import type { ThreadListViewProps } from './ThreadListView.tsx';
 import type { ThreadRowModel } from './threadRowModel';
@@ -188,6 +190,10 @@ export function useThreadListBridge({
   onAction,
   onMenu,
 }: ThreadListViewProps) {
+  // The legacy Xun palette stays light even when the user chooses dark mode.
+  const appearance =
+    useOptionalTheme()?.appearance ??
+    (isLightPalette(theme) ? 'light' : 'dark');
   const connection = useMemo<Connection>(
     () => ({
       instanceId: `thread-list-${++nextInstance}`,
@@ -233,7 +239,7 @@ export function useThreadListBridge({
       active,
       busy,
       language,
-      theme,
+      theme: { scheme: theme.scheme, ...semanticColors[appearance] },
       reduceMotion,
       rowGap,
       cardRadius,
@@ -248,7 +254,8 @@ export function useThreadListBridge({
     active,
     busy,
     language,
-    theme,
+    theme.scheme,
+    appearance,
     reduceMotion,
     rowGap,
     cardRadius,

@@ -32,10 +32,22 @@ final class ThreadListTests: XCTestCase {
                   timestamp: "13:22", allowedActions: managed ? ["open", "pin", "unread", "more"] : ["open"])
   }
 
-  private func snapshot(_ version: Int, _ rows: [ThreadListRow], active: Bool = true) -> ThreadListSnapshot {
-    ThreadListSnapshot(version: version, rows: rows, active: active, busy: false,
-                       reduceMotion: true, language: "zh", theme: ["scheme": "xun"],
-                       rowGap: 0, cardRadius: 7)
+  private func themeColors(_ appearance: String) throws -> [String: String] {
+    let bundle = Bundle(for: ThreadListTests.self)
+    let url = try XCTUnwrap(bundle.url(forResource: "semanticColors", withExtension: "json"))
+    let colors = try JSONDecoder().decode([String: [String: String]].self, from: Data(contentsOf: url))
+    var theme = try XCTUnwrap(colors[appearance])
+    theme["scheme"] = "xunV3"
+    return theme
+  }
+
+  private func snapshot(_ version: Int, _ rows: [ThreadListRow], active: Bool = true,
+                        appearance: String = "light") throws -> ThreadListSnapshot {
+    let data = try JSONEncoder().encode(themeColors(appearance))
+    let theme = try JSONDecoder().decode(ThreadListTheme.self, from: data)
+    return ThreadListSnapshot(version: version, rows: rows, active: active, busy: false,
+                              reduceMotion: true, language: "zh", theme: theme,
+                              rowGap: 0, cardRadius: 7)
   }
 
   @MainActor
@@ -74,6 +86,47 @@ final class ThreadListTests: XCTestCase {
       if let result = element(id, in: child) { return result }
     }
     return nil
+  }
+
+  func testAppearanceChangeRecolorsVisibleRowsAndCollection() throws {
+    let rows = [
+      row("a", title: "置顶会话", unread: 7, pinned: true),
+      row("b", title: "未读会话", unread: 125),
+      row("c", title: "已读会话"),
+    ]
+    let light = try snapshot(1, rows)
+    let dark = try snapshot(2, rows, appearance: "dark")
+    XCTAssertNotEqual(light.theme, dark.theme)
+    let list = try List(light)
+    for (name, state) in [("light", light), ("dark", dark)] {
+      if name == "dark" { list.controller.apply(state) }
+      let pinned = try list.cell()
+      let regular = try list.cell(at: 1)
+      XCTAssertEqual(list.collection.backgroundColor, state.theme.surface)
+      XCTAssertEqual(pinned.face.backgroundColor, state.theme.accentSoft)
+      XCTAssertEqual(regular.face.backgroundColor, state.theme.raisedSurface)
+      let labels = regular.face.subviews.compactMap { $0 as? UILabel }
+      XCTAssertEqual(labels.first { $0.text == rows[1].title }?.textColor, state.theme.bodyText)
+      XCTAssertEqual(labels.first { $0.text == rows[1].preview }?.textColor, state.theme.mutedText)
+      XCTAssertEqual(labels.first { $0.text == "99+" }?.backgroundColor, state.theme.danger)
+      let image = UIGraphicsImageRenderer(bounds: list.collection.bounds).image { context in
+        list.collection.layer.render(in: context.cgContext)
+      }
+      let attachment = XCTAttachment(image: image)
+      attachment.name = "thread-list-\(name)"
+      attachment.lifetime = .keepAlways
+      add(attachment)
+    }
+  }
+
+  func testMissingOrInvalidSemanticColorRejectsTheme() throws {
+    var colors = try themeColors("light")
+    colors["accent"] = nil
+    let missing = try JSONEncoder().encode(colors)
+    XCTAssertThrowsError(try JSONDecoder().decode(ThreadListTheme.self, from: missing))
+    colors["accent"] = "invalid"
+    let invalid = try JSONEncoder().encode(colors)
+    XCTAssertThrowsError(try JSONDecoder().decode(ThreadListTheme.self, from: invalid))
   }
 
   func testHorizontalIntentUsesTheOriginalTouchPointAndRejectsVerticalScroll() {
@@ -126,8 +179,8 @@ final class ThreadListTests: XCTestCase {
     let cell = try list.cell()
     list.controller.beginSwipe(id: "a")
     list.controller.updateSwipe(translation: -67)
-    list.controller.apply(snapshot(3, [row("b", pinned: true), row("a", title: "更新")]))
-    list.controller.apply(snapshot(2, [row("a", title: "过期")]))
+    list.controller.apply(try snapshot(3, [row("b", pinned: true), row("a", title: "更新")]))
+    list.controller.apply(try snapshot(2, [row("a", title: "过期")]))
     XCTAssertTrue(try list.cell() === cell)
     XCTAssertEqual(cell.face.transform.tx, -67)
     list.controller.updateSwipe(translation: -98)
@@ -143,7 +196,7 @@ final class ThreadListTests: XCTestCase {
     let list = try List(snapshot(1, [row("a")]))
     let original = try list.cell()
     list.controller.pauseUpdates()
-    list.controller.apply(snapshot(2, [row("b"), row("c")]))
+    list.controller.apply(try snapshot(2, [row("b"), row("c")]))
     list.collection.layoutIfNeeded()
     XCTAssertEqual(list.collection.numberOfItems(inSection: 0), 1)
     XCTAssertTrue(try list.cell() === original)
@@ -155,7 +208,7 @@ final class ThreadListTests: XCTestCase {
   func testNavigationResumeAppliesDeferredSnapshotAndRestoresInteraction() throws {
     let list = try List(snapshot(1, [row("a")]))
     list.controller.pauseUpdates()
-    list.controller.apply(snapshot(2, [row("b"), row("a")]))
+    list.controller.apply(try snapshot(2, [row("b"), row("a")]))
     list.controller.resumeUpdates()
     let current = try list.cell()
     XCTAssertEqual(current.row?.stableId, "b")
@@ -167,17 +220,17 @@ final class ThreadListTests: XCTestCase {
   func testNavigationPauseKeepsOnlyNewestVersionAndResetDiscardsIt() throws {
     let list = try List(snapshot(1, [row("a")]))
     list.controller.pauseUpdates()
-    list.controller.apply(snapshot(2, [row("b")]))
-    list.controller.apply(snapshot(4, [row("c")]))
-    list.controller.apply(snapshot(3, [row("d")]))
+    list.controller.apply(try snapshot(2, [row("b")]))
+    list.controller.apply(try snapshot(4, [row("c")]))
+    list.controller.apply(try snapshot(3, [row("d")]))
     XCTAssertEqual(try list.cell().row?.stableId, "a")
     list.controller.resumeUpdates()
     XCTAssertEqual(try list.cell().row?.stableId, "c")
 
     list.controller.pauseUpdates()
-    list.controller.apply(snapshot(5, [row("old")]))
+    list.controller.apply(try snapshot(5, [row("old")]))
     list.controller.reset()
-    list.controller.apply(snapshot(1, [row("new")]))
+    list.controller.apply(try snapshot(1, [row("new")]))
     XCTAssertEqual(try list.cell().row?.stableId, "new")
     list.controller.resumeUpdates()
     XCTAssertEqual(try list.cell().row?.stableId, "new")
@@ -189,13 +242,13 @@ final class ThreadListTests: XCTestCase {
     let oldAction = try XCTUnwrap(cell.face.accessibilityCustomActions?.first)
     list.controller.beginSwipe(id: "a")
     list.controller.updateSwipe(translation: -99)
-    list.controller.apply(snapshot(2, [row("a", title: "旧账号刷新")]))
+    list.controller.apply(try snapshot(2, [row("a", title: "旧账号刷新")]))
     list.controller.reset()
     XCTAssertNil(cell.row)
     XCTAssertNil(cell.face.accessibilityLabel)
     XCTAssertEqual(list.collection.numberOfSections, 0)
     XCTAssertEqual(list.collection.contentOffset, .zero)
-    list.controller.apply(snapshot(1, [row("a", title: "新账号")]))
+    list.controller.apply(try snapshot(1, [row("a", title: "新账号")]))
     list.controller.endSwipe(translation: -99, velocityX: -750, cancelled: false)
     let current = try list.cell()
     XCTAssertEqual(current.row?.title, "新账号")
@@ -217,9 +270,10 @@ final class ThreadListTests: XCTestCase {
     }
     let list = try XCTUnwrap(host.subviews.first as? UICollectionView)
     var actions: [String] = []
+    let themeJSON = String(decoding: try JSONEncoder().encode(themeColors("light")), as: UTF8.self)
     func send(_ scope: String, _ version: Int, _ title: String) {
       let json = """
-      {"active":true,"busy":false,"theme":{},"language":"zh","version":\(version),
+      {"active":true,"busy":false,"theme":\(themeJSON),"language":"zh","version":\(version),
        "reduceMotion":true,"rowGap":0,"cardRadius":7,
        "rows":[{"stableId":"same","title":"\(title)","accessibilityTitle":"\(title)",
                 "preview":"","unread":0,"manualUnread":false,"pinned":false,"muted":false,
@@ -262,7 +316,7 @@ final class ThreadListTests: XCTestCase {
 
   func testReuseRemovesOldTextAndRestoresClosedState() throws {
     let original = row("a", unread: 124)
-    let style = ThreadListStyle(snapshot(1, [original]))
+    let style = try ThreadListStyle(snapshot(1, [original]))
     let cell = ThreadCell(frame: CGRect(x: 0, y: 0, width: 390, height: 79))
     cell.bind(original, style: style, open: true) { _ in XCTFail("stale action") }
     XCTAssertEqual(cell.face.accessibilityLabel, original.accessibilityTitle)
@@ -299,7 +353,7 @@ final class ThreadListTests: XCTestCase {
       let oldAction = try XCTUnwrap(cell.face.accessibilityCustomActions?.first)
       let button = try XCTUnwrap(element("conversation-\(name)-a", in: cell) as? UIButton)
       button.sendActions(for: .touchDown)
-      list.controller.apply(snapshot(2, [update]))
+      list.controller.apply(try snapshot(2, [update]))
       XCTAssertEqual(try list.cell().row, update)
       XCTAssertEqual(oldAction.actionHandler?(oldAction), false)
       button.sendActions(for: .touchUpInside)
@@ -316,13 +370,13 @@ final class ThreadListTests: XCTestCase {
     let list = try List(snapshot(1, [row("a")]))
     list.controller.beginSwipe(id: "a")
     list.controller.updateSwipe(translation: -90)
-    list.controller.apply(snapshot(2, [row("a")], active: false))
+    list.controller.apply(try snapshot(2, [row("a")], active: false))
     list.controller.endSwipe(translation: -90, velocityX: 0, cancelled: false)
     let cell = try list.cell()
     cell.face.sendActions(for: .touchUpInside)
     XCTAssertTrue(list.events.isEmpty)
     XCTAssertEqual(cell.face.transform, .identity)
-    list.controller.apply(snapshot(3, [row("a")]))
+    list.controller.apply(try snapshot(3, [row("a")]))
     cell.face.sendActions(for: .touchUpInside)
     XCTAssertEqual(list.events, ["openThread:a"])
   }
