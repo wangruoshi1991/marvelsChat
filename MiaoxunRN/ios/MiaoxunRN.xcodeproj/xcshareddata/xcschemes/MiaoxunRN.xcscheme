@@ -32,7 +32,7 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "00E356ED1AD99517003FC87E"
+               BlueprintIdentifier = "0C42502CD0E1A140B31D97DE"
                BuildableName = "MiaoxunRNTests.xctest"
                BlueprintName = "MiaoxunRNTests"
                ReferencedContainer = "container:MiaoxunRN.xcodeproj">

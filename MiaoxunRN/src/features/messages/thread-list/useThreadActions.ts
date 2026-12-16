@@ -1,10 +1,16 @@
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { ChatThread, ThreadListSource } from '../../session';
-import type { ConversationAction } from '../ConversationActionsSheet';
+import type {
+  ConversationAction,
+  ConversationManagement,
+} from '../ConversationActionsSheet';
 import type { ThreadRowModel } from './threadRowModel';
 
 type ThreadAction = 'open' | 'mention' | 'announcement' | ConversationAction;
-export type DispatchThreadAction = (id: string, action: ThreadAction) => void;
+export type DispatchThreadAction = (
+  id: string,
+  action: ThreadAction,
+) => void | Promise<void>;
 
 type ThreadActions = {
   rows: readonly ThreadRowModel[];
@@ -15,7 +21,7 @@ type ThreadActions = {
   onOpenThread: (thread: ChatThread) => void;
   onOpenUnreadMention?: (thread: ChatThread) => void;
   onOpenGroupAnnouncement?: (thread: ChatThread) => void;
-  onManage: (thread: ChatThread, action: ConversationAction) => void;
+  onManage: ConversationManagement;
 };
 
 export function useThreadActions({ isCurrent, ...actions }: ThreadActions) {
@@ -38,8 +44,16 @@ export function useThreadActions({ isCurrent, ...actions }: ThreadActions) {
         .find(item => item.id === id);
       if (!thread) return;
       if (!open) {
-        current.onManage(thread, action);
-        return;
+        // Sync can change the query between rendering the button and dispatch.
+        // A toggle must still mean what the displayed label promised.
+        if (action === 'pin' && row.pinned !== thread.pinned) return;
+        if (action === 'unread') {
+          const displayed = row.unread > 0 || row.manualUnread;
+          const currentUnread =
+            thread.unreadCount > 0 || thread.manualUnread === true;
+          if (displayed !== currentUnread) return;
+        }
+        return current.onManage(thread, action);
       }
       current.onReveal(null);
       if (action === 'mention') current.onOpenUnreadMention?.(thread);
