@@ -21,15 +21,8 @@ import { AgentList } from '../src/features/station/StationAgentCards';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
 import { StationVisibilityRow } from '../src/features/station/StationContentEditorUi';
 import * as stationMediaPicker from '../src/services/stationMediaPicker';
-import {
-  AIPartnerGrid,
-  DiaryComicGrid,
-  StationModule,
-} from '../src/features/station/StationHomeModules';
-import { styles } from '../src/shared/styles';
 import { palettes } from '../src/shared/theme';
 import { v6Palette } from '../src/shared/v6Palette';
-import {} from '../src/features/session/sessionDefaults';
 
 const diaryEntry = {
   id: 'diary-1',
@@ -44,15 +37,20 @@ const diaryEntry = {
 };
 
 const diaryTarget = { kind: 'diary', id: diaryEntry.id };
-const diaryList = (onOpen: jest.Mock, onEdit: jest.Mock) => (
+const diaryList = (
+  onOpen: jest.Mock,
+  onEdit: jest.Mock,
+  entries = [diaryEntry],
+  onCreate = jest.fn(),
+) => (
   <StationContentListScreen
     albums={[]}
-    diaryEntries={[diaryEntry]}
+    diaryEntries={entries}
     kind="diary"
     language="zh"
     mediaAssets={[]}
     onBack={jest.fn()}
-    onCreate={jest.fn()}
+    onCreate={onCreate}
     onOpen={onOpen}
     onEdit={onEdit}
     palette={palettes.light}
@@ -128,29 +126,26 @@ describe('station module management', () => {
     let renderer: ReactTestRenderer.ReactTestRenderer;
 
     await ReactTestRenderer.act(() => {
-      renderer = ReactTestRenderer.create(
-        <DiaryComicGrid
-          entries={[]}
-          language="zh"
-          onOpenEntry={jest.fn()}
-          palette={palettes.light}
-        />,
-      );
+      renderer = ReactTestRenderer.create(diaryList(jest.fn(), jest.fn(), []));
     });
 
     expect(renderer!.root.findByProps({ children: '暂无日记' })).toBeTruthy();
     expect(
-      renderer!.root.findAllByProps({ style: styles.stationComicCoverCard }),
+      renderer!.root.findAll(node =>
+        node.props.testID?.startsWith('station-content-swipe-row-'),
+      ),
     ).toHaveLength(0);
 
     await ReactTestRenderer.act(() => renderer!.unmount());
   });
 
-  it('keeps an odd AI partner on the left instead of stretching it', async () => {
+  it('keeps an odd last Agent in the same list order and independently accessible', async () => {
     const ownedAgents = ['one', 'two', 'three'].map(id => ({
       id,
       name: id,
       description: `${id} description`,
+      category: 'test',
+      grantedScopes: [],
       enabled: true,
       identity: {
         avatarKind: 'agent-mark' as const,
@@ -163,84 +158,59 @@ describe('station module management', () => {
         },
       },
     }));
-    const registeredAgents = ownedAgents.map(agent => ({
-      key: agent.id,
-      name: agent.name,
-      version: '1.0.0',
-      category: 'test',
-      description: agent.description,
-      capabilities: [],
-      permissions: ['agents:invoke'],
-      identity: agent.identity,
-      status: 'registered' as const,
-    }));
+    const open = jest.fn();
     let renderer: ReactTestRenderer.ReactTestRenderer;
-
     await ReactTestRenderer.act(() => {
       renderer = ReactTestRenderer.create(
-        <AIPartnerGrid
-          agents={registeredAgents}
+        <AgentList
+          agents={ownedAgents}
           language="zh"
-          onOpenAgentThread={jest.fn()}
-          ownedAgents={ownedAgents as never}
+          onOpenAgentThread={open}
+          onRemoveAgent={jest.fn()}
+          updatingAgentId={null}
           palette={palettes.light}
         />,
       );
     });
-
-    expect(
-      renderer!.root.findByProps({ accessibilityLabel: 'one' }),
-    ).toBeTruthy();
-    expect(
-      renderer!.root.findByProps({ accessibilityLabel: 'two' }),
-    ).toBeTruthy();
-    expect(
-      renderer!.root.findByProps({ accessibilityLabel: 'three' }),
-    ).toBeTruthy();
-    expect(styles.stationAIPartnerTile.flexGrow).toBe(0);
-
+    const rows = renderer!.root.findAll(
+      node =>
+        typeof node.props.onPress === 'function' &&
+        ownedAgents.some(agent => agent.name === node.props.accessibilityLabel),
+    );
+    expect(rows.map(row => row.props.accessibilityLabel)).toEqual([
+      'one',
+      'two',
+      'three',
+    ]);
+    await ReactTestRenderer.act(() => rows[2].props.onPress());
+    expect(open).toHaveBeenCalledWith('three');
     await ReactTestRenderer.act(() => renderer!.unmount());
   });
 
-  it('keeps agent, create, and more actions independent', async () => {
-    const onAgentAction = jest.fn();
-    const onCreate = jest.fn();
-    const onMore = jest.fn();
+  it('keeps diary creation, opening and editing independent', async () => {
+    const open = jest.fn();
+    const edit = jest.fn();
+    const create = jest.fn();
     let renderer: ReactTestRenderer.ReactTestRenderer;
-
-    await ReactTestRenderer.act(() => {
+    await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <StationModule
-          action="添加"
-          agentAction="漫画日记 Agent"
-          moreLabel="更多日记"
-          onAction={onCreate}
-          onAgentAction={onAgentAction}
-          onMore={onMore}
-          palette={palettes.light}
-          title="个人日记"
-        >
-          <Text>内容</Text>
-        </StationModule>,
+        diaryList(open, edit, [diaryEntry], create),
       );
     });
-
     await ReactTestRenderer.act(() => {
       renderer!.root
-        .findByProps({ accessibilityLabel: '添加' })
-        .props.onPress();
-      renderer!.root
-        .findByProps({ accessibilityLabel: '更多日记' })
-        .props.onPress();
-      renderer!.root
-        .findByProps({ accessibilityLabel: '漫画日记 Agent' })
+        .findByProps({ accessibilityLabel: '新建日记' })
         .props.onPress();
     });
-
-    expect(onAgentAction).toHaveBeenCalledTimes(1);
-    expect(onCreate).toHaveBeenCalledTimes(1);
-    expect(onMore).toHaveBeenCalledTimes(1);
-
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+    const row = renderer!.root.findByProps({
+      accessibilityLabel: diaryEntry.title,
+    });
+    await ReactTestRenderer.act(() => row.props.onPress());
+    expect(open).toHaveBeenCalledWith(diaryTarget);
+    expect(edit).not.toHaveBeenCalled();
     await ReactTestRenderer.act(() => renderer!.unmount());
   });
 
@@ -460,7 +430,7 @@ describe('station module management', () => {
     const onEdit = jest.fn();
     let renderer: ReactTestRenderer.ReactTestRenderer | undefined;
     try {
-      await ReactTestRenderer.act(() => {
+      await ReactTestRenderer.act(async () => {
         renderer = ReactTestRenderer.create(diaryList(onOpen, onEdit));
       });
 

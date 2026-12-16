@@ -123,6 +123,7 @@ type SessionDTO = {
 };
 
 export type ProfileDTO = ProfileIdentityDTO & {
+  avatarUrl?: string | null;
   userId: string;
   nickname: string;
   avatarText: string;

@@ -10,6 +10,8 @@ export function renderStationTab(navigation: AppNavigation) {
   const {
     stationVisited,
     selectedTab,
+    secondFloorOpen,
+    openSecondFloor,
     selectedStationTab,
     setSelectedStationTab,
     palette,
@@ -30,23 +32,22 @@ export function renderStationTab(navigation: AppNavigation) {
   const { openAgentThread } = navigation.workspace;
   const { isChatRoute } = navigation.presentation;
 
+  const visible = selectedTab === 'station' && !secondFloorOpen;
   return (
     <View
       style={[
         appStyles.retained,
         selectedTab !== 'station' && appStyles.hidden,
       ]}
-      pointerEvents={selectedTab === 'station' ? 'auto' : 'none'}
-      accessibilityElementsHidden={selectedTab !== 'station'}
-      importantForAccessibility={
-        selectedTab === 'station' ? 'auto' : 'no-hide-descendants'
-      }
+      pointerEvents={visible ? 'auto' : 'none'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
       <ThemeProvider scheme="station" appearance={appearance}>
         <StationScreen
           key={session.user?.id}
           active={
-            selectedTab === 'station' &&
+            visible &&
             !isChatRoute &&
             rootFocused &&
             !isPostComposerOpen &&
@@ -64,6 +65,15 @@ export function renderStationTab(navigation: AppNavigation) {
           session={session}
           selectedStationTab={selectedStationTab}
           onSelectStationTab={setSelectedStationTab}
+          onOpenTool={tool => {
+            if (
+              visible &&
+              rootFocused &&
+              workspaceOwnerRef.current === workspaceOwner &&
+              navigationRef.getCurrentRoute()?.name === 'Root'
+            )
+              openSecondFloor(tool);
+          }}
           renderUserAvatar={renderUserAvatar}
           onOpenLocation={() => navigationRef.navigate('StationLocation')}
           onOpenProfileEdit={() => navigationRef.navigate('StationProfileEdit')}

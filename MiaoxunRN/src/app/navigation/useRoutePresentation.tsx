@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { navigationRef, goBackFrom } from './routes';
 import { Toast } from '../../shared/overlay/OverlayHost';
 import { ThemeProvider } from '../../shared/theme/ThemeProvider';
-import { paletteForScheme } from '../../shared/theme/tokens';
+import { paletteForScheme, semanticColors } from '../../shared/theme/tokens';
 import { workspacePalette } from '../../shared/workspacePalette';
 
 import { VoiceCallSheet } from '../../features/voiceCalls/VoiceCallSheet';
@@ -23,6 +23,7 @@ export function useRoutePresentation(
     session,
     navigationHeight,
     selectedTab,
+    selectedStationTab,
     palette,
     secondFloorOpen,
     showCallBar,
@@ -68,11 +69,13 @@ export function useRoutePresentation(
   const isRootTabRoute = Boolean(session.token);
   const voiceDockBottomOffset = navigationHeight + 102;
   const topSafeAreaColor =
-    isRootTabRoute && selectedTab !== 'station'
+    rootThemeScheme === 'station' && selectedStationTab === 'home'
+      ? semanticColors[appearance].surface
+      : isRootTabRoute && (selectedTab !== 'station' || secondFloorOpen)
       ? workspacePalette(palette).background
       : palette.background;
   const bottomSafeAreaColor =
-    session.token && selectedTab === 'messages' && secondFloorOpen
+    session.token && secondFloorOpen
       ? workspacePalette(palette).background
       : isV6Scheme(rootThemeScheme)
       ? '#FFFFFF'

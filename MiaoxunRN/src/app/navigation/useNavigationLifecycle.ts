@@ -15,6 +15,7 @@ export function useNavigationLifecycle(
     selectedTab,
     setStationVisited,
     setSelectedTab,
+    setSelectedStationTab,
     setSelectedMessageTab,
     closeSecondFloor,
     setSearchQuery,
@@ -105,6 +106,7 @@ export function useNavigationLifecycle(
     // Signing in or switching accounts lands on 讯, the same page a cold start
     // opens on — not back on 妙.
     setSelectedTab('messages');
+    setSelectedStationTab('home');
     setSelectedMessageTab('chat');
     closeSecondFloor();
     setActiveThread(null);
@@ -143,6 +145,7 @@ export function useNavigationLifecycle(
     setSearchQuery,
     setSelectedMessageTab,
     setSelectedTab,
+    setSelectedStationTab,
     setStationVisited,
     setWorkspaceContribution,
     workspaceOwner,
@@ -156,6 +159,7 @@ export function useNavigationLifecycle(
   // leave the 「我的 Agent」 panel showing the first bootstrap forever.
   const stationVisible =
     selectedTab === 'station' &&
+    !secondFloorOpen &&
     (rootFocused ||
       routeName === 'StationAvatar3d' ||
       routeName === 'StationContent' ||

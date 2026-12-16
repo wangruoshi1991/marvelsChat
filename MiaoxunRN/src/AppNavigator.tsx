@@ -91,6 +91,7 @@ export function AppNavigator(): React.JSX.Element {
     selectedTab,
     selectedStationTab,
     secondFloorOpen,
+    closeSecondFloor,
     secondFloorTool,
     selectedMessageTab,
     rootThemeScheme,
@@ -188,7 +189,12 @@ export function AppNavigator(): React.JSX.Element {
   }`;
 
   const rootStatusBarStyle =
-    isV6Scheme(rootThemeScheme) ||
+    (isV6Scheme(rootThemeScheme) &&
+      !(
+        rootThemeScheme === 'station' &&
+        selectedStationTab === 'home' &&
+        appearance === 'light'
+      )) ||
     (rootThemeScheme === 'auth' && appearance === 'dark')
       ? 'light'
       : 'dark';
@@ -296,6 +302,7 @@ export function AppNavigator(): React.JSX.Element {
           callOwnsBack: callExpanded || appCallLayerBlocking,
           voiceCallOverlay: screenCallOverlay,
           onPublished: () => {
+            closeSecondFloor();
             setSelectedTab('station');
             setSelectedStationTab('posts');
             showToast(

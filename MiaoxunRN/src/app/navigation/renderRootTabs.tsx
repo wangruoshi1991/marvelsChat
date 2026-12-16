@@ -32,6 +32,7 @@ export function renderRootTabs(
     selectedTab,
     workspaceOwner,
     secondFloorOpen,
+    secondFloorTool,
     secondFloorBusy,
     setSecondFloorBusy,
     appearance,
@@ -108,7 +109,7 @@ export function renderRootTabs(
     callOverlay,
   } = navigation.presentation;
 
-  const floating = selectedTab === 'messages' && secondFloorOpen;
+  const floating = secondFloorOpen;
   const shellElement = (
     <SafeAreaProvider>
       <View
@@ -259,7 +260,7 @@ export function renderRootTabs(
                             });
                           }}
                           onOpenAgentParticipant={openAgentWorkspaceParticipant}
-                          onOpenSecondFloor={openSecondFloor}
+                          onOpenSecondFloor={() => openSecondFloor()}
                           secondFloorProgress={secondFloorProgress}
                           secondFloorViewport={secondFloorViewport}
                           onSecondFloorPreviewChange={setSecondFloorPreview}
@@ -428,8 +429,8 @@ export function renderRootTabs(
                       }
                     />
                   ) : null}
-                  {selectedTab === 'messages' &&
-                  (secondFloorOpen || secondFloorPreview) ? (
+                  {secondFloorOpen ||
+                  (selectedTab === 'messages' && secondFloorPreview) ? (
                     <SecondFloorEntranceLayer
                       progress={secondFloorProgress}
                       open={secondFloorOpen}
@@ -438,6 +439,8 @@ export function renderRootTabs(
                     >
                       <ThemeProvider scheme="floor" appearance={appearance}>
                         <SecondFloorScreen
+                          initialTool={secondFloorTool}
+                          fromMe={selectedTab === 'station'}
                           hasFloatingBar
                           onNavigationBusyChange={setSecondFloorBusy}
                           progress={secondFloorProgress}
@@ -467,6 +470,7 @@ export function renderRootTabs(
                           onOpenPostComposer={() => openPostComposer()}
                           onOpenNotices={() => {
                             closeSecondFloor();
+                            setSelectedTab('messages');
                             setSelectedMessageTab('notice');
                           }}
                           onOpenFileAgent={reference => {

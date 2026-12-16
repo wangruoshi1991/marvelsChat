@@ -147,8 +147,6 @@ export function useWorkspaceActions(
         assets: t('资产', 'Assets'),
         information: t('信息海', 'Inbox'),
         permissions: t('权限', 'Access'),
-        // Added by the user's decision: publishing and personal settings moved
-        // onto this floor from the 我 page.
         publish: t('发布', 'Publish'),
         settings: t('设置', 'Settings'),
       };
@@ -157,7 +155,10 @@ export function useWorkspaceActions(
         : t('入口', 'Home');
       return {
         page: `second-floor.${secondFloorTool || 'home'}`,
-        label: t(`讯 · 二楼 · ${label}`, `Xun · Second floor · ${label}`),
+        label:
+          selectedTab === 'station'
+            ? t(`我 · ${label}`, `Me · ${label}`)
+            : t(`讯 · 二楼 · ${label}`, `Xun · Second floor · ${label}`),
       };
     }
     if (selectedTab === 'agents')
@@ -168,11 +169,15 @@ export function useWorkspaceActions(
       };
     if (selectedTab === 'station') {
       const names = {
+        home: t('个人管理', 'Personal management'),
+        timeline: t('动态', 'Posts'),
         posts: t('动态', 'Posts'),
         agents: t('我的 Agent', 'My Agents'),
       };
       return {
-        page: `station.${selectedStationTab}`,
+        page: `station.${
+          selectedStationTab === 'timeline' ? 'posts' : selectedStationTab
+        }`,
         label: t(
           `我 · ${names[selectedStationTab]}`,
           `Me · ${names[selectedStationTab]}`,

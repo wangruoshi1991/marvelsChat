@@ -12,7 +12,8 @@ import { UserAvatar } from '../../features/avatar/AvatarBadges';
 import { MessageTab } from '../../features/messages/MessagesScreen';
 import { resolveMessagePalette } from '../../features/messages/messagePalette';
 import { useStationOutfitSave } from '../../features/station/StationOutfitScreen';
-import type { StationTab } from '../../features/station/stationTypes';
+import type { SecondFloorTool } from '../../features/second-floor';
+import type { StationPage } from '../../features/station/stationTypes';
 import { AvatarConfigDTO } from '../../models/api';
 import { appErrorText } from '../../shared/i18n';
 import { useCallOverlayStore, useSecondFloorStore } from '../appUIStores';
@@ -50,8 +51,6 @@ export function useRootTabs() {
       setCallPosition(undefined);
     }
   }, [callDisplay, setCallPosition]);
-  // V15 keeps Xun's conversation and second-floor states light while Miao and
-  // Station retain the dark canvas used by their existing flows.
   const [selectedTab, setSelectedTab] = useState<RootTab>('messages');
   const [
     {
@@ -70,10 +69,13 @@ export function useRootTabs() {
     },
   ] = useSecondFloorStore();
   const secondFloorProgress = useSharedValue(0);
-  const openSecondFloor = useCallback(() => {
-    secondFloorProgress.value = 1;
-    setSecondFloorOpen(true);
-  }, [secondFloorProgress, setSecondFloorOpen]);
+  const openSecondFloor = useCallback(
+    (tool?: SecondFloorTool) => {
+      secondFloorProgress.value = 1;
+      setSecondFloorOpen(true, tool);
+    },
+    [secondFloorProgress, setSecondFloorOpen],
+  );
   const appearance = session.appearance;
   const conversationPalette = useMemo(
     () => paletteForScheme('xunV3', appearance),
@@ -85,7 +87,7 @@ export function useRootTabs() {
   );
   const rootThemeScheme = !session.token
     ? 'auth'
-    : selectedTab === 'messages' && secondFloorOpen
+    : secondFloorOpen
     ? 'floor'
     : rootTabThemes[selectedTab];
   const palette =
@@ -103,7 +105,7 @@ export function useRootTabs() {
     setSecondFloorOpen(false);
   }, [secondFloorProgress, setSecondFloorOpen]);
   const [selectedStationTab, setSelectedStationTab] =
-    useState<StationTab>('posts');
+    useState<StationPage>('home');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showLaunchAnimation, setShowLaunchAnimation] = useState(true);
   const [launchDismissed, setLaunchDismissed] = useState(false);

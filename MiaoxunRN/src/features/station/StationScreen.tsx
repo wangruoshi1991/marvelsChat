@@ -23,7 +23,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import { MoreHorizontal } from 'lucide-react-native';
+import { ChevronLeft, MoreHorizontal } from 'lucide-react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { displayText, textFor } from '../../shared/i18n';
@@ -49,7 +49,11 @@ import {
   stationDisplayRegionLabel,
 } from './stationProfileIdentity';
 import { resolveStationColors } from './stationTheme';
-import type { StationContentEntry, StationTab } from './stationTypes';
+import type { StationContentEntry, StationPage } from './stationTypes';
+import { PersonalManagement } from './PersonalManagement';
+import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
+import type { SecondFloorTool } from '../second-floor';
+import { fontSizes, workspaceTokens } from '../../shared/theme/tokens';
 import { useAvatar3d } from './useAvatar3d';
 
 type HeaderPoint = { x: number; y: number };
@@ -66,8 +70,9 @@ export function StationScreen({
   palette,
   language,
   session,
-  selectedStationTab,
+  selectedStationTab: page,
   onSelectStationTab,
+  onOpenTool,
   renderUserAvatar,
   onOpenLocation,
   onOpenProfileEdit,
@@ -85,8 +90,9 @@ export function StationScreen({
   palette: ThemeColors;
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
-  selectedStationTab: StationTab;
-  onSelectStationTab: (tab: StationTab) => void;
+  selectedStationTab: StationPage;
+  onSelectStationTab: (tab: StationPage) => void;
+  onOpenTool?: (tool: SecondFloorTool) => void;
   renderUserAvatar: UserAvatarRenderer;
   onOpenLocation: () => void;
   onOpenProfileEdit?: () => void;
@@ -100,6 +106,13 @@ export function StationScreen({
   onActionError: (error: unknown) => void;
 }) {
   const { isActive: isAssistActive } = useAIAssist();
+  const home = page === 'home';
+  const timeline = page === 'timeline';
+  const [visited, setVisited] = useState(!home);
+  if (!home && !visited) setVisited(true);
+  const selectedStationTab = page === 'agents' ? 'agents' : 'posts';
+  const backToMe = () => onSelectStationTab('home');
+  useAndroidEscape(active && !home && !isAssistActive, backToMe);
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [isPointsOpen, setIsPointsOpen] = useState(false);
   const [selectedAvatar3dModelId, setSelectedAvatar3dModelId] = useState<
@@ -139,11 +152,7 @@ export function StationScreen({
     onOpenAvatar3d,
   ]);
 
-  /**
-   * Prototype `.me-profile` holds only kicker / name / ID / bio / location, and
-   * `.me-switch` is strictly two segments. The QR code, profile edit and
-   * settings entries therefore live in this page-level overflow menu.
-   */
+  // The full station keeps its QR and profile actions after opening from Me.
   const overflowButton = useRef<View>(null);
   const openStationOverflow = () => {
     choose({
@@ -180,11 +189,13 @@ export function StationScreen({
   const panelContentHeight = useSharedValue(0);
   const panelViewportHeight = useSharedValue(windowHeight);
   const postsOffset = useDerivedValue(() =>
-    Math.max(
-      0,
-      panelScrollOffset.value -
-        collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
-    ),
+    timeline
+      ? panelScrollOffset.value
+      : Math.max(
+          0,
+          panelScrollOffset.value -
+            collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
+        ),
   );
   const measuredPanelViewportHeight = useRef<number | null>(null);
   const profileHeaderHeight = useRef<number | null>(null);
@@ -261,7 +272,8 @@ export function StationScreen({
   );
   const handleScroll = useAnimatedScrollHandler(event => {
     'worklet';
-    applyPanelScrollPosition(event.contentOffset.y);
+    if (timeline) panelScrollOffset.value = Math.max(0, event.contentOffset.y);
+    else applyPanelScrollPosition(event.contentOffset.y);
   });
   const spacerStyle = useAnimatedStyle(() => ({
     height: collapseProgress.value * STATION_COLLAPSE_SCROLL_DISTANCE,
@@ -291,7 +303,7 @@ export function StationScreen({
   };
   const headerVerticalGesture = usePanGesture({
     testID: 'station-header-vertical-drag',
-    enabled: active && !isAssistActive,
+    enabled: active && !home && !timeline && !isAssistActive,
     manualActivation: true,
     activeOffsetY: [-8, 8],
     averageTouches: true,
@@ -356,7 +368,7 @@ export function StationScreen({
 
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
-  const isPanelActive = active && !isPointsOpen;
+  const isPanelActive = active && !home && !isPointsOpen;
 
   // Presence stays in the session model; its station entry awaits a final design location.
 
@@ -370,8 +382,19 @@ export function StationScreen({
     ? 'transparent'
     : stationColors.background;
 
-  return (
-    <View style={[styles.screen, { backgroundColor: stationBackground }]}>
+  const station = (
+    <View
+      testID="me-station-details"
+      pointerEvents={home ? 'none' : 'auto'}
+      accessibilityElementsHidden={home}
+      importantForAccessibility={home ? 'no-hide-descendants' : 'auto'}
+      onAccessibilityEscape={backToMe}
+      style={[
+        styles.screen,
+        { backgroundColor: stationBackground },
+        home && meStyles.hidden,
+      ]}
+    >
       <GestureDetector gesture={headerVerticalGesture}>
         <View
           testID="station-top-header"
@@ -386,6 +409,18 @@ export function StationScreen({
             </View>
           ) : null}
           <View style={styles.stationOverflowRow}>
+            <Pressable
+              testID="me-back"
+              accessibilityRole="button"
+              accessibilityLabel={textFor(language, '返回我', 'Back to Me')}
+              style={meStyles.back}
+              onPress={backToMe}
+            >
+              <ChevronLeft
+                color={stationColors.secondaryText}
+                size={fontSizes.size24}
+              />
+            </Pressable>
             <Pressable
               ref={overflowButton}
               accessibilityLabel={textFor(language, '更多', 'More')}
@@ -410,13 +445,14 @@ export function StationScreen({
               }
             }}
             testID="station-profile-measure"
+            style={timeline && meStyles.hidden}
           >
             <StationProfileHeader
               collapsed={profileCollapsed}
               collapseProgress={collapseProgress}
               stage={
                 <StationAvatarSpace
-                  active={isPanelActive}
+                  active={isPanelActive && !timeline}
                   embedded
                   palette={palette}
                   language={language}
@@ -452,12 +488,14 @@ export function StationScreen({
               onOpenLocation={onOpenLocation}
             />
           </View>
-          <StationTabs
-            palette={palette}
-            language={language}
-            value={selectedStationTab}
-            onChange={onSelectStationTab}
-          />
+          {timeline ? null : (
+            <StationTabs
+              palette={palette}
+              language={language}
+              value={selectedStationTab}
+              onChange={onSelectStationTab}
+            />
+          )}
         </View>
       </GestureDetector>
       <Animated.ScrollView
@@ -471,7 +509,7 @@ export function StationScreen({
         // it represents the missing content state rather than fake records.
         contentContainerStyle={[
           styles.stationScrollContent,
-          { minHeight: stablePanelContentHeight },
+          !timeline && { minHeight: stablePanelContentHeight },
         ]}
         onLayout={event => {
           const height = event.nativeEvent.layout.height;
@@ -495,7 +533,7 @@ export function StationScreen({
           accessible={false}
           importantForAccessibility="no-hide-descendants"
           pointerEvents="none"
-          style={spacerStyle}
+          style={timeline ? meStyles.hidden : spacerStyle}
           testID="station-collapse-spacer"
         />
         <View
@@ -560,4 +598,30 @@ export function StationScreen({
       </Modal>
     </View>
   );
+  return (
+    <>
+      {onOpenTool && onOpenProfileEdit ? (
+        <PersonalManagement
+          visible={home}
+          session={session}
+          onNavigate={onSelectStationTab}
+          onOpenProfileEdit={onOpenProfileEdit}
+          onOpenAvatar3d={openAvatar3d}
+          onOpenQRCode={onOpenQRCode}
+          onOpenTool={onOpenTool}
+        />
+      ) : null}
+      {visited ? station : null}
+    </>
+  );
 }
+
+const meStyles = StyleSheet.create({
+  hidden: { display: 'none' },
+  back: {
+    marginRight: 'auto',
+    minWidth: workspaceTokens.minTouch,
+    minHeight: workspaceTokens.minTouch,
+    justifyContent: 'center',
+  },
+});

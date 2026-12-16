@@ -26,7 +26,7 @@ import { ChatMessageText } from '../messages';
 import type { Language } from '../../models/language';
 import { SiteDocumentPreview } from '../site-document';
 import { useAgentWorkspaces } from '../workspaces';
-import { StationPageHeading } from './StationPageHeading';
+import { StationPageHeading } from './StationPanelFrame';
 import { resolveStationColors } from './stationTheme';
 import { stationOutcomes } from './stationOutcomes';
 import { StationOutfitResult } from './StationOutfitResult';
