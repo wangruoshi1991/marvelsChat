@@ -48,10 +48,47 @@ function nativeRow(row: ThreadRowModel): NativeThreadListRow {
   };
 }
 
+// Each account connection owns its guards. A new snapshot can allow another
+// navigation, but a read toggle remains pending across snapshot changes.
+export function createThreadActionGuard() {
+  const opened = new Set<string>();
+  const pendingReads = new Set<string>();
+  let openVersion = 0;
+  let droppedOpens = 0;
+
+  return {
+    get droppedOpens() {
+      return droppedOpens;
+    },
+    acceptOpen(id: string, version: number) {
+      if (version !== openVersion) {
+        openVersion = version;
+        opened.clear();
+      }
+      if (opened.has(id)) {
+        droppedOpens++;
+        return false;
+      }
+      opened.add(id);
+      return true;
+    },
+    async changeReadState(id: string, dispatch: ListCallbacks['onAction']) {
+      if (pendingReads.has(id)) return;
+      pendingReads.add(id);
+      try {
+        await dispatch(id, 'unread');
+      } finally {
+        pendingReads.delete(id);
+      }
+    },
+  };
+}
+
 let nextInstance = 0;
 type Connection = {
   instanceId: string;
   isCurrentAccount: () => boolean;
+  guard: ReturnType<typeof createThreadActionGuard>;
   ready: boolean;
   requestId: number;
   firstHostVersion: number;
@@ -104,7 +141,8 @@ function receive(
       if (allowed.includes('more')) callbacks.onReveal(id);
       break;
     case 'openThread':
-      if (allowed.includes('open')) callbacks.onAction(id, 'open');
+      if (allowed.includes('open') && connection.guard.acceptOpen(id, version))
+        callbacks.onAction(id, 'open');
       break;
     case 'openMention':
       if (allowed.includes('mention')) callbacks.onAction(id, 'mention');
@@ -120,7 +158,7 @@ function receive(
     case 'markUnread': {
       const unread = row.unread > 0 || row.manualUnread;
       if (allowed.includes('unread') && unread === (action === 'markRead'))
-        callbacks.onAction(id, 'unread');
+        return connection.guard.changeReadState(id, callbacks.onAction);
       break;
     }
     case 'moreActions':
@@ -152,6 +190,7 @@ export function useThreadListBridge({
     () => ({
       instanceId: `thread-list-${++nextInstance}`,
       isCurrentAccount,
+      guard: createThreadActionGuard(),
       ready: false,
       requestId: -1,
       firstHostVersion: 0,

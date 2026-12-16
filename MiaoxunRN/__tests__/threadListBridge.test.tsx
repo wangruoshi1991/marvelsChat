@@ -94,6 +94,17 @@ function event(action: string, requestId: number): NativeThreadListEvent {
   return { scope, version, requestId, id: thread.id, action };
 }
 
+function deferManagement() {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const pending = new Promise<undefined>((done, fail) => {
+    resolve = () => done(undefined);
+    reject = fail;
+  });
+  manage.mockReturnValueOnce(pending);
+  return { resolve, reject };
+}
+
 function canPullToSecondFloor() {
   return (getByGestureTestId(floorGestureIds.entry) as PanGesture).config
     .enabled;
@@ -162,6 +173,80 @@ test('retiring an account rejects delayed events even when the new account has t
   });
   expect(open).toHaveBeenCalledTimes(1);
   expect(open).toHaveBeenCalledWith(replacement);
+});
+
+test('rejects replayed request IDs and distinct duplicate taps until a new snapshot', async () => {
+  const list = host();
+  list.ready();
+  const tap = event('openThread', 1);
+  await act(async () => {
+    list.receive(tap);
+    list.receive(tap);
+    list.receive({ ...tap, requestId: 2 });
+  });
+  expect(open).toHaveBeenCalledTimes(1);
+
+  await act(async () => tree.update(screen(first, false)));
+  await act(async () => tree.update(screen()));
+  await act(async () => list.receive(event('openThread', 2)));
+  expect(open).toHaveBeenCalledTimes(1);
+  await act(async () => list.receive(event('openThread', 3)));
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+test.each(['markRead', 'markUnread'])(
+  '%s stays in flight across focus changes and can be retried after failure',
+  async action => {
+    const row = action === 'markRead' ? thread : { ...thread, unreadCount: 0 };
+    const source = mockThreadList([row]);
+    await act(async () => tree.update(screen(source)));
+    const list = host();
+    list.ready();
+    const pending = deferManagement();
+    await act(async () => {
+      list.receive(event(action, 1));
+      list.receive(event(action, 2));
+    });
+    expect(manage).toHaveBeenCalledWith(row, 'unread');
+
+    // Refocusing resets the screen's busy flag while the write is still pending.
+    await act(async () => tree.update(screen(source, false)));
+    await act(async () => tree.update(screen(source)));
+    await act(async () => list.receive(event(action, 3)));
+    expect(manage).toHaveBeenCalledTimes(1);
+    await act(async () => pending.reject(new Error('write failed')));
+    await act(async () => list.receive(event(action, 4)));
+    expect(manage).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('switching accounts isolates navigation and pending reads for identical IDs', async () => {
+  const old = host();
+  old.ready();
+  const previous = deferManagement();
+  await act(async () => {
+    old.receive(event('openThread', 1));
+    old.receive(event('markRead', 2));
+  });
+  await act(async () => tree.update(screen(second)));
+  const current = host();
+  current.ready();
+  const pending = deferManagement();
+  await act(async () => {
+    current.receive(event('openThread', 1));
+    current.receive(event('markRead', 2));
+  });
+  expect(open).toHaveBeenCalledTimes(2);
+  expect(open).toHaveBeenLastCalledWith(replacement);
+  expect(manage).toHaveBeenCalledTimes(2);
+  expect(manage).toHaveBeenLastCalledWith(replacement, 'unread');
+
+  await act(async () => previous.resolve());
+  await act(async () => tree.update(screen(second, false)));
+  await act(async () => tree.update(screen(second)));
+  await act(async () => current.receive(event('markRead', 3)));
+  expect(manage).toHaveBeenCalledTimes(2);
+  await act(async () => pending.resolve());
 });
 
 test('replacing the Fabric host starts a new counter and fences off old actions', async () => {
