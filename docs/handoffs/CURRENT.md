@@ -4,6 +4,12 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-16 妙、讯、我三页设计映射
+
+- 基于 `57b4509` 和 [SwiftUI 参考 aee4c3a](https://github.com/wangruoshi1991/meowchat/tree/aee4c3a/iOS/MeowChat) 的[三页映射](../plans/2026-12-16-three-tab-design-mapping.md)。二楼打开时显示浮动胶囊，底栏支持局部深色。妙页展示真实任务和协作，卡片接入明暗主题。连续浏览待确定内容来源。
+- 我页集中展示本人资料、操作、六项工具与设置。二楼和我页共用工具面板与偏好。收藏只显示账号计数，列表待补可枚举接口。四个旧小站文件的迁移见[处置记录](../legacy-station-files.md)。讯页继续从会话列表进入，iOS 默认 RN FlashList。后续设计见[管家首页评估](../plans/2026-12-16-xun-restructuring.md)与[精灵评估](../plans/2026-12-16-spirit-floating-layer.md)。
+- 本地代码提交 `5092cd2` 复验通过，RN Jest 177 套 2,341 项，运行时环、类型环和新增架构错误均为 0。底栏原生组件注册后，iOS 26.5 模拟器 21 项 XCTest 通过，日志有 ThreadListViewController 转场配对警告。下一步用真机核实胶囊触控、深浅色、VoiceOver、六项工具的返回与草稿恢复，复查转场日志后再决定旧工具入口的下线时间。
+
 #### 2026-12-16 Swift 会话列表图形头像
 
 - [PR #38](https://github.com/wangruoshi1991/marvelsChat/pull/38) 经 38 项检查通过后合并。头像分支 `codex/swift-avatar` 基于 `60c1686ef131a25bab7b0e19f274be9596e8eae6`。iOS 默认使用 RN FlashList。
