@@ -5,6 +5,7 @@ type ReadyEvent = Readonly<{ instanceId: string }>;
 
 export interface NativeProps extends ViewProps {
   instanceId: string;
+  updatesPaused?: CodegenTypes.WithDefault<boolean, false>;
   onReady?: CodegenTypes.DirectEventHandler<ReadyEvent>;
 }
 

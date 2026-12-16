@@ -36,6 +36,8 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
   private var draggingID: String?
   private var touchOrigin: (id: String, point: CGPoint)?
   private var pending: ThreadListSnapshot?
+  private var updatesPaused = false
+  private var interactionEnabled = false
 
   override func loadView() {
     view = collectionView
@@ -83,10 +85,40 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     }
   }
 
+  func pauseUpdates() {
+    guard !updatesPaused else { return }
+    updatesPaused = true
+    guard isViewLoaded else { return }
+    touchOrigin = nil
+    if let id = draggingID {
+      draggingID = nil
+      cell(id)?.settle(open: false, animated: false)
+    }
+    swipe.isEnabled = false
+    collectionView.isUserInteractionEnabled = false
+    closeActions()
+  }
+
+  func resumeUpdates() {
+    guard updatesPaused else { return }
+    updatesPaused = false
+    if let latest = pending {
+      pending = nil
+      apply(latest)
+    } else if isViewLoaded {
+      swipe.isEnabled = interactionEnabled
+      collectionView.isUserInteractionEnabled = interactionEnabled
+    }
+  }
+
   func apply(_ snapshot: ThreadListSnapshot) {
     guard snapshot.version > (pending?.version ?? version) else { return }
     let ids = snapshot.rows.map(\.stableId)
     guard Set(ids).count == ids.count else { return }
+    if updatesPaused {
+      pending = snapshot
+      return
+    }
     loadViewIfNeeded()
     let enabled = snapshot.active && !snapshot.busy
     // Keep the original cell under the finger even if a refresh reorders the list.
@@ -103,6 +135,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     }
 
     version = snapshot.version
+    interactionEnabled = enabled
     animated = snapshot.active && !snapshot.reduceMotion && !UIAccessibility.isReduceMotionEnabled
     swipe.isEnabled = enabled
     collectionView.isUserInteractionEnabled = enabled
@@ -120,6 +153,8 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     }
     sizeRows()
     if layout.minimumLineSpacing != snapshot.rowGap { layout.minimumLineSpacing = snapshot.rowGap }
+    // Returning with only a focus change needs no collection view transaction.
+    if !styleChanged && changed.isEmpty && dataSource.snapshot().itemIdentifiers == ids { return }
     var next = NSDiffableDataSourceSnapshot<Int, String>()
     next.appendSections([0])
     next.appendItems(ids)
@@ -128,6 +163,8 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
   }
 
   func reset() {
+    updatesPaused = false
+    interactionEnabled = false
     pending = nil
     touchOrigin = nil
     draggingID = nil

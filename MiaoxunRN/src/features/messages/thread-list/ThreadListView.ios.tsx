@@ -22,6 +22,7 @@ function SwiftThreadListView(props: ThreadListViewProps) {
         <NativeThreadList
           style={StyleSheet.absoluteFill}
           instanceId={instanceId}
+          updatesPaused={!props.active}
           onReady={event => onReady(event.nativeEvent.instanceId)}
         />
       </GestureDetector>

@@ -8,6 +8,8 @@ final class ThreadListBridgeModule: UIView {
   private var scope: String?
   private var version = 0
   private var requestId = 0
+  private var navigationPaused = false
+  private var snapshotActive = false
   private var emit: ((NSDictionary) -> Void)?
 
   override init(frame: CGRect) {
@@ -61,9 +63,22 @@ final class ThreadListBridgeModule: UIView {
     self.scope = nil
     emit = nil
     version = 0
+    navigationPaused = false
+    snapshotActive = false
     controller.onAction = nil
     controller.onScroll = nil
     controller.reset()
+  }
+
+  @objc(setNavigationPaused:)
+  func setNavigationPaused(_ paused: Bool) {
+    guard scope != nil, navigationPaused != paused else { return }
+    navigationPaused = paused
+    if paused {
+      controller.pauseUpdates()
+    } else if snapshotActive {
+      controller.resumeUpdates()
+    }
   }
 
   private func send(_ action: String, id: String, for instance: String) {
@@ -85,7 +100,12 @@ final class ThreadListBridgeModule: UIView {
     guard snapshot.version > host.version else { return }
     host.version = snapshot.version
     host.emit = emit
+    // Fabric props and module calls arrive independently. Freeze on either
+    // inactive signal and release only once both describe an active list.
+    host.snapshotActive = snapshot.active
+    if !snapshot.active { host.controller.pauseUpdates() }
     host.controller.apply(snapshot)
+    if snapshot.active && !host.navigationPaused { host.controller.resumeUpdates() }
   }
 
   @objc(resetScope:)

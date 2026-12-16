@@ -119,6 +119,50 @@ final class ThreadListTests: XCTestCase {
     XCTAssertEqual(list.events, ["swipeOpened:a"])
   }
 
+  func testNavigationPauseDefersDiffableChangesAndBlocksActions() throws {
+    let list = try List(snapshot(1, [row("a")]))
+    let original = try list.cell()
+    list.controller.pauseUpdates()
+    list.controller.apply(snapshot(2, [row("b"), row("c")]))
+    list.collection.layoutIfNeeded()
+    XCTAssertEqual(list.collection.numberOfItems(inSection: 0), 1)
+    XCTAssertTrue(try list.cell() === original)
+    XCTAssertEqual(original.row?.stableId, "a")
+    original.face.sendActions(for: .touchUpInside)
+    XCTAssertTrue(list.events.isEmpty)
+  }
+
+  func testNavigationResumeAppliesDeferredSnapshotAndRestoresInteraction() throws {
+    let list = try List(snapshot(1, [row("a")]))
+    list.controller.pauseUpdates()
+    list.controller.apply(snapshot(2, [row("b"), row("a")]))
+    list.controller.resumeUpdates()
+    let current = try list.cell()
+    XCTAssertEqual(current.row?.stableId, "b")
+    XCTAssertEqual(try list.cell(at: 1).row?.stableId, "a")
+    current.face.sendActions(for: .touchUpInside)
+    XCTAssertEqual(list.events, ["openThread:b"])
+  }
+
+  func testNavigationPauseKeepsOnlyNewestVersionAndResetDiscardsIt() throws {
+    let list = try List(snapshot(1, [row("a")]))
+    list.controller.pauseUpdates()
+    list.controller.apply(snapshot(2, [row("b")]))
+    list.controller.apply(snapshot(4, [row("c")]))
+    list.controller.apply(snapshot(3, [row("d")]))
+    XCTAssertEqual(try list.cell().row?.stableId, "a")
+    list.controller.resumeUpdates()
+    XCTAssertEqual(try list.cell().row?.stableId, "c")
+
+    list.controller.pauseUpdates()
+    list.controller.apply(snapshot(5, [row("old")]))
+    list.controller.reset()
+    list.controller.apply(snapshot(1, [row("new")]))
+    XCTAssertEqual(try list.cell().row?.stableId, "new")
+    list.controller.resumeUpdates()
+    XCTAssertEqual(try list.cell().row?.stableId, "new")
+  }
+
   func testAccountResetClearsCellsAndInvalidatesPendingActionsEvenForSameID() throws {
     let list = try List(snapshot(1, [row("a")]))
     let cell = try list.cell()
@@ -171,8 +215,16 @@ final class ThreadListTests: XCTestCase {
     XCTAssertTrue(host.bind(scope: "first"))
     send("first", 1, "旧会话")
     let old = try XCTUnwrap(element("conversation-row-same", in: list) as? UIControl)
+    host.setNavigationPaused(true)
+    send("first", 2, "转场期间")
+    XCTAssertEqual(old.accessibilityLabel, "旧会话")
+    host.setNavigationPaused(false)
+    list.layoutIfNeeded()
+    XCTAssertEqual(old.accessibilityLabel, "转场期间")
+    host.setNavigationPaused(true)
+    send("first", 3, "退出前")
     ThreadListBridgeModule.reset(scope: "first")
-    send("first", 2, "迟到的旧会话")
+    send("first", 4, "迟到的旧会话")
     old.sendActions(for: .touchUpInside)
     XCTAssertTrue(actions.isEmpty)
     XCTAssertEqual(list.numberOfSections, 0)

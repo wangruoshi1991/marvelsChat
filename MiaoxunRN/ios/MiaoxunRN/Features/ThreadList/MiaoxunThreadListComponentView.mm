@@ -39,7 +39,12 @@ using namespace facebook::react;
   [super finalizeUpdates:updateMask];
   const auto &props = static_cast<const MiaoxunThreadListProps &>(*_props);
   const auto emitter = std::static_pointer_cast<const MiaoxunThreadListEventEmitter>(_eventEmitter);
-  if (emitter && [_host bindScope:[NSString stringWithUTF8String:props.instanceId.c_str()]]) {
+  // Chat slides over the retained root with Reanimated. Fabric focus covers
+  // both animations, including an interactive return that gets cancelled.
+  if (!emitter) return;
+  BOOL bound = [_host bindScope:[NSString stringWithUTF8String:props.instanceId.c_str()]];
+  [_host setNavigationPaused:props.updatesPaused];
+  if (bound) {
     emitter->onReady({props.instanceId});
   }
 }
