@@ -10,6 +10,7 @@
 		046FCC986733C8A94F29D0C8 /* ThreadListTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F174A48AE3E6087B9ABC97A /* ThreadListTests.swift */; };
 		0C80B921A6F3F58F76C31292 /* libPods-MiaoxunRN.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
+		2EA492EABEC54F4683B60BE3 /* semanticColors.json in Resources */ = {isa = PBXBuildFile; fileRef = 2EA492EABEC54F4683B60BE2 /* semanticColors.json */; };
 		33025C0DD2F5AF2D189B87B5 /* ThreadCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5E939A51AF5748FED541C1 /* ThreadCell.swift */; };
 		48974B6255EE7489B61DC600 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7234175910A323AA9650F9BF /* Foundation.framework */; };
 		5417C47F79EE5A23677C266C /* ThreadListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */; };
@@ -56,6 +57,7 @@
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = MiaoxunRN/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = MiaoxunRN/Info.plist; sourceTree = "<group>"; };
 		13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = PrivacyInfo.xcprivacy; path = MiaoxunRN/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		2EA492EABEC54F4683B60BE2 /* semanticColors.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = semanticColors.json; path = ../src/shared/theme/semanticColors.json; sourceTree = SOURCE_ROOT; };
 		3B4392A12AC88292D35C810B /* Pods-MiaoxunRN.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRN.debug.xcconfig"; path = "Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN.debug.xcconfig"; sourceTree = "<group>"; };
 		5709B34CF0A7D63546082F79 /* Pods-MiaoxunRN.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-MiaoxunRN.release.xcconfig"; path = "Target Support Files/Pods-MiaoxunRN/Pods-MiaoxunRN.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-MiaoxunRN.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-MiaoxunRN.a"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -154,6 +156,7 @@
 			isa = PBXGroup;
 			children = (
 				9F174A48AE3E6087B9ABC97A /* ThreadListTests.swift */,
+				2EA492EABEC54F4683B60BE2 /* semanticColors.json */,
 			);
 			name = MiaoxunRNTests;
 			path = MiaoxunRNTests;
@@ -312,6 +315,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				2EA492EABEC54F4683B60BE3 /* semanticColors.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

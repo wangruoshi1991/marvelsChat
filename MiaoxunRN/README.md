@@ -284,6 +284,12 @@ bundle exec pod install
 3. 合同变更同步后端、迁移、客户端和测试；不增加旧接口静默兜底。
 4. 以真实数据和显式状态验收，保留现有用户内容。
 
+## 设计 token
+
+[共享 token](src/shared/theme/tokens.ts) 导出 `semanticColors[appearance]` 的浅色与深色琥珀主题，以及 `spaces`、`radii`、`fontSizes` 和同名配对的 `lineHeights`。例如正文可使用 `fontSizes.size15` 搭配 `lineHeights.size15`。既有页面通过 `paletteForScheme` 获取各自的色板。
+
+Swift 会话列表通过 `theme` 接收 `scheme` 和 11 个字符串颜色角色。切换明暗时使用当前 ThemeProvider 的 appearance 更新快照。Jest 比较两套语义角色与 Swift 的解码字段；模拟器 XCTest 从共享色值生成快照，检查可见行重绘并保存浅色、深色截图。
+
 ## iOS 会话列表对照试点
 
 默认入口使用 RN FlashList。安装锁定的 JS 依赖后，在 `MiaoxunRN/ios` 运行 `pod install --deployment` 生成 Fabric 组件，再打开 `MiaoxunRN.xcworkspace`。在本地 Run 的启动参数里加入 `-MiaoxunSwiftThreadList` 并重新启动可选择 Swift，移除该参数后重启即使用 RN。两个入口共享 `ThreadListViewProps`。在 MiaoxunRN scheme 的 Test 动作中运行 `MiaoxunRNTests/ThreadListTests`。

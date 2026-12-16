@@ -38,45 +38,59 @@ private extension UIColor {
       return
     }
     guard value.hasPrefix("rgba("), value.last == ")" else { return nil }
-    let parts = value.dropFirst(5).dropLast().split(separator: ",").compactMap {
+    let channels = value.dropFirst(5).dropLast().split(separator: ",", omittingEmptySubsequences: false)
+    let parts = channels.compactMap {
       Double($0.trimmingCharacters(in: .whitespaces))
     }
-    guard parts.count == 4 else { return nil }
+    guard channels.count == 4, parts.count == 4,
+          parts.prefix(3).allSatisfy({ (0...255).contains($0) }),
+          (0...1).contains(parts[3]) else { return nil }
     self.init(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255, alpha: parts[3])
   }
+}
+
+// Decode the string dictionary at the bridge boundary. Missing or invalid
+// colors reject the whole snapshot before it can advance the host's version.
+@propertyWrapper
+struct ThreadColor: Decodable, Equatable {
+  let wrappedValue: UIColor
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let value = try container.decode(String.self)
+    guard let color = UIColor(threadColor: value) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid thread color")
+    }
+    wrappedValue = color
+  }
+}
+
+struct ThreadListTheme: Decodable, Equatable {
+  let scheme: String
+  @ThreadColor var surface: UIColor
+  @ThreadColor var raisedSurface: UIColor
+  @ThreadColor var border: UIColor
+  @ThreadColor var mutedText: UIColor
+  @ThreadColor var bodyText: UIColor
+  @ThreadColor var accent: UIColor
+  @ThreadColor var accentSoft: UIColor
+  @ThreadColor var danger: UIColor
+  @ThreadColor var success: UIColor
+  @ThreadColor var info: UIColor
+  @ThreadColor var scrim: UIColor
 }
 
 struct ThreadListStyle: Equatable {
   let xun: Bool
   let english: Bool
   let radius: CGFloat
-  let text: UIColor
-  let secondary: UIColor
-  let background: UIColor
-  let soft: UIColor
-  let border: UIColor
-  let badge: UIColor
-  let badgeText: UIColor
+  let theme: ThreadListTheme
 
   init(_ snapshot: ThreadListSnapshot) {
-    let palette = snapshot.theme
-    let scheme = palette["scheme"] ?? ""
-    xun = ["xun", "xunV3", "floor"].contains(scheme)
-    let miao = ["miao", "station"].contains(scheme)
+    theme = snapshot.theme
+    xun = ["xun", "xunV3", "floor"].contains(snapshot.theme.scheme)
     english = snapshot.language == "en"
     radius = snapshot.cardRadius
-    text = UIColor(threadColor: palette["text"]) ?? .label
-    secondary = UIColor(threadColor: palette["secondaryText"]) ?? .secondaryLabel
-    background = UIColor(threadColor: palette["background"]) ?? .systemBackground
-    soft = UIColor(threadColor: palette["soft"]) ?? .secondarySystemBackground
-    border = UIColor(threadColor: palette["border"]) ?? .separator
-    if miao {
-      badge = UIColor(threadColor: palette["mint"]) ?? .systemMint
-      badgeText = UIColor(threadColor: "#092f32") ?? .black
-    } else {
-      badge = xun ? (UIColor(threadColor: "#ff484f") ?? .systemRed) : text
-      badgeText = UIColor(threadColor: palette["surface"]) ?? .white
-    }
   }
 }
 
@@ -220,32 +234,33 @@ final class ThreadCell: UICollectionViewCell {
     contentView.isHidden = false
     let id = row.stableId
     let english = style.english
+    let theme = style.theme
     xun = style.xun
     contentView.layer.cornerRadius = style.radius
-    face.backgroundColor = xun && row.pinned ? UIColor(threadColor: "#e7ebf2") : style.background
+    face.backgroundColor = row.pinned ? theme.accentSoft : theme.raisedSurface
     face.layer.cornerRadius = style.radius
     face.accessibilityIdentifier = "conversation-row-\(id)"
     face.accessibilityLabel = row.accessibilityTitle
     title.text = row.title
-    title.textColor = style.text
+    title.textColor = theme.bodyText
     time.text = row.timestamp
     time.font = .systemFont(ofSize: xun ? 12 : 10)
-    time.textColor = xun ? UIColor(threadColor: "#727272") : style.secondary
+    time.textColor = theme.mutedText
     preview.text = row.preview
-    preview.textColor = style.secondary
+    preview.textColor = theme.mutedText
     avatar.text = String(row.avatarText.prefix(1))
-    avatar.backgroundColor = UIColor(threadColor: row.avatarColor) ?? style.soft
-    avatar.textColor = UIColor(threadColor: row.avatarForeground) ?? style.text
-    divider.backgroundColor = xun ? UIColor(threadColor: "#d4dde5") : style.border
+    avatar.backgroundColor = UIColor(threadColor: row.avatarColor) ?? theme.accentSoft
+    avatar.textColor = UIColor(threadColor: row.avatarForeground) ?? theme.bodyText
+    divider.backgroundColor = theme.border
     pinned.isHidden = !row.pinned
     muted.isHidden = !row.muted
-    pinned.tintColor = style.secondary
-    muted.tintColor = style.secondary
+    pinned.tintColor = theme.accent
+    muted.tintColor = theme.mutedText
     badge.isHidden = !row.isUnread
     badge.accessibilityIdentifier = row.isUnread ? "conversation-unread-indicator-\(id)" : nil
     badge.text = row.unread > 0 ? (row.unread > 99 ? "99+" : String(row.unread)) : nil
-    badge.textColor = style.badgeText
-    badge.backgroundColor = row.muted ? style.secondary : style.badge
+    badge.textColor = theme.raisedSurface
+    badge.backgroundColor = row.muted ? theme.mutedText : theme.danger
 
     let mentionText = english ? "Mentioned you" : "有人 @ 我"
     let announcementText = english ? "New announcement" : "群公告更新"
@@ -256,8 +271,8 @@ final class ThreadCell: UICollectionViewCell {
     announcement.setTitle(announcementText, for: .normal)
     announcement.isHidden = !row.allowedActions.contains("announcement")
     announcement.accessibilityIdentifier = "conversation-announcement-\(id)"
-    mention.tintColor = style.text
-    announcement.tintColor = style.text
+    mention.tintColor = theme.info
+    announcement.tintColor = theme.info
     let unreadValue = row.unread > 0
       ? (english ? "\(row.unread) unread" : "\(row.unread) 条未读")
       : (english ? "Unread" : "未读")
@@ -281,7 +296,7 @@ final class ThreadCell: UICollectionViewCell {
     face.accessibilityCustomActions = customActions
     longPress.isEnabled = row.allowedActions.contains("more")
     actions.accessibilityIdentifier = "conversation-swipe-actions-\(id)"
-    actions.backgroundColor = style.soft
+    actions.backgroundColor = theme.accentSoft
     actions.isHidden = !row.canSwipe
     if row.canSwipe {
       let pinText = row.pinned ? (english ? "Unpin" : "取消置顶") : (english ? "Pin" : "置顶")
@@ -302,7 +317,7 @@ final class ThreadCell: UICollectionViewCell {
     config.imagePadding = 4
     config.contentInsets = .zero
     config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 16))
-    config.baseForegroundColor = style.text
+    config.baseForegroundColor = style.theme.bodyText
     config.attributedTitle = AttributedString(label, attributes: AttributeContainer([
       .font: UIFont.systemFont(ofSize: 11, weight: .semibold),
     ]))

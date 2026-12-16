@@ -7,7 +7,7 @@ struct ThreadListSnapshot: Decodable {
   let busy: Bool
   let reduceMotion: Bool
   let language: String
-  let theme: [String: String]
+  let theme: ThreadListTheme
   let rowGap: Double
   let cardRadius: Double
 }
@@ -41,7 +41,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
 
   override func loadView() {
     view = collectionView
-    collectionView.backgroundColor = .clear
+    collectionView.backgroundColor = nil
     collectionView.alwaysBounceVertical = true
     collectionView.contentInsetAdjustmentBehavior = .never
     collectionView.contentInset.bottom = 90
@@ -141,6 +141,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     collectionView.isUserInteractionEnabled = enabled
     let newStyle = ThreadListStyle(snapshot)
     let styleChanged = style != newStyle
+    if styleChanged { collectionView.backgroundColor = snapshot.theme.surface }
     let changed = snapshot.rows.filter {
       guard let previous = rows[$0.stableId] else { return false }
       return styleChanged || previous != $0
@@ -173,6 +174,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     style = nil
     rows.removeAll()
     guard isViewLoaded else { return }
+    collectionView.backgroundColor = nil
     swipe.isEnabled = false
     collectionView.isUserInteractionEnabled = false
     // Diffable may still have moving cells and prefetched offscreen cells.
