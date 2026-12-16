@@ -1,9 +1,17 @@
+/// <reference types="node" />
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import { siteDocumentTheme } from '../src/features/site-document/siteDocumentTheme';
 import type { Appearance, ThemeColors } from '../src/shared/theme';
 import {
   fontSizes,
+  lineHeights,
   paletteForScheme,
+  radii,
+  semanticColors,
+  spaces,
   spacing,
   workspaceTokens,
   type ThemeScheme,
@@ -19,6 +27,39 @@ const schemes: ThemeScheme[] = [
   'station',
   'auth',
 ];
+
+it('keeps Swift snapshot colors identical to both semantic palettes', () => {
+  const swift = readFileSync(
+    resolve(__dirname, '../ios/MiaoxunRN/Features/ThreadList/ThreadCell.swift'),
+    'utf8',
+  );
+  const fields = swift.match(/struct ThreadListTheme\b[^{]*\{([^}]+)\}/)?.[1];
+  expect(fields).toBeDefined();
+  const roles = Array.from(
+    (fields ?? '').matchAll(/@ThreadColor\s+var\s+(\w+)\s*:/g),
+    match => match[1],
+  ).sort();
+  expect(roles).toHaveLength(11);
+  for (const appearance of appearances) {
+    expect(Object.keys(semanticColors[appearance]).sort()).toEqual(roles);
+  }
+});
+
+it('pairs each font size with a line height and exposes the design scales', () => {
+  expect(Object.keys(lineHeights)).toEqual(Object.keys(fontSizes));
+  for (const key of Object.keys(fontSizes) as (keyof typeof fontSizes)[]) {
+    expect(lineHeights[key]).toBeGreaterThan(fontSizes[key]);
+  }
+  expect(spaces).toEqual({
+    space4: 4,
+    space8: 8,
+    space12: 12,
+    space16: 16,
+    space24: 24,
+    space32: 32,
+  });
+  expect(radii).toEqual({ radius4: 4, radius8: 8, radius12: 12, radius20: 20 });
+});
 
 // Captured from the legacy palettes before the scheme lookup was introduced.
 const base: Record<Appearance, Omit<ThemeColors, 'scheme'>> = {

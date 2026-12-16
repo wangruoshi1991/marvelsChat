@@ -2,6 +2,7 @@ import { palettes, type Appearance, type ThemeColors } from '../theme';
 import { v6Palette } from '../v6Palette';
 import { xunPalette, xunV3Palette } from '../xunPalette';
 import type { ThemeScheme } from './schemes';
+import colors from './semanticColors.json';
 
 export { palettes, productColors, spacing, workspaceColors } from '../theme';
 export { v6Colors } from '../v6Palette';
@@ -9,7 +10,27 @@ export { xunColors } from '../xunPalette';
 
 export { isV6Scheme, isXunScheme, type ThemeScheme } from './schemes';
 
-export const sheetBackdropColor = 'rgba(0,0,0,0.28)';
+// The amber design uses appearance independently of the existing screen schemes.
+export type SemanticColors = Readonly<typeof colors.light>;
+export const semanticColors: Readonly<Record<Appearance, SemanticColors>> =
+  colors;
+export const sheetBackdropColor = semanticColors.light.scrim;
+
+export const spaces = {
+  space4: 4,
+  space8: 8,
+  space12: 12,
+  space16: 16,
+  space24: 24,
+  space32: 32,
+} as const;
+
+export const radii = {
+  radius4: 4,
+  radius8: 8,
+  radius12: 12,
+  radius20: 20,
+} as const;
 
 export function paletteForScheme(
   scheme: ThemeScheme,
@@ -61,22 +82,60 @@ export const fontSizes = {
   size120: 120,
 } as const;
 
+export const lineHeights = {
+  size9: 12,
+  size10: 14,
+  size11: 16,
+  size11_5: 16,
+  size12: 18,
+  size13: 20,
+  size14: 20,
+  size15: 22,
+  size15_5: 22,
+  size16: 22,
+  size17: 24,
+  size18: 26,
+  size19: 26,
+  size20: 28,
+  size21: 28,
+  size22: 30,
+  size23: 32,
+  size24: 32,
+  size25: 34,
+  size26: 36,
+  size28: 38,
+  size30: 40,
+  size32: 42,
+  size34: 44,
+  size46: 56,
+  size48: 58,
+  size49: 60,
+  size120: 144,
+} as const satisfies Record<keyof typeof fontSizes, number>;
+
 // Shared controls in task workspaces and second-floor tools.
 export const workspaceTokens = {
-  space: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 24 },
-  radius: { control: 8, panel: 12 },
+  space: {
+    xs: spaces.space4,
+    sm: spaces.space8,
+    md: spaces.space12,
+    lg: spaces.space16,
+    xl: 20,
+    xxl: spaces.space24,
+  },
+  radius: { control: radii.radius8, panel: radii.radius12 },
   minTouch: 44,
   typography: {
-    caption: { fontSize: fontSizes.size12, lineHeight: 18 },
-    body: { fontSize: fontSizes.size13, lineHeight: 20 },
+    caption: { fontSize: fontSizes.size12, lineHeight: lineHeights.size12 },
+    body: { fontSize: fontSizes.size13, lineHeight: lineHeights.size13 },
     title: {
       fontSize: fontSizes.size14,
-      lineHeight: 20,
+      lineHeight: lineHeights.size14,
       fontWeight: '600' as const,
     },
     heading: {
       fontSize: fontSizes.size17,
-      lineHeight: 24,
+      lineHeight: lineHeights.size17,
       fontWeight: '600' as const,
     },
   },

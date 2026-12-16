@@ -11,6 +11,12 @@
 - 同台 iPhone 14 Pro 复用同一 QA 包，RN 和 Swift 分别连续往返 20 次。首次内存增量分别为 +6.82 和 +10.98 MiB，后续 19 次最高分别为 +7.31 和 +4.66 MiB。Swift 列表实例数稳定，现行标准下首轮越界 0.98 MiB。已移除临时包并关闭隔离服务。[逐轮数据及录制边界](../performance-comparison-swift-2026-12.md)
 - iOS 默认 RN FlashList。首次进入与稳定态分轨验收的建议待 Gary 确认。下次决策需结合快滚峰值、首次内存差异和未读会话首次写入验证，由 Gary 在 TestFlight 构建前决定渲染路径。
 
+#### 2026-12-16 阶段五第一批设计 token
+
+- [PR #38](https://github.com/wangruoshi1991/marvelsChat/pull/38) 经 38 项检查通过后合并。设计分支 `codex/phase5-design-tokens` 从 `60c1686ef131a25bab7b0e19f274be9596e8eae6` 建立。默认渲染器为 RN FlashList。
+- [主题入口](../../MiaoxunRN/README.md#设计-token) 提供明暗各 11 个语义色、6 档间距、4 档圆角和 28 组字号与行高。琥珀色参考 meowchat 的 MeowTheme，边框、状态色和新增行高为本批实现选值。Swift 试点从主题快照读取颜色。下一批可按组件逐步接入。
+- 定向 Jest 3 套 35 项及 iOS 26.5 模拟器 16 项 XCTest 通过。Swift 与两套 TS 色板的语义键一致，模拟器验证同一列表明暗切换并导出对照截图。架构检查新增错误及循环均为 0。
+
 #### 2026-12-15 iOS 会话列表对照试点
 
 - [PR #37](https://github.com/wangruoshi1991/marvelsChat/pull/37) 在 38 项检查通过后合并，`origin/main` 合并提交 `07b663fb9776e8196ed8a6987758b052f41a3a5c`，第二父提交 `1de3804`。试点分支 `codex/swift-threadlist-pilot` 从该合并提交建立。
