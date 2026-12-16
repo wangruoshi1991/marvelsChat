@@ -34,6 +34,8 @@ export const bottomBarTokens = {
   labelGap: 3,
 } as const;
 
+export const miaoFeedTokens = { voiceDockClearance: 180 } as const;
+
 export const radii = {
   radius4: 4,
   radius8: 8,

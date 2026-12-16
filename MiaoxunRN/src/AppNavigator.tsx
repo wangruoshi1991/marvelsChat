@@ -189,13 +189,9 @@ export function AppNavigator(): React.JSX.Element {
   }`;
 
   const rootStatusBarStyle =
-    (isV6Scheme(rootThemeScheme) &&
-      !(
-        rootThemeScheme === 'station' &&
-        selectedStationTab === 'home' &&
-        appearance === 'light'
-      )) ||
-    (rootThemeScheme === 'auth' && appearance === 'dark')
+    (rootThemeScheme === 'station' && selectedStationTab !== 'home') ||
+    ((isV6Scheme(rootThemeScheme) || rootThemeScheme === 'auth') &&
+      appearance === 'dark')
       ? 'light'
       : 'dark';
   const chatStatusBarStyle = isXunScheme(chatThemeScheme) ? 'dark' : 'light';

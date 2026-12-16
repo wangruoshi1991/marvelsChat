@@ -177,7 +177,10 @@ export function renderRootTabs(
                   style={[
                     styles.shell,
                     {
-                      backgroundColor: workspacePalette(palette).background,
+                      backgroundColor:
+                        rootThemeScheme === 'miao'
+                          ? topSafeAreaColor
+                          : workspacePalette(palette).background,
                     },
                   ]}
                   pointerEvents={

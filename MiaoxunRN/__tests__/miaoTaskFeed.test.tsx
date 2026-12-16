@@ -23,7 +23,8 @@ import {
 import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSurface';
 import { AITaskDTO } from '../src/models/aiTask';
 import { AgentDTO } from '../src/models/api';
-import { palettes } from '../src/shared/theme';
+import { palettes, semanticColors, spaces } from '../src/shared/theme/tokens';
+import { ThemeProvider } from '../src/shared/theme/ThemeProvider';
 import { MiaoTaskCard } from '../src/features/miao/MiaoTaskCard';
 import { AgentGlyphAvatar } from '../src/features/messages/AgentGlyphAvatar';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
@@ -159,17 +160,22 @@ let renderer: TestRenderer.ReactTestRenderer | undefined;
 const feed = (
   options: Partial<React.ComponentProps<typeof MiaoTaskFeed>> = {},
 ) => (
-  <MiaoTaskFeed
-    token="owner"
-    active
-    palette={palettes.light}
-    language="zh"
-    agents={agents}
-    waterfall={false}
-    voiceMenuExpanded={false}
-    onOpenTask={jest.fn()}
-    {...options}
-  />
+  <ThemeProvider
+    scheme="miao"
+    appearance={options.palette === palettes.dark ? 'dark' : 'light'}
+  >
+    <MiaoTaskFeed
+      token="owner"
+      active
+      palette={palettes.light}
+      language="zh"
+      agents={agents}
+      waterfall={false}
+      voiceMenuExpanded={false}
+      onOpenTask={jest.fn()}
+      {...options}
+    />
+  </ThemeProvider>
 );
 const text = () =>
   renderer!.root
@@ -334,25 +340,70 @@ test('an inactive retained collaboration feed cannot capture a new horizontal to
   expect(await swipeMiaoCard(40)).toBe(false);
 });
 
-test('the feed uses the V6 dark palette and dims its content while the voice menu is open', () => {
+test.each(['light', 'dark'] as const)(
+  'the feed uses the %s card palette and dims its content while the voice menu is open',
+  appearance => {
+    const roles = semanticColors[appearance];
+    useTasks.mockReturnValue(state({ tasks: [task()] }));
+    act(() => {
+      renderer = TestRenderer.create(
+        feed({ voiceMenuExpanded: true, palette: palettes[appearance] }),
+      );
+    });
+
+    const listStyle = StyleSheet.flatten(
+      renderer!.root.findByType(FlashList).props.style,
+    );
+    expect(listStyle).toMatchObject({
+      backgroundColor: roles.surface,
+      opacity: 0.72,
+    });
+    expect(renderer!.root.findByType(MiaoTaskCard).props.palette).toMatchObject(
+      {
+        surface: roles.raisedSurface,
+        text: roles.bodyText,
+        secondaryText: roles.mutedText,
+        mint: roles.accent,
+      },
+    );
+  },
+);
+
+test('one published source image moves into the summary, then clears on identity change', () => {
+  const assetId = 'e4457fb0-1c15-4876-a8df-67ef8fe08473';
+  const sha256 = 'b'.repeat(64);
+  const source: AgentDTO = {
+    ...agents[0],
+    identity: {
+      ...agents[0].identity!,
+      avatarKind: 'agent-image',
+      avatar: {
+        assetId,
+        sha256,
+        url: `/api/agent-avatar-assets/${assetId}/${sha256}.webp`,
+        mimeType: 'image/webp',
+        width: 512,
+        height: 512,
+      },
+    },
+  };
   useTasks.mockReturnValue(state({ tasks: [task()] }));
   act(() => {
-    renderer = TestRenderer.create(feed({ voiceMenuExpanded: true }));
+    renderer = TestRenderer.create(feed({ agents: [source] }));
   });
-
-  const listStyle = StyleSheet.flatten(
-    renderer!.root.findByType(FlashList).props.style,
-  );
-  expect(listStyle).toMatchObject({
-    backgroundColor: '#11121e',
-    opacity: 0.72,
-  });
-  expect(renderer!.root.findByType(MiaoTaskCard).props.palette).toMatchObject({
-    surface: '#292e3f',
-    text: '#f6f7fa',
-    secondaryText: '#a4a8b5',
-    mint: '#00c7cb',
-  });
+  const avatar = () => renderer!.root.findByType(AgentGlyphAvatar);
+  expect(avatar().props.size).toBe(104);
+  expect(text()).toContain(source.name);
+  const image = () =>
+    renderer!.root.findAllByProps({
+      testID: `agent-avatar-image-${source.key}`,
+    });
+  expect(image().length).toBeGreaterThan(0);
+  act(() => renderer!.update(feed({ agents: [source], waterfall: true })));
+  expect(avatar().props.size).toBe(26);
+  act(() => renderer!.update(feed()));
+  expect(image()).toHaveLength(0);
+  expect(avatar().props.size).toBe(30);
 });
 
 test('a narrow grid card keeps every recorded Agent reachable through its participant count', () => {
@@ -412,10 +463,10 @@ test('a narrow grid card keeps every recorded Agent reachable through its partic
     minWidth: 44,
     minHeight: 44,
   });
-  // At the 360pt waterfall threshold, two named avatars fit beside the full
-  // 44pt menu without reducing its touch target or dropping a participant.
-  const halfCardWidth = (360 - 26 - 8) / 2;
-  const availableStripWidth = halfCardWidth - 24 - 8 - 44;
+  // Even reserving one menu target, the narrow waterfall cell fits two avatars.
+  const halfCardWidth = (360 - 2 * spaces.space16 - spaces.space8) / 2;
+  const availableStripWidth =
+    halfCardWidth - 2 * spaces.space8 - spaces.space8 - 44;
   expect(
     avatarWidths[0] + avatarWidths[1] + stripStyle.gap,
   ).toBeLessThanOrEqual(availableStripWidth);

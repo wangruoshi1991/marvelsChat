@@ -51,7 +51,7 @@ import {
   emptyRelationships,
   emptyStationContent,
 } from '../src/features/session/sessionDefaults';
-import { palettes } from '../src/shared/theme';
+import { palettes, semanticColors } from '../src/shared/theme/tokens';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
 import { WorkspaceSubmissionRecovery } from '../src/features/workspaces/WorkspaceSubmission';
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
@@ -1734,12 +1734,12 @@ test('three root tabs retain the station, keep navigation under voice menus, and
   expect(
     renderer.root.findByProps({ testID: 'stack-screen-Root' }).props
       .screenOptions.statusBarStyle,
-  ).toBe('light');
+  ).toBe('dark');
   expect(
     StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'app-top-safe-area' }).props.style,
     ).backgroundColor,
-  ).toBe('#11121e');
+  ).toBe(semanticColors.light.surface);
   const labels = renderer.root
     .findByType(BottomBar)
     .findAllByType(Text)
@@ -2184,7 +2184,7 @@ test('voice keeps the retained navigation anchored and drafts are isolated by ac
     StyleSheet.flatten(
       renderer.root.findByProps({ testID: 'app-shell' }).props.style,
     ).backgroundColor,
-  ).toBe('#11121e');
+  ).toBe(semanticColors.light.surface);
   expect(
     renderer.root.findByProps({ testID: 'root-navigation' }).props
       .pointerEvents,

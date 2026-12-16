@@ -69,7 +69,8 @@ export function useRoutePresentation(
   const isRootTabRoute = Boolean(session.token);
   const voiceDockBottomOffset = navigationHeight + 102;
   const topSafeAreaColor =
-    rootThemeScheme === 'station' && selectedStationTab === 'home'
+    rootThemeScheme === 'miao' ||
+    (rootThemeScheme === 'station' && selectedStationTab === 'home')
       ? semanticColors[appearance].surface
       : isRootTabRoute && (selectedTab !== 'station' || secondFloorOpen)
       ? workspacePalette(palette).background
@@ -78,7 +79,7 @@ export function useRoutePresentation(
     session.token && secondFloorOpen
       ? workspacePalette(palette).background
       : isV6Scheme(rootThemeScheme)
-      ? '#FFFFFF'
+      ? semanticColors[appearance].raisedSurface
       : palette.surface;
   const callBar =
     showCallBar && !launchOverlayVisible ? (
