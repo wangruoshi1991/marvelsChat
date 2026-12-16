@@ -8,6 +8,9 @@
     "jsSrcsDir": "./src/services/native",
     "ios": {
       "components": {
+        "MiaoxunBarMaterial": {
+          "className": "MiaoxunBarMaterialComponentView"
+        },
         "MiaoxunThreadList": {
           "className": "MiaoxunThreadListComponentView"
         }

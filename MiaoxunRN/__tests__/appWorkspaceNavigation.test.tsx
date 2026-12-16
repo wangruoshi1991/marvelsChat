@@ -1797,8 +1797,22 @@ test('three root tabs retain the station, keep navigation under voice menus, and
     importantForAccessibility: 'no-hide-descendants',
   });
   expect(
-    renderer.root.findByProps({ testID: 'root-navigation' }).props,
-  ).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true });
+    renderer.root.findByProps({ testID: 'root-navigation' }).props
+      .pointerEvents,
+  ).toBe('box-none');
+  expect(retainedBottomBar.props.isFloating).toBe(true);
+  act(() =>
+    renderer.root
+      .findByType(SecondFloorScreen)
+      .props.onNavigationBusyChange(true),
+  );
+  act(() => retainedBottomBar.props.onSelectTab('station'));
+  expect(retainedBottomBar.props.selectedTab).toBe('messages');
+  act(() =>
+    renderer.root
+      .findByType(SecondFloorScreen)
+      .props.onNavigationBusyChange(false),
+  );
   expect(
     renderer.root.findByProps({ testID: 'app-bottom-safe-area' }).props.edges,
   ).toEqual([]);
@@ -1811,7 +1825,8 @@ test('three root tabs retain the station, keep navigation under voice menus, and
         .backgroundColor,
     ).toBe('#f3f6f9');
   }
-  act(() => renderer.root.findByType(SecondFloorScreen).props.onClose());
+  act(() => retainedBottomBar.props.onSelectTab('messages'));
+  expect(retainedBottomBar.props.isFloating).toBe(false);
   expect(
     renderer.root.findByType(ThreadListScreen).findByType(ScrollView),
   ).toBe(retainedConversationScroll);

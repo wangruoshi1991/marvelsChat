@@ -27,6 +27,7 @@ function createCallOverlayStore() {
 function createSecondFloorStore() {
   const store = createStore(() => ({
     secondFloorOpen: false,
+    secondFloorBusy: false,
     secondFloorPreview: null as SecondFloorPullPreview | null,
     secondFloorViewport: { width: 0, height: 0 },
     secondFloorTool: null as SecondFloorTool | null,
@@ -37,12 +38,15 @@ function createSecondFloorStore() {
       setSecondFloorOpen: (secondFloorOpen: boolean) =>
         store.setState({
           secondFloorOpen,
+          secondFloorBusy: false,
           secondFloorPreview: null,
           secondFloorTool: null,
         }),
       setSecondFloorPreview: (
         secondFloorPreview: SecondFloorPullPreview | null,
       ) => store.setState({ secondFloorPreview }),
+      setSecondFloorBusy: (secondFloorBusy: boolean) =>
+        store.setState({ secondFloorBusy }),
       setSecondFloorTool: (secondFloorTool: SecondFloorTool | null) =>
         store.setState({ secondFloorTool }),
       setSecondFloorViewport: (

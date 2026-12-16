@@ -1,3 +1,4 @@
+import { bottomBarTokens, spaces } from '../../shared/theme/tokens';
 import React, {
   useCallback,
   useEffect,
@@ -131,6 +132,8 @@ const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
 ]);
 
 export function SecondFloorScreen({
+  hasFloatingBar = false,
+  onNavigationBusyChange,
   active = true,
   progress: sharedProgress,
   viewport,
@@ -146,6 +149,8 @@ export function SecondFloorScreen({
   onOpenPostComposer,
   onOpenFileAgent,
 }: {
+  hasFloatingBar?: boolean;
+  onNavigationBusyChange?: (busy: boolean) => void;
   active?: boolean;
   progress?: SharedValue<number>;
   viewport?: { width: number; height: number };
@@ -389,10 +394,14 @@ export function SecondFloorScreen({
       xun,
     ],
   );
-  const onBusyChange = useCallback((value: boolean) => {
-    pending.current = value;
-    setBusy(value);
-  }, []);
+  const onBusyChange = useCallback(
+    (value: boolean) => {
+      pending.current = value;
+      setBusy(value);
+      onNavigationBusyChange?.(value);
+    },
+    [onNavigationBusyChange],
+  );
   const completeExit = useCallback(
     (transition: number, finished: boolean) => {
       if (exitTransition.current !== transition || !exitActive.current) return;
@@ -643,7 +652,14 @@ export function SecondFloorScreen({
       keyboardVerticalOffset={insets.top}
       style={[
         s.screen,
-        { backgroundColor: colors.background, paddingBottom: insets.bottom },
+        {
+          backgroundColor: colors.background,
+          paddingBottom:
+            insets.bottom +
+            (hasFloatingBar
+              ? bottomBarTokens.capsuleHeight + spaces.space12
+              : 0),
+        },
         exitStyle,
       ]}
       behavior={

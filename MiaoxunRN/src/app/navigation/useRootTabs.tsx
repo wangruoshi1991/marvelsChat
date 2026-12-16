@@ -17,7 +17,7 @@ import { AvatarConfigDTO } from '../../models/api';
 import { appErrorText } from '../../shared/i18n';
 import { useCallOverlayStore, useSecondFloorStore } from '../appUIStores';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { paletteForScheme } from '../../shared/theme/tokens';
+import { bottomBarTokens, paletteForScheme } from '../../shared/theme/tokens';
 import { RootTab } from '../../shared/ui';
 
 import { useVoiceCalls } from '../../features/voiceCalls/useVoiceCalls';
@@ -56,12 +56,14 @@ export function useRootTabs() {
   const [
     {
       secondFloorOpen,
+      secondFloorBusy,
       secondFloorPreview,
       secondFloorViewport,
       secondFloorTool,
     },
     {
       setSecondFloorOpen,
+      setSecondFloorBusy,
       setSecondFloorPreview,
       setSecondFloorViewport,
       setSecondFloorTool,
@@ -114,7 +116,7 @@ export function useRootTabs() {
   // V15 uses one fixed 89pt navigation surface for every root tab. Keeping
   // this as a constant avoids the voice dock and page content jumping when
   // the palette changes between Miao and Xun.
-  const navigationHeight = 89;
+  const navigationHeight = bottomBarTokens.height;
   const workspaceOwner = `${session.user?.id || ''}:${session.token || ''}`;
   const deletionBusy =
     session.accountDeletionStatus === ('processing' as string);
@@ -178,6 +180,8 @@ export function useRootTabs() {
     session,
     selectedTab,
     secondFloorOpen,
+    secondFloorBusy,
+    setSecondFloorBusy,
     workspaceOwnerRef,
     setStationVisited,
     setSelectedTab,
