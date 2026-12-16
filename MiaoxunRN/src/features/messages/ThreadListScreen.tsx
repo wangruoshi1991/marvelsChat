@@ -1744,6 +1744,7 @@ export function ThreadListScreen({
             // rows cancel their own gestures while this surface is inactive.
             key={`chat-list:${selectedMessageTab}`}
             isCurrentAccount={isCurrentAccount}
+            authToken={token}
             active={active}
             busy={busy}
             reduceMotion={reduceMotion}

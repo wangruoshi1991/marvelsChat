@@ -288,7 +288,9 @@ bundle exec pod install
 
 默认入口使用 RN FlashList。安装锁定的 JS 依赖后，在 `MiaoxunRN/ios` 运行 `pod install --deployment` 生成 Fabric 组件，再打开 `MiaoxunRN.xcworkspace`。在本地 Run 的启动参数里加入 `-MiaoxunSwiftThreadList` 并重新启动可选择 Swift，移除该参数后重启即使用 RN。两个入口共享 `ThreadListViewProps`。在 MiaoxunRN scheme 的 Test 动作中运行 `MiaoxunRNTests/ThreadListTests`。
 
-行摘要、动作权限、账号校验、路由和读写请求由 TypeScript 管理。原生适配器向已挂载的实例发送带版本号的展示快照，Swift 负责布局、复用、手势和差量更新。动作回传带实例、版本、请求序号与行 ID。切账号和卸载时重置对应实例，旧事件失效。Swift 头像使用文字标识和色板，图形头像仍需补齐。[对照记录](../docs/performance-comparison-swift-2026-12.md)
+行摘要、动作权限、账号校验、路由和读写请求由 TypeScript 管理。原生适配器向已挂载的实例发送带版本号的展示快照，Swift 负责布局、复用、手势和差量更新。动作回传带实例、版本、请求序号与行 ID。切账号和卸载时重置对应实例，旧事件失效。[对照记录](../docs/performance-comparison-swift-2026-12.md)
+
+已发布的图形 Agent 使用经过身份合约校验的 `avatarUrl`。有图形头像时，TypeScript 将 `authToken` 单独放在当前实例的快照上。Swift 仅对配置的 API 同源头像路径发送 Bearer 请求，禁止重定向。图片在当前列表实例内按 URL 缓存，复用时取消旧加载，重置时清空缓存和凭据。无图或加载失败时显示文字标识和色板。
 
 ## 移动端架构检查
 

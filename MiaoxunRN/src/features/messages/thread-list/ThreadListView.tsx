@@ -19,6 +19,7 @@ export type ThreadListViewProps = Pick<
   revision: number;
   ListEmptyComponent: React.ReactElement;
   isCurrentAccount: () => boolean;
+  authToken?: string;
   active: boolean;
   busy: boolean;
   reduceMotion: boolean;

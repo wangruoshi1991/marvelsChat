@@ -12,6 +12,7 @@ struct ThreadListRow: Decodable, Equatable {
   let mention: Bool
   let announcement: Bool
   let avatarKey: String
+  let avatarUrl: String?
   let avatarText: String
   let avatarColor: String?
   let avatarForeground: String?
@@ -115,6 +116,8 @@ final class ThreadCell: UICollectionViewCell {
   private let title = UILabel()
   private let preview = UILabel()
   private let avatar = UILabel()
+  private let avatarImage = UIImageView()
+  private(set) var avatarTask: Task<Void, Never>?
   private let time = UILabel()
   private let badge = UILabel()
   private let divider = UIView()
@@ -140,7 +143,7 @@ final class ThreadCell: UICollectionViewCell {
     contentView.clipsToBounds = true
     contentView.addSubview(actions)
     contentView.addSubview(face)
-    [title, preview, time, avatar, badge, muted, pinned, divider, mention, announcement].forEach {
+    [title, preview, time, avatar, avatarImage, badge, muted, pinned, divider, mention, announcement].forEach {
       face.addSubview($0)
     }
     divider.isUserInteractionEnabled = false
@@ -165,6 +168,10 @@ final class ThreadCell: UICollectionViewCell {
     avatar.textAlignment = .center
     avatar.layer.cornerRadius = 22
     avatar.clipsToBounds = true
+    avatarImage.contentMode = .scaleAspectFill
+    avatarImage.layer.cornerRadius = avatar.layer.cornerRadius
+    avatarImage.clipsToBounds = true
+    avatarImage.isHidden = true
     badge.font = .systemFont(ofSize: 10, weight: .bold)
     badge.textAlignment = .center
     badge.clipsToBounds = true
@@ -191,6 +198,7 @@ final class ThreadCell: UICollectionViewCell {
   }
 
   func clear() {
+    clearAvatar()
     row = nil
     onAction = nil
     invalidateActions()
@@ -208,13 +216,43 @@ final class ThreadCell: UICollectionViewCell {
     settle(open: false, animated: false)
   }
 
-  func bind(_ row: ThreadListRow, style: ThreadListStyle, open: Bool, onAction: @escaping (String) -> Void) {
+  func clearAvatar() {
+    avatarTask?.cancel()
+    avatarTask = nil
+    showAvatar(nil)
+  }
+
+  private func showAvatar(_ image: UIImage?) {
+    avatarImage.image = image
+    avatarImage.isHidden = image == nil
+    avatar.isHidden = image != nil
+  }
+
+  private func bindAvatar(_ address: String?, loader: ThreadAvatarLoader?) {
+    if address == row?.avatarUrl, avatarImage.image != nil || avatarTask != nil { return }
+    clearAvatar()
+    guard let address, let loader else { return }
+    if let image = loader.cachedImage(address) {
+      showAvatar(image)
+      return
+    }
+    avatarTask = Task { [weak self] in
+      let image = await loader.load(address)
+      guard !Task.isCancelled, let self else { return }
+      self.avatarTask = nil
+      self.showAvatar(image)
+    }
+  }
+
+  func bind(_ row: ThreadListRow, style: ThreadListStyle, open: Bool,
+            avatars: ThreadAvatarLoader? = nil, onAction: @escaping (String) -> Void) {
     if self.row?.stableId != row.stableId {
       clear()
     } else if let previous = self.row, !previous.hasSameActions(as: row) {
       // A live update can reverse a toggle without changing the cell's ID.
       invalidateActions()
     }
+    bindAvatar(row.avatarUrl, loader: avatars)
     self.row = row
     self.onAction = onAction
     contentView.isHidden = false
@@ -346,6 +384,7 @@ final class ThreadCell: UICollectionViewCell {
     let top: CGFloat = xun ? 17 : 16
     let second = top + 27
     avatar.frame = CGRect(x: 14, y: top, width: 44, height: 44)
+    avatarImage.frame = avatar.frame
     divider.frame = CGRect(x: left, y: bounds.height - 1, width: max(0, right - left), height: 1)
     time.sizeToFit()
     let timeWidth = min(time.bounds.width, bounds.width * 0.34)

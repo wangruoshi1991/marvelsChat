@@ -1,7 +1,9 @@
 import type { AgentIdentityDTO, AvatarConfigDTO } from '../../../models/api';
 import type { Language } from '../../../models/language';
+import { buildApiUrl } from '../../../services/api/http';
 import { displayText, textFor } from '../../../shared/i18n';
 import type { ChatThread } from '../../session';
+import { isCompleteAgentIdentity } from '../agentIdentity';
 import { agentReplyPresentation } from '../agentReplyPresentation';
 import { messageTextPreview } from '../messageTextPresentation';
 
@@ -32,6 +34,7 @@ export type ThreadRowModel = Readonly<{
   mention: boolean;
   announcement: boolean;
   avatarKey: string;
+  avatarUrl?: string;
   agentId: string | null;
   identity: AgentIdentityDTO | null;
   avatarText: string;
@@ -115,6 +118,11 @@ export function toThreadRowModel(
     avatarKey: agentId
       ? JSON.stringify(['agent', agentId, agentIdentity])
       : JSON.stringify(['user', thread.avatarText, thread.avatarConfig]),
+    avatarUrl:
+      agentIdentity?.avatarKind === 'agent-image' &&
+      isCompleteAgentIdentity(agentIdentity)
+        ? buildApiUrl(agentIdentity.avatar.url)
+        : undefined,
     agentId,
     identity: agentIdentity,
     avatarText: thread.avatarText,
@@ -139,6 +147,7 @@ export function sameThreadRow(a: ThreadRowModel, b: ThreadRowModel): boolean {
       a.mention === b.mention &&
       a.announcement === b.announcement &&
       a.avatarKey === b.avatarKey &&
+      a.avatarUrl === b.avatarUrl &&
       a.timestamp === b.timestamp &&
       a.allowedActions.length === b.allowedActions.length &&
       a.allowedActions.every(
