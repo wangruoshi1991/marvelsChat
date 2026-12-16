@@ -2,14 +2,33 @@ import UIKit
 import XCTest
 @testable import MiaoxunRN
 
+private final class AvatarProtocol: URLProtocol {
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    let url = request.url!
+    let authorized = request.value(forHTTPHeaderField: "Authorization") == "Bearer test-account-a"
+    let response = HTTPURLResponse(url: url, statusCode: authorized ? 200 : 403,
+                                   httpVersion: nil, headerFields: ["Content-Type": "image/webp"])!
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    // A 512 x 512 solid-color lossless WebP.
+    let image = Data(base64Encoded: "UklGRi4AAABXRUJQVlA4TCIAAAAv/8F/AAfQy463qP8BgUCyv/cMRfQ/4z//+c9//vOf//wf")!
+    client?.urlProtocol(self, didLoad: image)
+    client?.urlProtocolDidFinishLoading(self)
+  }
+
+  override func stopLoading() {}
+}
+
 @MainActor
 final class ThreadListTests: XCTestCase {
   private func row(_ id: String, title: String = "原会话", unread: Int = 0,
-                   pinned: Bool = false, managed: Bool = true) -> ThreadListRow {
+                   pinned: Bool = false, managed: Bool = true, avatarUrl: String? = nil) -> ThreadListRow {
     ThreadListRow(stableId: id, title: title, accessibilityTitle: title + "完整标题",
                   preview: "预览", unread: unread, manualUnread: false,
                   pinned: pinned, muted: false, mention: false, announcement: false,
-                  avatarKey: id, avatarText: "讯", avatarColor: nil, avatarForeground: nil,
+                  avatarKey: id, avatarUrl: avatarUrl, avatarText: "讯", avatarColor: nil, avatarForeground: nil,
                   timestamp: "13:22", allowedActions: managed ? ["open", "pin", "unread", "more"] : ["open"])
   }
 
@@ -33,12 +52,13 @@ final class ThreadListTests: XCTestCase {
 
   @MainActor
   private final class List {
-    let controller = ThreadListViewController()
+    let controller: ThreadListViewController
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     var events: [String] = []
     let collection: UICollectionView
 
-    init(_ snapshot: ThreadListSnapshot) throws {
+    init(_ snapshot: ThreadListSnapshot, configuration: URLSessionConfiguration = .ephemeral) throws {
+      controller = ThreadListViewController(avatarConfiguration: configuration)
       collection = try XCTUnwrap(controller.view as? UICollectionView)
       window.rootViewController = controller
       window.isHidden = false
@@ -359,5 +379,86 @@ final class ThreadListTests: XCTestCase {
     list.controller.apply(try snapshot(3, [row("a")]))
     cell.face.sendActions(for: .touchUpInside)
     XCTAssertEqual(list.events, ["openThread:a"])
+  }
+
+  private func avatarSnapshot(token: String) throws -> ThreadListSnapshot {
+    let base = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "MiaoxunAPIBaseURL") as? String)
+    let asset = "c222a222-2222-4222-8222-222222222222"
+    let path = "/api/agent-avatar-assets/\(asset)/\(String(repeating: "a", count: 64)).webp"
+    let url = URL(string: path, relativeTo: URL(string: base))
+    var state = try snapshot(1, [row("a", avatarUrl: XCTUnwrap(url?.absoluteString))])
+    state.authToken = token
+    return state
+  }
+
+  private func avatarList(_ state: ThreadListSnapshot) throws -> List {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [AvatarProtocol.self]
+    return try List(state, configuration: configuration)
+  }
+
+  func testAvatarUsesSnapshotBearerAndDisplaysCircularWebP() async throws {
+    let list = try avatarList(avatarSnapshot(token: "test-account-a"))
+    let cell = try list.cell()
+    await cell.avatarTask?.value
+    let picture = try XCTUnwrap(cell.face.subviews.compactMap { $0 as? UIImageView }.first { !$0.isHidden })
+    XCTAssertNotNil(picture.image)
+    XCTAssertTrue(picture.clipsToBounds)
+    XCTAssertEqual(picture.layer.cornerRadius, 22)
+    XCTAssertEqual(cell.face.subviews.compactMap { $0 as? UILabel }.first { $0.text == "讯" }?.isHidden, true)
+    cell.prepareForReuse()
+    XCTAssertNil(picture.image)
+  }
+
+  func testAvatarFailureKeepsTheTextAndPalette() async throws {
+    let list = try avatarList(avatarSnapshot(token: "test-account-b"))
+    let cell = try list.cell()
+    await cell.avatarTask?.value
+    let label = try XCTUnwrap(cell.face.subviews.compactMap { $0 as? UILabel }.first { $0.text == "讯" })
+    XCTAssertFalse(label.isHidden)
+    XCTAssertNotNil(label.backgroundColor)
+    XCTAssertNil(list.controller.avatars.cachedImage(try XCTUnwrap(cell.row?.avatarUrl)))
+  }
+
+  func testResetEvictsCachedAvatarForAnIdenticalURLOnTheNextAccount() async throws {
+    let state = try avatarSnapshot(token: "test-account-a")
+    let url = try XCTUnwrap(state.rows[0].avatarUrl)
+    let list = try avatarList(state)
+    let cell = try list.cell()
+    await cell.avatarTask?.value
+    XCTAssertNotNil(list.controller.avatars.cachedImage(url))
+    list.controller.reset()
+    XCTAssertNil(list.controller.avatars.cachedImage(url))
+    XCTAssertNil(list.controller.avatars.authToken)
+    list.controller.apply(try avatarSnapshot(token: "test-account-b"))
+    let next = try list.cell()
+    await next.avatarTask?.value
+    XCTAssertNil(list.controller.avatars.cachedImage(url))
+    XCTAssertEqual(next.face.subviews.compactMap { $0 as? UILabel }.first { $0.text == "讯" }?.isHidden, false)
+  }
+
+  func testAvatarRequestRejectsForeignOriginAndQueryCredentials() async throws {
+    let state = try avatarSnapshot(token: "test-account-a")
+    let url = try XCTUnwrap(state.rows[0].avatarUrl)
+    let list = try avatarList(state)
+    let foreign = "https://other.invalid" + (try XCTUnwrap(URL(string: url)?.path))
+    for address in [foreign, url + "?token=unexpected"] {
+      let result = await list.controller.avatars.load(address)
+      XCTAssertNil(result)
+    }
+  }
+
+  func testReusingCellCancelsPendingAvatarBeforeItCanReplaceNewText() async throws {
+    let state = try avatarSnapshot(token: "test-account-a")
+    let list = try avatarList(state)
+    let cell = try list.cell()
+    let pending = try XCTUnwrap(cell.avatarTask)
+    cell.prepareForReuse()
+    cell.bind(row("b"), style: ThreadListStyle(state), open: false) { _ in }
+    await pending.value
+    XCTAssertTrue(pending.isCancelled)
+    XCTAssertEqual(cell.row?.stableId, "b")
+    XCTAssertTrue(cell.face.subviews.compactMap { $0 as? UIImageView }.allSatisfy { $0.isHidden })
+    XCTAssertEqual(cell.face.subviews.compactMap { $0 as? UILabel }.first { $0.text == "讯" }?.isHidden, false)
   }
 }

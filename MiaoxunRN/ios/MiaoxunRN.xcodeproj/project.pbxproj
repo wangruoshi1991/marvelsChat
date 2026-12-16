@@ -12,6 +12,7 @@
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		2EA492EABEC54F4683B60BE3 /* semanticColors.json in Resources */ = {isa = PBXBuildFile; fileRef = 2EA492EABEC54F4683B60BE2 /* semanticColors.json */; };
 		33025C0DD2F5AF2D189B87B5 /* ThreadCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED5E939A51AF5748FED541C1 /* ThreadCell.swift */; };
+		A647182D94A2E6223AA365B1 /* ThreadAvatarLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B43B6D21DA068850A5ED9177 /* ThreadAvatarLoader.swift */; };
 		48974B6255EE7489B61DC600 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7234175910A323AA9650F9BF /* Foundation.framework */; };
 		5417C47F79EE5A23677C266C /* ThreadListViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */; };
 		62411FBAA46537190E177587 /* libPods-MiaoxunRNTests.a in Frameworks */ = {isa = PBXBuildFile; fileRef = A8C3D045593DC76020ED2028 /* libPods-MiaoxunRNTests.a */; };
@@ -88,6 +89,7 @@
 		D38BEBF373790452B2CC5338 /* ThreadListBridgeModule.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadListBridgeModule.swift; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		ED5E939A51AF5748FED541C1 /* ThreadCell.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadCell.swift; sourceTree = "<group>"; };
+		B43B6D21DA068850A5ED9177 /* ThreadAvatarLoader.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ThreadAvatarLoader.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -217,6 +219,7 @@
 			children = (
 				D38BEBF373790452B2CC5338 /* ThreadListBridgeModule.swift */,
 				ED5E939A51AF5748FED541C1 /* ThreadCell.swift */,
+				B43B6D21DA068850A5ED9177 /* ThreadAvatarLoader.swift */,
 				067F1E93E1843436F5E4D006 /* ThreadListViewController.swift */,
 				8BFBC31FD98534DF1921B0C1 /* MiaoxunThreadListComponentView.mm */,
 			);
@@ -464,6 +467,7 @@
 				761780F12CA45674006654EE /* QRCodeScannerViewController.swift in Sources */,
 				69D4017990CC54482676ED5F /* ThreadListBridgeModule.swift in Sources */,
 				33025C0DD2F5AF2D189B87B5 /* ThreadCell.swift in Sources */,
+				A647182D94A2E6223AA365B1 /* ThreadAvatarLoader.swift in Sources */,
 				5417C47F79EE5A23677C266C /* ThreadListViewController.swift in Sources */,
 				C8ABD1AF722DE7FBBF4A8CF5 /* MiaoxunThreadListComponentView.mm in Sources */,
 			);

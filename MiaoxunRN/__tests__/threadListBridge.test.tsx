@@ -7,6 +7,8 @@ import { floorGestureIds } from '../__fixtures__/secondFloorDrag';
 import { mockThreadList } from '../__fixtures__/threadList';
 import { ThreadListScreen } from '../src/features/messages/ThreadListScreen';
 import type { ChatThread } from '../src/features/session';
+import type { AgentDTO } from '../src/models/api';
+import { buildApiUrl } from '../src/services/api/http';
 import {
   threadListNative,
   type NativeThreadListEvent,
@@ -327,6 +329,61 @@ test.each([
     expect(manage).not.toHaveBeenCalled();
   },
 );
+
+test('bridges a validated image URL with credentials only on the owning snapshot', async () => {
+  const assetId = 'c222a222-2222-4222-8222-222222222222';
+  const sha256 = 'a'.repeat(64);
+  const path = `/api/agent-avatar-assets/${assetId}/${sha256}.webp`;
+  const source = mockThreadList([
+    { ...thread, kind: 'agent', agentId: 'helper' },
+  ]);
+  const agent: AgentDTO = {
+    key: 'helper',
+    name: '助手',
+    category: 'test',
+    version: '1',
+    status: 'active',
+    description: '',
+    capabilities: [],
+    permissions: [],
+    identity: {
+      avatarKind: 'agent-image',
+      mark: '助',
+      shape: 'circle',
+      colors: {
+        background: '#123456',
+        foreground: '#ffffff',
+        accent: '#abcdef',
+      },
+      avatar: {
+        assetId,
+        url: path,
+        sha256,
+        mimeType: 'image/webp',
+        width: 512,
+        height: 512,
+      },
+    },
+  };
+  await act(async () =>
+    tree.update(React.cloneElement(screen(source), { agents: [agent] })),
+  );
+  const list = host();
+  list.ready();
+  const [, snapshot] = native.update.mock.calls.at(-1)!;
+  expect(snapshot.rows[0].avatarUrl).toBe(buildApiUrl(path));
+  expect(snapshot.authToken).toBe('session-b');
+  expect(JSON.stringify([snapshot.rows, snapshot.theme])).not.toContain(
+    'session-b',
+  );
+
+  await act(async () => tree.update(screen()));
+  expect(native.reset).toHaveBeenCalledWith(list.instanceId);
+  host().ready();
+  const [, next] = native.update.mock.calls.at(-1)!;
+  expect(next.authToken).toBeUndefined();
+  expect(next.rows[0].avatarUrl).toBeUndefined();
+});
 
 test('reset on unmount blocks late ready signals, snapshots and actions', async () => {
   const list = host();

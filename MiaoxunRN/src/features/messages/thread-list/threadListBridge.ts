@@ -41,6 +41,7 @@ function nativeRow(row: ThreadRowModel): NativeThreadListRow {
     mention: row.mention,
     announcement: row.announcement,
     avatarKey: avatarRevision(row.avatarKey),
+    avatarUrl: row.avatarUrl,
     avatarText: identity?.mark ?? (row.agentId ? '!' : row.avatarText),
     avatarColor:
       identity?.colors.background ?? avatarPlateColor(row.avatarText),
@@ -175,6 +176,7 @@ function receive(
 
 export function useThreadListBridge({
   isCurrentAccount,
+  authToken,
   rows,
   active,
   busy,
@@ -223,11 +225,16 @@ export function useThreadListBridge({
   }, [connection]);
 
   const summaries = useMemo(() => rows.map(nativeRow), [rows]);
+  const hasAvatars = useMemo(
+    () => summaries.some(row => row.avatarUrl),
+    [summaries],
+  );
   useLayoutEffect(() => {
     // Row selector revisions restart on changes to language and permissions.
     // Number every committed native snapshot independently, including busy state.
     connection.snapshot = {
       version: (connection.snapshot?.version ?? 0) + 1,
+      authToken: hasAvatars && authToken ? authToken : undefined,
       rows: summaries,
       active,
       busy,
@@ -241,6 +248,8 @@ export function useThreadListBridge({
       threadListNative.update(connection.instanceId, connection.snapshot);
   }, [
     connection,
+    authToken,
+    hasAvatars,
     summaries,
     active,
     busy,

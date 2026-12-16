@@ -13,6 +13,7 @@ export type NativeThreadListRow = Readonly<{
   mention: boolean;
   announcement: boolean;
   avatarKey: string;
+  avatarUrl?: string;
   avatarText: string;
   avatarColor?: string;
   avatarForeground?: string;
@@ -22,6 +23,7 @@ export type NativeThreadListRow = Readonly<{
 
 export type NativeThreadListSnapshot = Readonly<{
   version: number;
+  authToken?: string;
   rows: readonly NativeThreadListRow[];
   active: boolean;
   busy: boolean;

@@ -10,6 +10,7 @@ struct ThreadListSnapshot: Decodable {
   let theme: ThreadListTheme
   let rowGap: Double
   let cardRadius: Double
+  var authToken: String?
 }
 
 private final class ThreadCollectionView: UICollectionView {
@@ -38,6 +39,15 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
   private var pending: ThreadListSnapshot?
   private var updatesPaused = false
   private var interactionEnabled = false
+  let avatars: ThreadAvatarLoader
+
+  init(avatarConfiguration: URLSessionConfiguration = .ephemeral) {
+    avatars = ThreadAvatarLoader(configuration: avatarConfiguration)
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError() }
 
   override func loadView() {
     view = collectionView
@@ -61,7 +71,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
         return cell
       }
       self.boundCells.add(cell)
-      cell.bind(row, style: style, open: self.openID == id) { [weak self] action in
+      cell.bind(row, style: style, open: self.openID == id, avatars: self.avatars) { [weak self] action in
         guard self?.rows[id]?.hasSameActions(as: row) == true else { return }
         self?.dispatch(action, id: id)
       }
@@ -139,12 +149,17 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
     animated = snapshot.active && !snapshot.reduceMotion && !UIAccessibility.isReduceMotionEnabled
     swipe.isEnabled = enabled
     collectionView.isUserInteractionEnabled = enabled
+    let credentialsChanged = avatars.authToken != snapshot.authToken
+    if credentialsChanged {
+      for cell in boundCells.allObjects { cell.clearAvatar() }
+      avatars.setToken(snapshot.authToken)
+    }
     let newStyle = ThreadListStyle(snapshot)
     let styleChanged = style != newStyle
     if styleChanged { collectionView.backgroundColor = snapshot.theme.surface }
     let changed = snapshot.rows.filter {
       guard let previous = rows[$0.stableId] else { return false }
-      return styleChanged || previous != $0
+      return styleChanged || previous != $0 || (credentialsChanged && $0.avatarUrl != nil)
     }
     let pinChanged = changed.contains { rows[$0.stableId]?.pinned != $0.pinned }
     style = newStyle
@@ -164,6 +179,7 @@ final class ThreadListViewController: UIViewController, UICollectionViewDelegate
   }
 
   func reset() {
+    avatars.setToken(nil)
     updatesPaused = false
     interactionEnabled = false
     pending = nil
