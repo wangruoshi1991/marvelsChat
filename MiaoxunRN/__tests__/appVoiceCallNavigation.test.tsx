@@ -41,6 +41,7 @@ import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
 import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+import type { UIPreferences } from '../src/models/uiPreferences';
 import { StationPostsPanel } from '../src/features/station/StationPostsPanel';
 import { semanticColors } from '../src/shared/theme/tokens';
 import { SecondFloorPublish } from '../src/features/second-floor/SecondFloorPublish';
@@ -50,6 +51,7 @@ import { StationPostComposerContent } from '../src/features/station/StationPostC
 import { Avatar3DCreateScreen } from '../src/features/station/Avatar3DCreateScreen';
 import { StationAvatarSpace } from '../src/features/station/StationAvatarSpace';
 import { StationContentEditorHeader } from '../src/features/station/StationContentEditorUi';
+import { StationContentListScreen } from '../src/features/station/StationContentListScreen';
 import { StationContentManageSheet } from '../src/features/station/StationContentManageSheet';
 import { StationCreateSheet } from '../src/features/station/StationCreateSheet';
 import { StationMediaPreviewScreen } from '../src/features/station/StationMediaPreviewScreen';
@@ -85,6 +87,7 @@ import type {
   ChatAttachmentDTO,
   MergedForwardItemDTO,
   PublicProfileDTO,
+  StationAlbumDTO,
   StationDiaryEntryDTO,
   StationOutfitDTO,
   StationPostDTO,
@@ -253,6 +256,15 @@ const diary: StationDiaryEntryDTO = {
   source: 'manual',
   createdAt: '2026-12-07T01:00:00.000Z',
 };
+const privateAlbum: StationAlbumDTO = {
+  id: 'album-1',
+  userId: 'account-1',
+  title: '周末的相册',
+  description: '山间散步',
+  visibility: 'private',
+  mediaCount: 0,
+  createdAt: '2026-12-07T01:00:00.000Z',
+};
 const outfit: StationOutfitDTO = {
   id: 'outfit-1',
   userId: 'account-1',
@@ -326,7 +338,8 @@ const sessionDefaults = {
   createStationOutfit: jest.fn(async () => outfit),
   createStationPost: jest.fn(async () => publishedPost),
 };
-let mockSession = sessionDefaults;
+let mockSession: typeof sessionDefaults & { uiPreferences?: UIPreferences } =
+  sessionDefaults;
 let mockUseRealStation = false;
 let mockPublishDisplay: (display: VoiceCallDisplay | null) => void;
 const mockCallController = {
@@ -477,6 +490,109 @@ test.each([
   },
 );
 
+const contentList = () => renderer.root.findByType(StationContentListScreen);
+const pressListButton = (accessibilityLabel: string) =>
+  act(async () => {
+    await contentList().findByProps({ accessibilityLabel }).props.onPress();
+  });
+
+test.each([
+  { kind: 'diary', name: '日记', item: diary },
+  { kind: 'album', name: '相册', item: privateAlbum },
+])(
+  'Me opens the owned $kind list and isolates it across accounts',
+  async ({ kind, name, item }) => {
+    readyStationWithoutAvatar();
+    const uiPreferences = defaultUIPreferences();
+    uiPreferences.hiddenModules.secondFloor = ['albums'];
+    mockSession.uiPreferences = uiPreferences;
+    mockSession.stationContent = {
+      ...emptyStationContent,
+      diaryEntries: [diary],
+      albums: [privateAlbum],
+    };
+    await renderApp();
+    await selectMe();
+    const navigation = appNavigation(renderer);
+    const menu = renderer.root.findByProps({ testID: 'me-home' });
+    const testID = `me-${kind}-list`;
+    const shortcut = menu.findByProps({ testID });
+    expect(shortcut.props.accessibilityLabel).toBe(`我的${name}`);
+    expect(menu.findAllByProps({ testID: 'me-tool-albums' })).toHaveLength(0);
+    expect(mockSession.refreshBootstrap).toHaveBeenCalledWith(
+      mockSession.token,
+      false,
+    );
+    await press(testID);
+    expect(navigation.getCurrentRoute()).toMatchObject({
+      name: 'StationContent',
+      params: { ownerId: item.userId, entry: { type: 'list', kind } },
+    });
+    expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
+    await pressListButton(item.title);
+    const detail = () => renderer.root.findByType(StationContentManageSheet);
+    expect(detail().props.target).toEqual({ kind, id: item.id });
+    expect(detail().props.mode).toBe('detail');
+    await diaryAction();
+    expect(detail().props.mode).toBe('edit');
+    await act(async () => navigation.goBack());
+    expect(detail().props.mode).toBe('detail');
+    await diaryBack();
+    expect(contentList().props.kind).toBe(kind);
+    await pressListButton('返回');
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    expect(renderer.root.findByProps({ testID: 'me-home' })).toBe(menu);
+    expect(menu.props.pointerEvents).toBe('auto');
+
+    await press(testID);
+    const oldOpen = shortcut.props.onPress;
+    mockSession = {
+      ...mockSession,
+      user: { id: 'account-2' },
+      token: 'second-list-account-token',
+      stationContent: emptyStationContent,
+    };
+    await act(async () => renderer.update(<App />));
+    expect(renderer.root.findAllByType(StationContentListScreen)).toHaveLength(
+      0,
+    );
+    await selectMe();
+    await act(async () => oldOpen());
+    expect(navigation.getCurrentRoute()?.name).toBe('Root');
+    await press(testID);
+    expect(navigation.getCurrentRoute()?.params).toMatchObject({
+      ownerId: 'account-2',
+    });
+    expect(
+      contentList().findByProps({ children: `暂无${name}` }),
+    ).toBeDefined();
+    expect(
+      contentList().findAllByProps({ accessibilityLabel: item.title }),
+    ).toHaveLength(0);
+    await pressListButton(`新建${name}`);
+    expect(renderer.root.findByType(StationCreateSheet).props.kind).toBe(kind);
+    await diaryBack();
+    expect(contentList().props.kind).toBe(kind);
+  },
+);
+
+test('saving a new diary from its list returns to the list and then Me', async () => {
+  readyStationWithoutAvatar();
+  await renderApp();
+  await selectMe();
+  await press('me-diary-list');
+  await pressListButton('新建日记');
+  await act(async () => diaryBody().props.onChangeText(diary.body));
+  await diaryAction();
+  expect(mockSession.createStationDiary).toHaveBeenCalledTimes(1);
+  expect(contentList().props.kind).toBe('diary');
+  await pressListButton('返回');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
+  expect(
+    renderer.root.findByProps({ testID: 'me-home' }).props.pointerEvents,
+  ).toBe('auto');
+});
+
 test('Me opens saved creations on demand and returns from the original workspace', async () => {
   readyDiaryStation();
   AppState.currentState = 'active';
@@ -545,7 +661,14 @@ test('Me reflects profile counts independently of post favorites and opens the l
   await selectMe();
   const count = () => renderer.root.findByProps({ testID: 'me-collections' });
   expect(count().props.accessibilityLabel).toBe('我的收藏 13');
-  expect(count().props.onPress).toBeUndefined();
+  expect(count().props.accessibilityRole).toBe('button');
+  expect(count().findByProps({ children: 13 })).toBeDefined();
+  await press('me-collections');
+  expectToast(rootOverlay(), '收藏列表暂未开放');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Root');
+  expect(
+    renderer.root.findByProps({ testID: 'me-home' }).props.pointerEvents,
+  ).toBe('auto');
   await press('me-posts');
   const posts = renderer.root.findByType(StationPostsPanel);
   expect(posts.props.stationContent).toBe(mockSession.stationContent);
@@ -561,6 +684,21 @@ test('Me reflects profile counts independently of post favorites and opens the l
   };
   await act(async () => renderer.update(<App />));
   expect(count().props.accessibilityLabel).toBe('我的收藏 0');
+  expect(count().findByProps({ children: 0 })).toBeDefined();
+});
+
+test('Me announces zero favorites and shows the availability message in English', async () => {
+  readyStationWithoutAvatar();
+  mockSession.language = 'en';
+  await renderApp();
+  await selectMe();
+  const menu = renderer.root.findByProps({ testID: 'me-home' });
+  expect(
+    menu.findByProps({ testID: 'me-collections' }).props.accessibilityLabel,
+  ).toBe('My favorites 0');
+  await press('me-collections');
+  expectToast(rootOverlay(), 'The favorites list is not available yet.');
+  expect(menu.props.pointerEvents).toBe('auto');
 });
 
 test('Me follows saved tool visibility and order and keeps permissions accessible in dark mode', async () => {
@@ -572,7 +710,7 @@ test('Me follows saved tool visibility and order and keeps permissions accessibl
     ...mockSession,
     appearance: 'dark',
     uiPreferences,
-  } as typeof mockSession;
+  };
   await renderApp();
   await selectMe();
   const menu = renderer.root.findByProps({ testID: 'me-home' });
