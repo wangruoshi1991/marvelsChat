@@ -1,5 +1,9 @@
 # 旧小站文件与现行入口核对
 
+## 2026-12-17 第二轮退役
+
+六个旧文件已删除。“我 → 我的成果”汇总小站与协作工作区产物，提供穿搭详情及“建站与草稿”入口。下表的 Metro 列记录清理前状态。当前 iOS 生产入口可解析到新实现，日记和相册列表保留待定。
+
 ## 2026-12-16 我页迁移
 
 已移除 `StationHome.tsx`、`StationHomeModules.tsx`、`StationPageHeading.tsx`、`StationFileAgentPanel.tsx`。个人操作与工具入口见 [PersonalManagement](../MiaoxunRN/src/features/station/PersonalManagement.tsx)。成果与建站面板仍需使用的标题、模块框和按钮由 [StationPanelFrame](../MiaoxunRN/src/features/station/StationPanelFrame.tsx) 承接。
@@ -28,8 +32,8 @@
 | `features/station/stationOutcomes.ts` | 旧文件未收录 | stationOutcomes、stationPostExperience | [mergeCreations](../MiaoxunRN/src/features/station/mergeCreations.ts) 合并站点、选材、文字、漫画、视频草稿和穿搭，按 ID 去重并区分待确认、已保存和归档状态。 | **已删除** |
 | `features/avatar/AvatarViews.tsx` | 旧文件未收录 | stationOutcomes | [OutfitPortrait](../MiaoxunRN/src/features/avatar/OutfitPortrait.tsx) 绘制历史二维全身穿搭，颜色基线仅计入实际使用的颜色。 | **已删除** |
 | `features/station/StationFileAgentPanel.tsx` 登记文字预览，展示已有文件 | 未收录 | [stationFileRegistration.test.tsx:4](../MiaoxunRN/__tests__/stationFileRegistration.test.tsx#L4) | **已存在**。二楼 [SecondFloorFiles](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L850) 提供添加文字素材和[保存](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L274)。文件名和 MIME 类型的差异见下文。 | **已删除**。[PersonalManagement](../MiaoxunRN/src/features/station/PersonalManagement.tsx) 提供文件入口，[SecondFloorFiles](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx) 承接文字登记和设备文件。 |
-| [features/station/StationSiteBuilderPanel.tsx](../MiaoxunRN/src/features/station/StationSiteBuilderPanel.tsx#L23) 恢复建站提交、发起任务、预览并确认当前版本 | 未收录 | [siteTasks.test.tsx:5](../MiaoxunRN/__tests__/siteTasks.test.tsx#L5) | **待建立**。[useStationActions](../MiaoxunRN/src/features/session/useStationActions.ts#L472) 提供提交，[MiaoTaskWorkspace](../MiaoxunRN/src/features/miao/MiaoTaskWorkspace.tsx#L485) 提供预览。缺少承接旧提交恢复的正式入口。 | **保留**。先验证旧请求恢复和原任务查找，覆盖丢失响应、重开、切账号、版本确认与未提交草稿。 |
-| [services/siteTaskAttemptStore.ts](../MiaoxunRN/src/services/siteTaskAttemptStore.ts#L4) 保存按账号隔离的建站提交记录和幂等键 | 未收录 | [keychainIsolation.test.ts:4](../MiaoxunRN/__tests__/keychainIsolation.test.ts#L4) 直接导入，[siteTasks.test.tsx:141](../MiaoxunRN/__tests__/siteTasks.test.tsx#L141) 通过建站面板覆盖重开 | **待建立**。仅找到旧 [StationSiteBuilderPanel](../MiaoxunRN/src/features/station/StationSiteBuilderPanel.tsx#L89) 读取。后续在正式建站流程中复用本服务并沿用 [keychainService](../MiaoxunRN/src/services/keychainService.ts#L5)。 | **保留**。须先验证正式包旧记录的继承、确认与按键清除，具体条件见下文。 |
+| `features/station/StationSiteBuilderPanel.tsx` | 旧文件未收录 | stationSiteBuilder、siteTasks、appVoiceCallNavigation | [SiteBuilder](../MiaoxunRN/src/features/station/SiteBuilder.tsx) 承接“我的成果 → 建站与草稿”的提交、原任务导航和版本确认。 | **已删除** |
+| `services/siteTaskAttemptStore.ts` | 旧文件未收录 | keychainIsolation、stationSiteBuilder、siteTasks | [siteSubmission](../MiaoxunRN/src/services/siteSubmission.ts) 沿用旧服务名，按账号串行读写。相同内容复用存储的幂等键，确认回执后核对键值再清除。 | **已删除** |
 | [features/station/StationContentListScreen.tsx](../MiaoxunRN/src/features/station/StationContentListScreen.tsx#L65) 按月分组、筛选日记和相册，支持新建、详情、左滑与读屏编辑 | **已收录** | [stationModuleManagement.test.tsx:18](../MiaoxunRN/__tests__/stationModuleManagement.test.tsx#L18) 直接导入，[第 455 行起](../MiaoxunRN/__tests__/stationModuleManagement.test.tsx#L455) 覆盖打开、编辑、中断和卸载 | **待建立**。[StationContent 路由已注册](../MiaoxunRN/src/app/navigation/stationRoutes.tsx#L159)，[列表分支](../MiaoxunRN/src/features/station/StationContentScreen.tsx#L337)随包收录，现行“我”页缺少传入 `list` 的入口。 | **保留**。单列核对。确认日记和相册列表的正式去向后，实测进入、编辑及返回。 |
 
 ## 正式入口与替代范围
@@ -37,18 +41,16 @@
 - **“我”和相册。** 根导航挂载 [StationScreen](../MiaoxunRN/src/app/navigation/renderStationTab.tsx#L46)。现有[个人头部](../MiaoxunRN/src/features/station/StationScreen.tsx#L414)和[动态、Agent 页签](../MiaoxunRN/src/features/station/StationPanels.tsx#L84)承担部分首页职责。二楼[相册](../MiaoxunRN/src/features/second-floor/SecondFloorScreen.tsx#L672)复用[新建与管理表单](../MiaoxunRN/src/features/second-floor/SecondFloorAlbums.tsx#L357)。仍需逐项复核旧菜单的分享内容、权限和返回位置。
 - **列表已注册，缺少正式入口。** 导航器注册的是 [StationContent](../MiaoxunRN/src/app/navigation/stationRoutes.tsx#L159)，列表属于该路由内的[一种参数分支](../MiaoxunRN/src/features/station/stationTypes.ts#L14)。旧首页的`日记“更多”`和`相册“更多”`调用 `onOpenContentList`。现行 [StationScreen:432](../MiaoxunRN/src/features/station/StationScreen.tsx#L432) 和 [524](../MiaoxunRN/src/features/station/StationScreen.tsx#L524) 分别传入日记 `create` 和 `detail`。根导航[转发 entry](../MiaoxunRN/src/app/navigation/renderStationTab.tsx#L88)，[StationContentScreen 初始化](../MiaoxunRN/src/features/station/StationContentScreen.tsx#L74)仅在 `entry.type === 'list'` 时直接显示[列表分支](../MiaoxunRN/src/features/station/StationContentScreen.tsx#L337)。从首页新建或详情关闭时[返回原页](../MiaoxunRN/src/features/station/StationContentScreen.tsx#L129)。尚未找到正式入口传入 `list`。
 - **文件。** [SecondFloorFiles](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L274)已有文字登记、[设备文件上传](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L409)和[发送文件引用给 Agent](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L546)路径。`旧面板按扩展名识别` JSON、CSV、TSV、Markdown 等格式。二楼[文字保存](../MiaoxunRN/src/features/second-floor/SecondFloorFiles.tsx#L259)会补齐 `.txt` 后缀并使用 `text/plain`。先确认是否仍需按原格式登记，再把旧断言迁入[现行文件流程测试](../MiaoxunRN/__tests__/stationFileFlow.test.tsx#L70)。
-- **成果和穿搭。** [建站任务](../MiaoxunRN/src/app/navigation/useWorkspaceActions.ts#L488)可进入[妙页任务预览](../MiaoxunRN/src/features/miao/MiaoTaskWorkspace.tsx#L485)，[协作工作区](../MiaoxunRN/src/features/workspaces/AgentWorkspaceScreen.tsx#L1609)也能预览站点。仍需证明历史成果可从原任务打开。[穿搭保存](../MiaoxunRN/src/features/station/StationOutfitScreen.tsx#L41)和[当前 3D 形象](../MiaoxunRN/src/features/station/StationAvatarSpace.tsx#L294)各有入口，旧穿搭记录中的二维配置与关联媒体仍待逐项复验。
+- **成果和穿搭。** [我的成果](../MiaoxunRN/src/features/station/CreationHistory.tsx)展示文字、选材、站点、漫画分镜、视频草稿与穿搭。待确认页面按当前审批的草稿 ID 打开原工作区，已保存页面可预览文档并查看关联任务。[历史穿搭](../MiaoxunRN/src/features/station/SavedOutfit.tsx)依据记录中的配置绘制二维形象，关联媒体按 ID 鉴权。无媒体或素材失权时仍可查看形象。
 
 **请产品确认日记和相册列表的去向。** 两个列表是否计划恢复入口，或随旧首页一起退役？确认前保留 `StationContentListScreen` 和相应测试。
 
-## 建站 Keychain 记录的继承条件
+## 建站提交恢复
 
-在正式入口承接并验证历史幂等记录之前，必须保留 `siteTaskAttemptStore.ts`。
+[SiteBuilder](../MiaoxunRN/src/features/station/SiteBuilder.tsx) 通过真实的 `useAITasks` 读取 `site_draft` 任务。原任务由 [openTask](../MiaoxunRN/src/app/navigation/useWorkspaceActions.ts) 打开。确认保存要求完整预览当前审批对应的草稿与资源版本。当前页面由 `profile.stationConfig.siteDraftId` 标识。
 
-旧面板[打开时读取](../MiaoxunRN/src/features/station/StationSiteBuilderPanel.tsx#L89)当前账号的提交记录，发起请求前[先保存、再提交、成功后按键清除](../MiaoxunRN/src/features/station/StationSiteBuilderPanel.tsx#L133)。[现有提交接口](../MiaoxunRN/src/features/session/useStationActions.ts#L472)接收提示词和幂等键。当前正式入口对这批旧记录的读取与恢复尚待确认，本次仅核查代码。
-
-1. 承接方沿用 [keychainService](../MiaoxunRN/src/services/keychainService.ts#L5) 生成的服务名。正式包沿用[旧服务名](../MiaoxunRN/src/services/siteTaskAttemptStore.ts#L6) `com.gary.miaoxun.rn.site-task.${userId}`，其他构建[追加 Bundle ID](../MiaoxunRN/src/services/keychainService.ts#L13) 隔离。校验记录归属、`prompt` 和 `idempotencyKey`，账号不符或格式错误时明确提示。
-2. 用隔离数据模拟旧版已提交但响应丢失、重开、切换账号及切换构建。恢复后由用户确认重试，原请求复用原键，变更内容使用新键。校验迟到响应无法覆盖新账号或清除新请求。
-3. 收到成功回执后[按账号和幂等键核对再清除](../MiaoxunRN/src/services/siteTaskAttemptStore.ts#L38)。响应丢失或状态未明时保留原记录。迁移前验证读取、重试、失败保留和清除的完整流程。历史数据处置单独记录，保留[构建隔离](../MiaoxunRN/__tests__/keychainIsolation.test.ts#L50)和[任务恢复](../MiaoxunRN/__tests__/siteTasks.test.tsx#L141)回归。
+1. [siteSubmission](../MiaoxunRN/src/services/siteSubmission.ts) 沿用正式包服务名 `com.gary.miaoxun.rn.site-task.${userId}`，其余构建由 [keychainService](../MiaoxunRN/src/services/keychainService.ts) 追加 Bundle ID。按服务名串行读写，读取时核对账号、提示词和幂等键。
+2. [useSiteSubmission](../MiaoxunRN/src/features/station/useSiteSubmission.ts) 恢复记录后等待用户提交。先保存再调用 [createStationSiteDraft](../MiaoxunRN/src/features/session/useStationActions.ts)。同一提示词复用原键，改动内容生成新键，响应丢失时保留记录。
+3. 收到任务回执后追踪任务，完成或待确认时刷新成果。清除前再次核对账号和幂等键。测试见[建站流程](../MiaoxunRN/__tests__/stationSiteBuilder.test.tsx)、[构建与账号隔离](../MiaoxunRN/__tests__/keychainIsolation.test.ts)和[任务恢复](../MiaoxunRN/__tests__/siteTasks.test.tsx)。
 
 后续每批处置前，从 `MiaoxunRN/` 运行 `./node_modules/.bin/metro get-dependencies --entry-file "$PWD/index.js" --platform ios --dev false`，复核正式路由、相关 Jest、iOS 实际入口与返回路径。提交前从仓库根目录运行 `./scripts/check-repository.sh`，把证据和剩余待验项写入[当前交接](handoffs/CURRENT.md)。

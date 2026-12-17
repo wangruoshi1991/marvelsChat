@@ -3,7 +3,7 @@ import {
   AccessibilityInfo,
   Modal,
   Pressable,
-  type ScrollView,
+  ScrollView,
   StyleSheet,
   View,
   useWindowDimensions,
@@ -51,11 +51,15 @@ import {
 import { resolveStationColors } from './stationTheme';
 import type { StationContentEntry, StationPage } from './stationTypes';
 import type { AgentWorkspace } from '../../models/agentWorkspace';
+import { SiteBuilder } from './SiteBuilder';
+import type { AITaskDTO } from '../../models/aiTask';
+import { Header } from '../../shared/ui';
+import { WorkspaceButton } from '../../shared/workspaceUi';
 import { CreationHistory } from './CreationHistory';
 import { PersonalManagement } from './PersonalManagement';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { SecondFloorTool } from '../second-floor';
-import { fontSizes, workspaceTokens } from '../../shared/theme/tokens';
+import { fontSizes, spaces, workspaceTokens } from '../../shared/theme/tokens';
 import { useAvatar3d } from './useAvatar3d';
 
 type HeaderPoint = { x: number; y: number };
@@ -75,6 +79,7 @@ export function StationScreen({
   selectedStationTab: page,
   onSelectStationTab,
   onOpenWorkspace,
+  onOpenSiteTask,
   onOpenTool,
   renderUserAvatar,
   onOpenLocation,
@@ -94,6 +99,7 @@ export function StationScreen({
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   selectedStationTab: StationPage;
+  onOpenSiteTask: (task: AITaskDTO) => void;
   onOpenWorkspace: (workspace: AgentWorkspace) => void;
   onSelectStationTab: (tab: StationPage) => void;
   onOpenTool?: (tool: SecondFloorTool) => void;
@@ -113,11 +119,14 @@ export function StationScreen({
   const home = page === 'home';
   const timeline = page === 'timeline';
   const creations = page === 'creations';
-  const inStation = !home && !creations;
+  const builder = page === 'builder';
+  const inStation = !home && !creations && !builder;
+  const [builderVisited, setBuilderVisited] = useState(builder);
+  if (builder && !builderVisited) setBuilderVisited(true);
   const [visited, setVisited] = useState(inStation);
   if (inStation && !visited) setVisited(true);
   const selectedStationTab = page === 'agents' ? 'agents' : 'posts';
-  const backToMe = () => onSelectStationTab('home');
+  const backToMe = () => onSelectStationTab(builder ? 'creations' : 'home');
   useAndroidEscape(active && !home && !isAssistActive, backToMe);
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const [isPointsOpen, setIsPointsOpen] = useState(false);
@@ -628,7 +637,58 @@ export function StationScreen({
           onRefreshStationContent={session.refreshStationContent}
           onOpenWorkspace={onOpenWorkspace}
           onBack={backToMe}
-        />
+        >
+          <WorkspaceButton
+            testID="open-site-builder"
+            label={textFor(language, '建站与草稿', 'Site builder and drafts')}
+            palette={palette}
+            disabled={
+              !active ||
+              !session.user?.id ||
+              session.user.id !== session.profile.userId
+            }
+            onPress={() => onSelectStationTab('builder')}
+          />
+        </CreationHistory>
+      ) : null}
+      {builderVisited &&
+      session.user?.id &&
+      session.user.id === session.profile.userId ? (
+        <View
+          style={builder ? styles.screen : meStyles.hidden}
+          onAccessibilityEscape={backToMe}
+        >
+          <Header
+            title={textFor(language, '建站与草稿', 'Site builder and drafts')}
+            palette={palette}
+            onBack={backToMe}
+            backAccessibilityLabel={textFor(
+              language,
+              '返回我的成果',
+              'Back to my outcomes',
+            )}
+          />
+          <ScrollView
+            contentContainerStyle={meStyles.builder}
+            keyboardShouldPersistTaps="handled"
+          >
+            <SiteBuilder
+              active={active && builder}
+              token={session.token}
+              profile={session.profile}
+              readiness={session.agentReadiness['site-builder']}
+              siteDrafts={session.stationContent.siteDrafts}
+              language={language}
+              palette={palette}
+              onActionMessage={onActionMessage}
+              onCreateDraft={session.createStationSiteDraft}
+              onRefreshTaskArtifacts={() =>
+                session.refreshBootstrap(session.token, false)
+              }
+              onOpenTask={onOpenSiteTask}
+            />
+          </ScrollView>
+        </View>
       ) : null}
     </>
   );
@@ -636,6 +696,7 @@ export function StationScreen({
 
 const meStyles = StyleSheet.create({
   hidden: { display: 'none' },
+  builder: { padding: spaces.space16, paddingBottom: spaces.space32 },
   back: {
     marginRight: 'auto',
     minWidth: workspaceTokens.minTouch,

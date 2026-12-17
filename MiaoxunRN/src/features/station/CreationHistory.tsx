@@ -45,7 +45,9 @@ export function CreationHistory({
   onRefreshStationContent,
   onOpenWorkspace,
   onBack,
+  children,
 }: {
+  children?: React.ReactNode;
   active: boolean;
   token: string;
   language: Language;
@@ -145,6 +147,7 @@ export function CreationHistory({
         backAccessibilityLabel={t('返回我', 'Back to Me')}
       />
       <ScrollView contentContainerStyle={s.history}>
+        {children}
         {contentError || workspaces.error ? (
           <View style={s.stack}>
             {[contentError, workspaces.error]

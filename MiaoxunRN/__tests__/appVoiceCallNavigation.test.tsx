@@ -36,6 +36,7 @@ import { AIAssistGestureSurface } from '../src/features/assist/AIAssistGestureSu
 import type { AIAssistAction } from '../src/features/assist/aiAssistTypes';
 import { MiaoTaskFeed } from '../src/features/miao/MiaoTaskFeed';
 import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceScreen';
+import { SiteBuilder } from '../src/features/station/SiteBuilder';
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
@@ -500,6 +501,29 @@ test('Me opens saved creations on demand and returns from the original workspace
   expect(
     renderer.root.findAllByProps({ testID: 'outcome-text:story' }).length,
   ).toBeGreaterThan(0);
+});
+
+test('the site builder is reachable through creations and retains an unsent draft on return', async () => {
+  readyStationWithoutAvatar();
+  AppState.currentState = 'active';
+  mockSession.profile = { ...emptyProfile, userId: mockSession.user.id };
+  jest.spyOn(agentWorkspaceApi, 'list').mockResolvedValue([]);
+  await renderApp();
+  await selectMe();
+  await press('me-creations');
+  expect(renderer.root.findAllByType(SiteBuilder)).toHaveLength(0);
+  await press('open-site-builder');
+  const field = () =>
+    renderer.root.findByType(SiteBuilder).findByType(TextInput);
+  act(() => field().props.onChangeText('暂存需求'));
+  await act(async () =>
+    renderer.root
+      .findAllByProps({ accessibilityLabel: '返回我的成果' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
+  await press('open-site-builder');
+  expect(field().props.value).toBe('暂存需求');
 });
 
 test('Me reflects profile counts independently of post favorites and opens the live timeline', async () => {

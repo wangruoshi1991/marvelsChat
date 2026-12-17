@@ -4,12 +4,13 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
-#### 2026-12-17 移动端旧小站第二轮，建站组已回滚
+#### 2026-12-17 移动端旧小站第二轮，六件退役完成
 
-- #42 已合入 main，合并提交 `94a5bd3`，文件树与审查版本 `ef5d966` 一致。第二轮分支 `codex/legacy-station-retire-round2` 从该合并提交创建。成果和穿搭两组已完成本地验收。
-- “我 → 我的成果”通过 `CreationHistory` 和 `mergeCreations` 汇总历史成果，可预览文档、查看穿搭和打开原工作区。历史二维穿搭由 `SavedOutfit` 和 `OutfitPortrait` 承接。已删除的四个文件及对应测试见[旧小站清单](../legacy-station-files.md)。成果组定向 Jest 6 套 139 项通过，`npx tsc --noEmit` 通过。穿搭组定向 Jest 2 套 29 项通过，定向 ESLint 警告为 0。每删除一件均用 grep 检查 src 与 __tests__，并用 Metro 从 index.js 解析 iOS 生产依赖，四次各 4,083 项，已退役名称均为 0，新入口可达。
-- 建站组执行 `npx jest --runInBand --silent siteTasks keychainIsolation appVoiceCallNavigation`，81 项通过、1 项失败。前两套通过，定向 lint 与 tsc 通过。新增的应用导航测试在点击建站入口后，断言 `aiTaskApi.list` 收到 `kind: 'site_draft'` 时失败，未执行到返回后草稿断言。该套件在文件顶部模拟了 `useAITasks`，跳过实际请求。失败源于测试监听层级，不足以判断运行时请求行为。
-- 按失败即停约定已回滚建站组实现及测试。保留 `StationSiteBuilderPanel.tsx` 和 `services/siteTaskAttemptStore.ts`。下一轮先在使用真实 `useAITasks` 的测试中验证请求，在导航测试中验证入口、返回和未提交草稿。继续核对旧 Keychain 服务名、构建和账号隔离、先存后发、重试复用幂等键、迟到回执按键清除及预览版本确认。成果及穿搭组全量 Jest 177 套 2,343 项通过，tsc、零警告 lint、整仓和架构检查通过，架构例外 68 条。iOS 生产 Metro 复核 4083 项。待六件验收后再排 ui-preferences 兼容层与调色板收敛。
+- 分支 `codex/legacy-station-retire-round2` 基于 #42 合并提交 `94a5bd3`。成果和穿搭提交 `14499dc` 通过全量 Jest 177 套 2,343 项，iOS 生产 Metro 4,083 项。六件退役及承接入口见[旧小站清单](../legacy-station-files.md)。
+- “我 → 我的成果 → 建站与草稿”使用 `SiteBuilder`、`useSiteSubmission` 和 `siteSubmission`。沿用正式包 Keychain 服务名和构建隔离规则。核对账号后恢复，用户提交时先存后发，原内容复用幂等键。收到任务回执后按键清除记录，任务完成或待确认时刷新成果。返回后重入保留未提交草稿。
+- 上次导航测试的模拟冲突已解决。[独立套件](../../MiaoxunRN/__tests__/stationSiteBuilder.test.tsx) 使用真实 `useAITasks`，在 `aiTaskApi.list` 的第二个参数验证 `kind: 'site_draft'`。导航测试覆盖成果入口、原工作区、返回和建站草稿。删除前定向 Jest 2 套 73 项通过，删除后 4 套 88 项通过。
+- 最终 `npx tsc --noEmit`、`npm run lint -- --max-warnings=0`、`./scripts/check-architecture.sh`、`./scripts/check-repository.sh` 与 `git diff --check` 通过。全量 RN Jest 178 套 2,355 项通过，跨域例外 68 条，架构错误、运行时环和类型环均为 0。每次删除均核查源码、测试与 iOS 生产依赖。最终从 `index.js` 解析 4,087 项，新入口均可达，六个旧名称命中 0。本轮证据来自本地自动化测试与生产依赖解析。
+- 下一步独立复核两笔本地提交，然后处理 ui-preferences 兼容层与调色板收敛。收藏列表接口和日记、相册列表入口待产品决定。
 
 #### 2026-12-17 移动端首轮技术债拆分
 
