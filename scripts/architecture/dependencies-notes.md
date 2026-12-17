@@ -11,23 +11,5 @@
 | `features/assist/assistRequest.ts` | `features/ai/assistContext.ts` | 运行时 | `persistentAssistReference` | 计划修复（阶段5）公开持久引用转换，避免反向加载 AI 卡片。 |
 | `features/assist/assistRequest.ts` | `features/ai/taskPresentation.ts` | 运行时 | `taskPhaseLabel`、`taskStatusLabel` | 计划修复（阶段5）公开状态文案函数，保持失败和重试状态。 |
 | `features/assist/assistRequest.ts` | `features/workspaces/workspacePresentation.ts` | 运行时 | `workspaceStatusLabel` | 计划修复（阶段5）经工作区公开状态映射读取文案，检查协作依赖环。 |
-| `features/miao/MiaoTaskAgent.tsx` | `features/messages/AgentGlyphAvatar.tsx` | 运行时 | `AgentGlyphAvatar` | 计划修复（阶段4）经消息入口复用头像，复核缺图状态。 |
-| `features/miao/MiaoTaskCard.tsx` | `features/assist/AIContextActions.tsx` | 运行时 | `AIContextActions`、`AIContextActionsHandle` | 计划修复（阶段4）经 assist 入口复用上下文菜单和操作类型。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/ai/AITaskRetryAction.tsx` | 运行时 | `AITaskRetryAction` | 计划修复（阶段4）公开任务重试动作，验证一次点击只提交一次。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/ai/taskPresentation.ts` | 运行时 | `taskPhaseLabel`、`taskStatusLabel` | 计划修复（阶段4）公开状态文案函数，保持失败和重试状态。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/ai/useAITasks.ts` | 运行时 | `useAITasks` | 计划修复（阶段4）经 AI 入口复用任务状态，核对订阅生命周期。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/messages/messageUtils.ts` | 运行时 | `relativeTimeText` | 计划修复（阶段4）将相对时间文案归入共享展示层，核对双语显示。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/workspaces/AgentWorkspaceCard.tsx` | 运行时 | `AgentWorkspaceCard` | 计划修复（阶段4）经工作区入口展示协作卡片，核对点击去向。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/workspaces/useAgentWorkspaces.ts` | 运行时 | `useAgentWorkspaces` | 计划修复（阶段4）经工作区入口访问列表状态，复核切账号清理。 |
-| `features/miao/MiaoTaskWorkspace.tsx` | `features/ai/AIInteraction.tsx` | 运行时 | `ContextReference`、`TaskStatus` | 计划修复（阶段4）经 AI 入口展示上下文和任务状态，复核卡片动作。 |
-| `features/miao/MiaoTaskWorkspace.tsx` | `features/ai/AITaskRetryAction.tsx` | 运行时 | `AITaskRetryAction` | 计划修复（阶段4）公开任务重试动作，验证一次点击只提交一次。 |
-| `features/miao/MiaoTaskWorkspace.tsx` | `features/messages/AgentIconAvatar.tsx` | 运行时 | `AgentIconAvatar` | 计划修复（阶段4）经消息入口复用 Agent 图标，核对默认形象。 |
-| `features/miao/MiaoTaskWorkspace.tsx` | `features/site-document/SiteDocumentPreview.tsx` | 运行时 | `SiteDocumentPreview` | 计划修复（阶段4）经站点文档入口加载预览，复核鉴权和返回。 |
-| `features/profile/PublicProfileScreen.tsx` | `features/station/stationProfileIdentity.ts` | 运行时 | `profileIdentityTags` | 计划修复（阶段4）公开资料标签映射，保持可见范围。 |
-| `features/search/SearchScreen.tsx` | `features/agents/VoiceShortcutDock.tsx` | 运行时 | `VoiceShortcutDock` | 计划修复（阶段4）补齐语音快捷入口，复测搜索页拒权和取消。 |
-| `features/search/SearchScreen.tsx` | `features/messages/AgentGlyphAvatar.tsx` | 运行时 | `AgentGlyphAvatar` | 计划修复（阶段4）经消息入口复用头像，复核缺图状态。 |
-| `features/search/SearchScreen.tsx` | `features/voiceCalls/useVoiceCallActivity.ts` | 运行时 | `useVoiceCallActivity` | 计划修复（阶段4）经通话入口订阅状态，复测离页和来电。 |
 | `features/session/useMessageActions.ts` | `features/assist/assistMessageSource.ts` | 运行时 | `AssistMessageSource`、`normalizeAssistMessageSource` | 计划修复（阶段5）经 assist 入口复用来源类型和解析，验证历史消息。 |
 | `features/session/useRealtimeChannel.ts` | `features/messages/groupJoinNotice.ts` | 运行时 | `invalidateGroupJoinTasks`、`isGroupJoinResultKind` | 计划修复（阶段5）提取不加载消息 UI 的入群事件入口，复核实时失效。 |
-| `features/settings/SettingsScreen.tsx` | `features/profile/BlockedUsersList.tsx` | 运行时 | `BlockedUsersList` | 计划修复（阶段4）由资料域公开黑名单组件，验证取消屏蔽。 |
-| `features/site-document/SiteDocumentRenderer.tsx` | `features/station/StationMediaPreviewScreen.tsx` | 运行时 | `StationMediaPreviewScreen` | 计划修复（阶段4）经小站入口打开媒体，复核鉴权、关闭和返回。 |

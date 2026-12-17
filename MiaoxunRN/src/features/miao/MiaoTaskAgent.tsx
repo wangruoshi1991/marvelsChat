@@ -10,7 +10,7 @@ import {
 } from '../../shared/theme/tokens';
 import { textFor } from '../../shared/i18n';
 import type { Language } from '../../models/language';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
+import { AgentGlyphAvatar } from '../messages';
 export function MiaoTaskAgent({
   agentId,
   agent,

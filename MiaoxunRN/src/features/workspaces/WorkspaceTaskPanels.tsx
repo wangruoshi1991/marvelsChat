@@ -14,7 +14,7 @@ import type { WorkspaceSubmissionState } from './useWorkspaceSubmission';
 import { workspaceDetailStyles as s } from './workspaceDetailStyles';
 import type { AgentDTO } from '../../models/api';
 import { ContextReference } from '../ai';
-import { agentScopeListLabel } from '../agents';
+import { agentScopeListLabel } from '../agents/public';
 import { workspaceStatusLabel } from './workspacePresentation';
 import { WorkspacePlanSummary } from './WorkspacePlanSummary';
 

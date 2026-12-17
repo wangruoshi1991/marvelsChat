@@ -4,12 +4,20 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
-#### 2026-12-17 移动端架构阶段 3，类型引用迁移
+#### 2026-12-17 移动端架构阶段 4，展示与交互依赖迁移
 
-- 分支 `codex/architecture-phase3-language` 基于 `main` 的 `3df5f97`，本地验证通过，进入草稿 PR 审查。36 个旧路径调用文件已直引 `models/language.ts`，含跨功能域 31 个、应用层 3 个、会话域内 2 个。旧路径语言导入和会话域语言重导出均为 0。
+- 分支 `codex/architecture-phase4-display` 基于 #45 合并提交 `153392b`，本地验证通过，进入草稿 PR 审查。妙页 12 条、搜索 3 条、公开资料、设置、站点文档各 1 条改用所属域公开入口。[跨域例外](../architecture-baseline.md) 27 → 15 → 9，剩余 9 条与原基线逐条一致，新增例外、架构错误、运行时环和类型环均为 0。
+- 搜索从 `agents/index.ts` 读取 `VoiceShortcutDock`。首次全量 Jest 暴露聊天草稿读权限文案时连带加载语音动画，3 套测试因动画曲线缺失而中断。聊天草稿和协作面板改从 `agents/public.ts` 读取 `agentScopeListLabel`。Metro 验证该入口无法到达语音组件。10 个调用文件仅调整导入，7 个入口仅补导出。
+- 两批定向 Jest 分别通过 2 套 46 项、4 套 90 项，补充回归 8 套 392 项。全量 Jest 178 套 2,359 项通过。TypeScript 零诊断、lint 零警告，`check-repository.sh`、`check-architecture.sh`、运行时环专项、架构规则测试 11 项和 `git diff --check` 通过。
+- Metro 从 `index.js` 解析 iOS 生产依赖，前后均为 4,087 项，文件集合相同。18 处调用全部经 9 个公开入口到达原实现，旧直接引用为 0。压缩 JS 从 7,641,438 增至 7,642,419 字节，增加 981 字节（约 0.013%）。基线和本次构建均提示 React Native 的 `ReactNativeFeatureFlags` 通过文件路径解析。
+- 下一步复核草稿 PR 的 CI 和独立审查结果，交 Gary 确认。阶段 5 处理 `agents` 4 条、`assist` 3 条、`session` 2 条，重点验证授权、切号、状态文案和实时入群通知。
+
+#### 2026-12-17 移动端架构阶段 3，类型引用迁移已合入 main
+
+- [PR #45](https://github.com/wangruoshi1991/marvelsChat/pull/45) 从 `3df5f97` 开发，经审查后合入 `main`，合并提交 `153392b`。36 个旧路径调用文件已直引 `models/language.ts`，含跨功能域 31 个、应用层 3 个、会话域内 2 个。旧路径语言导入和会话域语言重导出均为 0。
 - 31 条涉及语言的跨域例外及其他 5 条类型例外已消除。混合导入中的会话类型以及头像、辅助和滚动类型改用所属域公开入口。[跨域例外](../architecture-baseline.md) 63 → 27，余下的运行时例外逐条与基线一致。39 个改动源码文件的 TypeScript 转译结果逐一比对相同。
 - `npx tsc --noEmit` 零诊断，`npx jest --runInBand` 全量 178 套、2,359 项通过。零警告 lint、`check-repository.sh`、`check-architecture.sh`、运行时环专项和 `git diff --check` 通过。架构规则测试 11 项通过，架构错误、运行时环及类型环均为 0。
-- 下一步核对草稿 PR 的 CI 和独立审查结果，交 Gary 确认。阶段 4 计划处理 18 条展示与交互依赖，阶段 5 处理 9 条会话与协作依赖。
+- 合并前 CI 38/38 通过，Metro iOS 生产依赖 4,087 项。
 
 #### 2026-12-17 移动端第三轮，UI 偏好与调色板
 
