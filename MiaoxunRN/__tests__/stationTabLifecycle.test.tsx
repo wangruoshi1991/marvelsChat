@@ -176,6 +176,7 @@ function stationScreen(tab: StationTab, active = true, openContent = action) {
         onActionMessage={action}
         onCopyFriendCode={action}
         onOpenAgentThread={action}
+        onOpenWorkspace={action}
         onOpenAvatar3d={action}
         onOpenStationContent={openContent}
         onOpenOutfit={action}

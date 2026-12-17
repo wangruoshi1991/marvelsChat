@@ -476,6 +476,32 @@ test.each([
   },
 );
 
+test('Me opens saved creations on demand and returns from the original workspace', async () => {
+  readyDiaryStation();
+  AppState.currentState = 'active';
+  const workspace = agentWorkspace({
+    status: 'succeeded',
+    allowedActions: [],
+    result: { kind: 'text_result', id: 'story', title: '分镜' },
+  });
+  jest.spyOn(agentWorkspaceApi, 'list').mockResolvedValue([workspace]);
+  jest.spyOn(agentWorkspaceApi, 'get').mockResolvedValue(workspace);
+  await renderApp();
+  await selectMe();
+  const refresh = mockSession.refreshStationContent;
+  refresh.mockClear();
+  await press('me-creations');
+  expect(refresh).toHaveBeenCalledWith(expect.any(AbortSignal));
+  await press('outcome-text:story');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe('Task');
+  const task = renderer.root.findByType(AgentWorkspaceScreen);
+  expect(task.props.workspace).toEqual(workspace);
+  await act(async () => task.props.onClose());
+  expect(
+    renderer.root.findAllByProps({ testID: 'outcome-text:story' }).length,
+  ).toBeGreaterThan(0);
+});
+
 test('Me reflects profile counts independently of post favorites and opens the live timeline', async () => {
   readyDiaryStation();
   mockSession = {

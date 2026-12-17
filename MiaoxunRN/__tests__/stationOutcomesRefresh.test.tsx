@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { AppState, AppStateStatus, Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
-import { StationOutcomesPanel } from '../src/features/station/StationOutcomesPanel';
+import { CreationHistory } from '../src/features/station/CreationHistory';
 import { useStationActions } from '../src/features/session/useStationActions';
 import { useSessionSetter } from '../src/features/session/useSessionSetter';
 import { emptyStationContent } from '../src/features/session/sessionDefaults';
@@ -79,7 +79,8 @@ function Harness({
   });
   current = { content: data, refresh: actions.refreshStationContent, actions };
   return (
-    <StationOutcomesPanel
+    <CreationHistory
+      onBack={jest.fn()}
       active={active}
       token={token}
       language="zh"

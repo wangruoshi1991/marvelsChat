@@ -2,14 +2,14 @@ import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme'
 import React from 'react';
 import { AppState, AppStateStatus, Image, Modal, Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
-import { StationOutcomesPanel } from '../src/features/station/StationOutcomesPanel';
-import { stationOutcomes } from '../src/features/station/stationOutcomes';
+import { CreationHistory } from '../src/features/station/CreationHistory';
+import { mergeCreations } from '../src/features/station/mergeCreations';
 import { SiteDocumentPreview } from '../src/features/site-document/SiteDocumentPreview';
 import { emptyStationContent } from '../src/features/session/sessionDefaults';
 import { palettes } from '../src/shared/theme';
 import { agentWorkspace, workspaceStep } from '../__fixtures__/agentWorkspace';
 import { WorkspaceButton, WorkspaceState } from '../src/shared/workspaceUi';
-import { MiaoShowAvatar } from '../src/features/avatar/AvatarViews';
+import { OutfitPortrait } from '../src/features/avatar/public';
 import { normalizeAvatarConfig } from '../src/features/avatar/avatarConfig';
 import { StationOutfitDTO } from '../src/models/api';
 import { stationContentApi } from '../src/services/api/stationContentApi';
@@ -89,6 +89,7 @@ const props = {
   palette: palettes.light,
   stationContent: { ...emptyStationContent, siteDrafts: [draft] },
   onOpenWorkspace: open,
+  onBack: jest.fn(),
   onRefreshStationContent: jest.fn(async () => emptyStationContent),
 };
 beforeEach(() => {
@@ -111,7 +112,7 @@ const card = (id: string) =>
 
 test('opens completed text in its authoritative task and saved page in the existing full preview', async () => {
   await act(async () => {
-    renderer = Renderer.create(<StationOutcomesPanel {...props} />);
+    renderer = Renderer.create(<CreationHistory {...props} />);
   });
   act(() => card('text:text-1').props.onPress());
   expect(open).toHaveBeenCalledWith(workspace);
@@ -133,11 +134,11 @@ test('deduplicates workspace pages and sends pending confirmation to its owning 
       }),
     ],
   });
-  const results = stationOutcomes(props.stationContent, [waiting], 'zh');
+  const results = mergeCreations(props.stationContent, [waiting], 'zh');
   expect(results).toHaveLength(1);
   expect(results[0].target).toEqual({ kind: 'workspace', workspace: waiting });
   expect(results[0].label).toBe('待确认页面');
-  const saved = stationOutcomes(
+  const saved = mergeCreations(
     { ...props.stationContent, siteDrafts: [{ ...draft, status: 'applied' }] },
     [{ ...waiting, status: 'succeeded' }],
     'zh',
@@ -174,10 +175,10 @@ test('selected media opens its real task and is not described as generated media
   mockWorkspaces.workspaces = [selected];
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel {...props} stationContent={emptyStationContent} />,
+      <CreationHistory {...props} stationContent={emptyStationContent} />,
     );
   });
-  const results = stationOutcomes(emptyStationContent, [selected], 'zh');
+  const results = mergeCreations(emptyStationContent, [selected], 'zh');
   expect(results).toHaveLength(1);
   expect(results[0].label).toBe('选材结果');
   expect(results[0].target).toEqual({ kind: 'workspace', workspace: selected });
@@ -199,7 +200,7 @@ test('a saved workspace page retains both its document preview and its original 
   mockWorkspaces.workspaces = [saved];
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel
+      <CreationHistory
         {...props}
         stationContent={{
           ...emptyStationContent,
@@ -222,7 +223,7 @@ test('a saved workspace page retains both its document preview and its original 
   expect(open).toHaveBeenLastCalledWith(saved);
   open.mockClear();
   await act(async () =>
-    renderer.update(<StationOutcomesPanel {...props} token="account-b" />),
+    renderer.update(<CreationHistory {...props} token="account-b" />),
   );
   act(() => oldOpen());
   expect(open).not.toHaveBeenCalled();
@@ -244,7 +245,7 @@ test('only the page named by the current approval is pending, while other succes
       }),
     ],
   });
-  const results = stationOutcomes(emptyStationContent, [waiting], 'zh');
+  const results = mergeCreations(emptyStationContent, [waiting], 'zh');
   expect(results.find(item => item.key === `site:${draft.id}`)).toMatchObject({
     label: '待确认页面',
     target: { kind: 'workspace', workspace: waiting },
@@ -253,7 +254,7 @@ test('only the page named by the current approval is pending, while other succes
     label: '页面成果',
     target: { kind: 'site', id: 'page-2' },
   });
-  const saved = stationOutcomes(
+  const saved = mergeCreations(
     {
       ...emptyStationContent,
       siteDrafts: [{ ...draft, id: 'page-2', status: 'applied' }],
@@ -278,13 +279,13 @@ test('pages outside the current content list do not infer their present saved st
     ],
   });
   expect(
-    stationOutcomes(emptyStationContent, [completed], 'zh')[0],
+    mergeCreations(emptyStationContent, [completed], 'zh')[0],
   ).toMatchObject({
     label: '页面成果',
     target: { kind: 'site', id: draft.id },
   });
   expect(
-    stationOutcomes(
+    mergeCreations(
       {
         ...emptyStationContent,
         siteDrafts: [{ ...draft, status: 'archived' }],
@@ -298,14 +299,14 @@ test('pages outside the current content list do not infer their present saved st
 test('an outfit without notes still shows its saved full avatar without requesting invented media', async () => {
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel
+      <CreationHistory
         {...props}
         stationContent={{ ...emptyStationContent, outfits: [outfit] }}
       />,
     );
   });
   act(() => card('outfit:outfit-1').props.onPress());
-  expect(renderer.root.findByType(MiaoShowAvatar).props.config).toEqual(
+  expect(renderer.root.findByType(OutfitPortrait).props.config).toEqual(
     outfit.avatarConfig,
   );
   expect(renderer.root.findAllByType(Image)).toHaveLength(0);
@@ -320,7 +321,7 @@ test('linked outfit media is authorized by ID even outside the bootstrap list, t
   });
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel
+      <CreationHistory
         {...props}
         stationContent={{
           ...emptyStationContent,
@@ -366,7 +367,7 @@ test('unavailable linked media shows an explicit retry, preserving the saved out
     });
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel
+      <CreationHistory
         {...props}
         stationContent={{
           ...emptyStationContent,
@@ -379,7 +380,7 @@ test('unavailable linked media shows an explicit retry, preserving the saved out
   expect(renderer.root.findByType(WorkspaceState).props.title).toBe(
     '无法读取关联素材，请重试。',
   );
-  expect(renderer.root.findByType(MiaoShowAvatar).props.config).toEqual(
+  expect(renderer.root.findByType(OutfitPortrait).props.config).toEqual(
     outfit.avatarConfig,
   );
   await act(async () =>
@@ -392,6 +393,33 @@ test('unavailable linked media shows an explicit retry, preserving the saved out
   ).toBe('video');
 });
 
+test('revoked linked media cannot replace or hide the saved portrait', async () => {
+  jest
+    .mocked(stationContentApi.stationMediaAsset)
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Forbidden'), { status: 403 }),
+    );
+  await act(async () => {
+    renderer = Renderer.create(
+      <CreationHistory
+        {...props}
+        stationContent={{
+          ...emptyStationContent,
+          outfits: [{ ...outfit, mediaAssetId: 'revoked' }],
+        }}
+      />,
+    );
+  });
+  await act(async () => card('outfit:outfit-1').props.onPress());
+  expect(renderer.root.findByType(OutfitPortrait).props.config).toEqual(
+    outfit.avatarConfig,
+  );
+  expect(renderer.root.findAllByType(SiteDocumentMedia)).toHaveLength(0);
+  expect(renderer.root.findByType(WorkspaceState).props.onRetry).toEqual(
+    expect.any(Function),
+  );
+});
+
 test('a media response for a different asset is not displayed as the outfit reference', async () => {
   jest.mocked(stationContentApi.stationMediaAsset).mockResolvedValue({
     id: 'different-asset',
@@ -400,7 +428,7 @@ test('a media response for a different asset is not displayed as the outfit refe
   });
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel
+      <CreationHistory
         {...props}
         stationContent={{
           ...emptyStationContent,
@@ -445,7 +473,7 @@ test.each(['account', 'hidden', 'background'])(
       },
     };
     await act(async () => {
-      renderer = Renderer.create(<StationOutcomesPanel {...outfitProps} />);
+      renderer = Renderer.create(<CreationHistory {...outfitProps} />);
     });
     await act(async () => card('outfit:outfit-1').props.onPress());
     await act(async () => {
@@ -453,7 +481,7 @@ test.each(['account', 'hidden', 'background'])(
         listeners.forEach(listener => listener('background'));
       else
         renderer.update(
-          <StationOutcomesPanel
+          <CreationHistory
             {...outfitProps}
             token={change === 'account' ? 'account-b' : props.token}
             active={change !== 'hidden'}
@@ -465,7 +493,7 @@ test.each(['account', 'hidden', 'background'])(
     );
     expect(renderer.root.findAllByType(Modal)).toHaveLength(0);
     expect(renderer.root.findAllByType(Image)).toHaveLength(0);
-    expect(renderer.root.findAllByType(MiaoShowAvatar)).toHaveLength(0);
+    expect(renderer.root.findAllByType(OutfitPortrait)).toHaveLength(0);
   },
 );
 
@@ -474,16 +502,23 @@ test('never turns failed or unfinished steps into deliverable results', () => {
     ...workspace,
     steps: [{ ...workspace.steps[0], status: 'failed' as const }],
   };
-  expect(stationOutcomes(emptyStationContent, [failed], 'zh')).toEqual([]);
+  expect(mergeCreations(emptyStationContent, [failed], 'zh')).toEqual([]);
+  expect(
+    mergeCreations(
+      emptyStationContent,
+      [{ ...workspace, status: 'failed' }],
+      'zh',
+    ),
+  ).toEqual([]);
 });
 
 test('closes the previous account preview and hidden-tab preview even when IDs match', async () => {
   await act(async () => {
-    renderer = Renderer.create(<StationOutcomesPanel {...props} />);
+    renderer = Renderer.create(<CreationHistory {...props} />);
   });
   act(() => card('site:page-1').props.onPress());
   await act(async () =>
-    renderer.update(<StationOutcomesPanel {...props} token="account-b" />),
+    renderer.update(<CreationHistory {...props} token="account-b" />),
   );
   expect(renderer.root.findAllByType(SiteDocumentPreview)).toHaveLength(0);
   act(() => card('site:page-1').props.onPress());
@@ -492,7 +527,7 @@ test('closes the previous account preview and hidden-tab preview even when IDs m
   );
   await act(async () =>
     renderer.update(
-      <StationOutcomesPanel {...props} token="account-b" active={false} />,
+      <CreationHistory {...props} token="account-b" active={false} />,
     ),
   );
   expect(renderer.root.findAllByType(SiteDocumentPreview)).toHaveLength(0);
@@ -528,7 +563,7 @@ test('renders readable storyboard fields without exposing prompt or backend meta
   };
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel {...props} stationContent={content} />,
+      <CreationHistory {...props} stationContent={content} />,
     );
   });
   act(() => card('comic:comic-1').props.onPress());
@@ -549,7 +584,7 @@ test('shows retrieval failure and retry rather than claiming there are no result
   };
   await act(async () => {
     renderer = Renderer.create(
-      <StationOutcomesPanel {...props} stationContent={emptyStationContent} />,
+      <CreationHistory {...props} stationContent={emptyStationContent} />,
     );
   });
   const texts = renderer.root

@@ -170,6 +170,7 @@ export function useWorkspaceActions(
     if (selectedTab === 'station') {
       const names = {
         home: t('个人管理', 'Personal management'),
+        creations: t('我的成果', 'My outcomes'),
         timeline: t('动态', 'Posts'),
         posts: t('动态', 'Posts'),
         agents: t('我的 Agent', 'My Agents'),

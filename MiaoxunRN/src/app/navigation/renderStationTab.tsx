@@ -65,6 +65,19 @@ export function renderStationTab(navigation: AppNavigation) {
           session={session}
           selectedStationTab={selectedStationTab}
           onSelectStationTab={setSelectedStationTab}
+          onOpenWorkspace={workspace => {
+            if (
+              visible &&
+              rootFocused &&
+              workspaceOwnerRef.current === workspaceOwner &&
+              navigationRef.getCurrentRoute()?.name === 'Root'
+            ) {
+              navigation.drafts.setSelectedWorkspace({
+                owner: workspaceOwner,
+                workspace,
+              });
+            }
+          }}
           onOpenTool={tool => {
             if (
               visible &&

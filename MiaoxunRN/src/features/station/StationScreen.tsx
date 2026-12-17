@@ -50,6 +50,8 @@ import {
 } from './stationProfileIdentity';
 import { resolveStationColors } from './stationTheme';
 import type { StationContentEntry, StationPage } from './stationTypes';
+import type { AgentWorkspace } from '../../models/agentWorkspace';
+import { CreationHistory } from './CreationHistory';
 import { PersonalManagement } from './PersonalManagement';
 import { useAndroidEscape } from '../../shared/overlay/useAndroidEscape';
 import type { SecondFloorTool } from '../second-floor';
@@ -72,6 +74,7 @@ export function StationScreen({
   session,
   selectedStationTab: page,
   onSelectStationTab,
+  onOpenWorkspace,
   onOpenTool,
   renderUserAvatar,
   onOpenLocation,
@@ -91,6 +94,7 @@ export function StationScreen({
   language: Language;
   session: ReturnType<typeof useMiaoxunSession>;
   selectedStationTab: StationPage;
+  onOpenWorkspace: (workspace: AgentWorkspace) => void;
   onSelectStationTab: (tab: StationPage) => void;
   onOpenTool?: (tool: SecondFloorTool) => void;
   renderUserAvatar: UserAvatarRenderer;
@@ -108,8 +112,10 @@ export function StationScreen({
   const { isActive: isAssistActive } = useAIAssist();
   const home = page === 'home';
   const timeline = page === 'timeline';
-  const [visited, setVisited] = useState(!home);
-  if (!home && !visited) setVisited(true);
+  const creations = page === 'creations';
+  const inStation = !home && !creations;
+  const [visited, setVisited] = useState(inStation);
+  if (inStation && !visited) setVisited(true);
   const selectedStationTab = page === 'agents' ? 'agents' : 'posts';
   const backToMe = () => onSelectStationTab('home');
   useAndroidEscape(active && !home && !isAssistActive, backToMe);
@@ -303,7 +309,7 @@ export function StationScreen({
   };
   const headerVerticalGesture = usePanGesture({
     testID: 'station-header-vertical-drag',
-    enabled: active && !home && !timeline && !isAssistActive,
+    enabled: active && inStation && !timeline && !isAssistActive,
     manualActivation: true,
     activeOffsetY: [-8, 8],
     averageTouches: true,
@@ -368,7 +374,7 @@ export function StationScreen({
 
   const stationColors = resolveStationColors(palette);
   const isDark = stationColors.isV6 || session.appearance === 'dark';
-  const isPanelActive = active && !home && !isPointsOpen;
+  const isPanelActive = active && inStation && !isPointsOpen;
 
   // Presence stays in the session model; its station entry awaits a final design location.
 
@@ -385,14 +391,14 @@ export function StationScreen({
   const station = (
     <View
       testID="me-station-details"
-      pointerEvents={home ? 'none' : 'auto'}
-      accessibilityElementsHidden={home}
-      importantForAccessibility={home ? 'no-hide-descendants' : 'auto'}
+      pointerEvents={inStation ? 'auto' : 'none'}
+      accessibilityElementsHidden={!inStation}
+      importantForAccessibility={inStation ? 'auto' : 'no-hide-descendants'}
       onAccessibilityEscape={backToMe}
       style={[
         styles.screen,
         { backgroundColor: stationBackground },
-        home && meStyles.hidden,
+        !inStation && meStyles.hidden,
       ]}
     >
       <GestureDetector gesture={headerVerticalGesture}>
@@ -612,6 +618,18 @@ export function StationScreen({
         />
       ) : null}
       {visited ? station : null}
+      {creations ? (
+        <CreationHistory
+          active={active}
+          token={session.token}
+          language={language}
+          palette={palette}
+          stationContent={session.stationContent}
+          onRefreshStationContent={session.refreshStationContent}
+          onOpenWorkspace={onOpenWorkspace}
+          onBack={backToMe}
+        />
+      ) : null}
     </>
   );
 }
