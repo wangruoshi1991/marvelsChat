@@ -76,7 +76,12 @@ export function useSiteSubmission({
         setRecoveryNotice(false);
         onAccepted(task);
       }
-      await acknowledgeSiteSubmission(owner, submission.idempotencyKey);
+      try {
+        await acknowledgeSiteSubmission(owner, submission.idempotencyKey);
+      } catch {
+        // The task was accepted. The saved request can be recovered on re-entry.
+        console.info('[SiteSubmission] Could not clear the accepted request.');
+      }
     } catch (issue) {
       if (current.current)
         setError(issue instanceof Error ? issue.message : '无法提交建站任务。');

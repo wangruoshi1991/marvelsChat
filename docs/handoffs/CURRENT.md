@@ -10,7 +10,9 @@
 - “我 → 我的成果 → 建站与草稿”使用 `SiteBuilder`、`useSiteSubmission` 和 `siteSubmission`。沿用正式包 Keychain 服务名和构建隔离规则。核对账号后恢复，用户提交时先存后发，原内容复用幂等键。收到任务回执后按键清除记录，任务完成或待确认时刷新成果。返回后重入保留未提交草稿。
 - 上次导航测试的模拟冲突已解决。[独立套件](../../MiaoxunRN/__tests__/stationSiteBuilder.test.tsx) 使用真实 `useAITasks`，在 `aiTaskApi.list` 的第二个参数验证 `kind: 'site_draft'`。导航测试覆盖成果入口、原工作区、返回和建站草稿。删除前定向 Jest 2 套 73 项通过，删除后 4 套 88 项通过。
 - 最终 `npx tsc --noEmit`、`npm run lint -- --max-warnings=0`、`./scripts/check-architecture.sh`、`./scripts/check-repository.sh` 与 `git diff --check` 通过。全量 RN Jest 178 套 2,355 项通过，跨域例外 68 条，架构错误、运行时环和类型环均为 0。每次删除均核查源码、测试与 iOS 生产依赖。最终从 `index.js` 解析 4,087 项，新入口均可达，六个旧名称命中 0。本轮证据来自本地自动化测试与生产依赖解析。
-- 下一步独立复核两笔本地提交，然后处理 ui-preferences 兼容层与调色板收敛。收藏列表接口和日记、相册列表入口待产品决定。
+- 建站组提交 `8c46632` 完成独立审查。P2-A 核实 `AITaskDTO.id` 为必填 `string`，`stationAgentApi.createStationSiteDraft` 通过 `assertAITask` 校验类型，提交处保留非空判断。P2-B 将任务接收后的 Keychain 清除异常单独捕获，仅记录固定日志。回归覆盖成功任务展示、界面无错误、重开恢复、原键重试和后续清除。
+- PR 前复跑建站定向 Jest 3 套 20 项、整仓 RN Jest 178 套 2,355 项全部通过。TypeScript、零警告 lint、整仓和架构检查通过，跨域例外 68 条、双环为 0。iOS 生产 Metro 4,087 项，六个旧名称命中 0。
+- 下一步核对第二轮草稿 PR 的 GitHub CI 与复审结果，再由 Gary 确认合并。后续处理 ui-preferences 兼容层与调色板收敛。收藏列表接口和日记、相册列表入口待产品决定。
 
 #### 2026-12-17 移动端首轮技术债拆分
 

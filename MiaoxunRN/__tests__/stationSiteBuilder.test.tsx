@@ -167,7 +167,7 @@ test('clears only the acknowledged request', async () => {
   expect(await siteSubmission.readSiteSubmission(owner)).toBeNull();
 });
 
-test('tracks a completed receipt and refreshes artifacts once', async () => {
+test('keeps an accepted task visible after cleanup fails and replays its key on re-entry', async () => {
   const receipt = {
     id: 'replayed-task',
     kind: 'site_draft',
@@ -180,10 +180,30 @@ test('tracks a completed receipt and refreshes artifacts once', async () => {
     allowedActions: [],
     approval: null,
   };
+  jest
+    .mocked(Keychain.resetGenericPassword)
+    .mockRejectedValueOnce(new Error('Keychain unavailable'));
   onCreateDraft.mockResolvedValueOnce({ task: receipt });
   await mount();
   edit('主页');
   await submit();
+  const request = onCreateDraft.mock.calls[0][0];
+  expect(renderer.root.findByType(AITaskCard).props.task).toEqual(receipt);
+  expect(onRefreshTaskArtifacts).toHaveBeenCalledTimes(1);
+  expect(renderer.root.findByType(TextInput).props.value).toBe('');
+  expect(
+    renderer.root.findAllByProps({ accessibilityRole: 'alert' }),
+  ).toHaveLength(0);
+  expect(await siteSubmission.readSiteSubmission(owner)).toEqual(request);
+
+  act(() => renderer.unmount());
+  onRefreshTaskArtifacts.mockClear();
+  onCreateDraft.mockResolvedValueOnce({ task: receipt });
+  await mount();
+  expect(renderer.root.findByType(TextInput).props.value).toBe(request.prompt);
+  expect(onCreateDraft).toHaveBeenCalledTimes(1);
+  await submit();
+  expect(onCreateDraft).toHaveBeenLastCalledWith(request);
   expect(renderer.root.findByType(AITaskCard).props.task).toEqual(receipt);
   expect(onRefreshTaskArtifacts).toHaveBeenCalledTimes(1);
   expect(await siteSubmission.readSiteSubmission(owner)).toBeNull();
