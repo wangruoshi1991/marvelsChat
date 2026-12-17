@@ -44,7 +44,7 @@ import {
   spaces,
 } from '../../shared/theme/tokens';
 import type { UIPreferences } from '../../models/uiPreferences';
-import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui/uiPreferences';
+import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
 
 const feedRowKey = (row: MiaoFeedRow) => row.key;
@@ -86,6 +86,7 @@ export function MiaoTaskFeed({
     const roles = semanticColors[appearance];
     return {
       scheme: palette.scheme,
+      variant: 'semantic',
       background: roles.surface,
       surface: roles.raisedSurface,
       soft: roles.accentSoft,

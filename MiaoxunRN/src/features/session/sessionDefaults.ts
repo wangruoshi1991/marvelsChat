@@ -4,7 +4,7 @@ import {
   ProfileVisibilityDTO,
 } from '../../models/api';
 import { RelationshipsState } from './sessionTypes';
-import { defaultUIPreferences } from '../ui/uiPreferences';
+import { defaultUIPreferences } from '../ui';
 
 export const realtimeReconnectDelaysMs = [1000, 2000, 5000, 10000];
 

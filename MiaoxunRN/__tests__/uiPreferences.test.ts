@@ -1,9 +1,15 @@
 import {
+  defaultUIPreferences as serverDefaults,
+  UI_COMPONENT_IDS,
+  UI_PROTECTED_MODULES,
+} from '../../shared/ui-preferences';
+import {
   componentUIPreference,
   defaultUIPreferences,
   gestureUIPreference,
   isUIModuleVisible,
   mergeUIPreferences,
+  preferenceSurfaces,
   orderedUIModules,
   orderedUIComponents,
   uiButtonSlot,
@@ -13,6 +19,66 @@ import {
 } from '../src/features/ui/uiPreferences';
 
 describe('UI preference session contract', () => {
+  it('matches the shared contract apart from local empty components and the exit gesture', () => {
+    const server = serverDefaults();
+    const local = defaultUIPreferences();
+    const exit = 'secondFloor.swipeToExit';
+    expect(local).toStrictEqual({
+      ...server,
+      components: {},
+      gestures: {
+        ...server.gestures,
+        [exit]: {
+          ...server.gestures[exit],
+          distance: 88,
+          velocityThreshold: 0.55,
+          animationMs: 220,
+        },
+      },
+    });
+    const saved = {
+      ...local,
+      gestures: {
+        [exit]: {
+          ...local.gestures[exit]!,
+          distance: 55,
+          velocityThreshold: 0.35,
+          animationMs: 160,
+        },
+      },
+    };
+    expect(gestureUIPreference(saved, exit)).toStrictEqual(
+      server.gestures[exit],
+    );
+  });
+
+  it('isolates mutable gesture settings across sessions and component reads', () => {
+    const id = 'messages.pullToSecondFloor';
+    const first = defaultUIPreferences();
+    first.gestures[id]!.enabled = false;
+    gestureUIPreference(undefined, id).direction = 'right';
+    expect(gestureUIPreference(first, id).enabled).toBe(false);
+    expect(defaultUIPreferences().gestures[id]).toStrictEqual(
+      serverDefaults().gestures[id],
+    );
+  });
+
+  it('renders the shared control catalog and protects navigation in stale snapshots', () => {
+    const saved = defaultUIPreferences();
+    for (const surface of preferenceSurfaces) {
+      saved.hiddenModules[surface] = [...UI_PROTECTED_MODULES[surface]];
+      for (const moduleId of UI_PROTECTED_MODULES[surface]) {
+        expect(isUIModuleVisible(saved, surface, moduleId)).toBe(true);
+      }
+      for (const id of UI_COMPONENT_IDS[surface]) {
+        saved.components[surface] = { [id]: { visible: false } };
+        expect(componentUIPreference(saved, surface, id)).toEqual({
+          visible: false,
+        });
+      }
+    }
+  });
+
   it('merges confirmed semantic tokens, components and gestures by revision', () => {
     const current = defaultUIPreferences();
     const next = {

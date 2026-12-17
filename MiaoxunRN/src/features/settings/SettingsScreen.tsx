@@ -31,10 +31,7 @@ import type {
   UIPreferencePreviewDTO,
   UIPreferences,
 } from '../../models/uiPreferences';
-import {
-  describeUIPreferenceChanges,
-  formatUIPreferenceValue,
-} from '../ui/uiPreferenceDiff';
+import { describeUIPreferenceChanges, formatUIPreferenceValue } from '../ui';
 
 const profileVisibilityRows = [
   ['discoverable', '允许通过搜索找到我', 'Allow others to find me in search'],

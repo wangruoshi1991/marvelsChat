@@ -23,6 +23,50 @@ const protectedModules: Record<UIPreferenceSurface, readonly string[]> = {
   secondFloor: ['toolTray', 'permissions'],
 };
 
+const gestureDefaults: Record<UIGestureId, UIGesturePreference> = {
+  'messages.pullToSecondFloor': {
+    enabled: true,
+    direction: 'down',
+    distance: 96,
+    velocityThreshold: 0.35,
+    animationMs: 180,
+    action: 'openSecondFloor',
+  },
+  'secondFloor.swipeToExit': {
+    enabled: true,
+    direction: 'up',
+    // The return affordance sits at the bottom edge. Require a deliberate
+    // swipe so a short reading scroll cannot dismiss the floor by accident.
+    distance: 88,
+    velocityThreshold: 0.55,
+    animationMs: 220,
+    action: 'goBack',
+  },
+  'miao.taskCard.participantsSwipe': {
+    enabled: true,
+    direction: 'right',
+    distance: 80,
+    velocityThreshold: 0.35,
+    animationMs: 230,
+    action: 'openParticipants',
+  },
+  'miao.taskCard.detailsSwipe': {
+    enabled: true,
+    direction: 'left',
+    distance: 80,
+    velocityThreshold: 0.35,
+    animationMs: 230,
+    action: 'openDetails',
+  },
+};
+
+export const gestureIds = Object.keys(
+  gestureDefaults,
+) as readonly UIGestureId[];
+export const preferenceSurfaces = Object.keys(
+  registeredComponentIds,
+) as readonly UIPreferenceSurface[];
+
 export const defaultUIPreferences = (): UIPreferences => ({
   schemaVersion: 1,
   revision: 0,
@@ -62,42 +106,9 @@ export const defaultUIPreferences = (): UIPreferences => ({
     },
   },
   components: {},
-  gestures: {
-    'messages.pullToSecondFloor': {
-      enabled: true,
-      direction: 'down',
-      distance: 96,
-      velocityThreshold: 0.35,
-      animationMs: 180,
-      action: 'openSecondFloor',
-    },
-    'secondFloor.swipeToExit': {
-      enabled: true,
-      direction: 'up',
-      // The return affordance sits at the bottom edge. Require a deliberate
-      // swipe so a short reading scroll cannot dismiss the floor by accident.
-      distance: 88,
-      velocityThreshold: 0.55,
-      animationMs: 220,
-      action: 'goBack',
-    },
-    'miao.taskCard.participantsSwipe': {
-      enabled: true,
-      direction: 'right',
-      distance: 80,
-      velocityThreshold: 0.35,
-      animationMs: 230,
-      action: 'openParticipants',
-    },
-    'miao.taskCard.detailsSwipe': {
-      enabled: true,
-      direction: 'left',
-      distance: 80,
-      velocityThreshold: 0.35,
-      animationMs: 230,
-      action: 'openDetails',
-    },
-  },
+  gestures: Object.fromEntries(
+    gestureIds.map(id => [id, { ...gestureDefaults[id] }]),
+  ),
 });
 
 export function mergeUIPreferences(
@@ -108,7 +119,7 @@ export function mergeUIPreferences(
   merged.revision = next.revision;
   merged.density = next.density;
   merged.fontScale = next.fontScale;
-  (Object.keys(merged.surfaces) as UIPreferenceSurface[]).forEach(surface => {
+  preferenceSurfaces.forEach(surface => {
     merged.surfaces[surface] = {
       ...current.surfaces[surface],
       ...next.surfaces[surface],
@@ -246,9 +257,8 @@ export function gestureUIPreference(
   preferences: UIPreferences | undefined,
   gestureId: UIGestureId,
 ): UIGesturePreference {
-  const defaults = defaultUIPreferences().gestures[gestureId];
   return {
-    ...(defaults as UIGesturePreference),
+    ...gestureDefaults[gestureId],
     ...(preferences?.gestures?.[gestureId] || {}),
   };
 }

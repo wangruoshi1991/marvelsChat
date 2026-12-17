@@ -25,7 +25,7 @@ import {
   secondFloorXunStyles,
   type SecondFloorTheme,
 } from './secondFloorTheme';
-import { v6Colors } from '../../shared/v6Palette';
+import { v6Colors } from '../../shared/theme/tokens';
 import { SecondFloorXunSourceIcon } from './SecondFloorSourceIcon';
 import { AIContextReference } from '../../models/aiTask';
 import { StationFileAssetDTO } from '../../models/api';

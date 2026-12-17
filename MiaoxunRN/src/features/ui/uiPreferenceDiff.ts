@@ -4,21 +4,13 @@ import type {
   UIPreferenceSurface,
   UIPreferences,
 } from '../../models/uiPreferences';
+import { gestureIds, preferenceSurfaces } from './uiPreferences';
 
 export type UIPreferenceChange = {
   path: string;
   before: unknown;
   after: unknown;
 };
-
-const surfaces: UIPreferenceSurface[] = ['messages', 'miao', 'secondFloor'];
-
-const gestureIds: UIGestureId[] = [
-  'messages.pullToSecondFloor',
-  'secondFloor.swipeToExit',
-  'miao.taskCard.participantsSwipe',
-  'miao.taskCard.detailsSwipe',
-];
 
 const sameValue = (left: unknown, right: unknown) => {
   try {
@@ -65,7 +57,7 @@ export function describeUIPreferenceChanges(
     );
   }
 
-  for (const surface of surfaces) {
+  for (const surface of preferenceSurfaces) {
     const surfacePatch = patch.surfaces?.[surface];
     if (surfacePatch) {
       for (const key of Object.keys(surfacePatch) as Array<

@@ -19,7 +19,7 @@ import {
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import type { SecondFloorTheme } from './secondFloorTheme';
-import { v6Colors } from '../../shared/v6Palette';
+import { v6Colors } from '../../shared/theme/tokens';
 import { AlbumContextActions, type AIAssistScene } from '../assist';
 import type { Language } from '../../models/language';
 import { SecondFloorScrollView } from './SecondFloorScrollView';

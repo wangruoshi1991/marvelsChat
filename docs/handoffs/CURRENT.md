@@ -4,6 +4,15 @@
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
 
+#### 2026-12-17 移动端第三轮，UI 偏好与调色板
+
+- 分支 `codex/ui-preferences-palette-round3` 基于 #43 合并提交 `8ea5df8`。本地提交待 Claude 独立复核。
+- `4cfed69` 将妙页任务卡片、任务流、会话默认值和设置页接入 `features/ui`。预览与渲染共用页面和手势清单。RN 退出二楼的本地距离、速度阈值和动画时长为 88 / 0.55 / 220，服务端默认值为 55 / 0.35 / 160。已保存偏好优先。旧版 `/api/me/ui-preferences` 仍有独立读写路径，UI Agent 使用 `station_config.uiPreferences`。Jest 按 Metro 的依赖路径载入共享契约，验证默认值、受保护入口、注册控件和会话隔离。
+- 调色板通过 `ThemeColors.variant` 区分具体用色，路由继续使用 `scheme`。二楼复用工作区颜色，检索卡片从小站公开入口读取颜色。测试逐项核对六种路由的明暗色值、嵌套工作区按钮和相同色值下的主题判断。
+- 两次 `./scripts/check-repository.sh` 通过，含 RN 格式、零警告 lint、TypeScript 与全量 Jest。偏好定向 12 套 278 项，全量 178 套 2,358 项。调色板定向 12 套 250 项，最终全量 178 套 2,359 项。架构规则测试 11 项通过，`check-architecture.sh`、运行时环专项和 `git diff --check` 通过。[跨域例外](../architecture-baseline.md) 68 → 64 → 63，新增例外、架构错误、运行时环和类型环均为 0。
+- Metro 从 `index.js` 解析 iOS 生产依赖 4,087 项，偏好、主题及成果、穿搭、建站入口均可达，六个已退役名称和服务端偏好脚本命中 0。验证范围为本地自动化与静态依赖，页面视觉和触控待设备验收。
+- 下一步由 Claude 复核偏好恢复、手势可达性和嵌套主题，Gary 确认后再进入 PR 阶段。收藏接口与日记、相册入口去留待产品决定。
+
 #### 2026-12-17 移动端旧小站第二轮，六件退役完成
 
 - 分支 `codex/legacy-station-retire-round2` 基于 #42 合并提交 `94a5bd3`。成果和穿搭提交 `14499dc` 通过全量 Jest 177 套 2,343 项，iOS 生产 Metro 4,083 项。六件退役及承接入口见[旧小站清单](../legacy-station-files.md)。
@@ -12,7 +21,7 @@
 - 最终 `npx tsc --noEmit`、`npm run lint -- --max-warnings=0`、`./scripts/check-architecture.sh`、`./scripts/check-repository.sh` 与 `git diff --check` 通过。全量 RN Jest 178 套 2,355 项通过，跨域例外 68 条，架构错误、运行时环和类型环均为 0。每次删除均核查源码、测试与 iOS 生产依赖。最终从 `index.js` 解析 4,087 项，新入口均可达，六个旧名称命中 0。本轮证据来自本地自动化测试与生产依赖解析。
 - 建站组提交 `8c46632` 完成独立审查。P2-A 核实 `AITaskDTO.id` 为必填 `string`，`stationAgentApi.createStationSiteDraft` 通过 `assertAITask` 校验类型，提交处保留非空判断。P2-B 将任务接收后的 Keychain 清除异常单独捕获，仅记录固定日志。回归覆盖成功任务展示、界面无错误、重开恢复、原键重试和后续清除。
 - PR 前复跑建站定向 Jest 3 套 20 项、整仓 RN Jest 178 套 2,355 项全部通过。TypeScript、零警告 lint、整仓和架构检查通过，跨域例外 68 条、双环为 0。iOS 生产 Metro 4,087 项，六个旧名称命中 0。
-- 下一步核对第二轮草稿 PR 的 GitHub CI 与复审结果，再由 Gary 确认合并。后续处理 ui-preferences 兼容层与调色板收敛。收藏列表接口和日记、相册列表入口待产品决定。
+- [PR #43](https://github.com/wangruoshi1991/marvelsChat/pull/43) 独立复审通过，CI 38/38 通过。Gary 确认后合入 main，合并提交 `8ea5df8` 与审查版本 `8bf69d6` 文件树一致。
 
 #### 2026-12-17 移动端首轮技术债拆分
 

@@ -14,10 +14,10 @@ import { ThemeColors } from './theme';
 import {
   isV6Scheme,
   isXunScheme,
+  v6Colors,
   workspaceTokens,
   type ThemeScheme,
 } from './theme/tokens';
-import { v6Colors } from './v6Palette';
 
 export { workspaceTokens } from './theme/tokens';
 

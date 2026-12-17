@@ -30,7 +30,7 @@ import { MiaoxunApiError } from '../services/api/http';
 import { styles } from '../shared/styles';
 import { ThemeColors } from '../shared/theme';
 import { resolveMessagePalette } from '../features/messages/messagePalette';
-import { xunV3Palette } from '../shared/xunPalette';
+import { paletteForScheme } from '../shared/theme/tokens';
 import { useAndroidEscape } from '../shared/overlay/useAndroidEscape';
 
 type ScreenProps = {
@@ -167,7 +167,7 @@ export function SearchStackScreen({
   const messagePalette = resolveMessagePalette(palette);
   // Search uses the cooler V15 canvas from the other xun-v3 states.
   const searchPalette = isXunScheme(messagePalette.scheme)
-    ? xunV3Palette(messagePalette)
+    ? paletteForScheme('xunV3', 'light')
     : messagePalette;
   const composeWithButler = (draft?: string) => {
     onCloseModal();

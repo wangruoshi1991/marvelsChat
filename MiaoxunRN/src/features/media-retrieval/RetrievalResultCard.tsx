@@ -5,7 +5,7 @@ import { ThemeColors } from '../../shared/theme';
 import { Language } from '../session/useMiaoxunSession';
 import { textFor } from '../../shared/i18n';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
-import { resolveStationColors } from '../station/stationTheme';
+import { resolveStationColors } from '../station';
 import { matchReasonLabels } from './matchReasonLabels';
 import type { MediaRetrievalSearchResult } from '../../models/mediaRetrieval';
 import { retrievalStyles as styles } from './mediaRetrievalStyles';
