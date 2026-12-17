@@ -4,7 +4,7 @@ import {
   ProductCatalogProductDTO,
   ProductEntitlementDTO,
 } from '../../models/api';
-import { isCompleteAgentIdentity } from '../messages/agentIdentity';
+import { isCompleteAgentIdentity } from '../messages/public';
 
 export type AgentProductAccessState =
   | 'available'

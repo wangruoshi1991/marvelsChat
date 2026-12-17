@@ -1,11 +1,1 @@
-[
-  ["feature-public-api","runtime","features/agents/VoiceShortcutDock.tsx","features/assist/assistHaptics.ts"],
-  ["feature-public-api","runtime","features/agents/VoiceShortcutDock.tsx","features/miao/MiaoShortcutCard.tsx"],
-  ["feature-public-api","runtime","features/agents/agentAccess.ts","features/messages/agentIdentity.ts"],
-  ["feature-public-api","runtime","features/agents/useAgentAccessConfirmation.ts","features/station/albumAssistantAuthorization.ts"],
-  ["feature-public-api","runtime","features/assist/assistRequest.ts","features/ai/assistContext.ts"],
-  ["feature-public-api","runtime","features/assist/assistRequest.ts","features/ai/taskPresentation.ts"],
-  ["feature-public-api","runtime","features/assist/assistRequest.ts","features/workspaces/workspacePresentation.ts"],
-  ["feature-public-api","runtime","features/session/useMessageActions.ts","features/assist/assistMessageSource.ts"],
-  ["feature-public-api","runtime","features/session/useRealtimeChannel.ts","features/messages/groupJoinNotice.ts"]
-]
+[]

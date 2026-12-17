@@ -1,8 +1,11 @@
 import { textFor } from '../../shared/i18n';
 import type { Language } from '../../models/language';
-import { persistentAssistReference } from '../ai/assistContext';
-import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
-import { workspaceStatusLabel } from '../workspaces/workspacePresentation';
+import {
+  persistentAssistReference,
+  taskPhaseLabel,
+  taskStatusLabel,
+} from '../ai/public';
+import { workspaceStatusLabel } from '../workspaces/public';
 import { AIAssistObjectReference, AIAssistScene } from './aiAssistTypes';
 
 export const assistMessageLimit = 2000;

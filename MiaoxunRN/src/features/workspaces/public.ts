@@ -1,0 +1,1 @@
+export { workspaceStatusLabel } from './workspacePresentation';

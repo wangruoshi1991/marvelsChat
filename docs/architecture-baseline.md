@@ -1,6 +1,6 @@
 # 移动端依赖基线与修复计划
 
-2026-12-17，阶段 4 展示与交互依赖迁移后。基线按规则、依赖类别、来源文件和目标文件去重。当前 [dependencies.json](../scripts/architecture/dependencies.json) 记录 **9 条**跨功能域运行时深层引用，仅类型例外为 0。每条都已安排修复，永久例外为 0。[逐条处置说明](../scripts/architecture/dependencies-notes.md)
+2026-12-17，阶段 5 会话与协作依赖迁移后。[dependencies.json](../scripts/architecture/dependencies.json) 已清空，跨功能域运行时例外、仅类型例外和永久例外均为 **0 条**。基线按规则、依赖类别、来源文件和目标文件去重。[逐条处置说明](../scripts/architecture/dependencies-notes.md)
 
 ## 第二阶段变动
 
@@ -30,20 +30,18 @@
 
 搜索经 `agents/index.ts` 使用 `VoiceShortcutDock`。聊天草稿和协作面板经 `agents/public.ts` 读取 `agentScopeListLabel`，避免查询权限文案或会话读取访问状态时加载语音动画。
 
-## 第五阶段计划
+## 第五阶段变动
 
-按来源域统计余下的运行时依赖，同一文件可对应多条。
+三批依次消除 4、3、2 条跨域深层引用，例外总数从 9 降至 5、2，最终清零。
 
-| 来源域 | 条数 | 复核重点 |
-| --- | ---: | --- |
-| `agents` | 4 | 触感、妙页快捷卡片、身份校验、相册授权 |
-| `assist` | 3 | 持久引用转换、任务和协作状态文案 |
-| `session` | 2 | 消息来源、实时入群通知 |
-| **合计** | **9** | |
+| 来源域 | 本阶段移除 | 剩余例外 | 调用路径 |
+| --- | ---: | ---: | --- |
+| `agents` | 4 | 0 | 触感直接使用 `shared/haptics`，快捷卡片、身份校验和相册授权分别走 `miao`、`messages`、`station` 的 `public.ts` |
+| `assist` | 3 | 0 | `ai/public.ts` 提供持久引用及任务文案，`workspaces/public.ts` 提供协作状态文案 |
+| `session` | 2 | 0 | 消息来源从 `assist/public.ts` 解析，实时入群通知经 `messages/public.ts` 使相关查询失效 |
+| **合计** | **9** | **0** | |
 
-优先复用现有模型与函数，通过独立于页面的入口公开校验、授权和状态映射，验证切账号、撤权、实时事件和错误显示。
-
-运行时环和含类型依赖的环均为 0，单独统计。
+Metro iOS 生产依赖仅新增 `miao/public.ts`、`ai/public.ts` 和 `workspaces/public.ts`。在本次使用的六个功能域公开入口中，仅妙页入口加载了 `MiaoShortcutCard.tsx` 这一展示组件。运行时环和含类型依赖的环均为 0，`AIAssistObjectReference` 继续由辅助域定义。
 
 ## 新增例外预警与验收
 

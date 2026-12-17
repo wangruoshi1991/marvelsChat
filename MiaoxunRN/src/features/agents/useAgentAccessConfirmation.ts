@@ -20,7 +20,7 @@ import {
   AlbumAIConsentVersion,
   albumAssistantConsentRequirement,
   albumAssistantDisclosure,
-} from '../station/albumAssistantAuthorization';
+} from '../station/public';
 
 export type AgentAccessAction = 'add' | 'remove' | 'reauthorize';
 
