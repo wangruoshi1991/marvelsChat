@@ -1,8 +1,18 @@
 # 妙讯当前交接入口
 
-更新：2026-12-16。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-17。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-17 移动端首轮技术债拆分
+
+- 本地分支 `codex/debt-splits-round1`。开工时 GitHub #41 仍为开放草稿，远端 main 为 `57b4509`。本轮以其直系后代、#41 的 HEAD `0f31668` 为基线，与 GitHub 预合并提交 `9dbcc1c` 的文件树一致。正式合入前复核 main 和 #41 的实际差异。
+- `c494671` 更新四个旧小站文件的处置、公开头像资源的缓存边界和底栏沉浸参数注释。共享标题改称 `StationPanelHeading`。
+- `80a42ad` 将会话拆为账号、引导、资料、Agent、产品目录、小站、聊天同步和通知等模块，入口 1,986 → 416 行。原返回对象和记忆化依赖逐字一致。首轮类型检查发现删除账号回调依赖的可选访问缺失，恢复 `user?.id` 后会话同步 91 项及全量回归通过。
+- `5de8c42` 将工作空间面板、提交与恢复、媒体预览分离，入口 1,720 → 290 行。`2259a14` 将聊天时间线、输入区、弹层及相关 Hook 分离，入口 2,009 → 102 行。基线 `chat/` 的 16 个文件均保留原名。
+- 四次代码提交分别通过 `MiaoxunRN/` 下的 `npx tsc --noEmit`、`npx jest --runInBand`（各 177 套、2,341 项）、`npm run lint -- --max-warnings=0`，以及根目录 `./scripts/check-repository.sh`、`./scripts/check-architecture.sh` 和 `git diff --check`。运行时环、含类型的环和架构错误均为 0。四条跨域导入改用公开入口，例外由 72 条降至 68 条。架构规则测试 `node --test __tests__/architecture/*.test.mjs` 11 项通过。
+- 相对 `0f31668`，`MiaoxunRN/__tests__` 和 `src/services` 差异为零。旧小站四个名称在 `MiaoxunRN/src` 的 grep 结果为 0。用 `metro get-dependencies` 从 iOS 生产模式入口 `index.js` 检查三次拆分，依次解析 4,063、4,069、4,078 项，三个入口均可达，旧名称命中 0。本轮证据为本地自动化检查及静态依赖清单。
+- 下一步按[旧小站清单](../legacy-station-files.md)逐项复核六个候选。先确认 `StationOutcomesPanel.tsx`、`stationOutcomes.ts` 的历史成果与去重，再核对 `StationOutfitResult.tsx`、`AvatarViews.tsx` 的旧穿搭和形象配置。最后验证 `StationSiteBuilderPanel.tsx`、`siteTaskAttemptStore.ts` 的建站幂等记录继承、切号隔离和按键清除。
 
 #### 2026-12-16 妙、讯、我三页设计映射
 
