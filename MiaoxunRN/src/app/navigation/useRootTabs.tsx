@@ -12,12 +12,13 @@ import { UserAvatar } from '../../features/avatar/AvatarBadges';
 import { MessageTab } from '../../features/messages/MessagesScreen';
 import { resolveMessagePalette } from '../../features/messages/messagePalette';
 import { useStationOutfitSave } from '../../features/station/StationOutfitScreen';
-import type { StationTab } from '../../features/station/stationTypes';
+import type { SecondFloorTool } from '../../features/second-floor';
+import type { StationPage } from '../../features/station/stationTypes';
 import { AvatarConfigDTO } from '../../models/api';
 import { appErrorText } from '../../shared/i18n';
 import { useCallOverlayStore, useSecondFloorStore } from '../appUIStores';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { paletteForScheme } from '../../shared/theme/tokens';
+import { bottomBarTokens, paletteForScheme } from '../../shared/theme/tokens';
 import { RootTab } from '../../shared/ui';
 
 import { useVoiceCalls } from '../../features/voiceCalls/useVoiceCalls';
@@ -50,28 +51,31 @@ export function useRootTabs() {
       setCallPosition(undefined);
     }
   }, [callDisplay, setCallPosition]);
-  // V15 keeps Xun's conversation and second-floor states light while Miao and
-  // Station retain the dark canvas used by their existing flows.
   const [selectedTab, setSelectedTab] = useState<RootTab>('messages');
   const [
     {
       secondFloorOpen,
+      secondFloorBusy,
       secondFloorPreview,
       secondFloorViewport,
       secondFloorTool,
     },
     {
       setSecondFloorOpen,
+      setSecondFloorBusy,
       setSecondFloorPreview,
       setSecondFloorViewport,
       setSecondFloorTool,
     },
   ] = useSecondFloorStore();
   const secondFloorProgress = useSharedValue(0);
-  const openSecondFloor = useCallback(() => {
-    secondFloorProgress.value = 1;
-    setSecondFloorOpen(true);
-  }, [secondFloorProgress, setSecondFloorOpen]);
+  const openSecondFloor = useCallback(
+    (tool?: SecondFloorTool) => {
+      secondFloorProgress.value = 1;
+      setSecondFloorOpen(true, tool);
+    },
+    [secondFloorProgress, setSecondFloorOpen],
+  );
   const appearance = session.appearance;
   const conversationPalette = useMemo(
     () => paletteForScheme('xunV3', appearance),
@@ -83,7 +87,7 @@ export function useRootTabs() {
   );
   const rootThemeScheme = !session.token
     ? 'auth'
-    : selectedTab === 'messages' && secondFloorOpen
+    : secondFloorOpen
     ? 'floor'
     : rootTabThemes[selectedTab];
   const palette =
@@ -101,7 +105,7 @@ export function useRootTabs() {
     setSecondFloorOpen(false);
   }, [secondFloorProgress, setSecondFloorOpen]);
   const [selectedStationTab, setSelectedStationTab] =
-    useState<StationTab>('posts');
+    useState<StationPage>('home');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [showLaunchAnimation, setShowLaunchAnimation] = useState(true);
   const [launchDismissed, setLaunchDismissed] = useState(false);
@@ -114,7 +118,7 @@ export function useRootTabs() {
   // V15 uses one fixed 89pt navigation surface for every root tab. Keeping
   // this as a constant avoids the voice dock and page content jumping when
   // the palette changes between Miao and Xun.
-  const navigationHeight = 89;
+  const navigationHeight = bottomBarTokens.height;
   const workspaceOwner = `${session.user?.id || ''}:${session.token || ''}`;
   const deletionBusy =
     session.accountDeletionStatus === ('processing' as string);
@@ -178,6 +182,8 @@ export function useRootTabs() {
     session,
     selectedTab,
     secondFloorOpen,
+    secondFloorBusy,
+    setSecondFloorBusy,
     workspaceOwnerRef,
     setStationVisited,
     setSelectedTab,

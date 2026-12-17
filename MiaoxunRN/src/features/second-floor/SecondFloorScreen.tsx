@@ -34,17 +34,13 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import {
-  FileText,
-  Images,
-  ListFilter,
-  Settings,
-  ShieldCheck,
-  Send,
-  Users,
-  Wallet,
-} from 'lucide-react-native';
+  visibleSecondFloorTools,
+  type SecondFloorTool,
+} from './secondFloorTools';
+export type { SecondFloorTool } from './secondFloorTools';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
+import { bottomBarTokens, spaces } from '../../shared/theme/tokens';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import { textFor } from '../../shared/i18n';
 import type { Language } from '../../models/language';
@@ -75,49 +71,14 @@ import {
 import {
   componentUIPreference,
   gestureUIPreference,
-  isUIModuleVisible,
   uiButtonSlot,
   uiFontSize,
   uiRowGap,
-  orderedUIModules,
 } from '../ui';
 
 const AnimatedKeyboardAvoidingView =
   Animated.createAnimatedComponent(KeyboardAvoidingView);
 const returnTapMovementTolerance = 4;
-
-/**
- * The prototype's floor holds six tools. `publish` and `settings` are the
- * user's own additions — publishing was moved here from the 我 page, and the
- * personal-settings entry was moved off that page's profile card. Both are
- * marked so they stay easy to trace back to that decision.
- */
-const tools = [
-  { key: 'albums', label: ['相册', 'Albums'], icon: Images, symbol: '▧' },
-  { key: 'files', label: ['文件', 'Files'], icon: FileText, symbol: '▤' },
-  { key: 'relationships', label: ['关系', 'People'], icon: Users, symbol: '♧' },
-  { key: 'assets', label: ['资产', 'Assets'], icon: Wallet, symbol: '◈' },
-  {
-    key: 'information',
-    label: ['信息海', 'Inbox'],
-    icon: ListFilter,
-    symbol: '≋',
-  },
-  {
-    key: 'permissions',
-    label: ['权限', 'Permissions'],
-    icon: ShieldCheck,
-    symbol: '⚿',
-  },
-  { key: 'publish', label: ['发布', 'Publish'], icon: Send, symbol: null },
-  {
-    key: 'settings',
-    label: ['设置', 'Settings'],
-    icon: Settings,
-    symbol: null,
-  },
-] as const;
-export type SecondFloorTool = (typeof tools)[number]['key'];
 
 const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
   'albums',
@@ -131,7 +92,11 @@ const swipeReturnTools: ReadonlySet<SecondFloorTool> = new Set([
 ]);
 
 export function SecondFloorScreen({
+  hasFloatingBar = false,
+  onNavigationBusyChange,
   active = true,
+  initialTool,
+  fromMe = false,
   progress: sharedProgress,
   viewport,
   language,
@@ -146,7 +111,11 @@ export function SecondFloorScreen({
   onOpenPostComposer,
   onOpenFileAgent,
 }: {
+  hasFloatingBar?: boolean;
+  onNavigationBusyChange?: (busy: boolean) => void;
   active?: boolean;
+  initialTool?: SecondFloorTool | null;
+  fromMe?: boolean;
   progress?: SharedValue<number>;
   viewport?: { width: number; height: number };
   language: Language;
@@ -206,19 +175,10 @@ export function SecondFloorScreen({
     exitGestureDistance,
   );
   const exitGestureDirection = exitGesture?.direction ?? 'up';
-  const visibleTools = useMemo(() => {
-    const available = tools.filter(tool =>
-      isUIModuleVisible(session.uiPreferences, 'secondFloor', tool.key),
-    );
-    const order = orderedUIModules(
-      session.uiPreferences,
-      'secondFloor',
-      available.map(tool => tool.key),
-    );
-    return order
-      .map(key => available.find(tool => tool.key === key))
-      .filter((tool): tool is (typeof tools)[number] => Boolean(tool));
-  }, [session.uiPreferences]);
+  const visibleTools = useMemo(
+    () => visibleSecondFloorTools(session.uiPreferences),
+    [session.uiPreferences],
+  );
   const [toolsWidth, setToolsWidth] = useState(width);
   const [landingViewportHeight, setLandingViewportHeight] = useState(0);
   const toolLabelSize = uiFontSize(session.uiPreferences, xun ? 10 : 12);
@@ -260,7 +220,11 @@ export function SecondFloorScreen({
   // V15 opens on the personal-space landing state; legacy themes retain the
   // existing direct-to-albums behavior.
   const [selected, setSelected] = useState<SecondFloorTool | null>(
-    xun ? null : 'albums',
+    initialTool && visibleTools.some(tool => tool.key === initialTool)
+      ? initialTool
+      : xun
+      ? null
+      : 'albums',
   );
   const [exitReady, setExitReady] = useState(false);
   const closing = useRef(false);
@@ -341,7 +305,9 @@ export function SecondFloorScreen({
       setSelected(xun ? null : visibleTools[0]?.key || null);
     }
   }, [selected, visibleTools, xun]);
-  const [visited, setVisited] = useState<SecondFloorTool[]>(['albums']);
+  const [visited, setVisited] = useState<SecondFloorTool[]>(() =>
+    selected && selected !== 'albums' ? ['albums', selected] : ['albums'],
+  );
   const [busy, setBusy] = useState(false);
   const panelTheme = useMemo(
     () => ({
@@ -389,10 +355,14 @@ export function SecondFloorScreen({
       xun,
     ],
   );
-  const onBusyChange = useCallback((value: boolean) => {
-    pending.current = value;
-    setBusy(value);
-  }, []);
+  const onBusyChange = useCallback(
+    (value: boolean) => {
+      pending.current = value;
+      setBusy(value);
+      onNavigationBusyChange?.(value);
+    },
+    [onNavigationBusyChange],
+  );
   const completeExit = useCallback(
     (transition: number, finished: boolean) => {
       if (exitTransition.current !== transition || !exitActive.current) return;
@@ -591,6 +561,10 @@ export function SecondFloorScreen({
   }, [active, closeFloor]);
   // In V15 the floor header belongs to the page's scroller, while the tool
   // tray and return gesture stay fixed below it.
+  const backLabel = fromMe
+    ? textFor(language, '返回我', 'Back to Me')
+    : textFor(language, '返回对话', 'Back to conversations');
+  const destination = fromMe ? '我' : '讯';
   const pageHeader = xun ? (
     <View
       testID="floor-header-layout"
@@ -602,11 +576,7 @@ export function SecondFloorScreen({
       <Pressable
         testID="floor-header-back"
         accessibilityRole="button"
-        accessibilityLabel={textFor(
-          language,
-          '返回对话',
-          'Back to conversations',
-        )}
+        accessibilityLabel={backLabel}
         accessibilityState={{ disabled: busy || !active, busy }}
         disabled={busy || !active}
         onPress={closeFloor}
@@ -632,7 +602,9 @@ export function SecondFloorScreen({
           },
         ]}
       >
-        {textFor(language, '二楼 · 个人空间', 'SECOND FLOOR · YOUR SPACE')}
+        {fromMe
+          ? textFor(language, '个人管理', 'Personal management')
+          : textFor(language, '二楼 · 个人空间', 'SECOND FLOOR · YOUR SPACE')}
       </Text>
       <View style={s.floorHeaderSpacer} />
     </View>
@@ -643,7 +615,14 @@ export function SecondFloorScreen({
       keyboardVerticalOffset={insets.top}
       style={[
         s.screen,
-        { backgroundColor: colors.background, paddingBottom: insets.bottom },
+        {
+          backgroundColor: colors.background,
+          paddingBottom:
+            insets.bottom +
+            (hasFloatingBar
+              ? bottomBarTokens.capsuleHeight + spaces.space12
+              : 0),
+        },
         exitStyle,
       ]}
       behavior={
@@ -980,15 +959,11 @@ export function SecondFloorScreen({
             accessible
             accessibilityRole="button"
             accessibilityState={{ disabled: busy || !active, busy }}
-            accessibilityLabel={textFor(
-              language,
-              '返回对话',
-              'Back to conversations',
-            )}
+            accessibilityLabel={backLabel}
             accessibilityHint={textFor(
               language,
               busy
-                ? '正在保存，完成后可返回对话'
+                ? `正在保存，完成后可返回${fromMe ? '我' : '对话'}`
                 : exitGesture.enabled
                 ? {
                     up: '向上滑动返回',
@@ -996,11 +971,13 @@ export function SecondFloorScreen({
                     left: '向左滑动返回',
                     right: '向右滑动返回',
                   }[exitGestureDirection]
-                : '轻点返回对话',
+                : `轻点返回${fromMe ? '我' : '对话'}`,
               busy
                 ? 'Saving. Return after it completes.'
                 : exitGesture.enabled
                 ? `Swipe ${exitGestureDirection} to return`
+                : fromMe
+                ? 'Tap to return to Me'
                 : 'Tap to return to conversations',
             )}
             accessibilityActions={[{ name: 'activate' }]}
@@ -1042,19 +1019,21 @@ export function SecondFloorScreen({
                 {textFor(
                   language,
                   exitReady
-                    ? '松开返回讯'
+                    ? `松开返回${destination}`
                     : exitGesture.enabled
                     ? {
-                        up: '⌃  上滑返回讯',
-                        down: '⌄  下滑返回讯',
-                        left: '‹  左滑返回讯',
-                        right: '›  右滑返回讯',
+                        up: `⌃  上滑返回${destination}`,
+                        down: `⌄  下滑返回${destination}`,
+                        left: `‹  左滑返回${destination}`,
+                        right: `›  右滑返回${destination}`,
                       }[exitGestureDirection]
-                    : '返回讯',
+                    : `返回${destination}`,
                   exitReady
                     ? 'Release to return'
                     : exitGesture.enabled
                     ? `Swipe ${exitGestureDirection} to return`
+                    : fromMe
+                    ? 'Back to Me'
                     : 'Back to conversations',
                 )}
               </Text>

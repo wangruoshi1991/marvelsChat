@@ -2,6 +2,12 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { AgentDTO } from '../../models/api';
 import { ThemeColors } from '../../shared/theme';
+import {
+  fontSizes,
+  lineHeights,
+  radii,
+  spaces,
+} from '../../shared/theme/tokens';
 import { textFor } from '../../shared/i18n';
 import { Language } from '../session/sessionTypes';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
@@ -17,6 +23,7 @@ export function MiaoTaskAgent({
   constrainName = false,
   header = false,
   gridHeader = false,
+  thumbnail = false,
 }: {
   agentId: string;
   agent?: AgentDTO;
@@ -35,6 +42,7 @@ export function MiaoTaskAgent({
   header?: boolean;
   /** Fit two named avatars beside the menu in a half-width waterfall card. */
   gridHeader?: boolean;
+  thumbnail?: boolean;
 }) {
   return (
     <View
@@ -45,6 +53,7 @@ export function MiaoTaskAgent({
         constrainName && showName && s.constrainedName,
         header && s.header,
         header && gridHeader && s.gridHeader,
+        thumbnail && s.thumbnail,
         overlap && s.overlap,
       ]}
       testID={`miao-participant-${agentId}`}
@@ -59,7 +68,9 @@ export function MiaoTaskAgent({
           }
         }
         size={size ?? (compact ? 26 : 44)}
-        radius={header ? (size ?? 30) / 2 : undefined}
+        radius={
+          thumbnail ? radii.radius12 : header ? (size ?? 30) / 2 : undefined
+        }
       />
       {showName ? (
         <Text
@@ -67,7 +78,7 @@ export function MiaoTaskAgent({
           style={[
             s.agentName,
             compact && s.compactName,
-            header && s.headerName,
+            header && !thumbnail && s.headerName,
             { color: palette.secondaryText },
           ]}
         >
@@ -91,8 +102,18 @@ const s = StyleSheet.create({
   constrainedName: { maxWidth: '100%' },
   header: { minWidth: 44, width: 52, maxWidth: 60 },
   gridHeader: { minWidth: 40, width: 40, maxWidth: 40 },
-  headerName: { fontSize: 10, lineHeight: 13, marginTop: 4 },
-  overlap: { marginLeft: -12, maxWidth: 32, minWidth: 32, width: 32 },
+  thumbnail: { width: 104, maxWidth: 104 },
+  headerName: {
+    fontSize: fontSizes.size10,
+    lineHeight: lineHeights.size10,
+    marginTop: spaces.space4,
+  },
+  overlap: {
+    marginLeft: -spaces.space12,
+    maxWidth: spaces.space32,
+    minWidth: spaces.space32,
+    width: spaces.space32,
+  },
   compact: { flexDirection: 'row', gap: 6, minWidth: 0, maxWidth: '100%' },
   compactName: {
     marginTop: 0,
@@ -101,9 +122,9 @@ const s = StyleSheet.create({
     flexShrink: 1,
   },
   agentName: {
-    marginTop: 7,
-    fontSize: 12,
-    lineHeight: 16,
+    marginTop: spaces.space8,
+    fontSize: fontSizes.size12,
+    lineHeight: lineHeights.size12,
     fontWeight: '400',
     textAlign: 'center',
   },

@@ -32,6 +32,9 @@ export function renderRootTabs(
     selectedTab,
     workspaceOwner,
     secondFloorOpen,
+    secondFloorTool,
+    secondFloorBusy,
+    setSecondFloorBusy,
     appearance,
     workspaceOwnerRef,
     openSecondFloor,
@@ -106,6 +109,7 @@ export function renderRootTabs(
     callOverlay,
   } = navigation.presentation;
 
+  const floating = secondFloorOpen;
   const shellElement = (
     <SafeAreaProvider>
       <View
@@ -173,7 +177,10 @@ export function renderRootTabs(
                   style={[
                     styles.shell,
                     {
-                      backgroundColor: workspacePalette(palette).background,
+                      backgroundColor:
+                        rootThemeScheme === 'miao'
+                          ? topSafeAreaColor
+                          : workspacePalette(palette).background,
                     },
                   ]}
                   pointerEvents={
@@ -256,7 +263,7 @@ export function renderRootTabs(
                             });
                           }}
                           onOpenAgentParticipant={openAgentWorkspaceParticipant}
-                          onOpenSecondFloor={openSecondFloor}
+                          onOpenSecondFloor={() => openSecondFloor()}
                           secondFloorProgress={secondFloorProgress}
                           secondFloorViewport={secondFloorViewport}
                           onSecondFloorPreviewChange={setSecondFloorPreview}
@@ -344,22 +351,11 @@ export function renderRootTabs(
                   ) : null}
                   {renderStationTab(navigation)}
 
-                  <View
+                  <SafeAreaView
+                    edges={floating ? ['bottom'] : []}
                     testID="root-navigation"
-                    pointerEvents={
-                      selectedTab === 'messages' && secondFloorOpen
-                        ? 'none'
-                        : undefined
-                    }
-                    accessibilityElementsHidden={
-                      (selectedTab === 'messages' && secondFloorOpen) ||
-                      undefined
-                    }
-                    importantForAccessibility={
-                      selectedTab === 'messages' && secondFloorOpen
-                        ? 'no-hide-descendants'
-                        : 'auto'
-                    }
+                    pointerEvents={floating ? 'box-none' : undefined}
+                    style={floating && appStyles.floatingNavigation}
                   >
                     <ThemeProvider
                       scheme={
@@ -368,6 +364,8 @@ export function renderRootTabs(
                       appearance={appearance}
                     >
                       <BottomBar
+                        isFloating={floating}
+                        disabled={floating && secondFloorBusy}
                         palette={
                           selectedTab === 'messages'
                             ? conversationPalette
@@ -376,12 +374,13 @@ export function renderRootTabs(
                         language={session.language}
                         selectedTab={selectedTab}
                         onSelectTab={tab => {
+                          if (floating && secondFloorBusy) return;
                           closeSecondFloor();
                           setSelectedTab(tab);
                         }}
                       />
                     </ThemeProvider>
-                  </View>
+                  </SafeAreaView>
                   {selectedTab === 'messages' && !secondFloorOpen ? (
                     <VoiceShortcutDock
                       key={`assistant:${workspaceOwner}`}
@@ -433,8 +432,8 @@ export function renderRootTabs(
                       }
                     />
                   ) : null}
-                  {selectedTab === 'messages' &&
-                  (secondFloorOpen || secondFloorPreview) ? (
+                  {secondFloorOpen ||
+                  (selectedTab === 'messages' && secondFloorPreview) ? (
                     <SecondFloorEntranceLayer
                       progress={secondFloorProgress}
                       open={secondFloorOpen}
@@ -443,6 +442,10 @@ export function renderRootTabs(
                     >
                       <ThemeProvider scheme="floor" appearance={appearance}>
                         <SecondFloorScreen
+                          initialTool={secondFloorTool}
+                          fromMe={selectedTab === 'station'}
+                          hasFloatingBar
+                          onNavigationBusyChange={setSecondFloorBusy}
                           progress={secondFloorProgress}
                           viewport={secondFloorViewport}
                           active={
@@ -470,6 +473,7 @@ export function renderRootTabs(
                           onOpenPostComposer={() => openPostComposer()}
                           onOpenNotices={() => {
                             closeSecondFloor();
+                            setSelectedTab('messages');
                             setSelectedMessageTab('notice');
                           }}
                           onOpenFileAgent={reference => {
@@ -540,4 +544,5 @@ export function renderRootTabs(
 }
 const appStyles = StyleSheet.create({
   retained: { flex: 1 },
+  floatingNavigation: { zIndex: 2 },
 });

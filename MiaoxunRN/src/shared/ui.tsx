@@ -1,7 +1,8 @@
-import { isV6Scheme, isXunScheme } from './theme/schemes';
+import { isXunScheme } from './theme/schemes';
 import React from 'react';
 import {
   Image,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -22,7 +23,15 @@ import { contactIconAssets } from '../assets/icons';
 import type { Language } from '../models/language';
 import { textFor } from './i18n';
 import { styles } from './styles';
-import { isLightPalette, ThemeColors, workspaceColors } from './theme';
+import { isLightPalette, ThemeColors } from './theme';
+import { useOptionalTheme } from './theme/ThemeProvider';
+import {
+  bottomBarTokens,
+  fontSizes,
+  semanticColors,
+  spaces,
+  xunColors,
+} from './theme/tokens';
 
 export type IconComponent = LucideIcon;
 export type RootTab = 'agents' | 'messages' | 'station';
@@ -334,37 +343,48 @@ export function BottomBar({
   language,
   selectedTab,
   onSelectTab,
+  isFloating = false,
+  isImmersive = false,
+  disabled = false,
 }: {
   palette: ThemeColors;
   language: Language;
   selectedTab: RootTab;
   onSelectTab: (tab: RootTab) => void;
+  isFloating?: boolean;
+  isImmersive?: boolean;
+  disabled?: boolean;
 }) {
-  const light = isLightPalette(palette);
-  const v6 = isV6Scheme(palette.scheme);
-  const xun = isXunScheme(palette.scheme);
-  const lightNav = v6 || xun;
-  const backgroundColor = lightNav ? '#FFFFFF' : palette.surface;
-  const color = lightNav
-    ? '#080D12'
-    : light
-    ? workspaceColors.text
-    : palette.text;
-  const borderColor = lightNav
-    ? '#DEE3E7'
-    : light
-    ? workspaceColors.border
-    : palette.border;
+  const theme = useOptionalTheme();
+  const dark =
+    isImmersive ||
+    (theme ? theme.appearance === 'dark' : !isLightPalette(palette));
+  const colors = dark ? semanticColors.dark : semanticColors.light;
+  const Material =
+    isFloating && Platform.OS === 'ios'
+      ? (
+          require('../services/native/MiaoxunBarMaterialNativeComponent') as typeof import('../services/native/MiaoxunBarMaterialNativeComponent')
+        ).default
+      : null;
   return (
     <View
+      testID="bottom-bar"
       style={[
         navigationStyles.bar,
         {
-          backgroundColor,
-          borderTopColor: borderColor,
+          backgroundColor: Material ? undefined : colors.raisedSurface,
+          borderColor: colors.border,
         },
+        isFloating && navigationStyles.capsule,
       ]}
     >
+      {Material ? (
+        <Material
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+          dark={dark}
+        />
+      ) : null}
       {(
         [
           {
@@ -381,47 +401,29 @@ export function BottomBar({
         ] as const
       ).map(({ key, label, icon }) => {
         const selected = selectedTab === key;
-        // Prototype `.tab[aria-selected="true"]`: the selected icon takes the
-        // mint accent while its label stays ink; unselected icons sit on a pale
-        // grey-green and their labels on muted grey. Colouring icon and label
-        // the same dark ink (the earlier behaviour) is what made the bar read
-        // flat compared with the design.
-        const iconTint = selected
-          ? lightNav
-            ? '#00C7CB'
-            : light
-            ? '#35D5C6'
-            : palette.mint
-          : lightNav
-          ? xun
-            ? '#CCDDE4'
-            : '#87939C'
-          : light
-          ? '#CBD9D5'
-          : palette.secondaryText;
-        const labelTint = selected
-          ? color
-          : lightNav
-          ? xun
-            ? '#666666'
-            : '#87939C'
-          : light
-          ? '#8E9A97'
-          : palette.secondaryText;
         return (
           <Pressable
             key={key}
             accessibilityRole="tab"
-            accessibilityState={{ selected }}
+            accessibilityState={{ selected, disabled }}
+            disabled={disabled}
             onPress={() => onSelectTab(key)}
-            style={navigationStyles.tab}
+            style={[
+              navigationStyles.tab,
+              isFloating && navigationStyles.floatingTab,
+            ]}
           >
             <RootNavIcon
               kind={icon}
-              color={iconTint}
+              color={selected ? xunColors.mint : colors.mutedText}
               strokeWidth={selected ? 2.25 : 1.8}
             />
-            <Text style={[navigationStyles.label, { color: labelTint }]}>
+            <Text
+              style={[
+                navigationStyles.label,
+                { color: selected ? colors.bodyText : colors.mutedText },
+              ]}
+            >
               {label}
             </Text>
           </Pressable>
@@ -430,23 +432,38 @@ export function BottomBar({
     </View>
   );
 }
+
 const navigationStyles = StyleSheet.create({
   bar: {
-    height: 89,
-    minHeight: 89,
+    height: bottomBarTokens.height,
+    minHeight: bottomBarTokens.height,
     borderTopWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     paddingHorizontal: 0,
+  },
+  capsule: {
+    height: bottomBarTokens.capsuleHeight,
+    minHeight: bottomBarTokens.capsuleHeight,
+    marginHorizontal: spaces.space16,
+    marginBottom: spaces.space12,
+    borderRadius: bottomBarTokens.capsuleHeight / 2,
+    overflow: 'hidden',
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spaces.space4,
   },
   tab: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    paddingTop: 10,
-    paddingBottom: 20,
+    gap: bottomBarTokens.labelGap,
+    paddingTop: bottomBarTokens.paddingTop,
+    paddingBottom: bottomBarTokens.paddingBottom,
   },
-  label: { fontSize: 13, fontWeight: '600' },
+  floatingTab: {
+    paddingTop: spaces.space4,
+    paddingBottom: spaces.space4,
+  },
+  label: { fontSize: fontSizes.size13, fontWeight: '600' },
 });
 
 export function MessageInlineAction({

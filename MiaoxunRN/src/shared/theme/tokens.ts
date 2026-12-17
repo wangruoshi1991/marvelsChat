@@ -25,6 +25,17 @@ export const spaces = {
   space32: 32,
 } as const;
 
+// Keep the original tab and voice dock anchors when the floor opens.
+export const bottomBarTokens = {
+  height: 89,
+  capsuleHeight: 56,
+  paddingTop: 10,
+  paddingBottom: 20,
+  labelGap: 3,
+} as const;
+
+export const miaoFeedTokens = { voiceDockClearance: 180 } as const;
+
 export const radii = {
   radius4: 4,
   radius8: 8,

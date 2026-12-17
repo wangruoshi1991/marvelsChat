@@ -6,6 +6,7 @@
 
 - [移动端依赖基线与修复计划](architecture-baseline.md)列出第二阶段的依赖变动、剩余例外、责任模块和新增基线的评审要求。
 - [12 月 14 日移动端架构与新版设计审查稿](plans/2026-12-14-mobile-architecture-and-redesign.md)记录首轮清理与回归证据，列出模块规范、原生会话列表对照试验和新版入口迁移提案。
+- [三页设计映射](plans/2026-12-16-three-tab-design-mapping.md)记录妙页任务卡、底栏和我页的正式数据与入口。后续方案见[讯页结构评估](plans/2026-12-16-xun-restructuring.md)与[精灵悬浮层评估](plans/2026-12-16-spirit-floating-layer.md)。
 - [旧小站文件清单](legacy-station-files.md)列出 Metro 可达性、测试引用、替代入口、列表去向及建站 Keychain 记录的继承条件。
 - [12 月 2 日全项目分模块审查](reviews/2026-12-02-full-project-review.md)按 14 个模块只读审查 `main`，列出 F1–F12（高危 F8 生产冻结包、F10 付费生成无全站上限）、各模块低危、更正和待核对项，并给出处理顺序。
 - [12 月 1 日公开上线准备差距审计](plans/2026-12-01-launch-readiness.md)列出中国大陆合规、内容安全、运维和发布流程的现状、差距、建议与工作量，并区分上线前阻断与上线后事项。

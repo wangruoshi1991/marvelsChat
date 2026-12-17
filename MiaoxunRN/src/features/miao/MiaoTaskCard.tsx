@@ -10,7 +10,13 @@ import {
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
-import { ChevronDown, ChevronUp, MoreHorizontal } from 'lucide-react-native';
+import {
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Layers,
+  MoreHorizontal,
+} from 'lucide-react-native';
 import { AgentDTO } from '../../models/api';
 import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
@@ -32,7 +38,13 @@ import {
   uiFontSize,
   uiRowGap,
 } from '../ui/uiPreferences';
-import { fontSizes } from '../../shared/theme/tokens';
+import {
+  fontSizes,
+  lineHeights,
+  radii,
+  spaces,
+  workspaceTokens,
+} from '../../shared/theme/tokens';
 
 /** Single tasks and collaborations share the same content and gesture surface. */
 export function MiaoTaskCard({
@@ -79,7 +91,7 @@ export function MiaoTaskCard({
   onViewStateChange?: (state: MiaoCardViewState) => void;
 }) {
   const { onOpen, openLabel, ...assistActions } = actions;
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const detailsPreference = componentUIPreference(
     uiPreferences,
@@ -92,7 +104,16 @@ export function MiaoTaskCard({
     'miao.taskCard.participants',
   );
   const miaoButtonScale = uiPreferences?.surfaces.miao.buttonScale ?? 1;
-  const miaoRowGap = uiRowGap(uiPreferences, 'miao');
+  const actionGap = Math.max(
+    spaces.space4,
+    uiRowGap(uiPreferences, 'miao') / 2,
+  );
+  const cardRadius = uiPreferences?.surfaces.miao.cardRadius;
+  const resolvedCardRadius =
+    cardRadius === undefined ||
+    (uiPreferences?.revision === 0 && cardRadius === spaces.space16)
+      ? radii.radius20
+      : cardRadius;
   const actionOrder = orderedUIComponents(uiPreferences, 'miao', [
     'miao.taskCard.participants',
     'miao.taskCard.details',
@@ -130,6 +151,19 @@ export function MiaoTaskCard({
     agent: agents.find(candidate => candidate.key === id),
   }));
   const DetailsIcon = viewState === 'summary' ? ChevronDown : ChevronUp;
+  const isWorkspace = object.kind === 'agent-workspace';
+  const TypeIcon = isWorkspace ? Layers : ClipboardList;
+  const participantsVisible = participantsPreference.visible !== false;
+  const identity =
+    participants.length === 1 ? participants[0].agent?.identity : undefined;
+  // The feed supplies published Agent art, never a preview URL for private results.
+  const showThumbnail =
+    participantsVisible &&
+    viewState === 'summary' &&
+    !grid &&
+    width >= 360 &&
+    fontScale <= 1.3 &&
+    identity?.avatarKind === 'agent-image';
   const agentNodes = participants.map(({ id, agent }) => (
     <MiaoTaskAgent
       key={id}
@@ -137,14 +171,14 @@ export function MiaoTaskCard({
       agent={agent}
       palette={palette}
       language={language}
-      size={grid ? 26 : 30}
+      size={showThumbnail ? 104 : grid ? 26 : 30}
+      thumbnail={showThumbnail}
       header
       gridHeader={grid}
       showName
       constrainName
     />
   ));
-  const participantsVisible = participantsPreference.visible !== false;
   // Legacy single-task cards only supply navigation. Inline states require an
   // explicit renderer so their tap/swipe can never reveal an empty body.
   const inlineStatesAvailable = Boolean(renderState);
@@ -167,21 +201,27 @@ export function MiaoTaskCard({
   const participantsScale = controlScale(participantsPreference.sizeScale);
   const detailsScale = controlScale(detailsPreference.sizeScale);
   const controlStyle = (scale: number) => ({
-    minHeight: Math.max(44, 44 * scale),
-    minWidth: Math.max(44, 44 * scale),
-    paddingHorizontal: 8 * scale,
-    paddingVertical: 3 * scale,
-    borderRadius: uiPreferences?.surfaces.miao.buttonRadius ?? 12,
+    minHeight: Math.max(
+      workspaceTokens.minTouch,
+      workspaceTokens.minTouch * scale,
+    ),
+    minWidth: Math.max(
+      workspaceTokens.minTouch,
+      workspaceTokens.minTouch * scale,
+    ),
+    paddingHorizontal: spaces.space8 * scale,
+    paddingVertical: spaces.space4 * scale,
+    borderRadius: uiPreferences?.surfaces.miao.buttonRadius ?? radii.radius12,
   });
   const taskStatus = (
     <Text
       testID="miao-task-status"
       style={[
         s.status,
-        grid && s.gridStatus,
         {
           color: failed ? palette.rose : palette.secondaryText,
-          fontSize: uiFontSize(uiPreferences, 11),
+          fontSize: uiFontSize(uiPreferences, fontSizes.size12),
+          lineHeight: uiFontSize(uiPreferences, lineHeights.size12),
         },
       ]}
     >
@@ -247,7 +287,7 @@ export function MiaoTaskCard({
           participantsPreference.label || `查看 ${participants.length} 个 Agent`
         }
         accessibilityState={{ expanded: viewState === 'agents' }}
-        hitSlop={8}
+        hitSlop={spaces.space8}
         onPress={event => {
           event.stopPropagation();
           if (!reduceMotion)
@@ -265,7 +305,8 @@ export function MiaoTaskCard({
             numberOfLines={1}
             style={{
               color: palette.secondaryText,
-              fontSize: uiFontSize(uiPreferences, 14) * participantsScale,
+              fontSize:
+                uiFontSize(uiPreferences, fontSizes.size14) * participantsScale,
               maxWidth: 32 * participantsScale,
             }}
           >
@@ -277,8 +318,11 @@ export function MiaoTaskCard({
             s.agentCountText,
             {
               color: palette.secondaryText,
-              fontSize: uiFontSize(uiPreferences, 11) * participantsScale,
-              lineHeight: uiFontSize(uiPreferences, 16) * participantsScale,
+              fontSize:
+                uiFontSize(uiPreferences, fontSizes.size11) * participantsScale,
+              lineHeight:
+                uiFontSize(uiPreferences, lineHeights.size11) *
+                participantsScale,
             },
           ]}
         >
@@ -309,7 +353,8 @@ export function MiaoTaskCard({
           numberOfLines={1}
           style={{
             color: palette.secondaryText,
-            fontSize: uiFontSize(uiPreferences, 14) * detailsScale,
+            fontSize:
+              uiFontSize(uiPreferences, fontSizes.size14) * detailsScale,
             maxWidth: 32 * detailsScale,
           }}
         >
@@ -327,8 +372,10 @@ export function MiaoTaskCard({
           s.agentCountText,
           {
             color: palette.secondaryText,
-            fontSize: uiFontSize(uiPreferences, 11) * detailsScale,
-            lineHeight: uiFontSize(uiPreferences, 16) * detailsScale,
+            fontSize:
+              uiFontSize(uiPreferences, fontSizes.size11) * detailsScale,
+            lineHeight:
+              uiFontSize(uiPreferences, lineHeights.size11) * detailsScale,
           },
         ]}
       >
@@ -355,7 +402,14 @@ export function MiaoTaskCard({
         s.description,
         {
           color: palette.text,
-          fontSize: uiFontSize(uiPreferences, 15.5),
+          fontSize: uiFontSize(
+            uiPreferences,
+            grid ? fontSizes.size15 : fontSizes.size17,
+          ),
+          lineHeight: uiFontSize(
+            uiPreferences,
+            grid ? lineHeights.size15 : lineHeights.size17,
+          ),
         },
       ]}
     >
@@ -363,7 +417,18 @@ export function MiaoTaskCard({
     </Text>
   );
   const card = (
-    <View testID="miao-card-gesture-surface" style={grid ? s.grid : undefined}>
+    <View
+      testID="miao-card-gesture-surface"
+      style={[
+        s.shadow,
+        grid && s.grid,
+        {
+          shadowColor: palette.shadow,
+          backgroundColor: palette.surface,
+          borderRadius: resolvedCardRadius,
+        },
+      ]}
+    >
       <AIContextActions
         {...assistActions}
         ref={assistSurface}
@@ -376,10 +441,11 @@ export function MiaoTaskCard({
         onPressOverride={pressCard}
         style={[
           s.card,
+          grid && s.gridCard,
           {
             backgroundColor: palette.surface,
             borderColor: palette.border,
-            borderRadius: uiPreferences?.surfaces.miao.cardRadius ?? 10,
+            borderRadius: resolvedCardRadius,
           },
         ]}
       >
@@ -388,91 +454,126 @@ export function MiaoTaskCard({
             {participantAction}
           </View>
         ) : null}
-        <View testID="miao-card-agent-header" style={s.headerRow}>
-          <View style={[s.agentStrip, grid && s.gridAgentStrip]}>
-            {participantsVisible ? agentNodes : null}
-          </View>
-          <Pressable
-            testID="miao-card-content-menu"
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={
-              object.kind === 'agent-workspace'
-                ? textFor(
-                    language,
-                    '更多协作操作',
-                    'More collaboration actions',
-                  )
-                : textFor(language, '更多任务操作', 'More task actions')
-            }
-            onPress={event => {
-              event.stopPropagation();
-              if (Date.now() < suppressPressUntil.value) return;
-              assistSurface.current?.openMenu();
-            }}
-            style={s.menuAction}
-          >
-            <MoreHorizontal
-              accessible={false}
-              color={palette.secondaryText}
-              size={22}
-              strokeWidth={1.6}
-            />
-          </Pressable>
-        </View>
-        <Animated.View
-          testID="miao-card-animated-content"
-          style={contentTranslation}
-        >
-          {viewState !== 'agents' ? (
-            inlineStatesAvailable ? (
+        <View testID="miao-card-agent-header" style={s.summary}>
+          <View style={s.copy}>
+            <View style={s.headerRow}>
+              <View style={[s.badge, { backgroundColor: palette.soft }]}>
+                <TypeIcon
+                  accessible={false}
+                  size={fontSizes.size14}
+                  color={palette.text}
+                  strokeWidth={1.8}
+                />
+                <Text
+                  testID="miao-card-type"
+                  style={[
+                    s.badgeLabel,
+                    {
+                      color: palette.text,
+                      fontSize: uiFontSize(uiPreferences, fontSizes.size12),
+                    },
+                  ]}
+                >
+                  {isWorkspace
+                    ? textFor(language, '工作区', 'Workspace')
+                    : textFor(language, '任务', 'Task')}
+                </Text>
+              </View>
               <Pressable
-                testID="miao-card-title-action"
-                accessible
-                accessibilityLabel={goal}
-                accessibilityRole={
-                  viewState === 'summary' && detailsGestureEnabled
-                    ? 'button'
-                    : 'header'
-                }
-                disabled={viewState !== 'summary' || !detailsGestureEnabled}
-                onPress={event => {
-                  event.stopPropagation();
-                  pressCard();
-                }}
-                style={s.titleAction}
-              >
-                {title}
-              </Pressable>
-            ) : footerAction ? (
-              <Pressable
+                testID="miao-card-content-menu"
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={actions.accessibilityLabel ?? goal}
-                accessibilityHint={openLabel}
+                accessibilityLabel={
+                  isWorkspace
+                    ? textFor(
+                        language,
+                        '更多协作操作',
+                        'More collaboration actions',
+                      )
+                    : textFor(language, '更多任务操作', 'More task actions')
+                }
                 onPress={event => {
-                  event?.stopPropagation();
-                  pressCard();
+                  event.stopPropagation();
+                  if (Date.now() < suppressPressUntil.value) return;
+                  assistSurface.current?.openMenu();
                 }}
-                style={s.titleAction}
+                style={s.menuAction}
               >
-                {title}
+                <MoreHorizontal
+                  accessible={false}
+                  color={palette.secondaryText}
+                  size={22}
+                  strokeWidth={1.6}
+                />
               </Pressable>
-            ) : (
-              title
-            )
-          ) : null}
-          {viewState === 'summary' && showDetail ? (
-            <Text
-              numberOfLines={2}
-              style={[s.detail, { color: palette.secondaryText }]}
+            </View>
+            {participantsVisible &&
+            !showThumbnail &&
+            participants.length > 0 ? (
+              <View style={[s.agentStrip, grid && s.gridAgentStrip]}>
+                {agentNodes}
+              </View>
+            ) : null}
+            <Animated.View
+              testID="miao-card-animated-content"
+              style={[s.body, contentTranslation]}
             >
-              {detailText}
-            </Text>
-          ) : null}
-          {stateContent}
-        </Animated.View>
-        <View style={[s.footer, { gap: Math.max(4, miaoRowGap / 2) }]}>
+              {viewState !== 'agents' ? (
+                inlineStatesAvailable ? (
+                  <Pressable
+                    testID="miao-card-title-action"
+                    accessible
+                    accessibilityLabel={goal}
+                    accessibilityRole={
+                      viewState === 'summary' && detailsGestureEnabled
+                        ? 'button'
+                        : 'header'
+                    }
+                    disabled={viewState !== 'summary' || !detailsGestureEnabled}
+                    onPress={event => {
+                      event.stopPropagation();
+                      pressCard();
+                    }}
+                    style={s.titleAction}
+                  >
+                    {title}
+                  </Pressable>
+                ) : footerAction ? (
+                  <Pressable
+                    accessible
+                    accessibilityRole="button"
+                    accessibilityLabel={actions.accessibilityLabel ?? goal}
+                    accessibilityHint={openLabel}
+                    onPress={event => {
+                      event?.stopPropagation();
+                      pressCard();
+                    }}
+                    style={s.titleAction}
+                  >
+                    {title}
+                  </Pressable>
+                ) : (
+                  title
+                )
+              ) : null}
+              {viewState === 'summary' && showDetail ? (
+                <Text
+                  numberOfLines={2}
+                  style={{
+                    color: palette.secondaryText,
+                    fontSize: uiFontSize(uiPreferences, fontSizes.size15),
+                    lineHeight: uiFontSize(uiPreferences, lineHeights.size15),
+                  }}
+                >
+                  {detailText}
+                </Text>
+              ) : null}
+              {stateContent}
+            </Animated.View>
+          </View>
+          {showThumbnail ? agentNodes : null}
+        </View>
+        <View style={[s.footer, { gap: actionGap }]}>
           <View style={s.footerMeta}>
             {taskStatus}
             {updatedLabel ? (
@@ -486,7 +587,7 @@ export function MiaoTaskCard({
           </View>
           <View
             testID="miao-card-footer-actions"
-            style={[s.footerActions, { gap: Math.max(4, miaoRowGap / 2) }]}
+            style={[s.footerActions, { gap: actionGap }]}
           >
             {actionOrder.map(id =>
               id === 'miao.taskCard.participants'
@@ -524,69 +625,89 @@ export function highlightTaskNumbers(text: string) {
 }
 
 const s = StyleSheet.create({
-  // PDF content card: persistent Agent header, replaceable body, shared footer.
+  shadow: {
+    shadowOpacity: 0.24,
+    shadowRadius: spaces.space8,
+    shadowOffset: { width: 0, height: spaces.space4 },
+    elevation: 2,
+  },
   card: {
-    borderRadius: 10,
     borderWidth: StyleSheet.hairlineWidth,
-    gap: 8,
-    padding: 12,
+    gap: spaces.space8,
+    padding: spaces.space16,
     overflow: 'hidden',
   },
-  grid: {
-    flex: 1,
-    minWidth: 0,
+  gridCard: { padding: spaces.space8 },
+  grid: { flex: 1, minWidth: 0 },
+  summary: {
+    flexDirection: 'row',
+    gap: spaces.space12,
+    alignItems: 'flex-start',
   },
-  headerRow: { alignItems: 'flex-start', flexDirection: 'row', gap: 8 },
-  titleAction: { minHeight: 44, justifyContent: 'center' },
+  copy: { flex: 1, minWidth: 0, gap: spaces.space8 },
+  body: { gap: spaces.space8 },
+  headerRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: spaces.space8,
+  },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spaces.space4,
+    flexShrink: 1,
+    paddingVertical: spaces.space4,
+    paddingHorizontal: spaces.space8,
+    borderRadius: radii.radius8,
+  },
+  badgeLabel: { flexShrink: 1, fontWeight: '600' },
+  titleAction: {
+    minHeight: workspaceTokens.minTouch,
+    justifyContent: 'center',
+  },
   menuAction: {
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 44,
-    minWidth: 44,
+    minHeight: workspaceTokens.minTouch,
+    minWidth: workspaceTokens.minTouch,
   },
   footer: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 10,
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    marginTop: 8,
-    minHeight: 33,
   },
   agentStrip: {
-    flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    rowGap: 8,
+    gap: spaces.space8,
   },
-  gridAgentStrip: { gap: 4, rowGap: 4 },
-  footerMeta: { gap: 2, flexShrink: 1 },
+  gridAgentStrip: { gap: spaces.space4 },
+  footerMeta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spaces.space8,
+    flexShrink: 1,
+  },
   footerActions: {
     alignItems: 'center',
     flexDirection: 'row',
     flexWrap: 'wrap',
-    flex: 1,
-    gap: 4,
+    maxWidth: '100%',
     justifyContent: 'flex-end',
   },
-  status: { fontSize: fontSizes.size11, lineHeight: 16, maxWidth: 90 },
-  // In a two-column card, status must not take the avatar viewport's width.
-  gridStatus: { maxWidth: '100%' },
-  description: {
-    fontSize: fontSizes.size15_5,
-    lineHeight: 24,
-    fontWeight: '600',
-  },
+  status: { fontSize: fontSizes.size12, lineHeight: lineHeights.size12 },
+  description: { fontWeight: '600' },
   taskNumber: { fontSize: fontSizes.size18, fontWeight: '800' },
-  detail: { fontSize: fontSizes.size13, lineHeight: 20 },
   agentCount: {
     alignItems: 'center',
     flexDirection: 'row',
-    gap: 4,
+    gap: spaces.space4,
     justifyContent: 'center',
     maxWidth: '100%',
   },
-  agentCountText: { fontSize: fontSizes.size11, lineHeight: 16, flexShrink: 1 },
+  agentCountText: { flexShrink: 1 },
   topRightActions: { alignItems: 'flex-end', alignSelf: 'stretch' },
 });

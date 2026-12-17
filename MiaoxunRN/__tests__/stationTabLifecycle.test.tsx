@@ -81,15 +81,6 @@ jest.mock('../src/features/station/StationHeader', () => {
   };
 });
 
-jest.mock('../src/features/station/StationPageHeading', () => {
-  const ReactModule = require('react');
-  const { View: NativeView } = require('react-native');
-  return {
-    StationPageHeading: () =>
-      ReactModule.createElement(NativeView, { testID: 'station-heading' }),
-  };
-});
-
 jest.mock('../src/features/station/StationAvatarSpace', () => {
   const ReactModule = require('react');
   const {

@@ -35,7 +35,14 @@ import {
 import { relativeTimeText } from '../messages/messageUtils';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
 import { Language } from '../session/sessionTypes';
-import { v6Palette } from '../../shared/v6Palette';
+import { useTheme } from '../../shared/theme/ThemeProvider';
+import {
+  fontSizes,
+  lineHeights,
+  miaoFeedTokens,
+  semanticColors,
+  spaces,
+} from '../../shared/theme/tokens';
 import type { UIPreferences } from '../../models/uiPreferences';
 import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui/uiPreferences';
 import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
@@ -74,9 +81,26 @@ export function MiaoTaskFeed({
   onKeyboard?: (object: AIAssistObjectReference) => void;
   uiPreferences?: UIPreferences;
 }) {
-  const colors = useMemo(() => v6Palette(palette), [palette]);
+  const { appearance } = useTheme();
+  const colors = useMemo<ThemeColors>(() => {
+    const roles = semanticColors[appearance];
+    return {
+      scheme: palette.scheme,
+      background: roles.surface,
+      surface: roles.raisedSurface,
+      soft: roles.accentSoft,
+      border: roles.border,
+      text: roles.bodyText,
+      secondaryText: roles.mutedText,
+      shadow: roles.scrim,
+      mint: roles.accent,
+      rose: roles.danger,
+      sun: roles.accent,
+      input: roles.raisedSurface,
+    };
+  }, [appearance, palette.scheme]);
   const { width, fontScale } = useWindowDimensions();
-  const miaoRowGap = uiRowGap(uiPreferences, 'miao');
+  const miaoRowGap = uiRowGap(uiPreferences, 'miao', spaces.space8);
   const feedVisible = isUIModuleVisible(uiPreferences, 'miao', 'taskFeed');
   const {
     tasks,
@@ -300,8 +324,7 @@ export function MiaoTaskFeed({
     ),
     [miaoRowGap, renderEntry],
   );
-  // The one-column feed had a 3pt separator in addition to its row gap.
-  const separatorHeight = miaoRowGap + (columns === 1 ? 3 : 0);
+  const separatorHeight = miaoRowGap + (columns === 1 ? spaces.space4 : 0);
   const renderSeparator = useCallback(
     () => <View style={{ height: separatorHeight }} />,
     [separatorHeight],
@@ -315,7 +338,7 @@ export function MiaoTaskFeed({
         <Text
           style={{
             color: colors.secondaryText,
-            fontSize: uiFontSize(uiPreferences, 14),
+            fontSize: uiFontSize(uiPreferences, fontSizes.size14),
           }}
         >
           {textFor(
@@ -352,15 +375,17 @@ export function MiaoTaskFeed({
           tintColor={colors.secondaryText}
         />
       }
-      // Keep the V20 page title above the live task feed; errors remain
-      // explicit below it rather than replacing the page context.
       ListHeaderComponentStyle={{ marginBottom: miaoRowGap }}
       ListHeaderComponent={
         <View>
           <Text
             style={[
               s.title,
-              { color: colors.text, fontSize: uiFontSize(uiPreferences, 19) },
+              {
+                color: colors.text,
+                fontSize: uiFontSize(uiPreferences, fontSizes.size22),
+                lineHeight: uiFontSize(uiPreferences, lineHeights.size22),
+              },
             ]}
           >
             {textFor(language, '任务实时动态', 'Live task activity')}
@@ -455,20 +480,15 @@ const FeedRow = React.memo(function MiaoFeedRowView({
 const s = StyleSheet.create({
   screen: { flex: 1 },
   voiceMenuExpanded: { opacity: 0.72 },
-  // V20 `.home-briefs`: 8px top, 13px sides. Cards carry their own 18px
-  // padding, while the title has its separate 17px inset.
   content: {
     flexGrow: 1,
-    paddingTop: 8,
-    paddingHorizontal: 13,
-    paddingBottom: 180,
+    paddingTop: spaces.space8,
+    paddingHorizontal: spaces.space16,
+    paddingBottom: miaoFeedTokens.voiceDockClearance,
   },
   title: {
-    fontSize: 19,
-    lineHeight: 27,
-    fontWeight: '600',
-    marginHorizontal: 17,
-    marginBottom: 14,
+    fontWeight: '700',
+    marginBottom: spaces.space4,
   },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
   cell: { flex: 1, minWidth: 0 },
@@ -476,9 +496,13 @@ const s = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 30,
-    gap: 9,
+    padding: spaces.space32,
+    gap: spaces.space8,
   },
   error: { padding: workspaceTokens.space.md },
-  footer: { fontSize: 11, textAlign: 'center', paddingTop: 18 },
+  footer: {
+    fontSize: fontSizes.size11,
+    textAlign: 'center',
+    paddingTop: spaces.space16,
+  },
 });

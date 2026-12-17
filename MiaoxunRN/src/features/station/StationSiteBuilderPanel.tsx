@@ -18,7 +18,7 @@ import {
 } from '../../services/siteTaskAttemptStore';
 import { AITaskCard, Artifact, useAITasks } from '../ai';
 import type { Language } from '../../models/language';
-import { StationModule } from './StationHomeModules';
+import { StationModule } from './StationPanelFrame';
 
 export function StationSiteBuilderPanel({
   token,

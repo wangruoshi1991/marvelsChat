@@ -3,7 +3,6 @@ import { Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import * as Keychain from 'react-native-keychain';
 import { StationSiteBuilderPanel } from '../src/features/station/StationSiteBuilderPanel';
-import { StationModule } from '../src/features/station/StationHomeModules';
 import { AITaskCard, Artifact } from '../src/features/ai/AIInteraction';
 import { aiTaskApi } from '../src/services/api/aiTaskApi';
 import { emptyProfile } from '../src/features/session/sessionDefaults';
@@ -136,7 +135,9 @@ afterEach(() => {
 });
 const enter = (value: string) =>
   act(() => renderer.root.findByType(TextInput).props.onChangeText(value));
-const submit = () => renderer.root.findByType(StationModule).props.onAction();
+const createButton = () =>
+  renderer.root.findByProps({ accessibilityLabel: '生成' });
+const submit = () => createButton().props.onPress();
 
 test('starts empty and retains the same key after a lost response, including after reopening', async () => {
   const options = props();
@@ -145,9 +146,7 @@ test('starts empty and retains the same key after a lost response, including aft
     renderer = TestRenderer.create(renderPanel(options));
   });
   expect(renderer.root.findByType(TextInput).props.value).toBe('');
-  expect(renderer.root.findByType(StationModule).props.actionDisabled).toBe(
-    true,
-  );
+  expect(createButton().props.disabled).toBe(true);
   enter('  我的真实主页需求  ');
   await act(async () => {
     await submit();

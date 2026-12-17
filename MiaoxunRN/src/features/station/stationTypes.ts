@@ -1,6 +1,7 @@
 import type { StationVisibility } from '../../models/api';
 
 export type StationTab = 'posts' | 'agents';
+export type StationPage = 'home' | 'timeline' | StationTab;
 
 export type StationCreateKind = 'diary' | 'album' | 'outfit';
 

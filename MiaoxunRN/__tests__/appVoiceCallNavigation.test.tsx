@@ -9,6 +9,7 @@ import {
   Modal,
   NativeModules,
   Platform,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -38,6 +39,9 @@ import { AgentWorkspaceScreen } from '../src/features/workspaces/AgentWorkspaceS
 import { agentWorkspaceApi } from '../src/services/api/agentWorkspaceApi';
 import { PublicProfilePage } from '../src/features/profile/PublicProfilePage';
 import { SearchScreen } from '../src/features/search/SearchScreen';
+import { defaultUIPreferences } from '../src/features/ui/uiPreferences';
+import { StationPostsPanel } from '../src/features/station/StationPostsPanel';
+import { semanticColors } from '../src/shared/theme/tokens';
 import { SecondFloorPublish } from '../src/features/second-floor/SecondFloorPublish';
 import { SecondFloorScreen } from '../src/features/second-floor/SecondFloorScreen';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
@@ -63,6 +67,7 @@ import type {
   ChatHistoryRequest,
 } from '../src/features/messages/chat/useChatHistory';
 import {
+  defaultProfileVisibility,
   emptyProfile,
   emptyRelationships,
   emptyStationContent,
@@ -278,6 +283,9 @@ const sessionDefaults = {
   isRestoring: false,
   restoreStatus: 'authenticated',
   profile: emptyProfile,
+  profileVisibility: defaultProfileVisibility,
+  refreshRelationships: jest.fn(async () => emptyRelationships),
+  listMiaoPointLedger: jest.fn(async () => []),
   stationContent: emptyStationContent,
   relationships: emptyRelationships,
   agents: [],
@@ -426,6 +434,171 @@ async function openSecondFloorPublish() {
   return panel;
 }
 
+test.each([
+  'albums',
+  'files',
+  'relationships',
+  'assets',
+  'information',
+  'publish',
+  'permissions',
+  'settings',
+])(
+  'Me opens the existing %s panel and returns to its retained menu',
+  async tool => {
+    readyStationWithoutAvatar();
+    await renderApp();
+    await selectMe();
+    const menu = renderer.root.findByProps({ testID: 'me-home' });
+    const shortcut = menu.findByProps({ testID: 'me-tool-' + tool });
+    expect(shortcut.props.accessibilityRole).toBe('button');
+    await press('me-tool-' + tool);
+    const floor = renderer.root.findByType(SecondFloorScreen);
+    expect(
+      floor.findByProps({ testID: 'floor-tool-' + tool }).props
+        .accessibilityState.selected,
+    ).toBe(true);
+    expect(
+      floor.findByProps({ testID: 'floor-header-back' }).props
+        .accessibilityLabel,
+    ).toBe('返回我');
+    expect(renderer.root.findByType(BottomBar).props.isFloating).toBe(true);
+    expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe(
+      'station',
+    );
+    await press('floor-header-back');
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(renderer.root.findAllByType(SecondFloorScreen)).toHaveLength(0);
+    expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe(
+      'station',
+    );
+    expect(renderer.root.findByProps({ testID: 'me-home' })).toBe(menu);
+  },
+);
+
+test('Me reflects profile counts independently of post favorites and opens the live timeline', async () => {
+  readyDiaryStation();
+  mockSession = {
+    ...mockSession,
+    profile: {
+      ...emptyProfile,
+      nickname: '测试昵称',
+      bio: '简介',
+      collectionsCount: 13,
+    },
+    stationContent: {
+      ...mockSession.stationContent,
+      posts: [{ ...publishedPost, favoritedByMe: true, favoriteCount: 98 }],
+    },
+  };
+  await renderApp();
+  await selectMe();
+  const count = () => renderer.root.findByProps({ testID: 'me-collections' });
+  expect(count().props.accessibilityLabel).toBe('我的收藏 13');
+  expect(count().props.onPress).toBeUndefined();
+  await press('me-posts');
+  const posts = renderer.root.findByType(StationPostsPanel);
+  expect(posts.props.stationContent).toBe(mockSession.stationContent);
+  expect(posts.props.mediaActive).toBe(true);
+  expect(
+    renderer.root.findByProps({ testID: 'station-diary-' + diary.id }),
+  ).toBeDefined();
+  await press('me-back');
+  expect(posts.props.mediaActive).toBe(false);
+  mockSession = {
+    ...mockSession,
+    profile: { ...mockSession.profile, collectionsCount: 0 },
+  };
+  await act(async () => renderer.update(<App />));
+  expect(count().props.accessibilityLabel).toBe('我的收藏 0');
+});
+
+test('Me follows saved tool visibility and order and keeps permissions accessible in dark mode', async () => {
+  readyStationWithoutAvatar();
+  const uiPreferences = defaultUIPreferences();
+  uiPreferences.layout.secondFloor.moduleOrder = ['assets', 'albums'];
+  uiPreferences.hiddenModules.secondFloor = ['files', 'permissions'];
+  mockSession = {
+    ...mockSession,
+    appearance: 'dark',
+    uiPreferences,
+  } as typeof mockSession;
+  await renderApp();
+  await selectMe();
+  const menu = renderer.root.findByProps({ testID: 'me-home' });
+  const visible = menu
+    .findAll(
+      node =>
+        node.props.testID?.startsWith('me-tool-') &&
+        typeof node.props.onPress === 'function',
+    )
+    .map(node => node.props.testID);
+  expect(visible).not.toContain('me-tool-files');
+  expect(visible).toContain('me-tool-permissions');
+  expect(visible.indexOf('me-tool-assets')).toBeLessThan(
+    visible.indexOf('me-tool-albums'),
+  );
+  expect(StyleSheet.flatten(menu.props.style).backgroundColor).toBe(
+    semanticColors.dark.surface,
+  );
+});
+
+test('Me uses the account image path and restores its text when the image fails', async () => {
+  readyStationWithoutAvatar();
+  mockSession = {
+    ...mockSession,
+    profile: {
+      ...emptyProfile,
+      avatarUrl: '/api/avatar/test',
+      avatarText: '岚',
+    },
+  };
+  await renderApp();
+  await selectMe();
+  const avatar = renderer.root.findByProps({ testID: 'me-avatar-image' });
+  expect(avatar.props.source.uri).toMatch(/\/api\/avatar\/test$/);
+  await act(async () => avatar.props.onError());
+  const menu = renderer.root.findByProps({ testID: 'me-home' });
+  expect(menu.findAllByProps({ testID: 'me-avatar-image' })).toHaveLength(0);
+  expect(
+    menu.findAllByType(Text).some(node => node.props.children === '岚'),
+  ).toBe(true);
+});
+
+test('Me keeps the publish draft pending confirmation and returns to its source on discard', async () => {
+  readyStationWithoutAvatar();
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  await renderApp();
+  await selectMe();
+  await press('me-tool-publish');
+  const panel = renderer.root.findByType(SecondFloorPublish);
+  await act(async () =>
+    panel
+      .findAllByProps({ accessibilityLabel: '发布动态' })
+      .find(node => typeof node.props.onPress === 'function')!
+      .props.onPress(),
+  );
+  await act(async () => postComposer().setBody('尚未发送的编辑内容'));
+  await postBack();
+  const discard = confirmPostDiscard(alert);
+  expect(postComposer().body).toBe('尚未发送的编辑内容');
+  expect(mockSession.createStationPost).not.toHaveBeenCalled();
+  await act(async () => discard());
+  expect(renderer.root.findByType(SecondFloorPublish)).toBe(panel);
+  expect(renderer.root.findByType(BottomBar).props.selectedTab).toBe('station');
+});
+
+test('Me opens 3D creation with the current bootstrap', async () => {
+  readyAvatarStation();
+  await renderApp();
+  await selectMe();
+  await press('me-avatar3d');
+  expect(appNavigation(renderer).getCurrentRoute()?.name).toBe(
+    'StationAvatar3d',
+  );
+  expect(avatarEditor()).toBeDefined();
+});
+
 function confirmPostDiscard(alert: jest.SpiedFunction<typeof Alert.alert>) {
   expect(alert.mock.lastCall?.[0]).toBe('放弃此次编辑？');
   const discard = alert.mock.lastCall?.[2]?.find(
@@ -479,10 +652,14 @@ function readyAvatarStation() {
   return discardDraft;
 }
 
-const selectStation = () =>
+const selectMe = () =>
   act(async () =>
     renderer.root.findByType(BottomBar).props.onSelectTab('station'),
   );
+const selectStation = async () => {
+  await selectMe();
+  await press('me-station');
+};
 const openAvatarEditor = async () => {
   await selectStation();
   await press('avatar3d-create-empty');
@@ -635,7 +812,7 @@ test('keeps the inbox beneath the floor while its settings inherit the floor the
   expect(renderer.root.findByType(ThreadListScreen)).toBe(inbox);
   await act(async () => bottom().props.onSelectTab('agents'));
   expect(routeTheme('Root')).toBe('miao');
-  await selectStation();
+  await selectMe();
   expect(routeTheme('Root')).toBe('station');
 });
 
