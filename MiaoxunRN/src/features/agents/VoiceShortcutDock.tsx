@@ -36,7 +36,7 @@ import {
 } from '../../services/speechToText';
 import { workspacePalette } from '../../shared/workspacePalette';
 import { useReduceMotion } from '../../shared/useReduceMotion';
-import { triggerAIAssistHaptic } from '../assist/assistHaptics';
+import { triggerHaptic as triggerAIAssistHaptic } from '../../shared/haptics';
 import {
   type VoiceShortcutAction as Action,
   type VoiceShortcutTone as Tone,
@@ -44,10 +44,7 @@ import {
   voiceShortcutOptions as shortcutOptions,
 } from './useVoiceShortcutGesture';
 import { useVoiceShortcutMotion } from './useVoiceShortcutMotion';
-import {
-  MiaoShortcutCard,
-  miaoShortcutCardColors,
-} from '../miao/MiaoShortcutCard';
+import { MiaoShortcutCard, miaoShortcutCardColors } from '../miao/public';
 
 export { voiceShortcutActionAt } from './useVoiceShortcutGesture';
 type Phase =

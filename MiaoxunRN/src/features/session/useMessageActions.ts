@@ -29,7 +29,7 @@ import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
 import {
   AssistMessageSource,
   normalizeAssistMessageSource,
-} from '../assist/assistMessageSource';
+} from '../assist/public';
 import { appErrorMessage } from './sessionDefaults';
 import {
   applyThreadState,

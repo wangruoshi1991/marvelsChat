@@ -14,7 +14,7 @@ import { invalidateTaskQueries } from '../../shared/query/taskQueryEvents';
 import {
   invalidateGroupJoinTasks,
   isGroupJoinResultKind,
-} from '../messages/groupJoinNotice';
+} from '../messages/public';
 import { realtimeReconnectDelaysMs } from './sessionDefaults';
 import {
   applyPresenceToRelationships,
