@@ -1,0 +1,107 @@
+import { StyleSheet } from 'react-native';
+
+export const columns = 3;
+export const gap = 3;
+
+export const albumStyles = StyleSheet.create({
+  fill: { flex: 1 },
+  buttonCopy: { fontWeight: '600' },
+  groupControl: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  groupTitle: { flexShrink: 1, fontSize: 15, fontWeight: '600' },
+  groupRow: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  expandedChevron: { transform: [{ rotate: '180deg' }] },
+  row: { gap, marginBottom: gap },
+  tile: { overflow: 'hidden' },
+  checkbox: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: 'flex-end',
+    padding: 7,
+  },
+  footer: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  footerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  originalOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 44,
+    paddingHorizontal: 6,
+    gap: 5,
+    flexShrink: 1,
+  },
+  originalCheck: {
+    width: 18,
+    height: 18,
+    borderWidth: 1,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  originalDisclosure: { paddingHorizontal: 6, paddingBottom: 3, fontSize: 12 },
+  textButton: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: 10,
+  },
+  disabled: { opacity: 0.42 },
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 15,
+    gap: 8,
+  },
+  centerText: { textAlign: 'center' },
+  permission: {
+    paddingHorizontal: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+  },
+  permissionCopy: { flexGrow: 1, flexShrink: 1, paddingVertical: 8 },
+  empty: { textAlign: 'center', padding: 24 },
+  paging: { height: 44 },
+  error: { paddingHorizontal: 14, paddingVertical: 8 },
+  previewImage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewNavigation: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+  },
+  previewSelectionContent: {
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    gap: 6,
+  },
+});
