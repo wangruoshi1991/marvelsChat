@@ -1,0 +1,1 @@
+export { assertAgentDirectoryIdentity } from './agentIdentity';
