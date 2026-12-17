@@ -32,10 +32,6 @@
 | `features/search/SearchScreen.tsx` | `features/voiceCalls/useVoiceCallActivity.ts` | 运行时 | `useVoiceCallActivity` | 计划修复（阶段4）经通话入口订阅状态，复测离页和来电。 |
 | `features/session/sessionDefaults.ts` | `features/ui/uiPreferences.ts` | 运行时 | `defaultUIPreferences` | 计划修复（阶段5）经 UI 入口读取偏好，复核默认值和已有账号偏好。 |
 | `features/session/useMessageActions.ts` | `features/assist/assistMessageSource.ts` | 运行时 | `AssistMessageSource`、`normalizeAssistMessageSource` | 计划修复（阶段5）经 assist 入口复用来源类型和解析，验证历史消息。 |
-| `features/session/useMiaoxunSession.ts` | `features/agents/agentAccess.ts` | 运行时 | `agentAccessSnapshot`、`resolveAgentRemovalProduct`、`selectAgentProduct` | 计划修复（阶段5）经 Agent 入口复用访问判断，复核移除和权限变化。 |
-| `features/session/useMiaoxunSession.ts` | `features/messages/agentIdentity.ts` | 运行时 | `assertAgentDirectoryIdentity` | 计划修复（阶段5）提取无页面依赖的身份校验入口，保留缺失身份的错误。 |
-| `features/session/useMiaoxunSession.ts` | `features/station/albumAssistantAuthorization.ts` | 运行时 | `AlbumAIConsentVersion`、`albumAssistantConsent` | 计划修复（阶段5）公开相册授权契约，复测版本变化和未授权状态。 |
-| `features/session/useMiaoxunSession.ts` | `features/ui/uiPreferences.ts` | 运行时 | `defaultUIPreferences` | 计划修复（阶段5）经 UI 入口读取偏好，复核默认值和已有账号偏好。 |
 | `features/session/useRealtimeChannel.ts` | `features/messages/groupJoinNotice.ts` | 运行时 | `invalidateGroupJoinTasks`、`isGroupJoinResultKind` | 计划修复（阶段5）提取不加载消息 UI 的入群事件入口，复核实时失效。 |
 | `features/settings/SettingsScreen.tsx` | `features/profile/BlockedUsersList.tsx` | 运行时 | `BlockedUsersList` | 计划修复（阶段4）由资料域公开黑名单组件，验证取消屏蔽。 |
 | `features/settings/SettingsScreen.tsx` | `features/ui/uiPreferenceDiff.ts` | 运行时 | `describeUIPreferenceChanges`、`formatUIPreferenceValue` | 计划修复（阶段4）经 UI 入口读取偏好差异，复核预览与撤销。 |

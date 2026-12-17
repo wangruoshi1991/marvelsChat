@@ -4,6 +4,7 @@ export {
 } from './uiPreferenceDiff';
 export {
   componentUIPreference,
+  defaultUIPreferences,
   gestureUIPreference,
   isUIModuleVisible,
   orderedUIModules,
