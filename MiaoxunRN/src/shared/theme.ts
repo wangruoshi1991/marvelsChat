@@ -24,10 +24,10 @@ export const productColors = {
 };
 
 export const workspaceColors = {
-  background: '#E6F4F0',
+  background: productColors.background,
   surface: productColors.surface,
-  soft: '#E9F6F2',
-  border: '#D6EDE7',
+  soft: productColors.soft,
+  border: productColors.border,
   text: '#151515',
   secondaryText: '#66666F',
 };
@@ -119,19 +119,22 @@ export function avatarPlateColor(seed: string): string {
   return avatarPlateColors[hash % avatarPlateColors.length];
 }
 
-/** True for the light theme, the only one the page gradient applies to. */
+// The route scheme survives nested workspaces and the adaptive Miao feed.
+// Only the original light product palette inherits the mint control roles.
 export function isLightPalette(palette: ThemeColors): boolean {
-  // Xun 3.0 uses a cool light canvas with its own ink values rather than the
-  // legacy mint page roles, so text equality alone is not sufficient here.
-  return (
-    palette.text === palettes.light.text ||
-    ((palette.background === '#f3f6f9' || palette.background === '#f4f6f9') &&
-      palette.surface === '#ffffff')
-  );
+  return palette.variant === 'productLight' || palette.variant === 'xun';
 }
 
 export type ThemeColors = {
   scheme: ThemeColorScheme;
+  variant:
+    | 'productLight'
+    | 'productDark'
+    | 'workspace'
+    | 'xun'
+    | 'v6'
+    | 'semantic'
+    | 'document';
   background: string;
   surface: string;
   soft: string;
@@ -148,6 +151,7 @@ export type ThemeColors = {
 export const palettes: Record<Appearance, ThemeColors> = {
   light: {
     scheme: 'auth',
+    variant: 'productLight',
     background: productColors.background,
     surface: productColors.surface,
     soft: productColors.soft,
@@ -162,6 +166,7 @@ export const palettes: Record<Appearance, ThemeColors> = {
   },
   dark: {
     scheme: 'auth',
+    variant: 'productDark',
     background: '#0e100f',
     surface: '#202321',
     soft: '#303733',

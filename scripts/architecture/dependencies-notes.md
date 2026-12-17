@@ -11,7 +11,6 @@
 | `features/assist/assistRequest.ts` | `features/ai/assistContext.ts` | 运行时 | `persistentAssistReference` | 计划修复（阶段5）公开持久引用转换，避免反向加载 AI 卡片。 |
 | `features/assist/assistRequest.ts` | `features/ai/taskPresentation.ts` | 运行时 | `taskPhaseLabel`、`taskStatusLabel` | 计划修复（阶段5）公开状态文案函数，保持失败和重试状态。 |
 | `features/assist/assistRequest.ts` | `features/workspaces/workspacePresentation.ts` | 运行时 | `workspaceStatusLabel` | 计划修复（阶段5）经工作区公开状态映射读取文案，检查协作依赖环。 |
-| `features/media-retrieval/RetrievalResultCard.tsx` | `features/station/stationTheme.ts` | 运行时 | `resolveStationColors` | 计划修复（阶段4）公开小站颜色解析，核对检索结果明暗主题。 |
 | `features/miao/MiaoTaskAgent.tsx` | `features/messages/AgentGlyphAvatar.tsx` | 运行时 | `AgentGlyphAvatar` | 计划修复（阶段4）经消息入口复用头像，复核缺图状态。 |
 | `features/miao/MiaoTaskCard.tsx` | `features/assist/AIContextActions.tsx` | 运行时 | `AIContextActions`、`AIContextActionsHandle` | 计划修复（阶段4）经 assist 入口复用上下文菜单和操作类型。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/ai/AITaskRetryAction.tsx` | 运行时 | `AITaskRetryAction` | 计划修复（阶段4）公开任务重试动作，验证一次点击只提交一次。 |

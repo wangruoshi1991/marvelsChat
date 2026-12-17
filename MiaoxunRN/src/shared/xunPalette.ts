@@ -24,6 +24,7 @@ export function xunPalette(
     ...palette,
     ...xunColors,
     scheme,
+    variant: 'xun',
   };
 }
 

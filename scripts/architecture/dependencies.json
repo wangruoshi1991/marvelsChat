@@ -6,7 +6,6 @@
   ["feature-public-api","runtime","features/assist/assistRequest.ts","features/ai/assistContext.ts"],
   ["feature-public-api","runtime","features/assist/assistRequest.ts","features/ai/taskPresentation.ts"],
   ["feature-public-api","runtime","features/assist/assistRequest.ts","features/workspaces/workspacePresentation.ts"],
-  ["feature-public-api","runtime","features/media-retrieval/RetrievalResultCard.tsx","features/station/stationTheme.ts"],
   ["feature-public-api","runtime","features/miao/MiaoTaskAgent.tsx","features/messages/AgentGlyphAvatar.tsx"],
   ["feature-public-api","runtime","features/miao/MiaoTaskCard.tsx","features/assist/AIContextActions.tsx"],
   ["feature-public-api","runtime","features/miao/MiaoTaskFeed.tsx","features/ai/AITaskRetryAction.tsx"],

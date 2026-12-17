@@ -4,7 +4,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { secondFloorTheme } from '../src/features/second-floor/secondFloorTheme';
 import { siteDocumentTheme } from '../src/features/site-document/siteDocumentTheme';
-import type { Appearance, ThemeColors } from '../src/shared/theme';
+import {
+  isLightPalette,
+  type Appearance,
+  type ThemeColors,
+} from '../src/shared/theme';
+import { resolveMessagePalette } from '../src/features/messages/messagePalette';
+import { resolveStationColors } from '../src/features/station/stationTheme';
 import {
   fontSizes,
   lineHeights,
@@ -64,6 +70,7 @@ it('pairs each font size with a line height and exposes the design scales', () =
 // Captured from the legacy palettes before the scheme lookup was introduced.
 const base: Record<Appearance, Omit<ThemeColors, 'scheme'>> = {
   light: {
+    variant: 'productLight',
     background: '#E6F4F0',
     surface: '#FFFFFF',
     soft: '#E9F6F2',
@@ -77,6 +84,7 @@ const base: Record<Appearance, Omit<ThemeColors, 'scheme'>> = {
     input: '#FFFFFF',
   },
   dark: {
+    variant: 'productDark',
     background: '#0e100f',
     surface: '#202321',
     soft: '#303733',
@@ -92,6 +100,7 @@ const base: Record<Appearance, Omit<ThemeColors, 'scheme'>> = {
 };
 
 const v6 = {
+  variant: 'v6' as const,
   background: '#11121e',
   surface: '#292e3f',
   soft: '#202636',
@@ -104,6 +113,7 @@ const v6 = {
 };
 
 const xun = {
+  variant: 'xun' as const,
   background: '#f3f6f9',
   surface: '#ffffff',
   soft: '#e7edf3',
@@ -136,6 +146,30 @@ describe.each(appearances)('%s appearance', appearance => {
   });
 });
 
+it('keeps product, workspace and Xun controls distinct when color values coincide', () => {
+  const light = paletteForScheme('auth', 'light');
+  const dark = paletteForScheme('auth', 'dark');
+  const recolored = { ...light, text: dark.text };
+  expect(isLightPalette(recolored)).toBe(true);
+  expect(resolveMessagePalette(recolored).scheme).toBe('xun');
+  expect(resolveStationColors(recolored).isLight).toBe(true);
+
+  const workspace = workspacePalette(recolored);
+  expect(workspace.mint).toBe(workspace.text);
+  const nested = { ...workspace, text: light.text, mint: light.text };
+  expect(resolveMessagePalette(nested)).toBe(nested);
+  expect(resolveStationColors(nested).accent).toBe(nested.text);
+  expect(workspacePalette(nested)).toEqual(nested);
+
+  const floor = {
+    ...paletteForScheme('floor', 'dark'),
+    background: dark.background,
+  };
+  expect(isLightPalette(floor)).toBe(true);
+  expect(resolveStationColors(floor).accent).toBe(floor.mint);
+  expect(isLightPalette({ ...dark, text: light.text })).toBe(false);
+});
+
 it('keeps the distinct floor content and workspace roles', () => {
   const floor = paletteForScheme('floor', 'light');
   expect(workspacePalette(floor)).toBe(floor);
@@ -151,6 +185,7 @@ it('keeps the distinct floor content and workspace roles', () => {
   expect(workspacePalette(paletteForScheme('auth', 'light'))).toStrictEqual({
     ...base.light,
     scheme: 'auth',
+    variant: 'workspace',
     text: '#151515',
     secondaryText: '#66666F',
     mint: '#151515',
@@ -158,6 +193,7 @@ it('keeps the distinct floor content and workspace roles', () => {
   expect(workspacePalette(paletteForScheme('auth', 'dark'))).toStrictEqual({
     ...base.dark,
     scheme: 'auth',
+    variant: 'workspace',
     mint: '#f0f6f0',
   });
 });

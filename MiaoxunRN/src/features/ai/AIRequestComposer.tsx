@@ -31,7 +31,7 @@ import {
 } from '../../shared/workspaceUi';
 import type { Language } from '../../models/language';
 import { workspacePalette } from '../../shared/workspacePalette';
-import { xunPalette } from '../../shared/xunPalette';
+import { paletteForScheme } from '../../shared/theme/tokens';
 import type { AIAssistObjectReference, AIAssistScene } from '../assist';
 import {
   assistContextSummary,
@@ -49,7 +49,7 @@ export function requestComposerPalette(
   miaoCard: boolean,
 ) {
   return miaoCard && isV6Scheme(palette.scheme)
-    ? xunPalette(palette)
+    ? paletteForScheme('xun', 'light')
     : workspacePalette(palette);
 }
 

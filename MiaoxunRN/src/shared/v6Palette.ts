@@ -18,6 +18,7 @@ export function v6Palette(
   return {
     ...palette,
     scheme,
+    variant: 'v6',
     background: v6Colors.background,
     surface: v6Colors.surface,
     soft: v6Colors.soft,

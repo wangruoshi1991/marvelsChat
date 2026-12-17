@@ -15,6 +15,7 @@ export function siteDocumentTheme(
       colors: {
         ...base,
         scheme: 'document' as const,
+        variant: 'document' as const,
         background: dark ? '#211C18' : '#FBF6EE',
         surface: dark ? '#302822' : '#FFFDFA',
         soft: dark ? '#3A3028' : '#F1E7DA',
@@ -28,6 +29,7 @@ export function siteDocumentTheme(
       colors: {
         ...base,
         scheme: 'document' as const,
+        variant: 'document' as const,
         background: dark ? '#101115' : '#F1F2F5',
         surface: dark ? '#1B1D23' : '#FFFFFF',
         soft: dark ? '#2E313A' : '#E6E9EF',
@@ -41,6 +43,7 @@ export function siteDocumentTheme(
       colors: {
         ...base,
         scheme: 'document' as const,
+        variant: 'document' as const,
         background: dark ? '#121C22' : '#F1F7F9',
         surface: dark ? '#1D2B33' : '#FFFFFF',
         soft: dark ? '#2A3A45' : '#E3EFF3',

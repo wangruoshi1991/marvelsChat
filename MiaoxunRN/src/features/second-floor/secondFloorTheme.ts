@@ -1,9 +1,9 @@
 import type { Appearance, ThemeColors } from '../../shared/theme';
+import { workspacePalette } from '../../shared/workspacePalette';
 import {
   isV6Scheme,
   isXunScheme,
   paletteForScheme,
-  workspaceColors,
   type ThemeScheme,
 } from '../../shared/theme/tokens';
 
@@ -59,16 +59,7 @@ export function secondFloorTheme(
         border: '#e5ebf1',
         shadow: 'rgba(38,58,80,0.06)',
       }
-    : scheme === 'auth'
-    ? appearance === 'light'
-      ? {
-          ...palette,
-          ...workspaceColors,
-          input: workspaceColors.surface,
-          mint: workspaceColors.text,
-        }
-      : { ...palette, mint: palette.text }
-    : palette;
+    : workspacePalette(palette);
   return {
     scheme,
     colors,

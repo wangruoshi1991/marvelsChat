@@ -1017,13 +1017,10 @@ export function ThreadListScreen({
   const assist = useAIAssist();
   const v6Theme = isV6Scheme(palette.scheme);
   const xunTheme = isXunScheme(palette.scheme);
-  const colors = useMemo(
-    () => (v6Theme || xunTheme ? palette : workspacePalette(palette)),
-    [palette, v6Theme, xunTheme],
-  );
+  const colors = useMemo(() => workspacePalette(palette), [palette]);
   // Light mode paints the page gradient behind the tabs, so the list must not
   // cover it with a flat fill; dark mode keeps its own background.
-  const lightTheme = isLightPalette(palette) || xunTheme;
+  const lightTheme = isLightPalette(palette);
   const pageBackground = xunTheme
     ? colors.background
     : lightTheme

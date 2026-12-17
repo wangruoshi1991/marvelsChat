@@ -9,5 +9,6 @@ export {
 export { StationMediaGridImage } from './StationMediaGridImage';
 export { StationMediaPreviewScreen } from './StationMediaPreviewScreen';
 export { useStationPhotoPreview } from './StationPhotoPreview';
+export { resolveStationColors } from './stationTheme';
 export { useComicRenderTasks } from './useComicRenderTasks';
 export { type MediaViewport, useMediaViewport } from './useMediaViewport';

@@ -1,9 +1,9 @@
 import { isV6Scheme } from '../../shared/theme/schemes';
-import { ThemeColors, palettes, productColors } from '../../shared/theme';
+import { type ThemeColors, productColors } from '../../shared/theme';
 
 export function resolveStationColors(palette: ThemeColors) {
   const isV6 = isV6Scheme(palette.scheme);
-  const isLight = !isV6 && palette.text === palettes.light.text;
+  const isLight = palette.variant === 'productLight';
 
   return {
     isLight,

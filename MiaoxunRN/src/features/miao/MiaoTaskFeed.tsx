@@ -86,6 +86,7 @@ export function MiaoTaskFeed({
     const roles = semanticColors[appearance];
     return {
       scheme: palette.scheme,
+      variant: 'semantic',
       background: roles.surface,
       surface: roles.raisedSurface,
       soft: roles.accentSoft,
