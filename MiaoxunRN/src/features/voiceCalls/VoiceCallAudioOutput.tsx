@@ -15,7 +15,7 @@ import {
 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import type { CallAudioDevice } from '../../services/voiceCall/voiceCallAudioRoute';
 import { useCallAudioRoute } from './useCallAudioRoute';
 

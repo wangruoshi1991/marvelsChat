@@ -9,7 +9,7 @@ import {
 } from 'lucide-react-native';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { AIAssistGestureSurface } from './AIAssistGestureSurface';
 import { useAIAssist } from './AIAssistProvider';
 import { AIAssistAction, AIAssistObjectReference } from './aiAssistTypes';

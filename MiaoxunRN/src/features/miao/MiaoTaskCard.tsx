@@ -21,7 +21,7 @@ import { AgentDTO } from '../../models/api';
 import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   AIContextActions,
   AIContextActionsHandle,

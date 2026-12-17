@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from 'react-native';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { MiaoxunApiError } from '../../services/api/http';
 
 export function AccountPasswordForm({

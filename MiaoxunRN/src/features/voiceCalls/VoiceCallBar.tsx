@@ -21,7 +21,7 @@ import { MicOff, Phone, RotateCw } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { textFor } from '../../shared/i18n';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   canMinimizeVoiceCall,
   type VoiceCallDisplay,

@@ -3,7 +3,7 @@ import { ProfileDTO, ProfileVisibilityDTO } from '../../models/api';
 import { apiClient } from '../../services/apiClient';
 import type { Appearance } from '../../shared/theme';
 import { defaultProfileVisibility, emptyProfile } from './sessionDefaults';
-import { Language } from './sessionTypes';
+import type { Language } from '../../models/language';
 import { useProfileActions } from './useProfileActions';
 import { useSessionSetter } from './useSessionSetter';
 import { defaultUIPreferences } from '../ui';

@@ -1,5 +1,5 @@
 import type { AIContextReference } from '../../models/aiTask';
-import type { AssistMessageSource } from '../assist/assistMessageSource';
+import type { AssistMessageSource } from '../assist';
 import {
   AlbumAssistantOutcome,
   ChatAttachmentDTO,
@@ -8,8 +8,6 @@ import {
   RelationshipProfileDTO,
   ThreadDTO,
 } from '../../models/api';
-
-export type { Language } from '../../models/language';
 
 export type ChatMessage = {
   id: string;

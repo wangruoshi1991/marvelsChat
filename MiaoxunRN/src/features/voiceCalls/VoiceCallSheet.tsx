@@ -22,7 +22,7 @@ import {
   OverlayProvider,
   Sheet,
 } from '../../shared/overlay/OverlayHost';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 import { VoiceCallAudioOutput } from './VoiceCallAudioOutput';
 

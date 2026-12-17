@@ -10,7 +10,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
-import type { Language } from '../features/session/sessionTypes';
+import type { Language } from '../models/language';
 import { textFor } from '../shared/i18n';
 import type { ThemeColors } from '../shared/theme';
 import { useSystemReduceMotion } from '../shared/useReduceMotion';

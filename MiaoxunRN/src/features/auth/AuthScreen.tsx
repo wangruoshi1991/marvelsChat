@@ -11,7 +11,7 @@ import {
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { ArrowRightCircle } from 'lucide-react-native';
 
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { authErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';

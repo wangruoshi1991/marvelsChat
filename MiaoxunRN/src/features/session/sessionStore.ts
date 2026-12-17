@@ -3,7 +3,7 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import type { AppSyncDTO, BootstrapDTO, UserDTO } from '../../models/api';
 import type { Appearance } from '../../shared/theme';
-import type { Language } from './sessionTypes';
+import type { Language } from '../../models/language';
 
 type SessionCapabilitySource = BootstrapDTO | AppSyncDTO;
 

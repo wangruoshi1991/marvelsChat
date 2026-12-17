@@ -34,7 +34,7 @@ import {
 } from './miaoFeedRows';
 import { relativeTimeText } from '../messages/messageUtils';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { useTheme } from '../../shared/theme/ThemeProvider';
 import {
   fontSizes,
@@ -45,7 +45,7 @@ import {
 } from '../../shared/theme/tokens';
 import type { UIPreferences } from '../../models/uiPreferences';
 import { isUIModuleVisible, uiFontSize, uiRowGap } from '../ui';
-import type { AIAssistObjectReference } from '../assist/aiAssistTypes';
+import type { AIAssistObjectReference } from '../assist';
 
 const feedRowKey = (row: MiaoFeedRow) => row.key;
 const feedContentPosition = { disabled: true };

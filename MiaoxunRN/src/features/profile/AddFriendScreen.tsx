@@ -15,7 +15,7 @@ import { fontSizes } from '../../shared/theme/tokens';
 import { ChatHeader } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import { WorkspaceButton } from '../../shared/workspaceUi';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 export function AddFriendScreen({
   active,
