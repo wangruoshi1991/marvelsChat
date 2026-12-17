@@ -10,7 +10,7 @@ import {
 import { ChevronRight } from 'lucide-react-native';
 
 import { PublicProfileDTO } from '../../models/api';
-import { profileIdentityTags } from '../station/stationProfileIdentity';
+import { profileIdentityTags } from '../station';
 import {
   appErrorText,
   displayLocationText,

@@ -6,3 +6,4 @@ export { ComicFrameGrid } from './ComicFrameGrid';
 export { androidKeyboardOverlap } from './keyboardGeometry';
 export type { UserAvatarRenderer } from './messageTypes';
 export { PrivateReferenceImage } from './PrivateReferenceImage';
+export { relativeTimeText } from './messageUtils';

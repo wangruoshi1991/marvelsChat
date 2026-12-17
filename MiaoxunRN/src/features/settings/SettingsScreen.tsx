@@ -26,7 +26,7 @@ import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import type { SecondFloorPageScrollProps } from '../second-floor';
 import { AccountPasswordForm } from './AccountPasswordForm';
-import { BlockedUsersList } from '../profile/BlockedUsersList';
+import { BlockedUsersList } from '../profile';
 import type {
   UIPreferencePreviewDTO,
   UIPreferences,

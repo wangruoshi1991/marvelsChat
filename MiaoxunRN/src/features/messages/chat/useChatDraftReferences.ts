@@ -12,7 +12,7 @@ import type {
 import type { WorkspaceDiscussionContext } from '../../../models/workspaceContext';
 import { displayText, textFor } from '../../../shared/i18n';
 import type { ChatMessage } from '../../session';
-import { agentScopeListLabel } from '../../agents';
+import { agentScopeListLabel } from '../../agents/public';
 import { agentReplyPresentation } from '../agentReplyPresentation';
 import { pendingConversationClarification } from '../butlerClarification';
 

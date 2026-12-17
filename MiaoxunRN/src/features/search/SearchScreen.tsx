@@ -1,5 +1,5 @@
 import { isXunScheme } from '../../shared/theme/schemes';
-import { useVoiceCallActivity } from '../voiceCalls/useVoiceCallActivity';
+import { useVoiceCallActivity } from '../voiceCalls';
 import React, { useLayoutEffect, useMemo, useState } from 'react';
 import { useCurrentScope } from '../../shared/useCurrentScope';
 import {
@@ -36,9 +36,8 @@ import {
 import { appErrorText, textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
 import { isLightPalette, ThemeColors } from '../../shared/theme';
-import { VoiceShortcutDock } from '../agents/VoiceShortcutDock';
-import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
-import type { UserAvatarRenderer } from '../messages';
+import { VoiceShortcutDock } from '../agents';
+import { AgentGlyphAvatar, type UserAvatarRenderer } from '../messages';
 import type { Language } from '../../models/language';
 import type { ChatThread } from '../session';
 import { BottomBar, RootTab } from '../../shared/ui';

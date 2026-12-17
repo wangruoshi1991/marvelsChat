@@ -22,10 +22,7 @@ import { ThemeColors } from '../../shared/theme';
 import { useReduceMotion } from '../../shared/useReduceMotion';
 import { textFor } from '../../shared/i18n';
 import type { Language } from '../../models/language';
-import {
-  AIContextActions,
-  AIContextActionsHandle,
-} from '../assist/AIContextActions';
+import { AIContextActions, type AIContextActionsHandle } from '../assist';
 import { MiaoTaskAgent } from './MiaoTaskAgent';
 import type { MiaoCardViewState } from './miaoCardState';
 import { useMiaoCardGesture } from './useMiaoCardGesture';

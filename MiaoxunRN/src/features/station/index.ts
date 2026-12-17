@@ -12,3 +12,4 @@ export { useStationPhotoPreview } from './StationPhotoPreview';
 export { resolveStationColors } from './stationTheme';
 export { useComicRenderTasks } from './useComicRenderTasks';
 export { type MediaViewport, useMediaViewport } from './useMediaViewport';
+export { profileIdentityTags } from './stationProfileIdentity';

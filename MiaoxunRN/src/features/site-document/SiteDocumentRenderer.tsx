@@ -24,7 +24,7 @@ import {
   workspaceTokens,
 } from '../../shared/workspaceUi';
 import type { Language } from '../../models/language';
-import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
+import { StationMediaPreviewScreen } from '../station';
 import { SiteDocumentMedia } from './SiteDocumentMedia';
 import { siteDocumentTheme } from './siteDocumentTheme';
 import { Sheet } from '../../shared/overlay/OverlayHost';

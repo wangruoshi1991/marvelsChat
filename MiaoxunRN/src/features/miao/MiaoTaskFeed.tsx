@@ -14,16 +14,18 @@ import {
 } from 'react-native';
 import { FlashList, type ListRenderItem } from '@shopify/flash-list';
 import { AgentWorkspace } from '../../models/agentWorkspace';
-import { useAgentWorkspaces } from '../workspaces/useAgentWorkspaces';
-import { AgentWorkspaceCard } from '../workspaces/AgentWorkspaceCard';
+import { useAgentWorkspaces, AgentWorkspaceCard } from '../workspaces';
 import { AgentDTO } from '../../models/api';
 import { AITaskDTO, canRetryAITask } from '../../models/aiTask';
 import { displayText, textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
 import { WorkspaceState, workspaceTokens } from '../../shared/workspaceUi';
-import { useAITasks } from '../ai/useAITasks';
-import { AITaskRetryAction } from '../ai/AITaskRetryAction';
-import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
+import {
+  useAITasks,
+  AITaskRetryAction,
+  taskPhaseLabel,
+  taskStatusLabel,
+} from '../ai';
 import { MiaoTaskCard } from './MiaoTaskCard';
 import { MiaoCardViewState } from './miaoCardState';
 import {
@@ -32,7 +34,7 @@ import {
   type MiaoFeedEntry,
   type MiaoFeedRow,
 } from './miaoFeedRows';
-import { relativeTimeText } from '../messages/messageUtils';
+import { relativeTimeText } from '../messages';
 export { MiaoTaskAgent } from './MiaoTaskAgent';
 import type { Language } from '../../models/language';
 import { useTheme } from '../../shared/theme/ThemeProvider';

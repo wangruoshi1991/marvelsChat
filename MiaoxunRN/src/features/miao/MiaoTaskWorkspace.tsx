@@ -29,11 +29,10 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { ContextReference, TaskStatus } from '../ai/AIInteraction';
-import { AITaskRetryAction } from '../ai/AITaskRetryAction';
-import { AgentIconAvatar } from '../messages/AgentIconAvatar';
+import { ContextReference, TaskStatus, AITaskRetryAction } from '../ai';
+import { AgentIconAvatar } from '../messages';
 import type { Language } from '../../models/language';
-import { SiteDocumentPreview } from '../site-document/SiteDocumentPreview';
+import { SiteDocumentPreview } from '../site-document';
 import { workspacePalette } from '../../shared/workspacePalette';
 import { taskAgentDisplayName } from './MiaoTaskAgent';
 

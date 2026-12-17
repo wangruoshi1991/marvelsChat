@@ -19,3 +19,4 @@ export {
   normalizeAssistMessageSource,
 } from './assistMessageSource';
 export { workspaceAssistContext } from './workspaceAssistContext';
+export type { AIContextActionsHandle } from './AIContextActions';
