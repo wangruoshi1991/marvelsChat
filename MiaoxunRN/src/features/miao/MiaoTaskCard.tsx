@@ -37,7 +37,7 @@ import {
   uiButtonSlot,
   uiFontSize,
   uiRowGap,
-} from '../ui/uiPreferences';
+} from '../ui';
 import {
   fontSizes,
   lineHeights,

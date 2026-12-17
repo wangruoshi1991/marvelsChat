@@ -14,12 +14,10 @@
 | `features/media-retrieval/RetrievalResultCard.tsx` | `features/station/stationTheme.ts` | 运行时 | `resolveStationColors` | 计划修复（阶段4）公开小站颜色解析，核对检索结果明暗主题。 |
 | `features/miao/MiaoTaskAgent.tsx` | `features/messages/AgentGlyphAvatar.tsx` | 运行时 | `AgentGlyphAvatar` | 计划修复（阶段4）经消息入口复用头像，复核缺图状态。 |
 | `features/miao/MiaoTaskCard.tsx` | `features/assist/AIContextActions.tsx` | 运行时 | `AIContextActions`、`AIContextActionsHandle` | 计划修复（阶段4）经 assist 入口复用上下文菜单和操作类型。 |
-| `features/miao/MiaoTaskCard.tsx` | `features/ui/uiPreferences.ts` | 运行时 | `componentUIPreference`、`gestureUIPreference`、`orderedUIComponents`、`uiButtonSlot`、`uiFontSize`、`uiRowGap` | 计划修复（阶段4）经 UI 入口读取偏好，复核默认值和已有账号偏好。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/ai/AITaskRetryAction.tsx` | 运行时 | `AITaskRetryAction` | 计划修复（阶段4）公开任务重试动作，验证一次点击只提交一次。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/ai/taskPresentation.ts` | 运行时 | `taskPhaseLabel`、`taskStatusLabel` | 计划修复（阶段4）公开状态文案函数，保持失败和重试状态。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/ai/useAITasks.ts` | 运行时 | `useAITasks` | 计划修复（阶段4）经 AI 入口复用任务状态，核对订阅生命周期。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/messages/messageUtils.ts` | 运行时 | `relativeTimeText` | 计划修复（阶段4）将相对时间文案归入共享展示层，核对双语显示。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/ui/uiPreferences.ts` | 运行时 | `isUIModuleVisible`、`uiFontSize`、`uiRowGap` | 计划修复（阶段4）经 UI 入口读取偏好，复核默认值和已有账号偏好。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/workspaces/AgentWorkspaceCard.tsx` | 运行时 | `AgentWorkspaceCard` | 计划修复（阶段4）经工作区入口展示协作卡片，核对点击去向。 |
 | `features/miao/MiaoTaskFeed.tsx` | `features/workspaces/useAgentWorkspaces.ts` | 运行时 | `useAgentWorkspaces` | 计划修复（阶段4）经工作区入口访问列表状态，复核切账号清理。 |
 | `features/miao/MiaoTaskWorkspace.tsx` | `features/ai/AIInteraction.tsx` | 运行时 | `ContextReference`、`TaskStatus` | 计划修复（阶段4）经 AI 入口展示上下文和任务状态，复核卡片动作。 |
@@ -30,11 +28,9 @@
 | `features/search/SearchScreen.tsx` | `features/agents/VoiceShortcutDock.tsx` | 运行时 | `VoiceShortcutDock` | 计划修复（阶段4）补齐语音快捷入口，复测搜索页拒权和取消。 |
 | `features/search/SearchScreen.tsx` | `features/messages/AgentGlyphAvatar.tsx` | 运行时 | `AgentGlyphAvatar` | 计划修复（阶段4）经消息入口复用头像，复核缺图状态。 |
 | `features/search/SearchScreen.tsx` | `features/voiceCalls/useVoiceCallActivity.ts` | 运行时 | `useVoiceCallActivity` | 计划修复（阶段4）经通话入口订阅状态，复测离页和来电。 |
-| `features/session/sessionDefaults.ts` | `features/ui/uiPreferences.ts` | 运行时 | `defaultUIPreferences` | 计划修复（阶段5）经 UI 入口读取偏好，复核默认值和已有账号偏好。 |
 | `features/session/useMessageActions.ts` | `features/assist/assistMessageSource.ts` | 运行时 | `AssistMessageSource`、`normalizeAssistMessageSource` | 计划修复（阶段5）经 assist 入口复用来源类型和解析，验证历史消息。 |
 | `features/session/useRealtimeChannel.ts` | `features/messages/groupJoinNotice.ts` | 运行时 | `invalidateGroupJoinTasks`、`isGroupJoinResultKind` | 计划修复（阶段5）提取不加载消息 UI 的入群事件入口，复核实时失效。 |
 | `features/settings/SettingsScreen.tsx` | `features/profile/BlockedUsersList.tsx` | 运行时 | `BlockedUsersList` | 计划修复（阶段4）由资料域公开黑名单组件，验证取消屏蔽。 |
-| `features/settings/SettingsScreen.tsx` | `features/ui/uiPreferenceDiff.ts` | 运行时 | `describeUIPreferenceChanges`、`formatUIPreferenceValue` | 计划修复（阶段4）经 UI 入口读取偏好差异，复核预览与撤销。 |
 | `features/site-document/SiteDocumentRenderer.tsx` | `features/station/StationMediaPreviewScreen.tsx` | 运行时 | `StationMediaPreviewScreen` | 计划修复（阶段4）经小站入口打开媒体，复核鉴权、关闭和返回。 |
 | `features/agents/VoiceShortcutDock.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
 | `features/agents/agentPresentation.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |

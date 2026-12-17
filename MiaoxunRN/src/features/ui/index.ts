@@ -7,6 +7,7 @@ export {
   defaultUIPreferences,
   gestureUIPreference,
   isUIModuleVisible,
+  orderedUIComponents,
   orderedUIModules,
   uiButtonSlot,
   uiFontSize,

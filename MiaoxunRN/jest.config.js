@@ -10,6 +10,8 @@ module.exports = {
   fakeTimers: {
     doNotFake: ['setImmediate', 'clearImmediate'],
   },
+  // Match Metro's runtime resolution for contracts imported from ../shared.
+  modulePaths: ['<rootDir>/node_modules'],
   moduleNameMapper: {
     '\\.(glb|gltf|html|ktx)$': '<rootDir>/__mocks__/assetMock.js',
   },
