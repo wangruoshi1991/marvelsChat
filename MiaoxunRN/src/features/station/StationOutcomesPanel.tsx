@@ -26,7 +26,7 @@ import { ChatMessageText } from '../messages';
 import type { Language } from '../../models/language';
 import { SiteDocumentPreview } from '../site-document';
 import { useAgentWorkspaces } from '../workspaces';
-import { StationPageHeading } from './StationPanelFrame';
+import { StationPanelHeading } from './StationPanelFrame';
 import { resolveStationColors } from './stationTheme';
 import { stationOutcomes } from './stationOutcomes';
 import { StationOutfitResult } from './StationOutfitResult';
@@ -134,7 +134,7 @@ export function StationOutcomesPanel({
           </Text>
         </View>
       ) : (
-        <StationPageHeading
+        <StationPanelHeading
           palette={palette}
           title={t('我的成果', 'My outcomes')}
           detail={t(

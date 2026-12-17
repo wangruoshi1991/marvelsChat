@@ -352,6 +352,7 @@ export function BottomBar({
   selectedTab: RootTab;
   onSelectTab: (tab: RootTab) => void;
   isFloating?: boolean;
+  // placeholder: wired when continuous browsing lands
   isImmersive?: boolean;
   disabled?: boolean;
 }) {

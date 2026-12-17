@@ -5,7 +5,7 @@ import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { resolveStationColors } from './stationTheme';
 
-export function StationPageHeading({
+export function StationPanelHeading({
   title,
   detail,
   palette,
