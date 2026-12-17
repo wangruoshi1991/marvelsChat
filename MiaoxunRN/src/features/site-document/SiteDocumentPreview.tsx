@@ -17,7 +17,7 @@ import {
   WorkspaceState,
   workspaceStyles,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { SiteDocumentRenderer } from './SiteDocumentRenderer';
 import { Header } from '../../shared/ui';
 import {

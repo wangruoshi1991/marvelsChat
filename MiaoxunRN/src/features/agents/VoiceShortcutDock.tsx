@@ -27,7 +27,7 @@ import Svg, {
 } from 'react-native-svg';
 import { ThemeColors } from '../../shared/theme';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   SpeechRecognitionSession,
   SpeechPermissionPreparation,

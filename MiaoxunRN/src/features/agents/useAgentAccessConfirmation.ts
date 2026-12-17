@@ -7,7 +7,7 @@ import {
   ProductEntitlementDTO,
 } from '../../models/api';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { agentScopeListLabel, hasUnknownAgentScope } from './agentPresentation';
 import {
   agentAccessMatchesDeclaration,

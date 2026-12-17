@@ -1,5 +1,5 @@
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 // Labels only: membership and access always come from the server registry.
 const scopeLabels: Record<string, [string, string]> = {

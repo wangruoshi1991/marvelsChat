@@ -5,7 +5,7 @@ import { PublicProfileDTO, UserDTO } from '../../models/api';
 import { scanQRCode } from '../../services/qrScanner';
 import { parseGroupJoinQRCode } from '../../services/groupJoinQRCode';
 import { appErrorText, textFor } from '../../shared/i18n';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 
 export const miaoxunScanPayloadPattern =
   /^(miaoxun:\/\/ai\/[A-Za-z0-9]{12}(?:[?&][^#\s]+)?|[A-Za-z0-9]{12})$/;

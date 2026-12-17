@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { ProfileVisibilityDTO } from '../../models/api';
 import { textFor } from '../../shared/i18n';
 import { styles } from '../../shared/styles';
@@ -24,7 +24,7 @@ import {
 } from '../../shared/settingsUi';
 import { ChatHeader, SegmentedControl } from '../../shared/ui';
 import { useCurrentScope } from '../../shared/useCurrentScope';
-import { SecondFloorPageScrollProps } from '../second-floor/secondFloorScroll';
+import type { SecondFloorPageScrollProps } from '../second-floor';
 import { AccountPasswordForm } from './AccountPasswordForm';
 import { BlockedUsersList } from '../profile/BlockedUsersList';
 import type {

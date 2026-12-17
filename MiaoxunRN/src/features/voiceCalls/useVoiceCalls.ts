@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import type { VoiceCallCapability } from '../../models/voiceCall';
 import { voiceCallMediaAvailable } from '../../services/voiceCall/voiceCallMedia';
 import { textFor } from '../../shared/i18n';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import {
   createVoiceCallController,
   type VoiceCallDisplay,

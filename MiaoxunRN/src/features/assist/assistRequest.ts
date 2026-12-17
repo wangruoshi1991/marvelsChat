@@ -1,5 +1,5 @@
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { persistentAssistReference } from '../ai/assistContext';
 import { taskPhaseLabel, taskStatusLabel } from '../ai/taskPresentation';
 import { workspaceStatusLabel } from '../workspaces/workspacePresentation';

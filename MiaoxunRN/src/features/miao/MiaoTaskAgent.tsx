@@ -9,7 +9,7 @@ import {
   spaces,
 } from '../../shared/theme/tokens';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { AgentGlyphAvatar } from '../messages/AgentGlyphAvatar';
 export function MiaoTaskAgent({
   agentId,

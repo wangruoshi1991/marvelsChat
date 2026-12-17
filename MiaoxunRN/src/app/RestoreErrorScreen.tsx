@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Language } from '../features/session/useMiaoxunSession';
+import type { Language } from '../models/language';
 import { textFor } from '../shared/i18n';
 import { styles } from '../shared/styles';
 import { ThemeColors } from '../shared/theme';

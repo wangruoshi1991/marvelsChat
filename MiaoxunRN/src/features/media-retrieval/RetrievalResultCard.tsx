@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { AccessibilityInfo, Image, Pressable, Text, View } from 'react-native';
 import { Play, ImageOff } from 'lucide-react-native';
 import { ThemeColors } from '../../shared/theme';
-import { Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
 import { textFor } from '../../shared/i18n';
 import { buildStationMediaFileUrl } from '../../services/stationMediaUrl';
 import { resolveStationColors } from '../station';

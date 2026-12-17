@@ -23,7 +23,7 @@ import {
   WorkspaceState,
   workspaceTokens,
 } from '../../shared/workspaceUi';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { StationMediaPreviewScreen } from '../station/StationMediaPreviewScreen';
 import { SiteDocumentMedia } from './SiteDocumentMedia';
 import { siteDocumentTheme } from './siteDocumentTheme';

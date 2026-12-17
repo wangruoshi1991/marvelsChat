@@ -1,7 +1,7 @@
 import { AgentDTO } from '../../models/api';
 import { AgentWorkspace } from '../../models/agentWorkspace';
 import { textFor } from '../../shared/i18n';
-import { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 import { AIAssistObjectReference } from './aiAssistTypes';
 
 // This is a captured view of a workspace, never an authenticated resource

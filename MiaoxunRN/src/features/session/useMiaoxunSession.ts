@@ -9,7 +9,7 @@ import { useSessionRealtime } from './useSessionRealtime';
 import { useAgentAccessActions } from './useAgentAccessActions';
 import { useSessionMessages } from './useSessionMessages';
 
-export type { ChatMessage, ChatThread, Language } from './sessionTypes';
+export type { ChatMessage, ChatThread } from './sessionTypes';
 
 export type { AccountDeletionStatus } from './useSessionScope';
 

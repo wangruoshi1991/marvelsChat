@@ -20,10 +20,8 @@ import {
 
 import { textFor } from '../../shared/i18n';
 import { ThemeColors, productColors, spacing } from '../../shared/theme';
-import type {
-  AccountDeletionStatus,
-  Language,
-} from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { AccountDeletionStatus } from '../session';
 
 export function DeleteAccountSheet({
   palette,

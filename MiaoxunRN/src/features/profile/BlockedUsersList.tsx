@@ -5,7 +5,7 @@ import { confirm } from '../../shared/dialog';
 import { appErrorText, textFor } from '../../shared/i18n';
 import { SettingsLinkRow, SettingsSection } from '../../shared/settingsUi';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 type BlockedUser = { id: string; nickname: string };
 

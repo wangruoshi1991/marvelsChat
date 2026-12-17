@@ -12,7 +12,7 @@ import { appErrorText, textFor } from '../../shared/i18n';
 import { Sheet } from '../../shared/overlay/OverlayHost';
 import { SettingsLinkRow, SettingsSection } from '../../shared/settingsUi';
 import type { ThemeColors } from '../../shared/theme';
-import type { Language } from '../session/sessionTypes';
+import type { Language } from '../../models/language';
 
 const reasons = [
   { value: 'spam', zh: '垃圾信息', en: 'Spam' },

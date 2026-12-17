@@ -2,7 +2,8 @@ import { pinyin } from 'pinyin-pro';
 
 import type { AgentDTO, RelationshipProfileDTO } from '../../models/api';
 import { displayText, publicPresenceText } from '../../shared/i18n';
-import type { ChatThread, Language } from '../session/useMiaoxunSession';
+import type { Language } from '../../models/language';
+import type { ChatThread } from '../session';
 
 type DirectoryItemBase = {
   id: string;

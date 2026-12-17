@@ -21,8 +21,8 @@ import {
 import { styles } from '../../shared/styles';
 import { ThemeColors } from '../../shared/theme';
 import { SettingGroup } from '../../shared/settingsUi';
-import { Language } from '../session/useMiaoxunSession';
-import { UserAvatarRenderer } from '../messages/MessagesScreen';
+import type { Language } from '../../models/language';
+import type { UserAvatarRenderer } from '../messages';
 
 export function PublicProfileScreen({
   palette,

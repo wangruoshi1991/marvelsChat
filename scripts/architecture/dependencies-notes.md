@@ -31,39 +31,3 @@
 | `features/session/useRealtimeChannel.ts` | `features/messages/groupJoinNotice.ts` | 运行时 | `invalidateGroupJoinTasks`、`isGroupJoinResultKind` | 计划修复（阶段5）提取不加载消息 UI 的入群事件入口，复核实时失效。 |
 | `features/settings/SettingsScreen.tsx` | `features/profile/BlockedUsersList.tsx` | 运行时 | `BlockedUsersList` | 计划修复（阶段4）由资料域公开黑名单组件，验证取消屏蔽。 |
 | `features/site-document/SiteDocumentRenderer.tsx` | `features/station/StationMediaPreviewScreen.tsx` | 运行时 | `StationMediaPreviewScreen` | 计划修复（阶段4）经小站入口打开媒体，复核鉴权、关闭和返回。 |
-| `features/agents/VoiceShortcutDock.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/agents/agentPresentation.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/agents/useAgentAccessConfirmation.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/assist/AIContextActions.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/assist/assistRequest.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/assist/workspaceAssistContext.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/auth/AuthScreen.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/media-retrieval/RetrievalResultCard.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/miao/MiaoTaskAgent.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/miao/MiaoTaskCard.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/assist/aiAssistTypes.ts` | 类型 | `AIAssistObjectReference` | 计划修复（阶段3）从 assist 入口只导入对象引用类型。 |
-| `features/miao/MiaoTaskFeed.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/miao/MiaoTaskWorkspace.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/AddFriendScreen.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/BlockedUsersList.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/ProfileMoreAction.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/PublicProfileScreen.tsx` | `features/messages/MessagesScreen.tsx` | 类型 | `UserAvatarRenderer` | 计划修复（阶段3）从消息入口只取头像渲染契约，解除页面耦合。 |
-| `features/profile/PublicProfileScreen.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/ReportReasonSheet.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/profile/useProfileFlows.ts` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/qr/QRCodeSheet.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/search/SearchScreen.tsx` | `features/messages/messageTypes.ts` | 类型 | `UserAvatarRenderer` | 计划修复（阶段3）从消息入口只取头像渲染契约。 |
-| `features/search/SearchScreen.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `ChatThread`、`Language` | 计划修复（阶段3）语言直引 models/language，其他类型经会话入口导入。 |
-| `features/search/searchDirectory.ts` | `features/session/useMiaoxunSession.ts` | 类型 | `ChatThread`、`Language` | 计划修复（阶段3）语言直引 models/language，其他类型经会话入口导入。 |
-| `features/session/sessionTypes.ts` | `features/assist/assistMessageSource.ts` | 类型 | `AssistMessageSource` | 计划修复（阶段3）经 assist 入口复用来源类型和解析，验证历史消息。 |
-| `features/settings/AccountPasswordForm.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/settings/DeleteAccountSheet.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `AccountDeletionStatus`、`Language` | 计划修复（阶段3）语言直引 models/language，其他类型经会话入口导入。 |
-| `features/settings/SettingsScreen.tsx` | `features/second-floor/secondFloorScroll.ts` | 类型 | `SecondFloorPageScrollProps` | 计划修复（阶段3）从二楼入口只取滚动参数类型。 |
-| `features/settings/SettingsScreen.tsx` | `features/session/useMiaoxunSession.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/site-document/SiteDocumentMedia.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/site-document/SiteDocumentPreview.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/site-document/SiteDocumentRenderer.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/voiceCalls/VoiceCallAudioOutput.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/voiceCalls/VoiceCallBar.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/voiceCalls/VoiceCallSheet.tsx` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |
-| `features/voiceCalls/useVoiceCalls.ts` | `features/session/sessionTypes.ts` | 类型 | `Language` | 计划修复（阶段3）从 models/language 直接导入。 |

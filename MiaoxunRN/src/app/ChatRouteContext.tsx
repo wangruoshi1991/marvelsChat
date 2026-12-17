@@ -7,7 +7,7 @@
  * without prop-drilling. All state stays in App.
  */
 import React, { createContext, useContext } from 'react';
-import type { Language } from '../features/session/sessionTypes';
+import type { Language } from '../models/language';
 import type { StationContentScreenProps } from '../features/station/StationContentScreen';
 import type { StationOutfitScreenProps } from '../features/station/StationOutfitScreen';
 import type { StationPostComposerScreenProps } from '../features/station/StationPostComposerScreen';
