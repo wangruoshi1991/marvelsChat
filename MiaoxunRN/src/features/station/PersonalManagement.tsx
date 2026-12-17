@@ -12,6 +12,7 @@ import {
   Bot,
   Box,
   House,
+  Layers,
   Newspaper,
   PencilLine,
   QrCode,
@@ -76,6 +77,12 @@ export function PersonalManagement({
       label: t('我的收藏', 'My favorites'),
       icon: Star,
       value: profile.collectionsCount,
+    },
+    {
+      id: 'me-creations',
+      label: t('我的成果', 'My outcomes'),
+      icon: Layers,
+      onPress: () => onNavigate('creations'),
     },
     {
       id: 'me-posts',

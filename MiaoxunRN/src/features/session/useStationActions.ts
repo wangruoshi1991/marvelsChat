@@ -472,6 +472,8 @@ export function useStationActions({
   const createStationSiteDraft = useCallback(
     async (payload: { prompt: string; idempotencyKey: string }) => {
       if (!token) throw new Error('请先登录。');
+      if (activeToken.current !== token)
+        throw new Error('登录状态已变化，请重新提交。');
       return apiClient.createStationSiteDraft(token, payload);
     },
     [token],

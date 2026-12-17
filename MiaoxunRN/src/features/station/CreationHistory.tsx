@@ -26,14 +26,17 @@ import { ChatMessageText } from '../messages';
 import type { Language } from '../../models/language';
 import { SiteDocumentPreview } from '../site-document';
 import { useAgentWorkspaces } from '../workspaces';
-import { StationPanelHeading } from './StationPanelFrame';
+import {
+  fontSizes,
+  lineHeights,
+  radii,
+  spaces,
+} from '../../shared/theme/tokens';
 import { resolveStationColors } from './stationTheme';
-import { stationOutcomes } from './stationOutcomes';
-import { StationOutfitResult } from './StationOutfitResult';
+import { mergeCreations } from './mergeCreations';
+import { SavedOutfit } from './SavedOutfit';
 
-type HeadingPresentation = 'station' | 'floor';
-
-export function StationOutcomesPanel({
+export function CreationHistory({
   active,
   token,
   language,
@@ -41,8 +44,10 @@ export function StationOutcomesPanel({
   stationContent,
   onRefreshStationContent,
   onOpenWorkspace,
-  headingPresentation = 'station',
+  onBack,
+  children,
 }: {
+  children?: React.ReactNode;
   active: boolean;
   token: string;
   language: Language;
@@ -50,13 +55,13 @@ export function StationOutcomesPanel({
   stationContent: StationContentDTO;
   onRefreshStationContent: (signal: AbortSignal) => Promise<unknown>;
   onOpenWorkspace: (workspace: AgentWorkspace) => void;
-  headingPresentation?: HeadingPresentation;
+  onBack: () => void;
 }) {
   const colors = resolveStationColors(palette);
   const t = (zh: string, en: string) => textFor(language, zh, en);
   const workspaces = useAgentWorkspaces({ token, active });
   const outcomes = useMemo(
-    () => stationOutcomes(stationContent, workspaces.workspaces, language),
+    () => mergeCreations(stationContent, workspaces.workspaces, language),
     [stationContent, workspaces.workspaces, language],
   );
   const [selection, setSelection] = useState<{
@@ -103,15 +108,23 @@ export function StationOutcomesPanel({
         setSelection(null);
       }
     });
-    return () => subscription.remove();
+    return () => {
+      visibleScope.current.active = false;
+      subscription.remove();
+    };
   }, []);
   useEffect(() => {
+    visibleScope.current.active = active;
     setSelection(null);
   }, [active, token]);
   useEffect(() => {
     if (active && foreground) refreshContent();
     return () => contentRequest.current?.abort();
   }, [active, foreground, refreshContent]);
+  const canOpen = () => {
+    const scope = visibleScope.current;
+    return scope.token === token && scope.active && scope.foreground;
+  };
   const contentStatus =
     contentRefresh?.token === token ? contentRefresh.status : null;
   const contentError =
@@ -123,133 +136,119 @@ export function StationOutcomesPanel({
       ? outcomes.find(item => item.key === selection.key)
       : undefined;
   return (
-    <View style={s.stack}>
-      {headingPresentation === 'floor' ? (
-        <View testID="floor-outcomes-heading" style={s.floorHeading}>
-          <Text style={[s.floorHeadingTitle, { color: colors.text }]}>
-            {t('我的成果', 'My outcomes')}
+    <View
+      style={[s.screen, { backgroundColor: colors.background }]}
+      onAccessibilityEscape={onBack}
+    >
+      <Header
+        title={t('我的成果', 'My outcomes')}
+        palette={palette}
+        onBack={onBack}
+        backAccessibilityLabel={t('返回我', 'Back to Me')}
+      />
+      <ScrollView contentContainerStyle={s.history}>
+        {children}
+        {contentError || workspaces.error ? (
+          <View style={s.stack}>
+            {[contentError, workspaces.error]
+              .filter(Boolean)
+              .map((error, index) => (
+                <Text
+                  key={index}
+                  accessibilityRole="alert"
+                  style={{ color: palette.rose }}
+                >
+                  {error}
+                </Text>
+              ))}
+            <WorkspaceButton
+              palette={palette}
+              label={t('重新读取成果', 'Reload outcomes')}
+              disabled={!active || !foreground || contentStatus === 'loading'}
+              onPress={() => {
+                if (!canOpen()) return;
+                refreshContent();
+                workspaces.refresh();
+              }}
+            />
+          </View>
+        ) : !workspaces.loaded || contentStatus !== 'loaded' ? (
+          <Text style={{ color: colors.secondaryText }}>
+            {t('正在读取成果…', 'Loading outcomes…')}
           </Text>
-          <Text style={[s.floorHeadingDetail, { color: colors.secondaryText }]}>
-            {t('查看最近的创作与协作产出', 'Recent creations and task results')}
-          </Text>
-        </View>
-      ) : (
-        <StationPanelHeading
-          palette={palette}
-          title={t('我的成果', 'My outcomes')}
-          detail={t(
-            '查看最近的创作与协作产出',
-            'Recent creations and task results',
-          )}
-        />
-      )}
-      {contentError || workspaces.error ? (
-        <View style={s.stack}>
-          {[contentError, workspaces.error]
-            .filter(Boolean)
-            .map((error, index) => (
-              <Text
-                key={index}
-                accessibilityRole="alert"
-                style={{ color: palette.rose }}
-              >
-                {error}
-              </Text>
-            ))}
-          <WorkspaceButton
-            palette={palette}
-            label={t('重新读取成果', 'Reload outcomes')}
-            disabled={!active || !foreground || contentStatus === 'loading'}
-            onPress={() => {
-              const scope = visibleScope.current;
-              if (scope.token !== token || !scope.active || !scope.foreground)
-                return;
-              refreshContent();
-              workspaces.refresh();
-            }}
-          />
-        </View>
-      ) : !workspaces.loaded || contentStatus !== 'loaded' ? (
-        <Text style={{ color: colors.secondaryText }}>
-          {t('正在读取成果…', 'Loading outcomes…')}
-        </Text>
-      ) : null}
-      {outcomes.map(item => (
-        <View
-          key={item.key}
-          style={[
-            s.cardGroup,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}
-        >
-          <Pressable
-            testID={`outcome-${item.key}`}
-            accessibilityRole="button"
-            accessibilityLabel={t(`打开${item.title}`, `Open ${item.title}`)}
-            disabled={!active || !foreground}
-            onPress={() => {
-              const scope = visibleScope.current;
-              if (scope.token !== token || !scope.active || !scope.foreground)
-                return;
-              if (item.target.kind === 'workspace')
-                onOpenWorkspace(item.target.workspace);
-              else setSelection({ token, key: item.key });
-            }}
-            style={s.card}
+        ) : null}
+        {outcomes.map(item => (
+          <View
+            key={item.key}
+            style={[
+              s.cardGroup,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
           >
-            <View style={s.copy}>
-              <Text style={[s.label, { color: colors.secondaryText }]}>
-                {item.label}
-              </Text>
-              <Text numberOfLines={2} style={[s.title, { color: colors.text }]}>
-                {item.title}
-              </Text>
-              {item.summary && item.summary !== item.title ? (
+            <Pressable
+              testID={`outcome-${item.key}`}
+              accessibilityRole="button"
+              accessibilityLabel={t(`打开${item.title}`, `Open ${item.title}`)}
+              disabled={!active || !foreground}
+              onPress={() => {
+                if (!canOpen()) return;
+                if (item.target.kind === 'workspace')
+                  onOpenWorkspace(item.target.workspace);
+                else setSelection({ token, key: item.key });
+              }}
+              style={s.card}
+            >
+              <View style={s.copy}>
+                <Text style={[s.label, { color: colors.secondaryText }]}>
+                  {item.label}
+                </Text>
                 <Text
                   numberOfLines={2}
-                  style={[s.body, { color: colors.secondaryText }]}
+                  style={[s.title, { color: colors.text }]}
                 >
-                  {item.summary}
+                  {item.title}
                 </Text>
-              ) : null}
-            </View>
-            <ChevronRight size={18} color={colors.secondaryText} />
-          </Pressable>
-          {item.sourceWorkspace ? (
-            <View style={s.taskLink}>
-              <WorkspaceButton
-                palette={palette}
-                label={t('查看原任务', 'View original task')}
-                disabled={!active || !foreground}
-                onPress={() => {
-                  const scope = visibleScope.current;
-                  if (
-                    scope.token !== token ||
-                    !scope.active ||
-                    !scope.foreground
-                  )
-                    return;
-                  if (item.sourceWorkspace)
-                    onOpenWorkspace(item.sourceWorkspace);
-                }}
-              />
-            </View>
-          ) : null}
-        </View>
-      ))}
-      {contentStatus === 'loaded' &&
-      workspaces.loaded &&
-      !workspaces.error &&
-      !outcomes.length ? (
-        <WorkspaceState
-          palette={palette}
-          title={t('暂无成果', 'No outcomes yet')}
-          description={t(
-            '完成的文字成果、选材结果、页面、分镜和穿搭记录会显示在这里。',
-            'Text results, selected media, pages, storyboards and outfits appear here.',
-          )}
-        />
-      ) : null}
+                {item.summary && item.summary !== item.title ? (
+                  <Text
+                    numberOfLines={2}
+                    style={[s.body, { color: colors.secondaryText }]}
+                  >
+                    {item.summary}
+                  </Text>
+                ) : null}
+              </View>
+              <ChevronRight size={18} color={colors.secondaryText} />
+            </Pressable>
+            {item.sourceWorkspace ? (
+              <View style={s.taskLink}>
+                <WorkspaceButton
+                  palette={palette}
+                  label={t('查看原任务', 'View original task')}
+                  disabled={!active || !foreground}
+                  onPress={() => {
+                    if (!canOpen()) return;
+                    if (item.sourceWorkspace)
+                      onOpenWorkspace(item.sourceWorkspace);
+                  }}
+                />
+              </View>
+            ) : null}
+          </View>
+        ))}
+        {contentStatus === 'loaded' &&
+        workspaces.loaded &&
+        !workspaces.error &&
+        !outcomes.length ? (
+          <WorkspaceState
+            palette={palette}
+            title={t('暂无成果', 'No outcomes yet')}
+            description={t(
+              '完成的文字成果、选材结果、页面、分镜和穿搭记录会显示在这里。',
+              'Text results, selected media, pages, storyboards and outfits appear here.',
+            )}
+          />
+        ) : null}
+      </ScrollView>
       {selected?.target.kind === 'site' ? (
         <SiteDocumentPreview
           key={`${token}:${selected.target.id}`}
@@ -291,7 +290,7 @@ export function StationOutcomesPanel({
                 </ChatMessageText>
               ) : null}
               {selected.target.kind === 'outfit' ? (
-                <StationOutfitResult
+                <SavedOutfit
                   avatarConfig={selected.target.avatarConfig}
                   mediaAssetId={selected.target.mediaAssetId}
                   token={token}
@@ -328,24 +327,33 @@ export function StationOutcomesPanel({
 }
 const s = StyleSheet.create({
   screen: { flex: 1 },
-  stack: { gap: 12 },
-  floorHeading: { gap: 4, marginTop: 12 },
-  floorHeadingTitle: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
-  floorHeadingDetail: { fontSize: 12, lineHeight: 18 },
-  detail: { padding: 20, gap: 20 },
+  stack: { gap: spaces.space12 },
+  history: {
+    padding: spaces.space16,
+    paddingBottom: spaces.space32,
+    gap: spaces.space12,
+  },
+  detail: { padding: spaces.space16, gap: spaces.space16 },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    padding: 16,
+    gap: spaces.space12,
+    padding: spaces.space16,
   },
   cardGroup: {
-    borderRadius: 12,
+    borderRadius: radii.radius12,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  taskLink: { paddingHorizontal: 16, paddingBottom: 12 },
-  copy: { flex: 1, gap: 6 },
-  title: { fontSize: 17, lineHeight: 24, fontWeight: '600' },
-  label: { fontSize: 12, lineHeight: 18 },
-  body: { fontSize: 15, lineHeight: 23 },
+  taskLink: {
+    paddingHorizontal: spaces.space16,
+    paddingBottom: spaces.space12,
+  },
+  copy: { flex: 1, gap: spaces.space8 },
+  title: {
+    fontSize: fontSizes.size17,
+    lineHeight: lineHeights.size17,
+    fontWeight: '600',
+  },
+  label: { fontSize: fontSizes.size12, lineHeight: lineHeights.size12 },
+  body: { fontSize: fontSizes.size15, lineHeight: lineHeights.size15 },
 });

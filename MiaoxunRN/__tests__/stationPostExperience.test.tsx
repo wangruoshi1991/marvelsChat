@@ -10,7 +10,7 @@ import { AIAssistProvider } from '../src/features/assist/AIAssistProvider';
 import { StationPostComposerScreen } from '../src/features/station/StationPostComposerScreen';
 import { StationPostsPanel } from '../src/features/station/StationPostsPanel';
 import { StationTabs } from '../src/features/station/StationHeader';
-import { StationOutcomesPanel } from '../src/features/station/StationOutcomesPanel';
+import { CreationHistory } from '../src/features/station/CreationHistory';
 import { StationMediaAssetDTO, StationPostDTO } from '../src/models/api';
 import {
   emptyProfile,
@@ -213,7 +213,8 @@ describe('Station post experience', () => {
 
     await ReactTestRenderer.act(async () => {
       renderer = ReactTestRenderer.create(
-        <StationOutcomesPanel
+        <CreationHistory
+          onBack={jest.fn()}
           active
           token="test-token"
           onRefreshStationContent={async () => stationContent}

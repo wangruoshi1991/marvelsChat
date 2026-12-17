@@ -1,1 +1,1 @@
-export { MiaoShowAvatar } from './AvatarViews';
+export { OutfitPortrait } from './OutfitPortrait';

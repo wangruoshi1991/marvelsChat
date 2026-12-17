@@ -1,5 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  AppState,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import {
   AgentReadinessDTO,
   ProfileDTO,
@@ -9,29 +16,22 @@ import { AITaskDTO } from '../../models/aiTask';
 import { supportsSiteDocuments } from '../../services/aiContract';
 import { WorkspaceButton } from '../../shared/workspaceUi';
 import { SiteDocumentPreview } from '../site-document';
-import { createIdempotencyKey } from '../../shared/createIdempotencyKey';
+import { useCurrentScope } from '../../shared/useCurrentScope';
+import { useSiteSubmission } from './useSiteSubmission';
+import {
+  fontSizes,
+  lineHeights,
+  radii,
+  spaces,
+  workspaceTokens,
+} from '../../shared/theme/tokens';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
-import {
-  siteTaskAttemptStore,
-  SiteTaskAttempt,
-} from '../../services/siteTaskAttemptStore';
 import { AITaskCard, Artifact, useAITasks } from '../ai';
 import type { Language } from '../../models/language';
 import { StationModule } from './StationPanelFrame';
 
-export function StationSiteBuilderPanel({
-  token,
-  active,
-  palette,
-  language,
-  profile,
-  readiness,
-  siteDrafts,
-  onCreateDraft,
-  onRefreshTaskArtifacts,
-  onActionMessage,
-}: {
+type SiteBuilderProps = {
   token: string;
   active: boolean;
   palette: ThemeColors;
@@ -45,128 +45,86 @@ export function StationSiteBuilderPanel({
   }) => Promise<{ task: AITaskDTO }>;
   onRefreshTaskArtifacts: () => Promise<unknown>;
   onActionMessage: (message: string) => void;
-  onActionError: (error: unknown) => void;
-}) {
-  const [prompt, setPrompt] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [restoring, setRestoring] = useState(true);
-  const [recoveryNotice, setRecoveryNotice] = useState(false);
-  const editRevision = useRef(0);
+  onOpenTask: (task: AITaskDTO) => void;
+};
+
+export function SiteBuilder(props: SiteBuilderProps) {
+  if (!props.token || !props.profile.userId) return null;
+  return (
+    <SiteForm
+      key={JSON.stringify([props.token, props.profile.userId])}
+      {...props}
+    />
+  );
+}
+
+function SiteForm({
+  token,
+  active,
+  palette,
+  language,
+  profile,
+  readiness,
+  siteDrafts,
+  onCreateDraft,
+  onRefreshTaskArtifacts,
+  onActionMessage,
+  onOpenTask,
+}: SiteBuilderProps) {
   const [reviewed, setReviewed] = useState<Record<string, string>>({});
   const [historyPreview, setHistoryPreview] = useState<string | null>(null);
   const [taskPreview, setTaskPreview] = useState<string | null>(null);
   const [currentPreview, setCurrentPreview] = useState(false);
-  const pending = useRef(false);
-  const attempt = useRef<SiteTaskAttempt | null>(null);
-  const scope = `${token}:${profile.userId}`;
-  const scopeRef = useRef(scope);
-  scopeRef.current = scope;
-  const alive = useRef(true);
+  const [foreground, setForeground] = useState(
+    AppState.currentState !== 'background' &&
+      AppState.currentState !== 'inactive',
+  );
+  const visible = active && foreground;
+  const isCurrent = useCurrentScope(visible);
   useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
+    const subscription = AppState.addEventListener('change', state =>
+      setForeground(state === 'active'),
+    );
+    return () => subscription.remove();
   }, []);
-  useEffect(() => {
-    setPrompt('');
-    setError('');
-    setSubmitting(false);
-    setReviewed({});
-    setHistoryPreview(null);
-    setTaskPreview(null);
-    setCurrentPreview(false);
-    attempt.current = null;
-    pending.current = false;
-    setRecoveryNotice(false);
-    setRestoring(true);
-    const revision = ++editRevision.current;
-    if (!profile.userId || !token) {
-      setRestoring(false);
-      return;
-    }
-    siteTaskAttemptStore
-      .read(profile.userId)
-      .then(saved => {
-        if (!alive.current || scopeRef.current !== scope) return;
-        attempt.current = saved;
-        if (saved) {
-          if (editRevision.current === revision) setPrompt(saved.prompt);
-          setRecoveryNotice(true);
-        }
-      })
-      .catch(issue => {
-        if (alive.current && scopeRef.current === scope)
-          setError(issue instanceof Error ? issue.message : '无法恢复提交记录');
-      })
-      .finally(() => {
-        if (alive.current && scopeRef.current === scope) setRestoring(false);
-      });
-  }, [scope, profile.userId, token]);
   const tasks = useAITasks({
     token,
-    active,
+    active: visible,
     kind: 'site_draft',
-    onTaskReady: onRefreshTaskArtifacts,
+    onTaskReady: () => onRefreshTaskArtifacts(),
   });
-  const canCreate = Boolean(
-    active &&
-      token &&
-      profile.userId &&
-      supportsSiteDocuments(token) &&
-      readiness?.configured &&
-      prompt.trim() &&
-      !submitting &&
-      !restoring,
-  );
-  const createDraft = async () => {
-    if (!canCreate || pending.current) return;
-    const submittedPrompt = prompt.trim();
-    const owner = profile.userId;
-    const stillCurrent = () => alive.current && scopeRef.current === scope;
-    pending.current = true;
-    setSubmitting(true);
-    setError('');
-    setRecoveryNotice(false);
-    try {
-      const saved = attempt.current || (await siteTaskAttemptStore.read(owner));
-      if (!stillCurrent()) return;
-      const submission =
-        saved?.prompt === submittedPrompt
-          ? saved
-          : { prompt: submittedPrompt, idempotencyKey: createIdempotencyKey() };
-      attempt.current = submission;
-      await siteTaskAttemptStore.save(owner, submission);
-      if (!stillCurrent()) return;
-      const result = await onCreateDraft(submission);
-      if (stillCurrent()) {
-        tasks.track(result.task);
-        setPrompt('');
-        attempt.current = null;
-        onActionMessage(
-          textFor(language, '建站任务已接收', 'Site task accepted'),
-        );
-      }
-      await siteTaskAttemptStore.clear(owner, submission.idempotencyKey);
-    } catch (issue) {
-      if (stillCurrent())
-        setError(
-          issue instanceof Error
-            ? issue.message
-            : textFor(
-                language,
-                '无法提交建站任务',
-                'Unable to submit the site task',
-              ),
-        );
-    } finally {
-      if (stillCurrent()) {
-        pending.current = false;
-        setSubmitting(false);
-      }
+  const supported = supportsSiteDocuments(token);
+  useEffect(() => {
+    if (!visible || !supported || tasks.error) {
+      setReviewed({});
+      setTaskPreview(null);
+      setHistoryPreview(null);
+      setCurrentPreview(false);
     }
-  };
+  }, [visible, supported, tasks.error]);
+  const {
+    prompt,
+    editPrompt,
+    submitting,
+    recoveryNotice,
+    error,
+    canCreate,
+    createDraft,
+  } = useSiteSubmission({
+    owner: profile.userId,
+    enabled: Boolean(
+      visible && token && profile.userId && supported && readiness?.configured,
+    ),
+    onCreateDraft,
+    onAccepted: task => {
+      tasks.track(task);
+      if (!isCurrent()) return;
+      onActionMessage(
+        textFor(language, '建站任务已接收', 'Site task accepted'),
+      );
+    },
+  });
+  if (!visible) return null;
   return (
     <StationModule
       palette={palette}
@@ -183,12 +141,12 @@ export function StationSiteBuilderPanel({
         <Text style={[s.body, { color: palette.secondaryText }]}>
           {textFor(
             language,
-            !supportsSiteDocuments(token)
+            !supported
               ? '结构化页面服务尚未就绪，暂时无法生成或预览。'
               : readiness?.configured
               ? '描述你想要的页面。查看完整草稿并确认后保存，仅自己可见。'
               : '生成服务尚未就绪。已有草稿仍可查看。',
-            !supportsSiteDocuments(token)
+            !supported
               ? 'Structured pages are not ready on this server. Generation and preview are unavailable.'
               : readiness?.configured
               ? 'Describe your page. Review the full draft and confirm to save it privately.'
@@ -212,7 +170,7 @@ export function StationSiteBuilderPanel({
             </Text>
             {currentPreview ? (
               <SiteDocumentPreview
-                key={`${scope}:current:${profile.stationConfig.siteDraftId}`}
+                key={`current:${profile.stationConfig.siteDraftId}`}
                 draftId={profile.stationConfig.siteDraftId}
                 token={token}
                 active={active}
@@ -230,10 +188,7 @@ export function StationSiteBuilderPanel({
             'Station page request',
           )}
           value={prompt}
-          onChangeText={value => {
-            editRevision.current += 1;
-            setPrompt(value);
-          }}
+          onChangeText={editPrompt}
           editable={!submitting}
           multiline
           maxLength={600}
@@ -283,81 +238,103 @@ export function StationSiteBuilderPanel({
           </View>
         ) : null}
         {tasks.tasks.map(task => {
-          const reviewKey = `${task.revision}:${
-            task.approval?.draftHash || ''
-          }:${task.approval?.resourcesHash || ''}`;
-          const previewKey = `${task.id}:${reviewKey}`;
+          const reviewKey = JSON.stringify([task.revision, task.approval]);
+          const canConfirm = Boolean(
+            supported &&
+              !tasks.error &&
+              task.approval &&
+              task.status === 'awaiting_confirmation' &&
+              reviewed[task.id] === reviewKey,
+          );
           return (
-            <AITaskCard
-              key={task.id}
-              task={task}
-              token={token}
-              palette={palette}
-              language={language}
-              busy={tasks.pendingTaskId !== null}
-              canConfirm={
-                active &&
-                supportsSiteDocuments(token) &&
-                reviewed[task.id] === reviewKey
-              }
-              onDecision={operation => {
-                tasks.decide(task, operation);
-              }}
-              renderArtifact={artifact => {
-                return (
-                  <Artifact
-                    artifact={artifact}
-                    palette={palette}
-                    language={language}
-                    onPreview={() => {
-                      setReviewed(current => ({ ...current, [task.id]: '' }));
-                      setTaskPreview(current =>
-                        current === previewKey ? null : previewKey,
-                      );
-                    }}
-                  >
-                    {taskPreview === previewKey ? (
-                      <SiteDocumentPreview
-                        key={`${scope}:${previewKey}:${artifact.id}`}
-                        draftId={artifact.id}
-                        token={token}
-                        active={active}
-                        palette={palette}
-                        language={language}
-                        expected={
-                          task.approval
-                            ? {
-                                documentHash: task.approval.draftHash,
-                                resourcesHash:
-                                  task.approval.resourcesHash || '',
-                              }
-                            : undefined
-                        }
-                        onClose={() => setTaskPreview(null)}
-                        onInvalidated={() => {
-                          if (alive.current && scopeRef.current === scope)
-                            setReviewed(current => ({
-                              ...current,
-                              [task.id]: '',
-                            }));
-                        }}
-                        onReviewed={() => {
-                          if (
-                            alive.current &&
-                            scopeRef.current === scope &&
+            <View key={task.id} style={s.stack}>
+              <AITaskCard
+                task={task}
+                token={token}
+                palette={palette}
+                language={language}
+                busy={tasks.pendingTaskId !== null}
+                canConfirm={canConfirm}
+                onDecision={operation => {
+                  if (!isCurrent() || (operation === 'confirm' && !canConfirm))
+                    return;
+                  tasks.decide(task, operation);
+                }}
+                renderArtifact={artifact => {
+                  const previewKey = JSON.stringify([
+                    task.id,
+                    reviewKey,
+                    artifact.id,
+                  ]);
+                  return (
+                    <Artifact
+                      artifact={artifact}
+                      palette={palette}
+                      language={language}
+                      onPreview={
+                        artifact.kind === 'site_draft'
+                          ? () => {
+                              setReviewed(current => ({
+                                ...current,
+                                [task.id]: '',
+                              }));
+                              setTaskPreview(current =>
+                                current === previewKey ? null : previewKey,
+                              );
+                            }
+                          : undefined
+                      }
+                    >
+                      {taskPreview === previewKey ? (
+                        <SiteDocumentPreview
+                          key={previewKey}
+                          draftId={artifact.id}
+                          token={token}
+                          active={active}
+                          palette={palette}
+                          language={language}
+                          expected={
                             task.approval?.draftId === artifact.id
-                          )
-                            setReviewed(current => ({
-                              ...current,
-                              [task.id]: reviewKey,
-                            }));
-                        }}
-                      />
-                    ) : null}
-                  </Artifact>
-                );
-              }}
-            />
+                              ? {
+                                  documentHash: task.approval.draftHash,
+                                  resourcesHash:
+                                    task.approval.resourcesHash || '',
+                                }
+                              : undefined
+                          }
+                          onClose={() => setTaskPreview(null)}
+                          onInvalidated={() => {
+                            if (isCurrent())
+                              setReviewed(current => ({
+                                ...current,
+                                [task.id]: '',
+                              }));
+                          }}
+                          onReviewed={() => {
+                            if (
+                              isCurrent() &&
+                              task.approval?.draftId === artifact.id
+                            )
+                              setReviewed(current => ({
+                                ...current,
+                                [task.id]: reviewKey,
+                              }));
+                          }}
+                        />
+                      ) : null}
+                    </Artifact>
+                  );
+                }}
+              />
+              <WorkspaceButton
+                label={textFor(language, '查看原任务', 'View original task')}
+                palette={palette}
+                variant="secondary"
+                onPress={() => {
+                  if (isCurrent()) onOpenTask(task);
+                }}
+              />
+            </View>
           );
         })}
         <Text
@@ -406,7 +383,7 @@ export function StationSiteBuilderPanel({
               </Text>
               {historyPreview === draft.id ? (
                 <SiteDocumentPreview
-                  key={`${scope}:history:${draft.id}`}
+                  key={`history:${draft.id}`}
                   draftId={draft.id}
                   token={token}
                   active={active}
@@ -423,15 +400,19 @@ export function StationSiteBuilderPanel({
 }
 
 const s = StyleSheet.create({
-  stack: { gap: 12 },
-  body: { fontSize: 14, lineHeight: 22 },
-  title: { fontSize: 16, fontWeight: '600' },
+  stack: { gap: spaces.space12 },
+  body: { fontSize: fontSizes.size14, lineHeight: lineHeights.size14 },
+  title: { fontSize: fontSizes.size16, fontWeight: '600' },
   input: {
     minHeight: 100,
     borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
+    borderRadius: radii.radius12,
+    padding: spaces.space12,
     textAlignVertical: 'top',
   },
-  button: { minHeight: 44, padding: 12, borderRadius: 10 },
+  button: {
+    minHeight: workspaceTokens.minTouch,
+    padding: spaces.space12,
+    borderRadius: radii.radius12,
+  },
 });

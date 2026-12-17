@@ -12,7 +12,7 @@ type OutcomeTarget =
       mediaAssetId: string | null;
     }
   | { kind: 'text'; sections: { title: string; body: string[] }[] };
-export type StationOutcome = {
+export type Creation = {
   key: string;
   title: string;
   label: string;
@@ -26,13 +26,13 @@ const textParts = (...values: unknown[]) =>
     (value): value is string => typeof value === 'string' && !!value.trim(),
   );
 
-export function stationOutcomes(
+export function mergeCreations(
   content: StationContentDTO,
   workspaces: AgentWorkspace[],
   language: Language,
-): StationOutcome[] {
+): Creation[] {
   const t = (zh: string, en: string) => textFor(language, zh, en);
-  const results = new Map<string, StationOutcome>();
+  const results = new Map<string, Creation>();
   for (const item of content.siteDrafts) {
     results.set(`site:${item.id}`, {
       key: `site:${item.id}`,
@@ -49,6 +49,7 @@ export function stationOutcomes(
     });
   }
   for (const workspace of workspaces) {
+    if (workspace.status === 'failed') continue;
     for (const step of workspace.steps) {
       const result = step.result;
       if (step.status !== 'succeeded' || !result) continue;
@@ -66,7 +67,11 @@ export function stationOutcomes(
       // saved page must not lose the real task's history and revision controls.
       const existingPage = results.get(key);
       if (result.kind === 'site_draft' && existingPage && !pendingReview) {
-        results.set(key, { ...existingPage, sourceWorkspace: workspace });
+        if (
+          existingPage.target.kind === 'site' &&
+          !existingPage.sourceWorkspace
+        )
+          results.set(key, { ...existingPage, sourceWorkspace: workspace });
         continue;
       }
       results.set(key, {

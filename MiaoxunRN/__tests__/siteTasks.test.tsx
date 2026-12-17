@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 import * as Keychain from 'react-native-keychain';
-import { StationSiteBuilderPanel } from '../src/features/station/StationSiteBuilderPanel';
+import { SiteBuilder } from '../src/features/station/SiteBuilder';
 import { AITaskCard, Artifact } from '../src/features/ai/AIInteraction';
 import { aiTaskApi } from '../src/services/api/aiTaskApi';
 import { emptyProfile } from '../src/features/session/sessionDefaults';
@@ -90,14 +90,12 @@ const props = () => ({
   onCreateDraft: jest.fn().mockResolvedValue({ task: task() }),
   onRefreshTaskArtifacts: jest.fn().mockResolvedValue(undefined),
   onActionMessage: jest.fn(),
-  onActionError: jest.fn(),
+  onOpenTask: jest.fn(),
 });
-const renderPanel = (
-  options: React.ComponentProps<typeof StationSiteBuilderPanel>,
-) => (
+const renderPanel = (options: React.ComponentProps<typeof SiteBuilder>) => (
   <OverlayProvider>
     <OverlayContent>
-      <StationSiteBuilderPanel {...options} />
+      <SiteBuilder {...options} />
     </OverlayContent>
     <OverlayHost />
   </OverlayProvider>
@@ -176,6 +174,16 @@ test('starts empty and retains the same key after a lost response, including aft
   expect(renderer.root.findByType(AITaskCard).props.task.id).toBe('task-site');
   expect(renderer.root.findByType(TextInput).props.value).toBe('');
   expect(options.onActionMessage).toHaveBeenCalledWith('建站任务已接收');
+  expect(Keychain.resetGenericPassword).toHaveBeenCalledWith({
+    service: 'com.gary.miaoxun.rn.site-task.owner-1',
+  });
+  act(() =>
+    renderer.root
+      .findAllByType(WorkspaceButton)
+      .find(button => button.props.label === '查看原任务')!
+      .props.onPress(),
+  );
+  expect(options.onOpenTask).toHaveBeenCalledWith(task());
 });
 
 test('another payload gets a new key and rapid duplicate submission sends only once', async () => {
@@ -323,4 +331,78 @@ test('changing display language keeps an unsent user draft', async () => {
   expect(renderer.root.findByType(TextInput).props.value).toBe(
     '保留我尚未提交的内容',
   );
+});
+
+test('reads a released record but waits for explicit retry before submitting the original key', async () => {
+  const options = props();
+  const old = { prompt: '恢复历史页面', idempotencyKey: 'historical-key' };
+  await Keychain.setGenericPassword('owner-1', JSON.stringify(old), {
+    service: 'com.gary.miaoxun.rn.site-task.owner-1',
+  });
+  await act(async () => {
+    renderer = TestRenderer.create(renderPanel(options));
+  });
+  expect(renderer.root.findByType(TextInput).props.value).toBe(old.prompt);
+  expect(options.onCreateDraft).not.toHaveBeenCalled();
+  await act(async () => {
+    await submit();
+  });
+  expect(options.onCreateDraft).toHaveBeenCalledWith(old);
+  expect(
+    await Keychain.getGenericPassword({
+      service: 'com.gary.miaoxun.rn.site-task.owner-1',
+    }),
+  ).toBe(false);
+});
+
+test('a late recovery read preserves unsent edits and writes before sending', async () => {
+  const options = props();
+  let finish!: () => void;
+  jest.mocked(Keychain.getGenericPassword).mockImplementationOnce(
+    () =>
+      new Promise(resolve => {
+        finish = () =>
+          resolve({
+            username: 'owner-1',
+            password: JSON.stringify({
+              prompt: '旧内容',
+              idempotencyKey: 'previous-key',
+            }),
+          } as never);
+      }),
+  );
+  await act(async () => {
+    renderer = TestRenderer.create(renderPanel(options));
+  });
+  enter('编辑中的草稿');
+  await act(async () => finish());
+  expect(renderer.root.findByType(TextInput).props.value).toBe('编辑中的草稿');
+  await act(async () => {
+    await submit();
+  });
+  expect(
+    jest.mocked(Keychain.setGenericPassword).mock.invocationCallOrder[0],
+  ).toBeLessThan(options.onCreateDraft.mock.invocationCallOrder[0]);
+  expect(options.onCreateDraft.mock.calls[0][0].idempotencyKey).not.toBe(
+    'previous-key',
+  );
+});
+
+test('failed secure storage leaves the draft editable without sending a request', async () => {
+  const options = props();
+  jest
+    .mocked(Keychain.setGenericPassword)
+    .mockRejectedValueOnce(new Error('写入失败'));
+  await act(async () => {
+    renderer = TestRenderer.create(renderPanel(options));
+  });
+  enter('保存后再发');
+  await act(async () => {
+    await submit();
+  });
+  expect(options.onCreateDraft).not.toHaveBeenCalled();
+  expect(renderer.root.findByType(TextInput).props.value).toBe('保存后再发');
+  expect(
+    renderer.root.findAllByType(Text).map(node => node.props.children),
+  ).toContain('写入失败');
 });

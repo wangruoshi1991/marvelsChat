@@ -12,9 +12,7 @@ import { SecondFloorScrollView } from '../src/features/second-floor/SecondFloorS
 import { useFileListExitFixture } from '../__fixtures__/secondFloorDrag';
 import { emptyStationContent } from '../src/features/session/sessionDefaults';
 import { WorkspaceButton } from '../src/shared/workspaceUi';
-jest.mock('../src/features/station/StationOutcomesPanel', () => ({
-  StationOutcomesPanel: () => null,
-}));
+import { CreationHistory } from '../src/features/station/CreationHistory';
 const reference = {
   kind: 'station-file' as const,
   id: 'file-1',
@@ -57,6 +55,7 @@ const setup = async (read: jest.Mock, open = jest.fn()) => {
   await act(async () => {
     renderer = TestRenderer.create(<SecondFloorFiles {...props} />);
   });
+  expect(renderer.root.findAllByType(CreationHistory)).toHaveLength(0);
   await act(async () => {
     const row = renderer.root.findAll(
       node =>

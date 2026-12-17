@@ -1,7 +1,12 @@
 import { NativeModules } from 'react-native';
 import * as Keychain from 'react-native-keychain';
 import { tokenStore } from '../src/services/tokenStore';
-import { siteTaskAttemptStore } from '../src/services/siteTaskAttemptStore';
+import {
+  readSiteSubmission,
+  prepareSiteSubmission,
+  acknowledgeSiteSubmission,
+} from '../src/services/siteSubmission';
+import * as idempotency from '../src/shared/createIdempotencyKey';
 import { avatar3dAttemptStore } from '../src/services/avatar3dAttemptStore';
 
 const productionIdentifier = 'com.wangruoshi.miaoxun';
@@ -32,6 +37,7 @@ beforeEach(() => {
 
 afterEach(() => {
   NativeModules.MiaoxunConfigModule.bundleIdentifier = productionIdentifier;
+  jest.restoreAllMocks();
   jest.resetAllMocks();
 });
 
@@ -49,33 +55,61 @@ test('development login never reads or clears the released login service', async
 
 test('pending site and avatar submissions use separate variant services', async () => {
   const site = { prompt: 'Unit test input', idempotencyKey: 'test-attempt' };
-  await siteTaskAttemptStore.save('test-owner', site);
+  jest
+    .spyOn(idempotency, 'createIdempotencyKey')
+    .mockReturnValue(site.idempotencyKey);
+  expect(await prepareSiteSubmission('test-owner', site.prompt)).toEqual(site);
+  expect(credentials.has('com.gary.miaoxun.rn.site-task.test-owner')).toBe(
+    true,
+  );
   credentials.set('com.gary.miaoxun.rn.avatar3d.pending-submission', {
     username: 'test-owner',
     password: '{}',
   });
   NativeModules.MiaoxunConfigModule.bundleIdentifier = developmentIdentifier;
-  expect(await siteTaskAttemptStore.read('test-owner')).toBeNull();
+  expect(await readSiteSubmission('test-owner')).toBeNull();
   expect(await avatar3dAttemptStore.read('test-owner')).toBeNull();
-  await siteTaskAttemptStore.save('test-owner', {
-    ...site,
-    prompt: 'Development input',
-  });
-  await siteTaskAttemptStore.clear('test-owner', site.idempotencyKey);
+  await prepareSiteSubmission('test-owner', 'Development input');
+  await acknowledgeSiteSubmission('test-owner', site.idempotencyKey);
   await avatar3dAttemptStore.clear();
   expect(
     credentials.has('com.gary.miaoxun.rn.avatar3d.pending-submission'),
   ).toBe(true);
   NativeModules.MiaoxunConfigModule.bundleIdentifier = productionIdentifier;
-  expect(await siteTaskAttemptStore.read('test-owner')).toEqual(site);
+  expect(await readSiteSubmission('test-owner')).toEqual(site);
 });
 
 test('missing native application identity fails before any secure-store access', async () => {
   delete NativeModules.MiaoxunConfigModule.bundleIdentifier;
   jest.mocked(Keychain.getGenericPassword).mockClear();
   await expect(tokenStore.read()).rejects.toThrow('缺少有效的 App 标识');
-  await expect(siteTaskAttemptStore.read('test-owner')).rejects.toThrow(
+  await expect(readSiteSubmission('test-owner')).rejects.toThrow(
     '缺少有效的 App 标识',
   );
   expect(Keychain.getGenericPassword).not.toHaveBeenCalled();
+});
+
+test('an acknowledgement cannot erase a newer request or a different account', async () => {
+  const original = await prepareSiteSubmission('first', '旧请求');
+  const other = await prepareSiteSubmission('second', '另一账号');
+  const next = await prepareSiteSubmission('first', '新请求');
+  await acknowledgeSiteSubmission('first', original.idempotencyKey);
+  expect(await readSiteSubmission('first')).toEqual(next);
+  expect(await readSiteSubmission('second')).toEqual(other);
+  const clearing = acknowledgeSiteSubmission('first', next.idempotencyKey);
+  const writing = prepareSiteSubmission('first', '并发提交');
+  const [, latest] = await Promise.all([clearing, writing]);
+  expect(await readSiteSubmission('first')).toEqual(latest);
+  expect(await readSiteSubmission('second')).toEqual(other);
+});
+
+test('invalid legacy submissions cannot be read or overwritten on retry', async () => {
+  const service = 'com.gary.miaoxun.rn.site-task.test-owner';
+  credentials.set(service, { username: 'other-owner', password: '{}' });
+  await expect(readSiteSubmission('test-owner')).rejects.toThrow('账号不匹配');
+  credentials.set(service, { username: 'test-owner', password: 'null' });
+  await expect(prepareSiteSubmission('test-owner', '新请求')).rejects.toThrow(
+    '格式不受支持',
+  );
+  expect(credentials.get(service)?.password).toBe('null');
 });

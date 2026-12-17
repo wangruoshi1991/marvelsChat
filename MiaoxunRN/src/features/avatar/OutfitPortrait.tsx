@@ -30,18 +30,13 @@ const hashString = (value: string) => {
   return hash;
 };
 
-const normalizeDegrees = (value: number) => ((value % 360) + 360) % 360;
-
-export function MiaoShowAvatar({
+// Saved outfits were always displayed as a full, front-facing portrait.
+export function OutfitPortrait({
   config,
-  rotation = 0,
-  size = 300,
-  previewMode = 'full',
+  size,
 }: {
   config: Required<AvatarConfigDTO>;
-  rotation?: number;
-  size?: number;
-  previewMode?: 'face' | 'body' | 'full';
+  size: number;
 }) {
   const skin = avatarSkinColors[config.skinTone];
   const hair = avatarHairColors[config.hairColor];
@@ -49,14 +44,6 @@ export function MiaoShowAvatar({
   const clothes = avatarClothingColors[config.top];
   const pants = avatarBottomColors[config.bottom];
   const shoes = avatarShoeColors[config.shoes];
-  const normalizedRotation = normalizeDegrees(rotation);
-  const rotationRadians = (normalizedRotation * Math.PI) / 180;
-  const turn = Math.sin(rotationRadians);
-  const facing = turn >= 0 ? 1 : -1;
-  const sideAmount = Math.abs(turn);
-  const backAmount = Math.max(0, -Math.cos(rotationRadians));
-  const isBackView = backAmount > 0.72;
-  const isSideView = !isBackView && sideAmount > 0.68;
   const bodyScaleX =
     config.body === 'strong' ? 1.06 : config.body === 'compact' ? 0.94 : 1;
   const bodyScaleY =
@@ -89,7 +76,7 @@ export function MiaoShowAvatar({
   const bodyY = isSit ? 156 : 150;
   const gradientKey = Math.abs(
     hashString(
-      `${config.seed}-${config.skinTone}-${config.hairColor}-${config.top}-${config.bottom}-${config.shoes}-${size}-${previewMode}`,
+      `${config.seed}-${config.skinTone}-${config.hairColor}-${config.top}-${config.bottom}-${config.shoes}-${size}-full`,
     ),
   );
   const skinGradientId = `skinGrad${gradientKey}`;
@@ -97,12 +84,6 @@ export function MiaoShowAvatar({
   const clothingGradientId = `clothingGrad${gradientKey}`;
   const pantsGradientId = `pantsGrad${gradientKey}`;
   const shoeGradientId = `shoeGrad${gradientKey}`;
-  const viewBox =
-    previewMode === 'face'
-      ? '48 22 144 150'
-      : previewMode === 'body'
-      ? '46 126 148 188'
-      : '0 0 240 340';
   const mouthPath =
     config.mouthStyle === 'calm'
       ? 'M105 123 C113 126 127 126 135 123'
@@ -154,317 +135,18 @@ export function MiaoShowAvatar({
       </LinearGradient>
     </Defs>
   );
-  if (isBackView) {
-    return (
-      <View style={[styles.miaoShowAvatarWrap, { height: size, width: size }]}>
-        <Svg
-          width={size}
-          height={size}
-          viewBox={viewBox}
-          preserveAspectRatio="xMidYMid meet"
-        >
-          {sceneDefs}
-          <Ellipse cx="120" cy="309" rx="56" ry="13" fill="rgba(0,0,0,0.13)" />
-          <G
-            transform={`translate(${turn * 2} 2) scale(${
-              bodyScaleX * 0.9
-            } ${bodyScaleY})`}
-          >
-            <Path
-              d="M82 214 C95 218 108 218 119 214 L116 289 C106 294 94 294 86 288 Z"
-              fill={`url(#${pantsGradientId})`}
-              stroke={pants.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M121 214 C134 218 146 218 158 214 L154 288 C146 294 134 294 124 289 Z"
-              fill={`url(#${pantsGradientId})`}
-              stroke={pants.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M78 289 C91 283 106 284 116 292 L112 302 L76 302 C68 299 70 293 78 289 Z"
-              fill={`url(#${shoeGradientId})`}
-              stroke={shoes.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M126 292 C137 284 154 283 166 289 C174 293 176 299 166 302 L130 302 Z"
-              fill={`url(#${shoeGradientId})`}
-              stroke={shoes.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M98 137 C96 148 96 153 99 159 L141 159 C144 153 144 148 142 137 Z"
-              fill={skin.shade}
-            />
-            <Path
-              d={`M75 ${bodyY} C91 135 149 135 165 ${bodyY} C174 178 170 207 158 226 C138 232 101 232 81 226 C70 207 67 178 75 ${bodyY} Z`}
-              fill={`url(#${clothingGradientId})`}
-              stroke={clothes.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M91 170 C105 161 135 161 149 170"
-              stroke="rgba(255,255,255,0.2)"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Path
-              d="M89 205 C107 216 136 216 153 205"
-              stroke="rgba(0,0,0,0.18)"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Path
-              d="M78 164 C61 184 58 203 66 224"
-              stroke={clothes.primary}
-              strokeWidth="17"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Path
-              d="M164 164 C181 184 184 203 176 224"
-              stroke={clothes.secondary}
-              strokeWidth="17"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Circle cx="66" cy="224" r="11" fill={`url(#${skinGradientId})`} />
-            <Circle cx="176" cy="224" r="11" fill={`url(#${skinGradientId})`} />
-            <Path
-              d="M65 87 C66 48 91 27 120 27 C149 27 174 48 175 87 C177 128 151 152 120 152 C89 152 63 128 65 87 Z"
-              fill={`url(#${hairGradientId})`}
-              stroke="#151515"
-              strokeWidth="3"
-            />
-            <Path
-              d="M79 73 C101 55 130 49 158 61"
-              stroke="rgba(255,255,255,0.2)"
-              strokeWidth="6"
-              strokeLinecap="round"
-            />
-            <Path
-              d="M83 103 C100 119 139 119 157 103"
-              stroke="rgba(0,0,0,0.16)"
-              strokeWidth="5"
-              strokeLinecap="round"
-              fill="none"
-            />
-            {config.accessory === 'cap' ? (
-              <Path
-                d="M82 61 C95 36 145 36 159 61 C138 56 105 56 82 61 Z"
-                fill={accent.detail}
-                stroke="#151515"
-                strokeWidth="3"
-              />
-            ) : null}
-            {config.accessory === 'headphones' ? (
-              <Path
-                d="M78 91 C78 51 162 51 162 91"
-                stroke={accent.detail}
-                strokeWidth="5"
-                fill="none"
-                strokeLinecap="round"
-              />
-            ) : null}
-          </G>
-        </Svg>
-      </View>
-    );
-  }
-  if (isSideView) {
-    const sideCenter = 120 + facing * 7;
-    const earX = sideCenter - facing * 36;
-    const noseX = sideCenter + facing * 36;
-    const eyeX = sideCenter + facing * 16;
-    return (
-      <View style={[styles.miaoShowAvatarWrap, { height: size, width: size }]}>
-        <Svg
-          width={size}
-          height={size}
-          viewBox={viewBox}
-          preserveAspectRatio="xMidYMid meet"
-        >
-          {sceneDefs}
-          <Ellipse cx="120" cy="309" rx="48" ry="12" fill="rgba(0,0,0,0.13)" />
-          <G
-            transform={`translate(${turn * 10} 2) scale(${
-              bodyScaleX * 0.72
-            } ${bodyScaleY})`}
-          >
-            <Path
-              d="M96 214 C108 218 132 218 145 214 L141 288 C129 294 111 294 99 288 Z"
-              fill={`url(#${pantsGradientId})`}
-              stroke={pants.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M91 290 C110 282 136 282 154 290 C162 295 160 301 151 303 L94 303 C84 300 84 295 91 290 Z"
-              fill={`url(#${shoeGradientId})`}
-              stroke={shoes.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M98 137 C96 148 97 153 101 159 L140 159 C143 153 144 148 142 137 Z"
-              fill={skin.shade}
-            />
-            <Path
-              d={`M83 ${bodyY} C95 136 145 136 158 ${bodyY} C166 179 163 207 153 225 C137 232 104 232 88 225 C77 207 74 179 83 ${bodyY} Z`}
-              fill={`url(#${clothingGradientId})`}
-              stroke={clothes.line}
-              strokeWidth="3"
-            />
-            <Path
-              d="M96 170 C108 181 133 181 145 170"
-              stroke="rgba(255,255,255,0.23)"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Path
-              d={
-                facing > 0
-                  ? 'M155 164 C173 183 178 203 168 224'
-                  : 'M85 164 C67 183 62 203 72 224'
-              }
-              stroke={clothes.secondary}
-              strokeWidth="18"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Circle
-              cx={facing > 0 ? 168 : 72}
-              cy="224"
-              r="11"
-              fill={`url(#${skinGradientId})`}
-            />
-            <Circle
-              cx={earX}
-              cy="94"
-              r="13"
-              fill={`url(#${skinGradientId})`}
-              stroke={skin.shade}
-              strokeWidth="3"
-            />
-            <Path
-              d={`M${sideCenter - facing * 34} 85 C${
-                sideCenter - facing * 31
-              } 48 ${sideCenter - facing * 10} 31 ${
-                sideCenter + facing * 16
-              } 35 C${sideCenter + facing * 44} 39 ${
-                sideCenter + facing * 49
-              } 65 ${sideCenter + facing * 38} 89 C${
-                sideCenter + facing * 48
-              } 111 ${sideCenter + facing * 33} 144 ${
-                sideCenter + facing * 3
-              } 150 C${sideCenter - facing * 25} 146 ${
-                sideCenter - facing * 38
-              } 120 ${sideCenter - facing * 34} 85 Z`}
-              fill={`url(#${skinGradientId})`}
-              stroke={skin.shade}
-              strokeWidth="3"
-            />
-            <Path
-              d={`M${noseX - facing * 4} 102 C${noseX + facing * 10} 108 ${
-                noseX + facing * 9
-              } 117 ${noseX - facing * 3} 118`}
-              stroke={skin.shade}
-              strokeWidth="3"
-              fill="none"
-              strokeLinecap="round"
-            />
-            <Ellipse
-              cx={eyeX}
-              cy="101"
-              rx={eyeWidth * 0.72}
-              ry={eyeHeight}
-              fill="#2a211b"
-            />
-            {config.eyeStyle !== 'calm' ? (
-              <Circle cx={eyeX - facing * 4} cy="97" r="3" fill="#ffffff" />
-            ) : null}
-            <Path
-              d={`M${sideCenter + facing * 8} 121 C${
-                sideCenter + facing * 18
-              } 128 ${sideCenter + facing * 30} 124 ${
-                sideCenter + facing * 34
-              } 118`}
-              stroke="#50342a"
-              strokeWidth="4"
-              strokeLinecap="round"
-              fill="none"
-            />
-            <Path
-              d={`M${sideCenter - facing * 36} 82 C${
-                sideCenter - facing * 18
-              } 41 ${sideCenter + facing * 28} 26 ${
-                sideCenter + facing * 50
-              } 65 C${sideCenter + facing * 28} 58 ${
-                sideCenter + facing * 10
-              } 64 ${sideCenter - facing * 33} 104 Z`}
-              fill={`url(#${hairGradientId})`}
-              stroke="#151515"
-              strokeWidth="3"
-              strokeLinejoin="round"
-            />
-            <Path
-              d={`M${sideCenter - facing * 8} 60 C${
-                sideCenter + facing * 8
-              } 50 ${sideCenter + facing * 23} 49 ${
-                sideCenter + facing * 38
-              } 58`}
-              stroke="rgba(255,255,255,0.2)"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
-            {config.accessory === 'glasses' ? (
-              <Path
-                d={`M${eyeX - facing * 14} 100 C${eyeX - facing * 5} 94 ${
-                  eyeX + facing * 12
-                } 94 ${eyeX + facing * 16} 101`}
-                stroke="#1f2937"
-                strokeWidth="3"
-                fill="none"
-                strokeLinecap="round"
-              />
-            ) : null}
-            {config.accessory === 'cap' ? (
-              <Path
-                d={`M${sideCenter - facing * 32} 61 C${
-                  sideCenter - facing * 14
-                } 36 ${sideCenter + facing * 29} 38 ${
-                  sideCenter + facing * 43
-                } 60 C${sideCenter + facing * 21} 56 ${
-                  sideCenter - facing * 10
-                } 56 ${sideCenter - facing * 32} 61 Z`}
-                fill={accent.detail}
-                stroke="#151515"
-                strokeWidth="3"
-              />
-            ) : null}
-          </G>
-        </Svg>
-      </View>
-    );
-  }
+
   return (
     <View style={[styles.miaoShowAvatarWrap, { height: size, width: size }]}>
       <Svg
         width={size}
         height={size}
-        viewBox={viewBox}
+        viewBox="0 0 240 340"
         preserveAspectRatio="xMidYMid meet"
       >
         {sceneDefs}
         <Ellipse cx="120" cy="309" rx="70" ry="14" fill="rgba(0,0,0,0.12)" />
-        <G
-          transform={`translate(${
-            turn * 6
-          } 2) scale(${bodyScaleX} ${bodyScaleY}) rotate(${turn * 6} 120 184)`}
-        >
+        <G transform={`translate(0 2) scale(${bodyScaleX} ${bodyScaleY})`}>
           {isSit ? (
             <G>
               <Path

@@ -5,14 +5,15 @@ import { AvatarConfigDTO, StationMediaAssetDTO } from '../../models/api';
 import { stationContentApi } from '../../services/api/stationContentApi';
 import { textFor } from '../../shared/i18n';
 import { ThemeColors } from '../../shared/theme';
+import { spaces, radii } from '../../shared/theme/tokens';
 import { WorkspaceState } from '../../shared/workspaceUi';
-import { MiaoShowAvatar } from '../avatar/public';
+import { OutfitPortrait } from '../avatar/public';
 import { normalizeAvatarConfig } from '../avatar';
 import type { Language } from '../../models/language';
 import { SiteDocumentMedia } from '../site-document';
 import { StationMediaPreviewScreen } from './StationMediaPreviewScreen';
 
-export function StationOutfitResult({
+export function SavedOutfit({
   avatarConfig,
   mediaAssetId,
   token,
@@ -38,7 +39,7 @@ export function StationOutfitResult({
         )}
         style={[s.avatar, { backgroundColor: palette.soft }]}
       >
-        <MiaoShowAvatar
+        <OutfitPortrait
           config={normalizeAvatarConfig(avatarConfig)}
           size={Math.max(120, Math.min(320, width - 40))}
         />
@@ -77,6 +78,7 @@ function OutfitMedia({
   const t = (zh: string, en: string) => textFor(language, zh, en);
   useEffect(() => {
     let current = true;
+    setOpened(false);
     setAsset(null);
     setError('');
     stationContentApi.stationMediaAsset(token, assetId).then(
@@ -165,6 +167,6 @@ function OutfitMedia({
 
 const s = StyleSheet.create({
   screen: { flex: 1 },
-  content: { gap: 16 },
-  avatar: { alignItems: 'center', borderRadius: 12 },
+  content: { gap: spaces.space16 },
+  avatar: { alignItems: 'center', borderRadius: radii.radius12 },
 });
