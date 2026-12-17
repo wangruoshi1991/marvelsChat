@@ -174,13 +174,17 @@ test('the extended restore status stays static even when system motion is enable
   expect(withTiming).not.toHaveBeenCalled();
 });
 
-test.each([false, true])(
+test.each([false, true, null])(
   'dismisses after the restore ends with reduced motion set to %s',
   async reduced => {
     jest.useFakeTimers();
+    const preference =
+      reduced === null
+        ? new Promise<boolean>(() => undefined)
+        : Promise.resolve(reduced);
     jest
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
-      .mockResolvedValue(reduced);
+      .mockReturnValue(preference);
     const onDismiss = jest.fn();
     await act(async () => {
       renderer = TestRenderer.create(
@@ -202,7 +206,7 @@ test.each([false, true])(
         />,
       );
     });
-    if (reduced) {
+    if (reduced !== false) {
       expect(withTiming).not.toHaveBeenCalled();
     } else {
       expect(onDismiss).not.toHaveBeenCalled();
