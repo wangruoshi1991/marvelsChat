@@ -1,8 +1,17 @@
 # 妙讯当前交接入口
 
-更新：2026-12-17。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
+更新：2026-12-18。先读 AGENTS、README、docs/README，再核对 Git 与实际运行。日期记录只证明当时状态，不延续部署、上传或付费授权；保留已有修改，不写入密钥、生产身份或私人内容。
 
 11 月 17 日及更早阶段的实施、发布与设备验收记录见[历史交接档案](2026-11-18-handoff-history.md)。
+
+#### 2026-12-18 四个并行功能 PR 合并
+
+- PR #49 启动动画 token 收敛（+19/-10）：7 处硬编码字号/间距/圆角替换为 fontSizes/spaces/radii token，reduceMotion null 三态测试补齐。
+- PR #48 我页日记/相册列表入口 + 收藏提示（+178/-12）：日记、相册从我页直达 StationContentListScreen，收藏接口缺失则显示提示，切号隔离有回归测试。
+- PR #50 讯页会话列表拆分（+2781/-2166）：ThreadListScreen 2194→120 行，拆出 14 个 thread-list/ 模块，FlashList 行为、手势、Swift 桥接路径无变化。
+- PR #51 聊天域五个大文件拆分（+7265/-5836）：五个入口均达到目标行数，对外签名未变，新模块落在 messages/chat/ 与 messages/group-chat/ 内。
+- 整仓检查通过，架构例外及运行时环为 0，Metro iOS 4140 条。
+- 下一步：设备验收（使用 docs/plans/2026-12-17-device-acceptance-checklist.md）。清单保存在本地 review-fixes-20261203 工作树。
 
 #### 2026-12-17 移动端架构阶段 5，会话与协作依赖迁移
 
