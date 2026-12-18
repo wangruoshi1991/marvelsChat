@@ -13,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import type { Language } from '../models/language';
 import { textFor } from '../shared/i18n';
 import type { ThemeColors } from '../shared/theme';
+import { fontSizes, radii, spaces } from '../shared/theme/tokens';
 import { useSystemReduceMotion } from '../shared/useReduceMotion';
 
 type LaunchAnimationProps = {
@@ -193,24 +194,28 @@ const s = StyleSheet.create({
     zIndex: 100,
   },
   content: { alignSelf: 'stretch' },
-  copy: { gap: 8 },
+  copy: { gap: spaces.space8 },
   line: {
-    fontSize: 22,
+    fontSize: fontSizes.size22,
     fontWeight: '500',
     letterSpacing: 0.5,
     textAlign: 'center',
   },
-  name: { fontSize: 28, fontWeight: '700' },
-  emphasis: { fontSize: 30, fontWeight: '700', letterSpacing: 0.8 },
+  name: { fontSize: fontSizes.size28, fontWeight: '700' },
+  emphasis: {
+    fontSize: fontSizes.size30,
+    fontWeight: '700',
+    letterSpacing: 0.8,
+  },
   sync: {
     position: 'absolute',
     top: '100%',
     alignSelf: 'center',
     alignItems: 'center',
-    marginTop: 24,
+    marginTop: spaces.space24,
     gap: 14,
   },
-  status: { fontSize: 13, textAlign: 'center' },
+  status: { fontSize: fontSizes.size13, textAlign: 'center' },
   dots: { flexDirection: 'row', gap: 7 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
+  dot: { width: 7, height: 7, borderRadius: radii.radius4 },
 });
