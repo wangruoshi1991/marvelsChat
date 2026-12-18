@@ -34,7 +34,7 @@ export type ManagementItem = {
   label: string;
   icon: LucideIcon;
 } & (
-  | { onPress: () => void; value?: never }
+  | { onPress: () => void; value?: number }
   | { value: number; onPress?: never }
 );
 
@@ -63,7 +63,9 @@ export function ManagementGroup({
             testID={id}
             accessible
             accessibilityRole={onPress ? 'button' : 'text'}
-            accessibilityLabel={onPress ? label : label + ' ' + value}
+            accessibilityLabel={
+              value === undefined ? label : label + ' ' + value
+            }
             disabled={!onPress}
             onPress={onPress}
             style={({ pressed }) => [
@@ -80,17 +82,18 @@ export function ManagementGroup({
               />
             </View>
             <Text style={[s.label, { color: colors.bodyText }]}>{label}</Text>
+            {value !== undefined ? (
+              <Text style={[s.value, { color: colors.mutedText }]}>
+                {value}
+              </Text>
+            ) : null}
             {onPress ? (
               <ChevronRight
                 accessible={false}
                 color={colors.mutedText}
                 size={fontSizes.size18}
               />
-            ) : (
-              <Text style={[s.value, { color: colors.mutedText }]}>
-                {value}
-              </Text>
-            )}
+            ) : null}
           </Pressable>
         ))}
       </ManagementCard>

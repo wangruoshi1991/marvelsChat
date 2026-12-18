@@ -9,9 +9,11 @@ import {
   View,
 } from 'react-native';
 import {
+  BookOpen,
   Bot,
   Box,
   House,
+  Images,
   Layers,
   Newspaper,
   PencilLine,
@@ -35,7 +37,7 @@ import {
 } from '../../shared/ui/ManagementGroup';
 import { visibleSecondFloorTools, type SecondFloorTool } from '../second-floor';
 import type { useMiaoxunSession } from '../session';
-import type { StationPage } from './stationTypes';
+import type { StationContentEntry, StationPage } from './stationTypes';
 
 type Session = ReturnType<typeof useMiaoxunSession>;
 
@@ -43,6 +45,8 @@ export function PersonalManagement({
   session,
   visible,
   onNavigate,
+  onOpenStationContent,
+  onActionMessage,
   onOpenTool,
   onOpenProfileEdit,
   onOpenQRCode,
@@ -54,6 +58,8 @@ export function PersonalManagement({
   >;
   visible: boolean;
   onNavigate: (page: StationPage) => void;
+  onOpenStationContent: (entry: StationContentEntry) => void;
+  onActionMessage: (message: string) => void;
   onOpenTool: (tool: SecondFloorTool) => void;
   onOpenProfileEdit: () => void;
   onOpenQRCode: (restoreFocus?: () => void) => void;
@@ -77,12 +83,28 @@ export function PersonalManagement({
       label: t('我的收藏', 'My favorites'),
       icon: Star,
       value: profile.collectionsCount,
+      onPress: () =>
+        onActionMessage(
+          t('收藏列表暂未开放', 'The favorites list is not available yet.'),
+        ),
     },
     {
       id: 'me-creations',
       label: t('我的成果', 'My outcomes'),
       icon: Layers,
       onPress: () => onNavigate('creations'),
+    },
+    {
+      id: 'me-diary-list',
+      label: t('我的日记', 'My diary'),
+      icon: BookOpen,
+      onPress: () => onOpenStationContent({ type: 'list', kind: 'diary' }),
+    },
+    {
+      id: 'me-album-list',
+      label: t('我的相册', 'My albums'),
+      icon: Images,
+      onPress: () => onOpenStationContent({ type: 'list', kind: 'album' }),
     },
     {
       id: 'me-posts',

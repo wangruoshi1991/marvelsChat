@@ -207,7 +207,8 @@ export function StationContentScreen({
         reportActionMessage(textFor(language, '相册已创建', 'Album created'));
       }
       if (!isCurrent()) return false;
-      onSaved();
+      // Direct creation returns to posts. A list keeps its original Me page.
+      if (contentListDetail?.returnTo === 'home') onSaved();
       return true;
     } catch (error) {
       if (isCurrent()) onActionError(error);

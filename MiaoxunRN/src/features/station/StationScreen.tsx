@@ -620,6 +620,8 @@ export function StationScreen({
           visible={home}
           session={session}
           onNavigate={onSelectStationTab}
+          onOpenStationContent={onOpenStationContent}
+          onActionMessage={onActionMessage}
           onOpenProfileEdit={onOpenProfileEdit}
           onOpenAvatar3d={openAvatar3d}
           onOpenQRCode={onOpenQRCode}
